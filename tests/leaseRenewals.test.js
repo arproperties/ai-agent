@@ -1821,3 +1821,31 @@ test('legal notice already sent: picked from legal@\'s Sent, or typed in; Bring 
   const r2 = await R.recordNotice(boss2, { ...where, date: '2026-07-01', subject: 'Notice', text: 'Dear tenant' });
   assert.equal(r2.status, 'notice');
 });
+
+test('notes: the team writes them on the timeline, Reem reads them, the tenant and RDC never see them; only the writer changes one', async () => {
+  const boss = await setup();
+  stub();
+  const r = await start(boss, 42000);
+  const staff = { id: await makeUser('Rona'), role: 'user' };
+  const other = { id: await makeUser('Said'), role: 'user' };
+  await assert.rejects(R.addNote(staff, r.id, '   '), /Write the note first/);
+  const { id: noteId } = await R.addNote(staff, r.id, 'Tenant called, wants 4 cheques');
+  assert.deepEqual((await timeline(r.id)).at(-1), 'note: Note');
+
+  const asked = [];
+  R.useForTests({ rewriteReply: async (x) => { asked.push(x); return 'Fine.'; } });
+  await R.rewrite(r.id, 'Dear Mohamed Saeed,\n\nok\n\nKind regards,\nTenant Care Team');
+  assert.match(asked[0].thread, /We wrote[\s\S]*Notes our team wrote[\s\S]*never quote[\s\S]*Rona: Tenant called, wants 4 cheques/, 'the reply knows the note, marked private');
+  assert.equal(world.sent.length, 1, 'a note never emails anyone');
+  const pack = Buffer.from(await R.casePack(await R.getRenewal(r.id))).toString('latin1');
+  assert.doesNotMatch(pack, /wants 4 cheques/, 'the RDC pack leaves notes out');
+
+  await assert.rejects(R.editNote(other, r.id, noteId, 'changed'), /Only whoever wrote this note/);
+  await assert.rejects(R.deleteNote(other, r.id, noteId), /Only whoever wrote this note/);
+  await R.editNote(staff, r.id, noteId, 'Tenant called, wants 6 cheques');
+  const row = await db.prepare('SELECT body, data FROM lease_renewal_events WHERE id = ?').get(noteId);
+  assert.equal(row.body, 'Tenant called, wants 6 cheques');
+  assert.ok(row.data.edited);
+  await R.deleteNote(boss, r.id, noteId); // the master may
+  assert.equal((await db.prepare(`SELECT count(*)::int AS n FROM lease_renewal_events WHERE kind = 'note'`).get()).n, 0);
+});

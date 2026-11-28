@@ -1920,7 +1920,57 @@ async function askable(user, s) {
 // what the tenant said about last year's RDC case (2026-11-03, PARK PLACE 203).
 async function thread(renewalId) {
   const rows = await db.prepare(`SELECT kind, body, at FROM lease_renewal_events WHERE renewal_id = ? AND kind IN ('out', 'in') ORDER BY at DESC, id DESC LIMIT 12`).all(renewalId);
-  return rows.reverse().map((x) => `${x.kind === 'out' ? 'We wrote' : 'Tenant wrote'} (${dubaiDate(Number(x.at) * 1000)}):\n${String(x.body || '').slice(0, 6000)}`).join('\n\n');
+  const emails = rows.reverse().map((x) => `${x.kind === 'out' ? 'We wrote' : 'Tenant wrote'} (${dubaiDate(Number(x.at) * 1000)}):\n${String(x.body || '').slice(0, 6000)}`).join('\n\n');
+  const notes = await teamNotes(renewalId);
+  return notes ? `${emails}\n\n${notes}` : emails;
+}
+
+/**
+ * The notes the team wrote on the timeline ("Tenant called, wants 4 cheques"), so a reply or
+ * an advisor's view knows what happened outside the emails. They are private: the tenant
+ * never wrote or saw them, so they are never quoted to the tenant.
+ */
+async function teamNotes(renewalId) {
+  const rows = await db.prepare(`SELECT e.body, e.at, u.name AS by FROM lease_renewal_events e LEFT JOIN users u ON u.id = e.user_id
+    WHERE e.renewal_id = ? AND e.kind = 'note' ORDER BY e.at DESC, e.id DESC LIMIT 20`).all(renewalId);
+  if (!rows.length) return '';
+  return `Notes our team wrote on this renewal (private: the tenant has not seen them; use what they say, never quote or mention the notes to the tenant):\n${
+    rows.reverse().map((x) => `- ${dubaiDate(Number(x.at) * 1000)}, ${x.by || 'the team'}: ${String(x.body || '').slice(0, 2000)}`).join('\n')}`;
+}
+
+const NOTE_MAX = 4000;
+
+/** A note a person adds to the timeline, at the current time. */
+export async function addNote(user, id, text) {
+  const body = String(text || '').trim().slice(0, NOTE_MAX);
+  if (!body) throw bad('Write the note first.');
+  const r = await db.prepare('SELECT id FROM lease_renewals WHERE id = ?').get(Number(id) || 0);
+  if (!r) throw bad('Not found', 404);
+  const { id: eventId } = await db.prepare(`INSERT INTO lease_renewal_events (renewal_id, kind, title, body, user_id, at) VALUES (?, 'note', 'Note', ?, ?, ?) RETURNING id`)
+    .run(r.id, body, user.id, secs());
+  return { id: eventId };
+}
+
+// Only whoever wrote a note changes or deletes it (the master may too): it is their words.
+const ownNote = async (user, id, eventId) => {
+  const e = await db.prepare(`SELECT id, user_id FROM lease_renewal_events WHERE id = ? AND renewal_id = ? AND kind = 'note'`).get(Number(eventId) || 0, Number(id) || 0);
+  if (!e) throw bad('Not found', 404);
+  if (e.user_id !== user.id && !isMaster(user)) throw bad('Only whoever wrote this note can change it.', 403);
+  return e;
+};
+
+export async function editNote(user, id, eventId, text) {
+  const body = String(text || '').trim().slice(0, NOTE_MAX);
+  if (!body) throw bad('A note cannot be empty: delete it instead.');
+  const e = await ownNote(user, id, eventId);
+  await db.prepare(`UPDATE lease_renewal_events SET body = ?, data = jsonb_build_object('edited', ?::bigint) WHERE id = ?`).run(body, secs(), e.id);
+  return { ok: true };
+}
+
+export async function deleteNote(user, id, eventId) {
+  const e = await ownNote(user, id, eventId);
+  await db.prepare('DELETE FROM lease_renewal_events WHERE id = ?').run(e.id);
+  return { ok: true };
 }
 
 /**
@@ -1981,7 +2031,7 @@ const KIND = { out: 'Email to the tenant', in: 'Email from the tenant', step: 'S
  */
 export async function casePack(r) {
   const s = await settings();
-  const all = await db.prepare(`SELECT id, kind, title, subject, body, status, at FROM lease_renewal_events WHERE renewal_id = ? AND kind NOT IN ('advice', 'team') ORDER BY at, id`).all(r.id);
+  const all = await db.prepare(`SELECT id, kind, title, subject, body, status, at FROM lease_renewal_events WHERE renewal_id = ? AND kind NOT IN ('advice', 'team', 'note') ORDER BY at, id`).all(r.id);
   // Reem's own workings ("Reem stopped: it could not read the tenant's email", "Taken over")
   // mean nothing to RDC and read like a fault on our side, so the pack leaves them out.
   const events = all.filter((e) => !(e.kind === 'step' && INTERNAL_STEP.test(e.title || '')));
@@ -2327,6 +2377,7 @@ async function story(renewalId) {
       const c = x.data?.check || {};
       return `${on(x)} · Papers checked: ${c.complete ? 'the signed agreement and every cheque match' : [...(c.wrong || []), ...(c.missing || []).map((m) => `missing ${m}`)].join('; ') || x.title}`;
     }
+    if (x.kind === 'note') return `${on(x)} · Note by ${x.by || 'the team'} (private, the tenant has not seen it): ${String(x.body || '').slice(0, 3000)}`;
     if (x.kind === 'advice') return `${on(x)} · ${x.data?.agent?.name || 'An advisor'} advised: ${String(x.body || '').slice(0, 1500)}${x.data?.reply ? `\n(Suggested reply, a draft only, NOT sent: ${String(x.data.reply).slice(0, 1000)})` : ''}`;
     return `${on(x)} · ${x.title}${x.by ? ` (${x.by})` : ''}`;
   });
@@ -2420,7 +2471,7 @@ leaseRenewalRoutes.post('/:id/past-emails', wrap(async (req, res) => { const { n
 leaseRenewalRoutes.get('/:id', wrap(async (req, res) => {
   const r = await getRenewal(req.params.id);
   if (!r) return res.status(404).json({ error: 'Not found' });
-  const events = await db.prepare(`SELECT e.id, e.kind, e.title, e.body, e.subject, e.status, e.error, e.reading, e.data, e.at, u.name AS by
+  const events = await db.prepare(`SELECT e.id, e.kind, e.title, e.body, e.subject, e.status, e.error, e.reading, e.data, e.at, e.user_id, u.name AS by
     FROM lease_renewal_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.renewal_id = ? ORDER BY e.at DESC, e.id DESC`).all(r.id);
   const files = await db.prepare('SELECT id, event_id, name, mime FROM lease_renewal_files WHERE renewal_id = ? ORDER BY id').all(r.id);
   // An email to the team goes through the outbox, so whether it went is on its draft.
@@ -2436,7 +2487,10 @@ leaseRenewalRoutes.get('/:id', wrap(async (req, res) => {
     ...card(r.lease, r, await holdOf(r.lease_id, r.end_date)), legal: await isNotice(r), legalFrom: LEGAL_ADDRESS, advisors: (await advisors(await settings())).length, paused: !!(await settings()).paused,
     // Who "Ask advisors" offers: the picked advisors (ticked), then the person's own agents.
     askable: (await askable(req.user, await settings())).map(({ id, name, icon, color, picked }) => ({ id, name, icon, color, picked })),
-    events: events.map((e) => ({ ...e, at: Number(e.at), files: files.filter((f) => f.event_id === e.id) })),
+    events: events.map(({ user_id: by, ...e }) => ({
+      ...e, at: Number(e.at), files: files.filter((f) => f.event_id === e.id),
+      ...(e.kind === 'note' ? { mine: by === req.user.id || isMaster(req.user) } : {}),
+    })),
   });
 }));
 
@@ -2486,6 +2540,11 @@ leaseRenewalRoutes.delete('/:id/advice/:event', wrap(async (req, res) => {
   if (!changes) return res.status(404).json({ error: 'Not found' });
   res.json({ ok: true });
 }));
+
+// The team's own notes on the timeline: never sent to the tenant, read by Reem's drafts.
+leaseRenewalRoutes.post('/:id/notes', wrap(async (req, res) => { res.json(await addNote(req.user, req.params.id, req.body?.text)); }));
+leaseRenewalRoutes.put('/:id/notes/:event', wrap(async (req, res) => { res.json(await editNote(req.user, req.params.id, req.params.event, req.body?.text)); }));
+leaseRenewalRoutes.delete('/:id/notes/:event', wrap(async (req, res) => { res.json(await deleteNote(req.user, req.params.id, req.params.event)); }));
 
 leaseRenewalRoutes.post('/:id/events/:event/read', wrap(async (req, res) => { res.json(out(await reread(req.params.id, req.params.event))); }));
 

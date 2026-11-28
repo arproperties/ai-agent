@@ -1863,7 +1863,8 @@ await db.exec(`
 //     Reem has read it); 'step' a step a person took; 'papers' Reem's check of the papers;
 //     'advice' one advisor's view (body) and the reply it suggests (data.reply), never sent by itself;
 //     'team' an email a person sent to a colleague (accounts, legal) from their own mailbox, its
-//     sending tracked on the email_drafts row in data.draftId.
+//     sending tracked on the email_drafts row in data.draftId; 'note' a note a person wrote on
+//     the timeline for the team (body), never sent to the tenant.
 //   lease_renewal_files: what came with the emails, both ways (letters, agreements, cheques).
 await db.exec(`
   CREATE TABLE IF NOT EXISTS lease_renewal_settings (
@@ -1927,7 +1928,7 @@ await db.exec(`
   -- Advisors (2026-10-15): the master's picks, and their views on the timeline.
   ALTER TABLE lease_renewal_settings ADD COLUMN IF NOT EXISTS advisors JSONB NOT NULL DEFAULT '[]';
   ALTER TABLE lease_renewal_events DROP CONSTRAINT IF EXISTS lease_renewal_events_kind_check;
-  ALTER TABLE lease_renewal_events ADD CONSTRAINT lease_renewal_events_kind_check CHECK (kind IN ('out', 'in', 'step', 'papers', 'advice', 'team'));
+  ALTER TABLE lease_renewal_events ADD CONSTRAINT lease_renewal_events_kind_check CHECK (kind IN ('out', 'in', 'step', 'papers', 'advice', 'team', 'note'));
   -- The chat beside a renewal (2026-11-13): one saved conversation per person per renewal, which
   -- knows the lease, the renewal and its emails. It is an ordinary chat, in their list too.
   CREATE TABLE IF NOT EXISTS lease_renewal_chats (
