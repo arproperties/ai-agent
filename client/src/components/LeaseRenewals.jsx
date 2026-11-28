@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink, Loader2, AlertTriangle, Send, Check, X, Mail, Inbox, FileText, ShieldCheck, ShieldAlert, Scale,
-  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause,
+  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
@@ -1286,6 +1286,12 @@ function Renewal({ id, onBack, chat = null }) {
     setError('');
     try { await api.del(`/lease-renewals/${id}/advice/${e.id}`); await load(); } catch (err) { setError(err.message); }
   };
+  // A note of the team's own on the timeline ("Tenant called, wants 4 cheques"): never emailed.
+  const [noting, setNoting] = useState(false);
+  const addNote = async (text) => {
+    setError('');
+    try { await api.post(`/lease-renewals/${id}/notes`, { text }); setNoting(false); await load(); } catch (err) { setError(err.message); }
+  };
   useEffect(() => { load(); }, [load]);
 
   const mark = async (what) => {
@@ -1432,6 +1438,12 @@ function Renewal({ id, onBack, chat = null }) {
               <div className="mb-3 flex items-center gap-3 px-1">
                 <p className="flex-1 text-xs font-medium tracking-[0.14em] text-mute">TIMELINE</p>
                 {checked && <span className="text-xs text-mute">{checked}</span>}
+                {!noting && (
+                  <button onClick={() => setNoting(true)} title="A note for the team on this renewal. The tenant never sees it."
+                    className="flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs text-mute transition hover:text-txt">
+                    <StickyNote size={13} /> Add a note
+                  </button>
+                )}
                 {rn.portal && (
                   <button onClick={bringPast} disabled={busy === 'past'} title="The emails the staff and the tenant wrote from the Tenant care inbox before the takeover"
                     className="flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs text-mute transition hover:text-txt disabled:opacity-60">
@@ -1445,7 +1457,8 @@ function Renewal({ id, onBack, chat = null }) {
                   </button>
                 )}
               </div>
-              <Timeline r={r} busy={busy} onReadAgain={readAgain} onRemove={removeAdvice} onReply={r.legal ? (words) => setSheet({ legalReply: words || '' }) : !DONE.includes(s) ? (words) => setSheet({ compose: { id, action: 'reply', words } }) : null} />
+              {noting && <div className="mb-3"><NoteBox onSave={addNote} onCancel={() => setNoting(false)} /></div>}
+              <Timeline r={r} busy={busy} onReadAgain={readAgain} onRemove={removeAdvice} onNotes={load} onReply={r.legal ? (words) => setSheet({ legalReply: words || '' }) : !DONE.includes(s) ? (words) => setSheet({ compose: { id, action: 'reply', words } }) : null} />
             </div>
           </div>
 
@@ -1784,14 +1797,74 @@ const DOT = {
   team: ['bg-sky-500/15 text-sky-300', Mail],
 };
 
-function Timeline({ r, busy, onReadAgain, onReply, onRemove }) {
+function Timeline({ r, busy, onReadAgain, onReply, onRemove, onNotes }) {
   return (
     <ol className="relative space-y-3 pl-11">
       <span className="absolute bottom-3 left-[17px] top-3 w-px bg-gradient-to-b from-p1/50 via-stroke to-transparent" aria-hidden />
       {r.events.map((e, i) => (e.kind === 'advice'
         ? <Advice key={e.id} e={e} newest={i === 0} onReply={onReply} onRemove={onRemove} />
-        : <Event key={e.id} e={e} r={r} newest={i === 0} busy={busy === `read-${e.id}`} onReadAgain={onReadAgain} />))}
+        : e.kind === 'note'
+          ? <Note key={e.id} e={e} renewalId={r.renewal.id} newest={i === 0} onChanged={onNotes} />
+          : <Event key={e.id} e={e} r={r} newest={i === 0} busy={busy === `read-${e.id}`} onReadAgain={onReadAgain} />))}
     </ol>
+  );
+}
+
+/** Where a note is typed, new or being changed. */
+function NoteBox({ initial = '', onSave, onCancel }) {
+  const [text, setText] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const save = async () => { if (!text.trim() || saving) return; setSaving(true); await onSave(text.trim()); setSaving(false); };
+  return (
+    <div className="rounded-2xl border border-amber-400/30 bg-amber-500/[0.06] p-3">
+      <textarea value={text} onChange={(ev) => setText(ev.target.value)} autoFocus rows={3} maxLength={4000}
+        onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) save(); if (ev.key === 'Escape') onCancel(); }}
+        placeholder="e.g. Tenant called, wants 4 cheques instead of 3"
+        className="w-full resize-y rounded-xl border border-stroke bg-black/10 p-2.5 text-sm outline-none focus:border-p1/50" />
+      <div className="mt-2 flex items-center gap-2">
+        <p className="flex-1 text-xs text-mute">Only the team sees this. Reem reads it when it writes a reply.</p>
+        <button onClick={onCancel} className="rounded-full px-3 py-1.5 text-xs text-mute hover:text-txt">Cancel</button>
+        <button onClick={save} disabled={!text.trim() || saving}
+          className="flex items-center gap-1.5 rounded-full bg-p1 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50">
+          {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Save note
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A note the team wrote: whoever wrote it (or the master) can change or delete it. */
+function Note({ e, renewalId, newest, onChanged }) {
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (text) => {
+    setError('');
+    try { await api.put(`/lease-renewals/${renewalId}/notes/${e.id}`, { text }); setEditing(false); await onChanged(); } catch (err) { setError(err.message); }
+  };
+  const remove = async () => {
+    if (!confirm('Delete this note?')) return;
+    setError('');
+    try { await api.del(`/lease-renewals/${renewalId}/notes/${e.id}`); await onChanged(); } catch (err) { setError(err.message); }
+  };
+  return (
+    <li className="relative">
+      <span className="absolute -left-11 top-1 grid size-9 place-items-center rounded-full bg-amber-500/15 text-amber-500 ring-4 ring-[var(--color-surface)]"><StickyNote size={15} /></span>
+      {editing ? <NoteBox initial={e.body} onSave={save} onCancel={() => setEditing(false)} /> : (
+        <div className={`rounded-2xl border border-amber-400/30 bg-amber-500/[0.06] p-3.5 ${newest ? 'shadow-lg shadow-black/20' : ''}`}>
+          <div className="flex items-start gap-2">
+            <p className="min-w-0 flex-1 text-xs text-mute">Note by {e.by || 'someone'} · {when(e.at)}{e.data?.edited ? ' · edited' : ''}{newest ? ' · latest' : ''} · only the team sees it</p>
+            {e.mine && <>
+              <button onClick={() => setEditing(true)} title="Change this note" aria-label="Change this note"
+                className="-m-1 shrink-0 rounded-full p-1.5 text-mute transition hover:bg-white/10 hover:text-txt"><Pencil size={14} /></button>
+              <button onClick={remove} title="Delete this note" aria-label="Delete this note"
+                className="-m-1 shrink-0 rounded-full p-1.5 text-mute transition hover:bg-white/10 hover:text-bad"><Trash2 size={14} /></button>
+            </>}
+          </div>
+          <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">{e.body}</p>
+        </div>
+      )}
+      {error && <p className="mt-1 text-xs text-bad">{error}</p>}
+    </li>
   );
 }
 
