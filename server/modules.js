@@ -49,9 +49,12 @@ export const MODULES = [
   // Given per person: reading a big folder of scans is paid for.
   { key: 'dropbox', label: 'Dropbox links', about: 'Paste a Dropbox link in a chat: Reem says what is in it and what reading it costs, then saves every file to their Shelf (into the right case) once they say yes.' },
   // Not a screen either: what a chat does once a case is named in it (server/caseFocus.js).
-  { key: 'case_focus', label: 'Primary case', about: 'The first case named in a chat becomes its main case; other cases mentioned later are kept apart as references.', everyone: true },
+  // masterChooses: the one the master has only when he switches it on for himself. The boss
+  // never wanted case mode, and it showed only when Reem guessed a case wrongly (2026-11-30).
+  { key: 'case_focus', label: 'Primary case', about: 'The first case named in a chat becomes its main case; other cases mentioned later are kept apart as references.', everyone: true, masterChooses: true },
 ];
 const KEYS = MODULES.map((m) => m.key);
+const MASTER_CHOOSES = new Set(MODULES.filter((m) => m.masterChooses).map((m) => m.key));
 export const COMPANY_MODULES = MODULES.filter((m) => m.company).map((m) => m.key);
 const COMPANY = new Set(COMPANY_MODULES);
 const bad = (message, status) => Object.assign(new Error(message), { status });
@@ -63,9 +66,9 @@ const bad = (message, status) => Object.assign(new Error(message), { status });
  * external counts for nothing while they are external.
  */
 export async function userModules(user) {
-  if (isMaster(user)) return KEYS;
   const rows = await db.prepare('SELECT module FROM module_access WHERE user_id = ?').all(user.id);
   const have = new Set(rows.map((r) => r.module));
+  if (isMaster(user)) return KEYS.filter((k) => !MASTER_CHOOSES.has(k) || have.has(k));
   return KEYS.filter((k) => have.has(k) && !(isExternal(user) && COMPANY.has(k)));
 }
 
@@ -79,7 +82,7 @@ export async function listModuleAccess(userId) {
     master: isMaster(target),
     external,
     modules: MODULES.filter((m) => !(external && m.company))
-      .map((m) => ({ key: m.key, label: m.label, about: m.about, on: have.has(m.key) })),
+      .map((m) => ({ key: m.key, label: m.label, about: m.about, on: have.has(m.key), ...(isMaster(target) && m.masterChooses && { choosable: true }) })),
   };
 }
 
@@ -87,9 +90,11 @@ export async function listModuleAccess(userId) {
 export async function setModuleAccess(userId, wanted) {
   const target = await db.prepare('SELECT id, role, external FROM users WHERE id = ?').get(Number(userId) || 0);
   if (!target) throw bad('User not found', 404);
-  const keys = [...new Set(Array.isArray(wanted) ? wanted : [])];
+  let keys = [...new Set(Array.isArray(wanted) ? wanted : [])];
   const unknown = keys.find((k) => !KEYS.includes(k));
   if (unknown) throw bad(`Unknown module: ${unknown}`, 400);
+  // The master has every other module anyway: only his own switches are kept.
+  if (isMaster(target)) keys = keys.filter((k) => MASTER_CHOOSES.has(k));
   const refused = isExternal(target) && keys.find((k) => COMPANY.has(k));
   if (refused) throw bad(`${MODULES.find((m) => m.key === refused).label} is the company's own work, and this person is external`, 400);
   await tx(async () => {

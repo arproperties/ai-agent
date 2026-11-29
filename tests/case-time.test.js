@@ -20,7 +20,7 @@ const T = Math.floor(Date.UTC(2026, 9, 26, 6, 0, 0) / 1000);
 
 test('a beat adds the time since the last one, and a long gap adds only the cap', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const conv = await caseChat(user, 'case 205791');
   assert.equal((await beat(user.id, conv, { start: true, now: T })).added, 0, 'starting counts nothing');
   assert.equal((await beat(user.id, conv, { now: T + 30 })).added, 30);
@@ -34,7 +34,7 @@ test('a beat adds the time since the last one, and a long gap adds only the cap'
 
 test('two chats about one case add up to one total', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const a = await caseChat(user, 'case 205791');
   const b = await caseChat(user, 'case 205791 again');
   await beat(user.id, a, { start: true, now: T }); await beat(user.id, a, { now: T + 30 });
@@ -48,7 +48,7 @@ test('two chats about one case add up to one total', async () => {
 
 test('a beat just after midnight in Dubai lands on the new day, not the UTC one', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const conv = await caseChat(user, 'case 205791');
   const justAfter = Math.floor(Date.UTC(2026, 9, 26, 20, 0, 30) / 1000); // 00:00:30 on the 27th in Dubai, still the 26th in UTC
   await beat(user.id, conv, { start: true, now: justAfter - 30 });
@@ -59,7 +59,7 @@ test('a beat just after midnight in Dubai lands on the new day, not the UTC one'
 
 test('no beat for a chat without a case, or for somebody else', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const plain = await caseChat(user, 'hello');
   assert.equal(await beat(user.id, plain, { start: true }), null);
   const conv = await caseChat(user, 'case 205791');
@@ -70,8 +70,8 @@ test('no beat for a chat without a case, or for somebody else', async () => {
 
 test("Time on cases is the person's own, by case", async () => {
   await reset();
-  const jeff = { id: await makeUser('Jeff'), name: 'Jeff' };
-  const other = { id: await makeUser('Other'), name: 'Other' };
+  const jeff = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
+  const other = { id: await makeUser('Other'), name: 'Other', external: true };
   const a = await caseChat(jeff, 'case 205791');
   await beat(jeff.id, a, { start: true, now: T }); await beat(jeff.id, a, { now: T + 60 });
   const o = await caseChat(other, 'case 205791');
@@ -85,7 +85,7 @@ test("Time on cases is the person's own, by case", async () => {
 
 test("the panel shows the case folder's files and files named for the case, never a reference case's or anyone else's", async () => {
   await reset();
-  const jeff = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const jeff = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const { id: folder } = await db.prepare(`INSERT INTO case_folders (user_id, name, case_number, case_key)
     VALUES (?, 'Case - E-205791', 'E-205791', 'e205791') RETURNING id`).run(jeff.id);
   const summary = await makeDoc(jeff.id, null, 'Case - E-205791 - Jeff vs Mitchell.pdf');
