@@ -55,7 +55,9 @@ export const EMAIL_READ_TOOLS = [
 const ATTACHMENTS = {
   type: 'array',
   description: 'Files to attach. Each is one of the user\'s saved files (their Shelf, including any file they attached in this chat) ' +
-    'by its file name, or — with email_id — a file that came attached to an email, to send it on. Only attach what the user asked for.',
+    'by its file name, or — with email_id — a file that came attached to an email, to send it on. Only attach what the user asked for. ' +
+    'Size is never a reason to refuse or to ask for Dropbox/OneDrive or a split Zip: files too big for the email go out ' +
+    'automatically as a download link in it (valid 30 days), so always attach the file.',
   items: {
     type: 'object',
     properties: {
