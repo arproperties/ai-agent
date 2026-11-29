@@ -43,16 +43,22 @@ function VoiceNote({ f }) {
 
 const isIfcName = (n) => /\.ifc$/i.test(n || '');
 
-// The files sent with a message, or - under a reply - the saved files Reem showed.
+// A file attached to an email, read from the person's own mailbox when tapped (show_attachment).
+const emailUrl = (f) => `/api/email/attachment?id=${encodeURIComponent(f.email.id)}&name=${encodeURIComponent(f.email.name)}`;
+
+// The files sent with a message, or - under a reply - the saved files and email attachments Reem showed.
 function Attachments({ files, onOpenFile, reply = false }) {
   if (!files?.length) return null;
-  const open = (f) => f.docId && onOpenFile(f.docId, { three: isIfcName(f.name) });
+  const open = (f) => {
+    if (f.email) window.open(`${emailUrl(f)}${/\.docx$/i.test(f.name) ? '&preview=1' : ''}`, '_blank', 'noopener');
+    else if (f.docId) onOpenFile(f.docId, { three: isIfcName(f.name) });
+  };
   return (
     <div className={`flex flex-wrap gap-1.5 ${reply ? 'mt-3' : 'mb-1.5 justify-end'}`}>
-      {files.map((f, i) => (isAud(f) && !f.docId ? <VoiceNote key={i} f={f} /> : isImg(f) && (f.preview || f.docId) ? (
+      {files.map((f, i) => (isAud(f) && !f.docId && !f.email ? <VoiceNote key={i} f={f} /> : isImg(f) && (f.preview || f.docId || f.email) ? (
         <button key={i} onClick={() => open(f)} aria-label={`View ${f.name}`}
           className="overflow-hidden rounded-2xl border border-stroke transition hover:border-white/30 active:scale-[0.98]">
-          <img src={f.preview || `/api/documents/${f.docId}/file`} alt={f.name} className="h-36 max-w-[240px] object-cover" />
+          <img src={f.preview || (f.email ? emailUrl(f) : `/api/documents/${f.docId}/file`)} alt={f.name} className="h-36 max-w-[240px] object-cover" />
         </button>
       ) : (
         <button key={i} onClick={() => open(f)}
@@ -60,7 +66,7 @@ function Attachments({ files, onOpenFile, reply = false }) {
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-p1/20 text-p1"><Icon name={isImg(f) ? 'image' : isVid(f) ? 'play' : 'file'} size={17} /></span>
           <span className="min-w-0">
             <span className="block truncate text-[13px]">{(reply && f.title) || f.name}</span>
-            <span className="text-[11px] text-mute">{!f.docId ? 'Uploading…' : isIfcName(f.name) ? 'View in 3D' : 'Tap to view'}</span>
+            <span className="text-[11px] text-mute">{f.email ? 'From email · tap to open' : !f.docId ? 'Uploading…' : isIfcName(f.name) ? 'View in 3D' : 'Tap to view'}</span>
           </span>
         </button>
       )))}
@@ -385,7 +391,7 @@ export default function Message({ msg, agent, voice = 'idle', onSpeak, onStopSpe
       ) : (
         <ThinkingPlane status={status} />
       )}
-      <Attachments files={(msg.files || []).filter((f) => f.docId)} onOpenFile={onOpenFile} reply />
+      <Attachments files={(msg.files || []).filter((f) => f.docId || f.email)} onOpenFile={onOpenFile} reply />
       {!msg.streaming && exportAsked(msg.content) && drawingFrom && (
         <DrawingFile format={exportAsked(msg.content)} drawing={drawingFrom.drawing} messageId={drawingFrom.messageId} />
       )}

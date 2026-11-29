@@ -129,7 +129,7 @@ export function finalRules(name) {
 const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' };
 const DEFER_FROM = 25;
 const ALWAYS_LOADED = new Set(['search_files', 'read_file', 'search_chats', 'read_chat',
-  'search_email', 'read_email', 'reply_email', 'create_draft', 'add_todo', 'list_todos', 'make_picture']);
+  'search_email', 'read_email', 'read_attachment', 'show_attachment', 'reply_email', 'create_draft', 'add_todo', 'list_todos', 'make_picture']);
 // Haiku 4.5, tried on live, answered "List my routines" without looking for the tool: an agent
 // set to it keeps every tool loaded.
 export function withToolSearch(tools, model = '') {
@@ -336,6 +336,7 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
       'messages from someone, bills, bookings or anything likely to be in their inbox. ' +
       'read_attachment opens a file attached to an email (PDF, Word, text, image): when an email has attachments, offer to read them, ' +
       'and read them without asking when the answer is plainly in the file. ' +
+      'When they want the file itself (open, see, get or download it), show_attachment puts it under your reply to open with one tap. ' +
       "When you use an email, mention its sender and date (and link it when an 'Open in Outlook' link is given). " +
       `Listing the inbox already leaves out emails ${user.name} has replied to. Never list an email marked ALREADY REPLIED as needing a reply, ` +
       'and do not bring up replied emails in an update unless asked.');
@@ -758,6 +759,12 @@ async function runChat(req, res) {
     userName: user.name,
     canAddAddress: user.role === 'master', // a right-but-missing company address goes on an Add card
     onDraft: (d) => send('draft', d), // the approval card appears as the draft is written
+    // An email's attachment hung on the reply, to open with a tap (show_attachment). Called
+    // only while a tool runs, after `pictures` below exists.
+    onAttachment: (f) => {
+      if (!pictures.some((p) => p.email?.id === f.email.id && p.email?.name === f.email.name)) pictures.push(f);
+      send('picture', pictures);
+    },
   });
   const mailbox = email && {
     address: email.address,
