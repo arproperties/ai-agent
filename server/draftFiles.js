@@ -101,14 +101,17 @@ export function withContent(attachments) {
 
 const appUrl = () => (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
 
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 /**
  * Make the download links for a draft's too-big files, as it is about to send, and return
- * the lines that go at the end of the email ('' when there are none). Safe to call twice for
- * the same draft: the same token is the same row.
+ * what goes at the end of the email: { text, html }, or null when there are none. The HTML
+ * shows each file as a box with a Download button, so the reader never sees a raw link.
+ * Safe to call twice for the same draft: the same token is the same row.
  */
 export async function linkLines(draft, attachments, now = Date.now()) {
   const links = attachments.filter((a) => a.link);
-  if (!links.length) return '';
+  if (!links.length) return null;
   const expires = now + LINK_DAYS * 86400000;
   for (const a of links) {
     if (!existsSync(a.path)) throw new Error(`The file ${a.filename} is no longer available. Write the email again.`);
@@ -116,11 +119,20 @@ export async function linkLines(draft, attachments, now = Date.now()) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (token) DO NOTHING`)
       .run(a.token, draft.user_id, draft.id, a.filename, a.contentType, a.path, a.size, Math.floor(expires / 1000));
   }
-  const until = new Date(expires).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'long', year: 'numeric' });
-  const one = links.length === 1;
-  return `\n\n${one ? 'This file is' : 'These files are'} too large to attach, so ${one ? 'it is' : 'they are'} ready to download until ${until}:\n` +
-    links.map((a) => `${a.filename} (${mb(a.size)}): ${appUrl()}/api/file-link/${a.token}`).join('\n');
+  const until = untilText(expires);
+  const url = (a) => `${appUrl()}/api/file-link/${a.token}`;
+  const text = `\n\nFiles to download (available until ${until}):\n` +
+    links.map((a) => `${a.filename} (${mb(a.size)})\n${url(a)}`).join('\n\n');
+  const html = `<div style="margin:22px 0 6px;font:14px/1.5 Arial,Helvetica,sans-serif;color:#1d1b2e">` +
+    links.map((a) => `<table role="presentation" cellpadding="0" cellspacing="0" style="border:1px solid #dcd8ea;border-radius:10px;margin:0 0 10px;border-collapse:separate;max-width:520px;width:100%">
+<tr><td style="padding:12px 14px;width:44px;vertical-align:middle"><div style="width:40px;height:40px;border-radius:8px;background:#efeaff;color:#6d3fd6;font:bold 11px Arial,sans-serif;text-align:center;line-height:40px">${esc((extname(a.filename).slice(1) || 'FILE').toUpperCase().slice(0, 4))}</div></td>
+<td style="padding:12px 4px;vertical-align:middle"><div style="font-weight:bold;word-break:break-word">${esc(a.filename)}</div><div style="color:#6b6880;font-size:12px">${mb(a.size)} · available until ${until}</div></td>
+<td style="padding:12px 14px;vertical-align:middle;text-align:right;white-space:nowrap"><a href="${url(a)}" style="display:inline-block;background:#7c3aed;color:#ffffff;text-decoration:none;font-weight:bold;padding:9px 18px;border-radius:8px">Download</a></td></tr></table>`).join('') +
+    `</div>`;
+  return { text, html };
 }
+
+const untilText = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Download links that have run out: the row and the file both go. */
 export async function sweepLinks(now = Date.now()) {
@@ -129,10 +141,21 @@ export async function sweepLinks(now = Date.now()) {
   return gone.length;
 }
 
+const page = (inner) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Download</title><meta name="robots" content="noindex">
+<style>body{margin:0;background:#f4f1fb;font:15px/1.5 -apple-system,system-ui,Arial,sans-serif;color:#1d1b2e}
+.card{max-width:440px;margin:64px auto;padding:28px 24px;background:#fff;border:1px solid #e3def2;border-radius:16px;text-align:center}
+.ext{width:56px;height:56px;margin:0 auto 14px;border-radius:12px;background:#efeaff;color:#6d3fd6;font:bold 13px Arial,sans-serif;line-height:56px}
+.name{font-weight:600;font-size:17px;word-break:break-word}.meta{color:#6b6880;font-size:13px;margin:4px 0 22px}
+a.btn{display:inline-block;background:#7c3aed;color:#fff;text-decoration:none;font-weight:600;padding:12px 32px;border-radius:10px}</style></head>
+<body><div class="card">${inner}</div></body></html>`;
+
 /**
- * The public door for a download link: no sign-in, the token is the key. A link that has
- * run out says so plainly rather than a bare 404, because the person holding it is outside
- * the company and has no other way to know what happened.
+ * The public door for a download link: no sign-in, the token is the key. The link in the
+ * email opens a small page with the file's name and a Download button (?dl=1 is the file
+ * itself), so the reader sees what they are getting first, and a mail scanner that opens
+ * links does not count as a download. A link that has run out says so plainly, because
+ * the person holding it is outside the company and has no other way to know what happened.
  */
 export const fileLinkRoutes = Router();
 fileLinkRoutes.get('/:token', async (req, res, next) => {
@@ -140,8 +163,13 @@ fileLinkRoutes.get('/:token', async (req, res, next) => {
     const row = await db.prepare(`SELECT * FROM draft_links WHERE token = ?`).get(String(req.params.token));
     const live = row && row.expires_at * 1000 > Date.now() && row.path.startsWith(`${DIR}/`) && existsSync(row.path);
     if (!live) {
-      return res.status(404).type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<p style="font:16px/1.5 system-ui,sans-serif;max-width:480px;margin:60px auto;padding:0 16px">This download link has expired or is not valid. Please ask the sender to send the file again.</p>`);
+      return res.status(404).type('html').send(page('<p>This download link has expired or is not valid.<br>Please ask the sender to send the file again.</p>'));
+    }
+    if (!req.query?.dl) {
+      const ext = (extname(row.filename).slice(1) || 'FILE').toUpperCase().slice(0, 4);
+      return res.type('html').send(page(`<div class="ext">${esc(ext)}</div><div class="name">${esc(row.filename)}</div>
+<div class="meta">${mb(row.size)} · available until ${untilText(row.expires_at * 1000)}</div>
+<a class="btn" href="?dl=1">Download</a>`));
     }
     await db.prepare(`UPDATE draft_links SET downloads = downloads + 1 WHERE token = ?`).run(row.token);
     res.setHeader('X-Content-Type-Options', 'nosniff');

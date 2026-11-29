@@ -5,6 +5,7 @@ import { compose, sendRaw, friendlySmtp } from './smtp.js';
 import { logAction, sendQuota } from './drafts.js';
 import { withContent, discard, linkLines, sweepLinks } from './draftFiles.js';
 import { quoteOf } from './emailQuote.js';
+import { bodyHtml } from './emailTable.js';
 
 // The only code in the app that sends mail on the user's behalf, and the only caller of
 // SMTP. It is reached from exactly one place: a draft whose status is 'approved', which
@@ -66,14 +67,16 @@ export async function deliver(draft, { send = sendRaw, append = imapActions.appe
   let built;
   try {
     const files = draft.attachments ? JSON.parse(draft.attachments) : [];
+    // Files too big for the email go as Download buttons under the message (draftFiles.js).
+    const links = await linkLines(draft, files);
     built = await compose({
       quote,
       from: acc.email,
       to: JSON.parse(draft.to_addrs),
       cc: JSON.parse(draft.cc_addrs),
       subject: draft.subject,
-      // Files too big for the email go as download links under the message (draftFiles.js).
-      text: draft.body + await linkLines(draft, files),
+      text: draft.body + (links?.text || ''),
+      ...(links ? { html: bodyHtml(draft.body) + links.html } : {}),
       inReplyTo: draft.in_reply_to,
       references: draft.refs,
       attachments: withContent(files),

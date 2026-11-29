@@ -27,7 +27,7 @@ const spy = () => {
 };
 
 /** Call the public download door the way Express would. */
-async function download(token) {
+async function download(token, query = { dl: '1' }) {
   const layer = fileLinkRoutes.stack.find((l) => l.route?.path === '/:token');
   const out = { status: 200, headers: {}, sentFile: null, body: null };
   const res = {
@@ -37,7 +37,7 @@ async function download(token) {
     send(b) { out.body = b; return this; },
     sendFile(p) { out.sentFile = p; return this; },
   };
-  await layer.route.stack[0].handle({ params: { token } }, res, (e) => { throw e; });
+  await layer.route.stack[0].handle({ params: { token }, query }, res, (e) => { throw e; });
   return out;
 }
 
