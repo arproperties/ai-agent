@@ -97,6 +97,29 @@ export function chatModel(user, agent) {
 const carriedCase = (c, primary) => (primary && c.case && !sameCase(c.case.number, primary.number)
   ? ` case="${String(c.case.number).replace(/"/g, "'")}" about="a reference case, not ${String(primary.number).replace(/"/g, "'")}"` : '');
 
+// The rules the boss noticed being broken (2026-11-29), said last so nothing comes after them.
+// The prompt is a long list of feature rules and some personas run to 9,000 characters; the
+// "keep it short" line near the top was being drowned out, answers ran long, and corrections
+// to a draft were lost: he gave the same two points three times and the drafts still missed
+// them, a "just confirm" reply came back full of extra points, and a guess about his own
+// project ("you're the contractor on someone else's brief") was stated as fact.
+export function finalRules(name) {
+  return '<most_important_rules>\n' +
+    `These come before everything above, your persona included. Read them last, and check your answer against them before you give it.\n` +
+    `1. Short. A normal answer is 2 to 6 short lines, on a phone. Answer first; no preamble, no repeating the question, no recap, no "want me to…" offer at the end. ` +
+    `No headings or tables in a normal answer. Go longer only when ${name} asks for detail or a full written piece (a draft, letter, report, document, timeline).\n` +
+    `2. Do exactly what ${name} asked, nothing more. When ${name} tells you what to put in an email or a document, every point they gave goes in, ` +
+    `each as its own clear, direct sentence, meaning exactly what they said (who does what, who pays). Never soften it into a side note, never leave one out, ` +
+    `and add no points, offers or explanations they did not ask for. "Just confirm" means a reply of one or two lines that confirms.\n` +
+    `3. When ${name} corrects you or a draft, write the new version with every earlier instruction still in it plus the correction. ` +
+    `Before you hand it over, go through each point ${name} has given in this chat, one by one, and check it is in the new version, worded as they meant it. ` +
+    `Never tell them a point is in when it is not.\n` +
+    `4. Never guess facts about ${name}, the company, its projects or its people (who is the developer, contractor, owner, landlord or tenant, who pays, ` +
+    `what was agreed). Say them only when they are in memory, key facts, a file, an email or this chat; otherwise leave them out or ask. ` +
+    `When ${name} corrects a fact, take it exactly as they said it, every part of it (if they say "I am the contractor and the developer", both are true).\n` +
+    '</most_important_rules>';
+}
+
 // How many of the newest file names go with a message the lean way: enough for "the one I just uploaded".
 const LEAN_FILES = 5;
 
@@ -376,6 +399,7 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
       `${carried.map((c) => `<chat title="${c.title.replace(/"/g, "'")}"${carriedCase(c, primary)}>\n${c.body}\n</chat>`).join('\n\n')}\n</earlier_chats>`);
   }
   if (auto) parts.push(ADVISOR_RULE);
+  parts.push(finalRules(user.name));
   return [
     { type: 'text', text: parts.join('\n\n'), cache_control: { type: 'ephemeral' } },
     { type: 'text', text: context.join('\n\n') },
