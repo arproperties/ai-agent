@@ -1,5 +1,5 @@
 import { outlookAccount, outlookTools } from './outlook.js';
-import { imapAccount, imapTools, imapActions, replySubject } from './imap.js';
+import { imapAccount, imapTools, imapActions, replySubject, emailFile } from './imap.js';
 import { createDraft, getDraft, withdrawDraft, draftOut, logAction } from './drafts.js';
 import { kick } from './outbox.js';
 import { gather, discard } from './draftFiles.js';
@@ -51,6 +51,24 @@ export const EMAIL_READ_TOOLS = [
     },
   },
 ];
+
+// The file itself under the reply, to tap and open (2026-11-30): before, Reem could only read
+// an attachment out, and "can it open the file directly?" had no answer. IMAP mailboxes only.
+export const SHOW_ATTACHMENT = {
+  name: 'show_attachment',
+  description: 'Put a file attached to an email under your reply, so the user can open or download it with one tap. ' +
+    'Use it whenever they ask to open, see, show, get or download an attachment or "the file" in an email. ' +
+    'Takes the email id from search_email and the attachment name as read_email listed it. Nothing is saved or sent. ' +
+    'Then say in one line which file it is; do not tell them to open their mailbox.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: 'The id of the email, exactly as search_email gave it.' },
+      name: { type: 'string', description: 'The attachment file name. May be left out when the email has only one attachment.' },
+    },
+    required: ['id'],
+  },
+};
 
 const ATTACHMENTS = {
   type: 'array',
@@ -185,6 +203,7 @@ export function statusFor(name, input = {}) {
   switch (name) {
     case 'read_email': return 'Reading an email…';
     case 'read_attachment': return input.name ? `Reading ${String(input.name).slice(0, 60)}…` : 'Reading an attachment…';
+    case 'show_attachment': return 'Getting the file…';
     case 'search_email': return q ? `Searching your email: “${q}”` : 'Checking your inbox…';
     case 'create_draft': return 'Writing a draft…';
     case 'reply_email': return 'Writing a reply…';
@@ -337,12 +356,18 @@ export async function connectedMailbox(userId, ctx = {}) {
   // Outlook stays read-only: sending through Graph is a separate integration with its own
   // consent. An Outlook mailbox therefore never gets the write tools, whatever is stored.
   const canWrite = !!(imap && imap.can_write && imap.smtp_host);
-  const tools = imap ? { ...imapTools, ...(canWrite ? writeTools(ctx) : {}) } : outlookTools;
+  // Showing an attachment only checks it is there; the app fetches it again when it is tapped.
+  const showAttachment = async (userId, { id, name }) => {
+    const f = await emailFile(userId, { id, name });
+    ctx.onAttachment?.({ email: { id: String(id), name: f.name }, name: f.name, mime: f.mimetype || '', size: f.buffer?.length || 0 });
+    return `Shown under your reply: ${f.name}. It opens with one tap.`;
+  };
+  const tools = imap ? { ...imapTools, show_attachment: showAttachment, ...(canWrite ? writeTools(ctx) : {}) } : outlookTools;
 
   return {
     address: acc.email || 'connected mailbox',
     canWrite,
-    definitions: [...EMAIL_READ_TOOLS, ...(canWrite ? EMAIL_WRITE_TOOLS : [])],
+    definitions: [...EMAIL_READ_TOOLS, ...(imap ? [SHOW_ATTACHMENT] : []), ...(canWrite ? EMAIL_WRITE_TOOLS : [])],
     status: statusFor,
     // runs one tool_use block and returns its tool_result
     run: async (block) => {
