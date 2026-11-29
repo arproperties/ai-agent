@@ -350,7 +350,7 @@ export default function DraftCard({ draft, from, onChanged, onRemoved }) {
                     : <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-white/[0.07] text-[10px] font-semibold uppercase text-mute">{extOf(f.name) || <FileText size={18} />}</span>}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] text-txt">{f.name}</span>
-                    <span className="block text-[11px] text-mute">{[f.size && fmtSize(f.size), f.here && 'Tap to preview'].filter(Boolean).join(' · ')}</span>
+                    <span className="block text-[11px] text-mute">{[f.size && fmtSize(f.size), f.link && 'Too big to attach: goes as a download link', f.here && !f.link && 'Tap to preview'].filter(Boolean).join(' · ')}</span>
                   </span>
                 </button>
               </li>

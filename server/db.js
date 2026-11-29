@@ -445,6 +445,23 @@ await db.exec(`
     sent_at    BIGINT
   );
 
+  -- A file too big to ride on an email, sent instead as a download link in it (draftFiles.js).
+  -- The row is made when the email goes, so the link works from the moment it arrives, and
+  -- goes (with the file) when it runs out. The token is the whole of the access: anyone the
+  -- email reaches can download, nobody else can guess it.
+  CREATE TABLE IF NOT EXISTS draft_links (
+    token        TEXT PRIMARY KEY,
+    user_id      INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    draft_id     INTEGER,
+    filename     TEXT NOT NULL,
+    content_type TEXT,
+    path         TEXT NOT NULL,
+    size         BIGINT,
+    downloads    INTEGER NOT NULL DEFAULT 0,
+    expires_at   BIGINT NOT NULL,
+    created_at   BIGINT DEFAULT ${NOW}
+  );
+
   -- Every send and every mailbox action, for the person whose mailbox it is. draft_id and
   -- agent_id are deliberately NOT foreign keys: deleting the draft, or the agent that wrote
   -- it, must not delete the record of what was done. Recipients and ids only — never a body,
