@@ -120,10 +120,34 @@ export function finalRules(name) {
     '</most_important_rules>';
 }
 
+// Tools loaded on demand (2026-11-30). The boss's chats carried ~80 tools, about 18k tokens
+// of descriptions, on every message, and growing with each feature; picking the right tool
+// and following the user both get worse past 30-50 tools. Now only the everyday tools below
+// are in front of the agent; the rest are found with Anthropic's tool search when needed.
+// Nothing is taken away: every tool is still sent, and any of them can be found and used.
+// A small set (under DEFER_FROM tools) is left as it was, all of it loaded.
+const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' };
+const DEFER_FROM = 25;
+const ALWAYS_LOADED = new Set(['search_files', 'read_file', 'search_chats', 'read_chat',
+  'search_email', 'read_email', 'reply_email', 'create_draft', 'add_todo', 'list_todos', 'make_picture']);
+// Haiku 4.5, tried on live, answered "List my routines" without looking for the tool: an agent
+// set to it keeps every tool loaded.
+export function withToolSearch(tools, model = '') {
+  if (tools.length < DEFER_FROM || model.startsWith('claude-haiku-4')) return { tools, searching: false };
+  return { tools: [TOOL_SEARCH, ...tools.map((t) => (ALWAYS_LOADED.has(t.name) ? t : { ...t, defer_loading: true }))], searching: true };
+}
+// Said in the prompt, or the agent told people it could not do what a tool it never saw does.
+export const TOOL_SEARCH_RULE = 'Most of your tools are not listed up front: find them with tool_search_tool_bm25, in a few plain words, ' +
+  'then use what it finds. There are tools for: saifsys, the company system (tenants, leases, units, payments, cheques, bookings, staff and HR, documents), ' +
+  'saifsys leases, buildings and their admins, inventory, building projects (deliveries, material, manpower) and project plans, to-dos and routines, ' +
+  'meetings, memory history, WhatsApp messages and contacts, reminders to people on the team, responsibilities, tenant notices, Dropbox links, ' +
+  'company email addresses, email actions (send, move, mark read), lessons for agents, pictures and the browser. ' +
+  'A tool named anywhere in these instructions is one of them. Before you say you cannot do something, search for a tool that does it.';
+
 // How many of the newest file names go with a message the lean way: enough for "the one I just uploaded".
 const LEAN_FILES = 5;
 
-function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried = [], canPicture = false, auto = false, focus = null, taught = null, pinned = []) {
+function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried = [], canPicture = false, auto = false, focus = null, taught = null, pinned = [], searching = false) {
   const others = team.filter((a) => a.id !== agent.id).map((a) => a.name);
   const parts = [
     agent.persona || `You are ${agent.name}, a helpful assistant.`,
@@ -399,6 +423,7 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
       `${carried.map((c) => `<chat title="${c.title.replace(/"/g, "'")}"${carriedCase(c, primary)}>\n${c.body}\n</chat>`).join('\n\n')}\n</earlier_chats>`);
   }
   if (auto) parts.push(ADVISOR_RULE);
+  if (searching) parts.push(TOOL_SEARCH_RULE);
   parts.push(finalRules(user.name));
   return [
     { type: 'text', text: parts.join('\n\n'), cache_control: { type: 'ephemeral' } },
@@ -845,7 +870,9 @@ async function runChat(req, res) {
     let checked = false;
     const { model, auto } = chatModel(user, agent);
     if (mailbox) await loadAddresses(); // the master may have added one since the last message
-    const system = systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried, canPicture, auto, focus, await lessonsFor(agent), pinned);
+    // Built once for the turn: the same list every round keeps the cached prefix matching.
+    const { tools: kitTools, searching } = withToolSearch(kits.flatMap((k) => k.definitions), model);
+    const system = systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried, canPicture, auto, focus, await lessonsFor(agent), pinned, searching);
     // A chat opened beside a lease renewal knows that renewal and its lease without being told.
     const renewal = await renewalChatBrief(user, convId).catch((e) => { console.warn('[chat] renewal brief:', e.message); return null; });
     if (renewal) system[1].text += `\n\n${renewal}`;
@@ -858,7 +885,7 @@ async function runChat(req, res) {
         max_tokens: 16000,
         ...(auto ? { betas: ['advisor-tool-2026-03-01'] } : {}),
         system,
-        tools: [webSearch(model), webFetch(model), ...(auto ? [advisor] : []), ...kits.flatMap((k) => k.definitions)],
+        tools: [webSearch(model), webFetch(model), ...(auto ? [advisor] : []), ...kitTools],
         // The last round has to be the answer: a case history once spent every round
         // searching and reading, and the person got nothing back at all.
         ...(round === rounds - 1 ? { tool_choice: { type: 'none' } } : {}),
@@ -886,6 +913,7 @@ async function runChat(req, res) {
         }
         if (/^web_(search|fetch)_tool_result$/.test(block.type) && block.content?.error_code === 'max_uses_exceeded') cutShort = true;
         if (block.type === 'server_tool_use' && block.name === 'advisor') send('status', { label: 'Thinking it through…' });
+        if (block.type === 'server_tool_use' && block.name === TOOL_SEARCH.name) send('status', { label: 'Getting the right tool…' });
         if (block.type === 'tool_use') send('status', { label: kitFor(block.name)?.status(block.name, block.input || {}) || 'Working on that…' });
         for (const c of block.citations || []) if (c.url && !cited.has(c.url)) cited.set(c.url, { url: c.url, title: c.title });
         if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
