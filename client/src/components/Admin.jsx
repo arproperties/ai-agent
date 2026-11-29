@@ -449,13 +449,13 @@ function Modules({ person }) {
     <>
       <p className="text-sm leading-relaxed text-mute">
         {data.master
-          ? 'The master has every module.'
+          ? 'The master has every module, except any with a switch that can be turned here.'
           : `Tick the modules ${person.name} should have - as many as you like. Each one shows up in their menu the next time they open Reem.`}
       </p>
       {/* One list, settings-style: a thin line between rows and a switch on the right. */}
       <div className="divide-y divide-stroke overflow-hidden rounded-2xl border border-stroke bg-white/[0.02]">
         {data.modules.map((m) => (
-          <button key={m.key} onClick={() => !data.master && toggle(m.key)} disabled={data.master}
+          <button key={m.key} onClick={() => (!data.master || m.choosable) && toggle(m.key)} disabled={data.master && !m.choosable}
             role="switch" aria-checked={m.on} title={m.about}
             className="flex w-full items-center gap-4 px-4 py-3 text-left transition hover:bg-white/[0.04] disabled:hover:bg-transparent">
             <span className="min-w-0 flex-1">

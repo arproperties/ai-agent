@@ -9,6 +9,7 @@
 import { Router } from 'express';
 import { db } from './db.js';
 import { needsModule } from './modules.js';
+import { isExternal } from './access.js';
 import { casesIn, allCases, sameCase, names } from './primaryCase.js';
 import { caseKey, searchTerm } from './caseMatch.js';
 import { dubaiDate } from './saifsys/client.js';
@@ -56,10 +57,19 @@ export async function focusTurn(user, conversationId, { text = '', fileNames = [
     const earlier = (await db.prepare(`SELECT content, files FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY id`)
       .all(conversationId)).map(said);
     const turns = [...earlier, now];
+    // Staff start a case chat only on purpose: by tagging a case's agent (claimCase), or by
+    // naming a case of their own case folders. A number guessed from the words or a file name
+    // made "Did wasl reply to us?" Case 1667/2024/204 (from a title deed's file name) and
+    // tagged staff chats "6875" and "S 21554" (2026-11-30). Someone from outside the company
+    // keeps the guess: their chats are their case, and they start them by its number.
+    const cases = (t) => {
+      const found = casesIn({ ...t, known, patterns }).cases;
+      return isExternal(user) ? found : found.filter((c) => c.folderId);
+    };
     // A message that names two cases settles nothing; the next one is looked at.
-    const at = turns.findIndex((t) => casesIn({ ...t, known, patterns }).cases.length === 1);
+    const at = turns.findIndex((t) => cases(t).length === 1);
     if (at < 0) return { primary: null, references: [], changed: false };
-    const found = casesIn({ ...turns[at], known, patterns }).cases[0];
+    const found = cases(turns[at])[0];
     const { source, ...rest } = found;
     const row = await db.prepare(`UPDATE conversations SET primary_case = ?::jsonb
       WHERE id = ? AND user_id = ? AND primary_case IS NULL RETURNING primary_case`)

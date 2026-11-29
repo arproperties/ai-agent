@@ -18,7 +18,7 @@ const folder = async (userId, number, a, b) => (await db.prepare(`INSERT INTO ca
 
 test('the first message sets the case; a later one adds a reference and leaves it alone', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const conv = await makeConv(user.id);
   const first = await focusTurn(user, conv, { fileNames: ['Case - E-205791 - JEFF AKHTAR ET AL vs JEREMY MITCHELL ET AL.pdf'] });
   assert.equal(first.changed, true);
@@ -40,7 +40,7 @@ test('the first message sets the case; a later one adds a reference and leaves i
 
 test('"hi" first and the case second still sets it, and an old chat gets its first case', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const conv = await makeConv(user.id);
   await say(conv, 'hi');
   assert.equal((await focusTurn(user, conv, { text: 'hello again' })).primary, null);
@@ -57,7 +57,7 @@ test('"hi" first and the case second still sets it, and an old chat gets its fir
 
 test('a message naming two cases settles nothing', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const conv = await makeConv(user.id);
   assert.equal((await focusTurn(user, conv, { text: 'compare case 205791 with case 198822' })).primary, null);
   await say(conv, 'compare case 205791 with case 198822');
@@ -68,7 +68,7 @@ test('a message naming two cases settles nothing', async () => {
 
 test("tagging a case's agent wins over the words; the other case is a reference", async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const conv = await makeConv(user.id);
   // Left to the words this would be CITGO: only "case E-200132" has the word case before it.
   const text = '@Soutex re-open E-205791, with its ties to the CITGO case E-200132';
@@ -111,7 +111,7 @@ test("an agent given a case later takes in the chats it already had", async () =
 
 test("only the person's own case folders are matched", async () => {
   await reset();
-  const jeff = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const jeff = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const other = await makeUser('Other');
   await folder(other, 'Soutex E - 205791', 'Theirs A', 'Theirs B');
   const conv = await makeConv(jeff.id);
@@ -142,9 +142,33 @@ test("someone else's chat is not touched", async () => {
 
 test('a carried chat says which case it was about', async () => {
   await reset();
-  const user = { id: await makeUser('Jeff'), name: 'Jeff' };
+  const user = { id: await makeUser('Jeff'), name: 'Jeff', external: true };
   const conv = await makeConv(user.id, 'Old case');
   await say(conv, 'case 198822 settled');
   await focusTurn(user, conv, { text: '' });
   assert.equal((await recapOf(user, conv)).case.number, '198822');
+});
+
+// Live, 2026-11-30: staff chats were made case chats by numbers in emails and file names
+// ("Did wasl reply to us?" became Case 1667/2024/204 from a title deed's file name).
+test('staff start a case chat only on purpose: their own case folder or a case agent', async () => {
+  await reset();
+  const staff = { id: await makeUser('Tauqeer'), name: 'Tauqeer' };
+  const guessed = await makeConv(staff.id);
+  assert.equal((await focusTurn(staff, guessed, { text: 'write an email to rona about case 21554/2026' })).primary, null);
+  assert.equal((await focusTurn(staff, guessed, { fileNames: ['Document_C_204_2024_1667_51.pdf'] })).primary, null);
+
+  // A case of their own case folders still counts.
+  const mine = await folder(staff.id, '21554/2026', 'Madar Al Wadi', 'Isnaad');
+  const own = await makeConv(staff.id);
+  const f = await focusTurn(staff, own, { text: 'any news on 21554/2026?' });
+  assert.equal(f.primary.number, '21554/2026');
+  assert.equal(f.primary.folderId, mine);
+
+  // So does tagging a case's agent, and other cases named then are references.
+  const tagged = await makeConv(staff.id);
+  assert.equal(await claimCase(staff.id, tagged, { case_number: 'E-205791', case_key: 'e205791' }), true);
+  const g = await focusTurn(staff, tagged, { text: 'compare with case 198822' });
+  assert.equal(g.primary.number, 'E-205791');
+  assert.deepEqual(g.references.map((r) => r.number), ['198822']);
 });
