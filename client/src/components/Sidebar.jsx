@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, X, Users, Eye, ChevronRight, MoreHorizontal, Pencil, Pin, PinOff, Copy } from 'lucide-react';
+import { Search, X, Users, Eye, ChevronRight, MoreHorizontal, Pencil, Pin, PinOff, Copy, Box } from 'lucide-react';
 import { api } from '../lib/api';
 import { groupChats } from '../lib/chatGroups';
 import Icon from './Icon';
@@ -43,7 +43,7 @@ const Label = ({ children, action }) => (
   </div>
 );
 
-export default function Sidebar({ user, agents, convs, activeConvId, filesOpen, expiring = 0, dueTodos = 0, todosOpen, onTodos, translateOpen, onTranslate, meetingsOpen, onMeetings, transcribeOpen, onTranscribe, tenantCare, tenantCareOpen, onTenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, trackerOpen, onTracker, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, dutiesOpen, onDuties, checklistsOpen, onChecklists, diaryOpen, onDiary, attendanceOpen, onAttendance, reportChecksOpen, onReportChecks, hasBuildings, buildingsOpen, onBuildings, inventoryOpen, onInventory, buildings3dOpen, onBuildings3d, renewalsOpen, onRenewals, modules, petOn, onPet, faceOn, onFace, messagesOpen, unreadMessages = 0, onMessages, onNewChat, onOpenConv, onDeleteConv, onRenameConv, onPinConv, onEditAgent, onFiles, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople, onActivity, onLogout, onSwitchAccount, onAddAccount, onClose, onCollapse }) {
+export default function Sidebar({ user, agents, convs, activeConvId, filesOpen, expiring = 0, dueTodos = 0, todosOpen, onTodos, translateOpen, onTranslate, meetingsOpen, onMeetings, transcribeOpen, onTranscribe, tenantCare, tenantCareOpen, onTenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, trackerOpen, onTracker, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, dutiesOpen, onDuties, checklistsOpen, onChecklists, diaryOpen, onDiary, attendanceOpen, onAttendance, reportChecksOpen, onReportChecks, hasBuildings, buildingsOpen, onBuildings, inventoryOpen, onInventory, buildings3dOpen, onBuildings3d, renewalsOpen, onRenewals, modules, petOn, onPet, faceOn, onFace, messagesOpen, unreadMessages = 0, onMessages, onNewChat, onOpenConv, onDeleteConv, onRenameConv, onPinConv, onEditAgent, onTeam3d, onFiles, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople, onActivity, onLogout, onSwitchAccount, onAddAccount, onClose, onCollapse }) {
   const byId = Object.fromEntries(agents.map((a) => [a.id, a]));
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
@@ -204,11 +204,20 @@ export default function Sidebar({ user, agents, convs, activeConvId, filesOpen, 
             anyone who really does have a team. */}
         {showTeam && (<>
           {/* Folded by default: a big team would otherwise push the chats off the screen. */}
-          <button onClick={() => setTeamOpen(!teamOpen)} aria-expanded={teamOpen}
-            className="flex w-full items-center justify-between px-2.5 pb-1 pt-4 text-[11px] font-medium text-mute/80 hover:text-txt">
-            <span className="flex items-center gap-1">Your team <ChevronRight size={13} className={`transition ${teamOpen ? 'rotate-90' : ''}`} /></span>
-            <span>{agents.length}</span>
-          </button>
+          <div className="flex items-center">
+            <button onClick={() => setTeamOpen(!teamOpen)} aria-expanded={teamOpen}
+              className="flex flex-1 items-center justify-between px-2.5 pb-1 pt-4 text-[11px] font-medium text-mute/80 hover:text-txt">
+              <span className="flex items-center gap-1">Your team <ChevronRight size={13} className={`transition ${teamOpen ? 'rotate-90' : ''}`} /></span>
+              <span>{agents.length}</span>
+            </button>
+            {/* The team as a place to walk round (TeamView3D.jsx): the master's. */}
+            {onTeam3d && user.role === 'master' && (
+              <button onClick={onTeam3d} title="See your team in 3D" aria-label="See your team in 3D"
+                className="mr-1 mt-3 flex items-center gap-1 rounded-full border border-p1/40 bg-p1/15 px-2 py-0.5 text-[10px] font-semibold text-p1 transition hover:bg-p1/25">
+                <Box size={11} /> 3D
+              </button>
+            )}
+          </div>
           {teamOpen && <div className="grid grid-cols-4 gap-y-3 px-1.5 pt-1">
             {agents.map((a) => (
               <button key={a.id} onClick={() => onEditAgent(a)} title={`Edit ${a.name}`} className="group flex flex-col items-center gap-1">
