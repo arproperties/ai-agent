@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from './lib/api';
 import Auth from './components/Auth';
 import Sidebar from './components/Sidebar';
@@ -40,6 +40,8 @@ import ReportChecksPage from './components/ReportChecks';
 import BuildingsPage from './components/Buildings';
 import InventoryPage from './components/Inventory';
 import Buildings3DPage from './components/Buildings3D';
+// The team in 3D brings the 3D library with it: fetched only when it is opened.
+const TeamView3D = lazy(() => import('./components/TeamView3D'));
 import { useMessenger } from './lib/useMessenger';
 import { claimPush, releasePush } from './lib/push';
 import { NotifyPrompt } from './components/Notifications';
@@ -294,7 +296,7 @@ export default function App() {
           renewalsOpen={panel === 'renewals'} onRenewals={() => { setJumpToRenewal(null); setPanel('renewals'); setDrawer(false); }}
           docRenewalsOpen={panel === 'docrenewals'} onDocRenewals={() => { setJumpToDocRenewal(null); setPanel('docrenewals'); setDrawer(false); }}
           modules={modules || []}
-          onEditAgent={(a) => { setEditing(a); setDrawer(false); }} onFiles={() => { setPanel('files'); setDrawer(false); }} onMemory={() => { setPanel('memory'); setDrawer(false); }}
+          onEditAgent={(a) => { setEditing(a); setDrawer(false); }} onTeam3d={() => { setPanel('team3d'); setDrawer(false); }} onFiles={() => { setPanel('files'); setDrawer(false); }} onMemory={() => { setPanel('memory'); setDrawer(false); }}
           onEmail={() => { setPanel('email'); setDrawer(false); }} claudeMailOpen={panel === 'claudemail'} onClaudeMail={() => { setPanel('claudemail'); setDrawer(false); }} onPeople={() => { setPanel('people'); setDrawer(false); }} onActivity={() => { setPanel('activity'); setDrawer(false); }}
           onLogout={logout} onSwitchAccount={switchAccount} onAddAccount={() => { setAdding(true); setDrawer(false); }} onClose={() => setDrawer(false)} onCollapse={() => toggleRail(true)} />
         </div>
@@ -361,6 +363,7 @@ export default function App() {
         {panel === 'buildings' && <BuildingsPage me={me} start={jumpToBuilding} onBack={() => setPanel(null)} />}
         {panel === 'inventory' && <InventoryPage me={me} onBack={() => setPanel(null)} />}
         {panel === 'buildings3d' && <Buildings3DPage onBack={() => setPanel(null)} />}
+        {panel === 'team3d' && me.role === 'master' && <Suspense fallback={null}><TeamView3D agents={agents} onChat={(draft) => openChat(null, draft)} onBack={() => setPanel(null)} /></Suspense>}
         {panel === 'docrenewals' && <DocumentRenewalsPage key={jumpToDocRenewal || 'list'} start={jumpToDocRenewal} onBack={() => { setJumpToDocRenewal(null); setPanel(null); }} />}
         {panel === 'renewals' && <LeaseRenewalsPage key={jumpToRenewal || 'list'} open={jumpToRenewal} onBack={() => setPanel(null)}
           chat={agents.length ? { user: me, agents, folders: config.folders, dm, voiceEnabled: config.voice, onOpenFiles: () => setPanel('files') } : null} />}

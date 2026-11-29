@@ -233,6 +233,16 @@ app.get('/api/config', (req, res) => res.json({ models: MODELS, voices: VOICES, 
 app.get('/api/agents', wrap(async (req, res) => {
   res.json((await listedAgents(req.user)).map((a) => agentOut(a, req.user)));
 }));
+// The team in 3D (TeamView3D.jsx): how busy each agent has been, for the master. Answers
+// counted across the company's people, never an external person's own chats (access.js).
+app.get('/api/agents/activity', requireMaster, wrap(async (req, res) => {
+  const rows = await db.prepare(`SELECT m.agent_id, COUNT(*) FILTER (WHERE m.created_at > extract(epoch from now() - interval '7 days'))::int AS week,
+      COUNT(DISTINCT m.conversation_id) FILTER (WHERE m.created_at > extract(epoch from now() - interval '7 days'))::int AS chats,
+      MAX(m.created_at) AS last
+    FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN users u ON u.id = c.user_id
+    WHERE m.role = 'assistant' AND m.agent_id IS NOT NULL AND NOT u.external GROUP BY m.agent_id`).all();
+  res.json(Object.fromEntries(rows.map((r) => [r.agent_id, { week: r.week, chats: r.chats, last: Number(r.last) || null }])));
+}));
 // ✨ turn a name + one line into a full agent (persona, icon, colour, quick prompts)
 app.post('/api/agents/draft', requireMaster, wrap(async (req, res) => {
   const name = String(req.body.name || '').slice(0, 60);
