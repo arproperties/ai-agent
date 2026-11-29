@@ -153,6 +153,7 @@ export const draftOut = (d) => d && {
     name: a.filename,
     size: a.size ?? (a.content ? Math.floor(a.content.length * 0.75) : null),
     here: a.path ? existsSync(a.path) : !!a.content,
+    link: !!a.link, // too big for the email: goes as a download link in it (draftFiles.js)
   })) : [],
 };
 

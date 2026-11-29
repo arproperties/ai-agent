@@ -53,6 +53,7 @@ import { planRoutes, startPlanWatch } from './projectPlans.js';
 import { caseRoutes } from './caseRoutes.js';
 import { startCaseFolders } from './caseWatch.js';
 import { caseShareRoutes, publicCaseRoutes } from './caseShare.js';
+import { fileLinkRoutes } from './draftFiles.js';
 import { caseFocusRoutes, claimPastChats } from './caseFocus.js';
 import { serverHealthRoutes, startServerHealth } from './serverHealth.js';
 import { backupRoutes, startBackupReminder } from './backups.js';
@@ -149,6 +150,7 @@ app.use('/api/from-tracker', fromTracker, fromTrackerRoutes); // the activity tr
 app.use('/api/connector/business', mailConnectorDoor); // the business mail connector asks which person's mailbox a link opens; this machine only (mailConnector.js)
 app.use('/api/connector', connectorRoutes); // the AOL connector server asks which mailbox a link opens; this machine only (apps.js)
 app.use('/api/case-share', publicCaseRoutes); // a case folder shared by link: anyone with it, while it is on (caseShare.js)
+app.use('/api/file-link', fileLinkRoutes); // a file too big for an email, downloaded from the link in it until it runs out (draftFiles.js)
 app.use('/api', requireUser); // everything below needs a signed-in user
 app.use('/api', externalFence); // someone from outside the company reaches only their own things (access.js)
 app.use('/api', billingContext); // every AI call made for this request is priced to this person (billing.js)

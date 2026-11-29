@@ -3,7 +3,7 @@ import { decrypt } from './secrets.js';
 import { imapAccount, imapActions } from './imap.js';
 import { compose, sendRaw, friendlySmtp } from './smtp.js';
 import { logAction, sendQuota } from './drafts.js';
-import { withContent, discard } from './draftFiles.js';
+import { withContent, discard, linkLines, sweepLinks } from './draftFiles.js';
 import { quoteOf } from './emailQuote.js';
 
 // The only code in the app that sends mail on the user's behalf, and the only caller of
@@ -65,16 +65,18 @@ export async function deliver(draft, { send = sendRaw, append = imapActions.appe
 
   let built;
   try {
+    const files = draft.attachments ? JSON.parse(draft.attachments) : [];
     built = await compose({
       quote,
       from: acc.email,
       to: JSON.parse(draft.to_addrs),
       cc: JSON.parse(draft.cc_addrs),
       subject: draft.subject,
-      text: draft.body,
+      // Files too big for the email go as download links under the message (draftFiles.js).
+      text: draft.body + await linkLines(draft, files),
       inReplyTo: draft.in_reply_to,
       references: draft.refs,
-      attachments: withContent(draft.attachments ? JSON.parse(draft.attachments) : []),
+      attachments: withContent(files),
     });
     await send(acc, password, built);
   } catch (e) {
@@ -87,7 +89,7 @@ export async function deliver(draft, { send = sendRaw, append = imapActions.appe
   await db.prepare(`UPDATE email_drafts SET status = 'sent', message_id = ?, error = NULL,
       sent_at = extract(epoch from now())::bigint WHERE id = ?`).run(built.messageId, draft.id);
   await log({ action: 'send', recipients: draft.to_addrs, target: draft.reply_to_id, messageId: built.messageId });
-  discard(draft); // the copies were for this send; the card keeps the file names
+  discard(draft, { keepLinks: true }); // the copies were for this send; linked files stay until their link runs out
 
   // The email has gone and cannot be recalled. A Sent copy that will not file is a filing
   // problem, so it is recorded on its own and never turns a delivered email into a failure.
@@ -154,7 +156,10 @@ export async function startOutbox() {
   const back = await db.prepare(`UPDATE email_drafts SET status = 'approved' WHERE status = 'sending'`).run();
   if (back.changes) console.warn('[outbox]', back.changes, 'draft(s) left mid-send by a stopped process are back in the queue');
 
-  timer = setInterval(() => drain().catch((e) => console.error('[outbox]', e.message)), 60000);
+  timer = setInterval(() => {
+    drain().catch((e) => console.error('[outbox]', e.message));
+    sweepLinks().catch((e) => console.error('[outbox] download links:', e.message));
+  }, 60000);
   timer.unref(); // never hold the process open for the sake of an empty queue
 }
 

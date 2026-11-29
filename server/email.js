@@ -200,7 +200,7 @@ function writeTools(ctx) {
   const show = (d) => { ctx.onDraft?.(draftOut(d)); return d; };
   const waiting = (d) => `Draft ${d.id} is written and is now in front of ${ctx.userName || 'the user'} with Approve and Reject buttons. ` +
     'It has NOT been sent and you cannot send it — tell them it is ready for them to approve.' +
-    (d.attachments ? ` Attached: ${JSON.parse(d.attachments).map((a) => a.filename).join(', ')}.` : '');
+    (d.attachments ? ` Attached: ${JSON.parse(d.attachments).map((a) => a.filename + (a.link ? ' (too big to attach, so it goes as a download link in the email, valid 30 days)' : '')).join(', ')}.` : '');
 
   // Marking and moving happen without anyone tapping anything, so the log is the only
   // record that they happened at all — and the only way a user finds out that an email
