@@ -177,6 +177,32 @@ const uploadsList = (docs, whose) => {
     newest.map((d, i) => [line(d), i < 40 && d.summary && `   About: ${String(d.summary).replace(/\s+/g, ' ').slice(0, 160)}`].filter(Boolean).join('\n')).join('\n');
 };
 
+// "Ayla Residence" is written "Ayla" as often as not, so a trailing word like these is optional.
+const BUILDING_WORDS = /\s+(residence|residences|building|tower|apartments?|hotel)$/;
+
+/**
+ * Which of the company's buildings a search names, the rest of the search without it, and
+ * what the person's memory says about where it is (plot, area, community). Null when the
+ * search names no building, or nothing would be left to search for without it.
+ */
+export async function buildingIn(user, q) {
+  const text = ` ${plain(q)} `;
+  const names = await db.prepare('SELECT name FROM buildings').all().catch(() => []);
+  for (const { name } of names) {
+    const full = plain(name);
+    const short = full.replace(BUILDING_WORDS, '');
+    const said = [full, short].find((n) => n.length >= 4 && text.includes(` ${n} `));
+    if (!said) continue;
+    const rest = text.replace(` ${said} `, ' ').trim();
+    if (!words(rest).some((w) => w.length >= 3 && !STOP.has(w))) return null;
+    const notes = (await db.prepare(`SELECT text FROM memories WHERE user_id = ? AND replaced_at IS NULL AND text ILIKE ?
+      AND text ~* '(plot|location|located|community|area|geotag|address|makani|wadi|al barsha|jvc|jumeirah)'
+      ORDER BY (text ~* '(geotag|location|located|plot|community|makani|address)') DESC, pinned DESC, id DESC LIMIT 4`).all(user.id, `%${said}%`)).map((m) => String(m.text).replace(/\s+/g, ' ').slice(0, 160));
+    return { name, rest, notes };
+  }
+  return null;
+}
+
 export async function searchFiles(user, query, uploadedBy) {
   const q = String(query || '').trim().slice(0, 300);
   const who = String(uploadedBy || '').trim().slice(0, 100);
@@ -213,21 +239,42 @@ export async function searchFiles(user, query, uploadedBy) {
   }
 
   const { found, excerpt } = await rank(user, scope, docs, q, MAX_FILES);
-  if (!found.length) {
+
+  // A building's papers often never name it: the Park Place title deed is "Title Deed - Wadi
+  // Al Safa 5, Plot 1585", and "park place title deed" filled all ten places with other Park
+  // Place files, so the boss was told there was none (2026-11-26). When the search names one
+  // of the buildings, the same search runs without the name too, with what memory says about
+  // where the building is, so the agent can tell which of those is the one.
+  const place = await buildingIn(user, q);
+  let extra = [];
+  if (place) {
+    const more = await rank(user, scope, docs, place.rest, MAX_FILES);
+    extra = more.found.filter((d) => !found.some((f) => f.id === d.id)).slice(0, 8);
+    for (const [id, bit] of more.excerpt) if (!excerpt.has(id)) excerpt.set(id, bit);
+  }
+  if (!found.length && !extra.length) {
     return `No saved file${whose} matches "${q}" (${docs.length} files looked through). Before telling the user it is not there, ` +
       'search again with other words - a different spelling of the name, the building, the kind of document.';
   }
   // Each file comes with what it is about, so the agent can tell the ones worth opening
   // from a near-miss on a name - and the line that matched, when the match was inside.
-  const copies = await copiesOf(found.map((d) => d.id));
-  const out = found.map((d) => {
+  const copies = await copiesOf([...found, ...extra].map((d) => d.id));
+  const show = (d) => {
     const about = String(d.summary || '').replace(/\s+/g, ' ').slice(0, 220);
     const bit = excerpt.get(d.id);
     const copy = copies.get(d.id);
     return [line(d), copy && `   Another copy of #${copy} - the same document, read one of them.`, about && `   About: ${about}`,
       bit && `   Inside: …${bit.replace(/\s+/g, ' ').slice(0, 240)}…`].filter(Boolean).join('\n');
-  });
-  return `${found.length} of ${docs.length} saved files${whose}, best match first. read_file opens one by its number. ` +
+  };
+  const out = found.map(show);
+  if (extra.length) {
+    out.push(`\nAlso matching "${place.rest}" without the name ${place.name}. A building's own papers (title deed, plans, DEWA, permits) are often ` +
+      `named by its area, plot or community instead of the building` +
+      `${place.notes.length ? `; memory says: ${place.notes.join(' | ')}` : ''}. ` +
+      `Check which of these is for ${place.name}, and open it, before saying there is none:`);
+    out.push(...extra.map(show));
+  }
+  return `${found.length + extra.length} of ${docs.length} saved files${whose}, best match first. read_file opens one by its number. ` +
     `"About" was written when the file was filed and can be wrong - read the file before stating what it decided, an amount or a date.` +
     `${found.some((d) => d.superseded_by || (d.handCopyOf && !d.newerThan)) ? ' A file marked OLD has been replaced by a newer issue or by the copy in saifsys: answer from the current one, and use the old one only when they ask about the old one (and say it is old).' : ''}` +
     `${found.some((d) => d.newerThan) ? ' A hand-uploaded file newer than an expired saifsys copy is the current one: answer from it, and tell the user saifsys still has the expired one, so it should be updated there.' : ''}\n${out.join('\n')}`;
