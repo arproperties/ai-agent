@@ -630,10 +630,8 @@ const shiftMonth = (m, n) => {
   const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 };
-const CELL = {
-  ok: 'bg-ok/15 text-ok border-ok/30', warn: 'bg-warn/15 text-warn border-warn/30', bad: 'bg-bad/15 text-bad border-bad/30',
-  mute: 'bg-white/[0.04] text-mute border-stroke', none: 'border-transparent text-mute/40',
-};
+// The small label on a calendar day, by its state.
+const DAY_TAG = { ok: 'bg-ok/15 text-ok', warn: 'bg-warn/15 text-warn', bad: 'bg-bad/10 text-bad', p1: 'bg-p1/15 text-p1', mute: 'bg-white/10 text-mute', none: 'text-mute' };
 
 /** One month as a calendar, Monday first: each day coloured by its report; any month can be picked. */
 function MonthCalendar({ month, months, onMonth, days, onOpen }) {
@@ -643,15 +641,16 @@ function MonthCalendar({ month, months, onMonth, days, onOpen }) {
   const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
   const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const cells = [...Array(lead).fill(null), ...Array.from({ length: count }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)];
+  while (cells.length % 7) cells.push(null); // blank days to the end of the last week, so the grid stays whole
   const now = today.slice(0, 7);
   const oldest = months.length ? months[months.length - 1] : now;
   const short = (d) => {
     if (!d) return '';
-    if (d.missing) return d.late ? 'none' : '';
-    return d.check.gaps.length ? `${d.check.gaps.length} gaps` : '✓';
+    if (d.missing) return d.late ? 'No report' : '';
+    return d.check.gaps.length ? `${d.check.gaps.length} missing` : '✓ Complete';
   };
   return (
-    <div className="rounded-2xl border border-stroke bg-white/[0.04] p-4">
+    <div className="mx-auto w-full max-w-5xl rounded-2xl border border-stroke bg-white/[0.04] p-4">
       <div className="flex items-center gap-2">
         <button onClick={() => onMonth(shiftMonth(month, -1))} disabled={month <= oldest} aria-label="Earlier month"
           className="grid size-9 place-items-center rounded-full border border-stroke text-mute transition hover:text-txt disabled:opacity-30"><ChevronLeft size={16} /></button>
@@ -669,34 +668,32 @@ function MonthCalendar({ month, months, onMonth, days, onOpen }) {
           ))}
         </div>
       )}
-      <div className="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d} className="pb-1 text-center text-[11px] text-mute">{d}</span>)}
+      {/* A plain month like a wall calendar: light days with thin lines, and only a small label for
+          each day's state. The boss found whole days filled with colour too heavy. */}
+      <div className="mt-4 grid grid-cols-7 text-center text-[11px] text-mute">
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d} className="pb-2">{d}</span>)}
+      </div>
+      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-stroke bg-stroke">
         {cells.map((day, i) => {
-          if (!day) return <span key={i} />;
+          if (!day) return <span key={i} className="bg-surface/60" />;
           const d = byDay.get(day);
           const t = day > today ? 'none' : d ? chipOf(d)[1] : 'none';
           return (
             <button key={day} disabled={!d?.check} onClick={() => onOpen(day)} title={d ? `${niceDay(day)} · ${chipOf(d)[0]}` : niceDay(day)}
-              className={`flex min-h-[52px] flex-col items-start justify-between gap-1 rounded-xl border p-1.5 text-left transition sm:min-h-[96px] sm:p-2.5 ${CELL[t]} ${day === today ? 'ring-2 ring-p1/60' : ''} ${d?.check ? 'hover:brightness-110' : 'cursor-default'}`}>
+              className={`flex min-h-[56px] flex-col items-start justify-between gap-1 bg-surface p-1.5 text-left transition sm:min-h-[84px] sm:p-2.5 ${d?.check ? 'hover:bg-p1/[0.06]' : 'cursor-default'}`}>
               <span className="flex w-full items-center gap-1">
-                <span className="text-xs font-medium tabular-nums sm:text-sm">{Number(day.slice(8))}</span>
-                {d && needsYou(d) && <span className="ml-auto size-2 rounded-full bg-warn" title="Note to send" />}
+                <span className={`grid size-6 place-items-center rounded-full text-xs tabular-nums ${day === today ? 'bg-p1 font-medium text-white' : day > today ? 'text-mute/50' : 'text-txt'}`}>{Number(day.slice(8))}</span>
+                {d && needsYou(d) && <span className="ml-auto size-1.5 rounded-full bg-warn" title="Note to send" />}
               </span>
-              {/* With room (wider screens), the first things missing are named right in the day. */}
-              {d?.check?.gaps.length > 0 && (
-                <span className="hidden w-full space-y-0.5 sm:block">
-                  {d.check.gaps.slice(0, 2).map((g) => <span key={g.item} className="block truncate text-[11px] leading-tight opacity-80">{label(g.item)}</span>)}
-                </span>
-              )}
-              <span className="w-full truncate text-[10px] leading-tight opacity-90 sm:text-xs">{short(d)}</span>
+              {short(d) && <span className={`max-w-full truncate rounded-full px-1.5 py-px text-[10px] sm:px-2 sm:text-[11px] ${DAY_TAG[t]}`}>{short(d)}</span>}
             </button>
           );
         })}
       </div>
       <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[11px] text-mute">
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[4px] bg-ok/60" />Complete</span>
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[4px] bg-warn/60" />Gaps</span>
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[4px] bg-bad/60" />No report</span>
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-ok" />Complete</span>
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-warn" />Something missing</span>
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-bad" />No report</span>
       </div>
     </div>
   );
