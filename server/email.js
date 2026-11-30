@@ -1,6 +1,6 @@
 import { outlookAccount, outlookTools } from './outlook.js';
 import { imapAccount, imapTools, imapActions, replySubject, emailFile } from './imap.js';
-import { createDraft, getDraft, withdrawDraft, draftOut, logAction } from './drafts.js';
+import { createDraft, getDraft, withdrawDraft, draftOut, logAction, listDrafts } from './drafts.js';
 import { kick } from './outbox.js';
 import { gather, discard } from './draftFiles.js';
 import { checkAddresses } from './addressBook.js';
@@ -253,6 +253,17 @@ function writeTools(ctx) {
   const drafted = (userId, d) =>
     logAction(userId, { agentId: ctx.agentId, action: 'draft', draftId: d.id, recipients: d.to_addrs, target: d.reply_to_id });
 
+  // A new draft to the same people, in the same chat, while one is still waiting is a
+  // correction of it, even when the agent forgets to say so: it asked the boss to "reject
+  // the earlier draft" by hand (2026-11-30). The older one is withdrawn, as replaces would.
+  const sameTo = (a, b) => JSON.stringify([...a].map((x) => String(x).trim().toLowerCase()).sort())
+    === JSON.stringify([...b].map((x) => String(x).trim().toLowerCase()).sort());
+  const earlier = async (userId, to, replaces) => {
+    if (replaces || !ctx.conversationId) return replaces;
+    const waitingNow = await listDrafts(userId, { conversationId: ctx.conversationId, status: 'pending' });
+    return waitingNow.find((d) => sameTo(JSON.parse(d.to_addrs || '[]'), to || []))?.id ?? null;
+  };
+
   // Taken back only once its replacement exists: a corrected draft that fails to write
   // leaves the old one waiting, rather than nothing.
   const replace = async (userId, oldId) => {
@@ -264,7 +275,8 @@ function writeTools(ctx) {
   };
 
   return {
-    create_draft: async (userId, { to, cc, subject, body, in_reply_to, attachments, replaces }) => {
+    create_draft: async (userId, { to, cc, subject, body, in_reply_to, attachments, replaces: asked }) => {
+      const replaces = await earlier(userId, to, asked);
       // The company's list of real mailboxes is not checked for, or named to, someone external.
       if (!await externalId(userId)) await checkAddresses([...(to || []), ...(cc || [])], { canAdd: ctx.canAddAddress });
       const acc = await imapAccount(userId);
@@ -297,11 +309,12 @@ function writeTools(ctx) {
       return waiting(d) + await replace(userId, replaces);
     },
 
-    reply_email: async (userId, { message_id, body, cc, reply_all, attachments, replaces }) => {
+    reply_email: async (userId, { message_id, body, cc, reply_all, attachments, replaces: asked }) => {
       if (!await externalId(userId)) await checkAddresses(cc, { canAdd: ctx.canAddAddress });
       const o = await imapActions.original(userId, message_id);
       const acc = await imapAccount(userId);
       const to = replyRecipients(o, acc.email);
+      const replaces = await earlier(userId, to, asked);
       // Only the extra people are checked against the address book (above): those already on
       // the email are whoever wrote to us, not addresses the agent made up.
       const allCc = replyCc(o, acc.email, to, cc, { all: reply_all !== false });
