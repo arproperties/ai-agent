@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { readDashboard, barShare, barValue, slices, arcPath, linePoints } from './dashboardCore.js';
+import { renderHtmlPdf } from './htmlPdf.js';
 
 const OPEN = /^[ \t]*<!--\s*doc\s*-->[ \t]*$/im;
 const CLOSE = /^[ \t]*<!--\s*\/doc\s*-->[ \t]*$/im;
@@ -271,6 +272,8 @@ const FILL = rgb(0.95, 0.94, 0.98);
  * file's metadata, so the same reply always produces the same file.
  */
 export async function renderPdf({ title, markdown, date = new Date() }) {
+  // Letters these fonts cannot draw (Hindi, Chinese, Russian…): the browser prints it instead.
+  if (unsupportedScript(`${title}\n${markdown}`)) return renderHtmlPdf({ title, markdown, date });
   const pdf = await PDFDocument.create({ updateMetadata: false });
   pdf.setTitle(sanitize(title));
   pdf.setCreator('Reem');

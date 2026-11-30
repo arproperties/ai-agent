@@ -7,7 +7,7 @@
 // meeting is dozens of pages, and the summary is what most people want.
 import { Router } from 'express';
 import { getMeeting, clock, turns, UNKNOWN } from './meetings.js';
-import { renderPdf, unsupportedScript, pdfName } from './replyDoc.js';
+import { renderPdf, pdfName } from './replyDoc.js';
 import { saveUpload, processDocument } from './files.js';
 import { chatAgents } from './access.js';
 import { imapAccount } from './imap.js';
@@ -65,7 +65,6 @@ async function ready(userId, id) {
 
 async function buildPdf(m, transcript) {
   const markdown = meetingMarkdown(m, { transcript });
-  if (unsupportedScript(markdown)) throw bad('PDFs can only be made from English or Arabic text for now');
   const bytes = Buffer.from(await renderPdf({ title: titleOf(m), markdown, date: new Date(m.created_at * 1000) }));
   return { markdown, bytes, name: pdfName(`${titleOf(m)}${transcript ? ' (with transcript)' : ''}`) };
 }
