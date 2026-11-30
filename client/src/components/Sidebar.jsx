@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, X, Users, Eye, ChevronRight, MoreHorizontal, Pencil, Pin, PinOff, Copy, Box } from 'lucide-react';
+import { Search, X, Users, Eye, ChevronRight, MoreHorizontal, Pencil, Pin, PinOff, Copy, Box, Building2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { groupChats } from '../lib/chatGroups';
 import Icon from './Icon';
@@ -43,7 +43,7 @@ const Label = ({ children, action }) => (
   </div>
 );
 
-export default function Sidebar({ user, agents, convs, activeConvId, filesOpen, expiring = 0, dueTodos = 0, todosOpen, onTodos, translateOpen, onTranslate, meetingsOpen, onMeetings, transcribeOpen, onTranscribe, tenantCare, tenantCareOpen, onTenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, trackerOpen, onTracker, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, dutiesOpen, onDuties, checklistsOpen, onChecklists, diaryOpen, onDiary, attendanceOpen, onAttendance, reportChecksOpen, onReportChecks, hasBuildings, buildingsOpen, onBuildings, inventoryOpen, onInventory, buildings3dOpen, onBuildings3d, renewalsOpen, onRenewals, modules, petOn, onPet, faceOn, onFace, messagesOpen, unreadMessages = 0, onMessages, onNewChat, onOpenConv, onDeleteConv, onRenameConv, onPinConv, onEditAgent, onTeam3d, onFiles, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople, onActivity, onLogout, onSwitchAccount, onAddAccount, onClose, onCollapse }) {
+export default function Sidebar({ user, agents, convs, activeConvId, filesOpen, expiring = 0, dueTodos = 0, todosOpen, onTodos, translateOpen, onTranslate, meetingsOpen, onMeetings, transcribeOpen, onTranscribe, tenantCare, tenantCareOpen, onTenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, trackerOpen, onTracker, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, dutiesOpen, onDuties, checklistsOpen, onChecklists, diaryOpen, onDiary, attendanceOpen, onAttendance, reportChecksOpen, onReportChecks, hasBuildings, buildingsOpen, onBuildings, inventoryOpen, onInventory, buildings3dOpen, onBuildings3d, renewalsOpen, onRenewals, modules, petOn, onPet, faceOn, onFace, messagesOpen, unreadMessages = 0, onMessages, onNewChat, onOpenConv, onDeleteConv, onRenameConv, onPinConv, onEditAgent, onTeam3d, onOffice, onFiles, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople, onActivity, onLogout, onSwitchAccount, onAddAccount, onClose, onCollapse }) {
   const byId = Object.fromEntries(agents.map((a) => [a.id, a]));
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
@@ -215,6 +215,13 @@ export default function Sidebar({ user, agents, convs, activeConvId, filesOpen, 
               <button onClick={onTeam3d} title="See your team in 3D" aria-label="See your team in 3D"
                 className="mr-1 mt-3 flex items-center gap-1 rounded-full border border-p1/40 bg-p1/15 px-2 py-0.5 text-[10px] font-semibold text-p1 transition hover:bg-p1/25">
                 <Box size={11} /> 3D
+              </button>
+            )}
+            {/* The Office (OfficeView.jsx): Reem's background jobs as employees keeping office hours. */}
+            {onOffice && user.role === 'master' && (
+              <button onClick={onOffice} title="Watch your virtual employees at work" aria-label="Open the Office"
+                className="mr-1 mt-3 flex items-center gap-1 rounded-full border border-p1/40 bg-p1/15 px-2 py-0.5 text-[10px] font-semibold text-p1 transition hover:bg-p1/25">
+                <Building2 size={11} /> Office
               </button>
             )}
           </div>
