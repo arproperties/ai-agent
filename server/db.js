@@ -2030,6 +2030,17 @@ await db.exec(`
     released_by INTEGER REFERENCES users(id) ON DELETE SET NULL
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_lease_renewal_holds_on ON lease_renewal_holds(lease_id, end_date) WHERE released_at IS NULL;
+  -- "RERA index checked" (2026-11-30): a person looked the unit up on the DLD Rental Index and
+  -- marked the % it allows, before starting, so nobody wonders later whether it was checked.
+  -- One per lease and end date; checking again replaces it with the new % and time.
+  CREATE TABLE IF NOT EXISTS lease_renewal_rera_checks (
+    lease_id INTEGER NOT NULL,
+    end_date TEXT NOT NULL,
+    pct NUMERIC NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    checked_at BIGINT NOT NULL,
+    PRIMARY KEY (lease_id, end_date)
+  );
 `);
 
 // Reading a file in full (2026-10-20). The chunks are cut to overlap for search, so stitched

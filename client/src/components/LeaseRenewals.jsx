@@ -20,6 +20,8 @@ import Chat from './Chat';
 const DLD_RENTAL_INDEX = 'https://dubailand.gov.ae/en/eservices/rental-index/rental-index/#/';
 const aed = (n) => (n === null || n === undefined ? '' : `AED ${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}`);
 const day = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00Z`).toLocaleDateString([], { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '');
+// Date and time in Dubai, e.g. "30 Nov 2026, 10:06", for a mark someone must be able to trust later.
+const dubaiStamp = (secs) => new Date(secs * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const when = (secs) => {
   const d = new Date(secs * 1000);
   const same = d.toDateString() === new Date().toDateString();
@@ -221,7 +223,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
       )}
       {history && <SaifsysSheet lease={history} onClose={() => setHistory(null)} onTaken={(r) => { setHistory(null); load(); if (r?.id) setOpen(r.id); }} />}
       {starting && <StartSheet lease={starting} onClose={() => setStarting(null)} onDone={(r) => { setStarting(null); load(); if (r?.id) setOpen(r.id); }}
-        onHold={() => { setHolding(starting); setStarting(null); }} />}
+        onChecked={load} onHold={() => { setHolding(starting); setStarting(null); }} />}
       {holding && <HoldSheet lease={holding} onClose={() => setHolding(null)} onDone={() => { setHolding(null); load(); }}
         onNotice={(mode) => { setNotice({ lease: holding, mode }); setHolding(null); }} />}
       {notice && <NoticeSheet lease={notice.lease} mode={notice.mode} onClose={() => setNotice(null)} onDone={(r) => { setNotice(null); load(); if (r?.id) setOpen(r.id); }} />}
@@ -261,7 +263,9 @@ function LeaseCard({ l, onOpen, onHold }) {
         )}
         {/* The bottom row keeps room for the Hold button, which sits over it (a button cannot be inside the card's button). */}
         {(canHold || (fresh && !l.hold)) && (
-          <p className={`flex items-center pr-24 text-xs text-p1 ${canHold ? 'min-h-8' : ''}`}>{fresh ? (l.days_left <= 120 ? 'Check the RERA index to start' : 'Tap to start the renewal') : ''}</p>
+          <p className={`flex items-center gap-1 pr-24 text-xs ${fresh && l.rera_check ? 'text-ok' : 'text-p1'} ${canHold ? 'min-h-8' : ''}`}>
+            {fresh ? (l.rera_check ? <><Check size={13} className="shrink-0" /> RERA checked · {l.rera_check.pct}%</> : l.days_left <= 120 ? 'Check the RERA index to start' : 'Tap to start the renewal') : ''}
+          </p>
         )}
         {inSaifsys(l) && <p className="text-xs text-p1">Tap to see what the staff did in saifsys</p>}
       </button>
@@ -588,14 +592,26 @@ const EXTRAS = [['parking', 'Additional parking slot', 'additional_parking_fee']
 const EV_FEE = 700; // a year, with VAT on top, in cheque 1
 
 /** Start: the rent we choose and the cheques, then the offer to read before it goes. */
-function StartSheet({ lease, onClose, onDone, onHold }) {
+function StartSheet({ lease, onClose, onDone, onHold, onChecked }) {
   const current = Number(lease.annual_rent);
-  const [rent, setRent] = useState(String(Math.round(current)));
-  const [pct, setPct] = useState('0');
+  const rentAt = (p) => Math.max(current, Math.floor((current * (1 + Number(p) / 100)) / 100) * 100);
+  // Marked as checked on the RERA index before: the form opens on that %.
+  const [check, setCheck] = useState(lease.rera_check || null);
+  const startPct = check ? String(check.pct) : '0';
+  const [rent, setRent] = useState(String(Math.round(check ? rentAt(startPct) : current)));
+  const [pct, setPct] = useState(check && current ? String(Math.round(((rentAt(startPct) - current) / current) * 1000) / 10) : '0');
   // The person's one step: the increase the RERA index allows. Reem falls back to it by itself.
-  const [rera, setRera] = useState('0');
+  const [rera, setRera] = useState(startPct);
   const [touched, setTouched] = useState(false); // the offer typed by hand: the RERA % no longer moves it
-  const indexRent = rera === '' ? null : Math.max(current, Math.floor((current * (1 + Number(rera) / 100)) / 100) * 100);
+  const indexRent = rera === '' ? null : rentAt(rera);
+  const [marking, setMarking] = useState(false);
+  const [markErr, setMarkErr] = useState('');
+  const markChecked = () => {
+    setMarking(true); setMarkErr('');
+    api.post('/lease-renewals/rera-check', { lease_id: lease.lease_id, end_date: lease.end_date, pct: Number(rera) })
+      .then((c) => { setCheck(c); onChecked?.(); }).catch((e) => setMarkErr(e.message)).finally(() => setMarking(false));
+  };
+  const checkedSame = check && String(check.pct) === String(rera);
   const [cheques, setCheques] = useState(String(lease.cheques || 4));
   const [step, setStep] = useState(null);
   // The fees start as the old lease's (from saifsys); the person can change them.
@@ -638,7 +654,7 @@ function StartSheet({ lease, onClose, onDone, onHold }) {
     setRera(v);
     // Until the offer is typed by hand, it starts at the index rent.
     if (!touched) {
-      const n = Math.max(current, Math.floor((current * (1 + Number(v) / 100)) / 100) * 100);
+      const n = rentAt(v);
       setRent(String(n)); setPct(current ? String(Math.round(((n - current) / current) * 1000) / 10) : '');
     }
   };
@@ -694,6 +710,22 @@ function StartSheet({ lease, onClose, onDone, onHold }) {
             {indexRent !== null && (
               <p className="mt-2 text-xs text-mute">Index rent <span className="font-medium text-txt">{aed(indexRent)}</span> a year. If the tenant pushes back, Reem offers this by itself.</p>
             )}
+            {/* Checked on the DLD site: mark it, so nobody has to wonder later (the user, 2026-11-30). */}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {check && (
+                <p className="flex items-center gap-1.5 text-xs text-ok">
+                  <ShieldCheck size={14} className="shrink-0" />
+                  <span><b>RERA checked: {check.pct}%</b> <span className="text-mute">· {[dubaiStamp(check.at), check.by].filter(Boolean).join(', ')}</span></span>
+                </p>
+              )}
+              {!checkedSame && rera !== '' && (
+                <button onClick={markChecked} disabled={marking}
+                  className="flex items-center gap-1.5 rounded-full border border-ok/50 bg-ok/10 px-3 py-1.5 text-xs font-medium text-ok transition hover:bg-ok/20 disabled:opacity-60">
+                  {marking ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} {check ? `Update: checked ${rera}%` : `Mark as checked: ${rera}%`}
+                </button>
+              )}
+            </div>
+            {markErr && <p className="mt-1 text-xs text-bad">{markErr}</p>}
           </Step>
 
           <Step n={2} title="Our offer" hint="The new yearly rent we ask for.">
