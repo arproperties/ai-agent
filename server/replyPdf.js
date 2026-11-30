@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { db } from './db.js';
 import { canUseAgent, chatAgents } from './access.js';
 import { saveUpload, processDocument } from './files.js';
-import { documentPart, renderPdf, unsupportedScript, pdfName } from './replyDoc.js';
+import { documentPart, renderPdf, pdfName } from './replyDoc.js';
 import { olderVersions, markReplaced } from './shelfVersions.js';
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -19,7 +19,7 @@ async function build(userId, messageId) {
   if (!m) throw bad('That message was not found', 404);
   const part = documentPart(m.content, { own: m.role === 'user' });
   if (!part) throw bad('There is nothing in that message to put in a PDF');
-  if (unsupportedScript(part.markdown)) throw bad('PDFs can only be made from English or Arabic text for now');
+  // Any language: renderPdf hands what its own fonts cannot draw to the browser (htmlPdf.js).
   const bytes = await renderPdf({ ...part, date: new Date(Number(m.created_at) * 1000) });
   return { m, part, bytes: Buffer.from(bytes) };
 }
