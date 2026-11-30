@@ -15,7 +15,6 @@ import { createPortal } from 'react-dom';
 
 const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const SHOWN_DAYS = 30;
 const CARDS_SHOWN = 8; // the newest; the rest behind "Show more"
 const niceDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const hour = (h) => `${String(h).padStart(2, '0')}:00`;
@@ -33,7 +32,6 @@ const when = (secs) => new Date(secs * 1000).toLocaleString('en-GB', { weekday: 
 // A list item is written "Short label — what exactly"; the cards show only the label.
 const label = (item) => String(item).split(' — ')[0];
 const dubaiToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
-const daysAgo = (n) => new Date(Date.now() - n * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
 
 // The same chips as Lease renewals.
 const CHIP = { warn: 'bg-warn/15 text-warn', p1: 'bg-p1/20 text-txt', bad: 'bg-bad/15 text-bad', ok: 'bg-ok/15 text-ok', mute: 'bg-white/10 text-mute' };
@@ -628,36 +626,6 @@ function Monthly({ type }) {
   );
 }
 
-/** One day: its report's state, and what was missing at a glance. */
-function DayCard({ d, onOpen, target }) {
-  const gaps = d.check?.gaps || [];
-  const short = shortOf(target, d.check);
-  return (
-    <li>
-      <button onClick={onOpen} disabled={!d.check}
-        className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-white/[0.04] p-4 text-left transition hover:bg-white/[0.07] disabled:cursor-default ${needsYou(d) ? 'border-warn/50' : 'border-stroke'}`}>
-        <div className="flex w-full items-start gap-2">
-          <p className="min-w-0 flex-1 font-medium">{niceDay(d.date)}</p>
-          <Chip c={chipOf(d)} />
-        </div>
-        {d.check ? (
-          <>
-            {short && <span className="w-fit rounded-full bg-bad/15 px-2 py-0.5 text-xs text-bad">{short.done} of {short.target} units</span>}
-            {gaps.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {gaps.slice(0, 3).map((g) => <span key={g.item} className="rounded-full bg-white/10 px-2 py-0.5 text-xs text-mute">{label(g.item)}</span>)}
-                {gaps.length > 3 && <span className="rounded-full px-1 py-0.5 text-xs text-mute">+{gaps.length - 3}</span>}
-              </div>
-            )}
-            {!gaps.length && d.check.summary && <p className="line-clamp-2 text-sm text-mute">{d.check.summary}</p>}
-            <p className="mt-auto truncate border-t border-stroke pt-2 text-xs text-mute">{d.check.title}</p>
-          </>
-        ) : <p className="mt-auto border-t border-stroke pt-2 text-xs text-mute">{d.late ? 'Nothing came in for this day' : 'Due the next day'}</p>}
-      </button>
-    </li>
-  );
-}
-
 const shiftMonth = (m, n) => {
   const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -701,7 +669,7 @@ function MonthCalendar({ month, months, onMonth, days, onOpen }) {
           ))}
         </div>
       )}
-      <div className="mt-4 grid grid-cols-7 gap-1.5">
+      <div className="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d} className="pb-1 text-center text-[11px] text-mute">{d}</span>)}
         {cells.map((day, i) => {
           if (!day) return <span key={i} />;
@@ -709,9 +677,18 @@ function MonthCalendar({ month, months, onMonth, days, onOpen }) {
           const t = day > today ? 'none' : d ? chipOf(d)[1] : 'none';
           return (
             <button key={day} disabled={!d?.check} onClick={() => onOpen(day)} title={d ? `${niceDay(day)} · ${chipOf(d)[0]}` : niceDay(day)}
-              className={`flex min-h-[52px] flex-col items-start justify-between rounded-xl border p-1.5 text-left transition ${CELL[t]} ${day === today ? 'ring-2 ring-p1/60' : ''} ${d?.check ? 'hover:brightness-110' : 'cursor-default'}`}>
-              <span className="text-xs font-medium tabular-nums">{Number(day.slice(8))}</span>
-              <span className="w-full truncate text-[10px] leading-tight opacity-90">{short(d)}</span>
+              className={`flex min-h-[52px] flex-col items-start justify-between gap-1 rounded-xl border p-1.5 text-left transition sm:min-h-[96px] sm:p-2.5 ${CELL[t]} ${day === today ? 'ring-2 ring-p1/60' : ''} ${d?.check ? 'hover:brightness-110' : 'cursor-default'}`}>
+              <span className="flex w-full items-center gap-1">
+                <span className="text-xs font-medium tabular-nums sm:text-sm">{Number(day.slice(8))}</span>
+                {d && needsYou(d) && <span className="ml-auto size-2 rounded-full bg-warn" title="Note to send" />}
+              </span>
+              {/* With room (wider screens), the first things missing are named right in the day. */}
+              {d?.check?.gaps.length > 0 && (
+                <span className="hidden w-full space-y-0.5 sm:block">
+                  {d.check.gaps.slice(0, 2).map((g) => <span key={g.item} className="block truncate text-[11px] leading-tight opacity-80">{label(g.item)}</span>)}
+                </span>
+              )}
+              <span className="w-full truncate text-[10px] leading-tight opacity-90 sm:text-xs">{short(d)}</span>
             </button>
           );
         })}
@@ -720,35 +697,6 @@ function MonthCalendar({ month, months, onMonth, days, onOpen }) {
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[4px] bg-ok/60" />Complete</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[4px] bg-warn/60" />Gaps</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[4px] bg-bad/60" />No report</span>
-      </div>
-    </div>
-  );
-}
-
-/** The last 30 days as a strip of small squares: the month at a glance. */
-function Strip({ days, onOpen }) {
-  const byDay = new Map(days.map((d) => [d.date, d]));
-  const cells = Array.from({ length: SHOWN_DAYS }, (_, i) => daysAgo(SHOWN_DAYS - 1 - i));
-  const tone = { ok: 'bg-ok/70', warn: 'bg-warn/70', bad: 'bg-bad/70', mute: 'bg-white/15', p1: 'bg-p1/70' };
-  return (
-    <div className="rounded-2xl border border-stroke bg-white/[0.04] p-4">
-      <div className="mb-2 flex items-center justify-between text-xs text-mute">
-        <span>Last 30 days</span>
-        <span className="flex gap-3">
-          <span className="flex items-center gap-1"><span className="size-2 rounded-sm bg-ok/70" />Complete</span>
-          <span className="flex items-center gap-1"><span className="size-2 rounded-sm bg-warn/70" />Gaps</span>
-          <span className="flex items-center gap-1"><span className="size-2 rounded-sm bg-bad/70" />No report</span>
-        </span>
-      </div>
-      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${SHOWN_DAYS}, minmax(0, 1fr))` }}>
-        {cells.map((day) => {
-          const d = byDay.get(day);
-          const t = d ? chipOf(d)[1] : null;
-          return (
-            <button key={day} title={`${niceDay(day)}${d ? ` · ${chipOf(d)[0]}` : ''}`} disabled={!d?.check} onClick={() => onOpen(d)}
-              className={`h-7 rounded-[5px] transition ${t ? tone[t] : 'bg-white/[0.06]'} ${d?.check ? 'hover:brightness-125' : 'cursor-default'}`} />
-          );
-        })}
       </div>
     </div>
   );
@@ -765,8 +713,6 @@ export default function ReportChecks({ onBack, focus = null }) {
   const [data, setData] = useState(null);
   const [typeId, setTypeId] = useState(null);
   const [days, setDays] = useState(null);
-  const [tab, setTab] = useState(null);
-  const [more, setMore] = useState(false); // past the first few cards
   const [opened, setOpened] = useState(null); // a date
   const [month, setMonth] = useState(() => dubaiToday().slice(0, 7)); // YYYY-MM on the calendar
   const [months, setMonths] = useState([]);
@@ -792,7 +738,7 @@ export default function ReportChecks({ onBack, focus = null }) {
       } catch (e) { setError(e.message); }
     })();
   }, [focus, loadTypes]);
-  useEffect(() => { setDays(null); setTab(null); setMore(false); loadDays(typeId, month).catch((e) => setError(e.message)); }, [typeId, month, loadDays]);
+  useEffect(() => { setDays(null); loadDays(typeId, month).catch((e) => setError(e.message)); }, [typeId, month, loadDays]);
   useEffect(() => {
     if (!typeId) return;
     const now = dubaiToday().slice(0, 7);
@@ -816,9 +762,6 @@ export default function ReportChecks({ onBack, focus = null }) {
     ['ok', 'Complete', reports.filter((d) => !d.check.gaps.length)],
     ['all', 'All', list],
   ];
-  // First look: what needs the boss, else everything.
-  const current = tab || (tabs[0][2].length ? 'you' : tabs[1][2].length ? 'gaps' : 'all');
-  const shown = (tabs.find((t) => t[0] === current) || tabs[4])[2];
 
   // A buzz about one report opens its sheet.
   useEffect(() => {
@@ -898,47 +841,8 @@ export default function ReportChecks({ onBack, focus = null }) {
                   ))}
                 </div>
               )}
-              <div className="space-y-4 lg:grid lg:grid-cols-[minmax(320px,400px)_1fr] lg:items-start lg:gap-5 lg:space-y-0">
-              <div className="lg:sticky lg:top-0"><MonthCalendar month={month} months={months} onMonth={setMonth} days={list} onOpen={(date) => setOpened(date)} /></div>
-              <div className="space-y-4">
-              <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-                {tabs.map(([k, text, l]) => (
-                  <button key={k} onClick={() => { setTab(k); setMore(false); }}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm transition ${current === k ? 'bg-white/15 text-txt' : 'text-mute hover:text-txt'}`}>
-                    {text}
-                    <span className={`rounded-full px-1.5 text-xs ${k === 'you' && l.length ? 'bg-warn/20 text-warn' : 'bg-white/10'}`}>{l.length}</span>
-                  </button>
-                ))}
-              </div>
-              {(() => {
-                // A day with no report has nothing to open: the dates are enough, in one line.
-                const none = shown.filter((d) => d.missing);
-                const cards = shown.filter((d) => !d.missing);
-                const first = more ? cards : cards.slice(0, CARDS_SHOWN);
-                if (!shown.length) return <p className="pt-10 text-center text-sm text-mute">Nothing here.</p>;
-                return (
-                  <div className="space-y-3">
-                    {none.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-stroke bg-white/[0.04] px-4 py-2.5 text-xs">
-                        <span className="mr-1 text-bad">No report on {none.length} day{none.length === 1 ? '' : 's'}:</span>
-                        {[...none].reverse().map((d) => <span key={d.date} className={`rounded-full px-2 py-0.5 ${d.late ? 'bg-bad/15 text-bad' : 'bg-white/10 text-mute'}`}>{niceDay(d.date)}</span>)}
-                      </div>
-                    )}
-                    {first.length > 0 && (
-                      <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-                        {first.map((d) => <DayCard key={d.date} d={d} target={type.daily_target} onOpen={() => setOpened(d.date)} />)}
-                      </ul>
-                    )}
-                    {cards.length > CARDS_SHOWN && (
-                      <button onClick={() => setMore(!more)} className="mx-auto block rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:text-txt">
-                        {more ? 'Show fewer' : `Show ${cards.length - CARDS_SHOWN} more`}
-                      </button>
-                    )}
-                  </div>
-                );
-              })()}
-              </div>
-              </div>
+              {/* The calendar alone, full width: the boss found the day cards beside it too busy. Tapping a day opens its report. */}
+              <MonthCalendar month={month} months={months} onMonth={setMonth} days={list} onOpen={(date) => setOpened(date)} />
             </>
           )}
         </div>
