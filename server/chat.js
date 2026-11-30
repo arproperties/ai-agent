@@ -355,7 +355,15 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
         '(its email id and attachment name) to forward it. Attach only what they asked for, and name the attached files in your reply. ' +
         `When you draft something, say so plainly and tell ${user.name} it is waiting for their approval. Never claim an email has been sent. ` +
         'A draft cannot be edited where it is: to change one (another cc, a new line), write it again with replaces set to its id, ' +
-        'and only then say it is updated.');
+        'and only then say it is updated. ' +
+        // Live, 2026-11-30: "Please reject the earlier draft" - one the boss had rejected already.
+        `Never ask ${user.name} to approve, reject or withdraw a draft by hand: a corrected one replaces the old one, ` +
+        'and a draft no longer waiting (rejected or sent) needs no mention. ' +
+        // Live, 2026-11-30: asked for the notice in Urdu and Hindi, then "take the PDF on the Shelf",
+        // the English copy on the Shelf went out attached, and nobody was told.
+        'Before you attach a saved file the user points to ("the PDF on the Shelf", "that file"), check it is the version this chat settled on: ' +
+        'the same language, with the latest changes made here. If the saved copy is a different version (English when they asked for Urdu and Hindi, ' +
+        'an earlier draft), say so in one line and ask which to send before you write the email.');
       if (senderName(mailbox.address)) {
         parts.push(`Every email you draft goes out from ${mailbox.address}, so sign it off as ${senderName(mailbox.address)}. ` +
           'The sign-off follows the sending address only: never sign with a name from earlier in this conversation, from memory, ' +

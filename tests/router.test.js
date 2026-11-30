@@ -45,6 +45,9 @@ test('a long message, or one with a file, is not taken as a follow-up', () => {
   assert.equal(isFollowUp('Cc Rona'), true);
   assert.equal(isFollowUp('Can you help me find someone for this even check freelancers'), false);
   assert.equal(isFollowUp('yes', [{ name: 'cv.pdf' }]), false);
+  // A correction stays with who answered, even past six words (live, 2026-11-30).
+  assert.equal(isFollowUp("No, take the PDF that's on the shelf"), true);
+  assert.equal(isFollowUp('Actually send it to Rona and cc the accounts team instead please'), true);
 });
 
 test('teamDocuments handles an empty agent list without building invalid SQL', async () => {

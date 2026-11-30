@@ -15,8 +15,15 @@ Rules:
 // A boss's chat went Reem → Architectural Engineer → Writer → Project Director in a few
 // minutes, each one correcting the one before, over replies like "Cc Rona" and "Yes it is
 // done". A short reply with nothing attached is a follow-up: it stays with who asked.
-export const isFollowUp = (text, attachments = []) =>
-  !attachments.length && text.trim().split(/\s+/).filter(Boolean).length <= 6;
+// A correction is a follow-up too, however it is worded: "No, take the PDF that's on the
+// shelf" (8 words) went from the HR Manager who wrote the notice to the Facility Maintenance
+// Engineer, who did not know which notice was meant (2026-11-30).
+const CORRECTION = /^(no|nope|not|actually|instead|wait|rather|wrong|don'?t|do not)\b/i;
+export const isFollowUp = (text, attachments = []) => {
+  if (attachments.length) return false;
+  const n = text.trim().split(/\s+/).filter(Boolean).length;
+  return n <= 6 || (n <= 20 && CORRECTION.test(text.trim()));
+};
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('router timeout')), ms))]);
 
