@@ -1270,6 +1270,31 @@ export async function release(user, { lease_id: leaseId, end_date: endDate }) {
   return { ok: true };
 }
 
+// ---------- RERA index checked ----------
+//
+// Checking the DLD Rental Index is done in another tab, and it is easy to forget whether a unit
+// was looked up (the user, 2026-11-30). Marking it keeps the % with who and when; the Start
+// form opens on that %, the card says it is checked, and the RERA nudge leaves it out.
+
+/** Mark the RERA index as checked on a lease, with the % it allows. Again replaces the old one. */
+export async function reraChecked(user, { lease_id: leaseId, end_date: endDate, pct }) {
+  const p = Number(pct);
+  if (pct === '' || pct === null || pct === undefined || !Number.isFinite(p) || p < 0 || p > 100) throw bad('Pick the % the RERA index allows.');
+  const lease = (await dueLeases()).find((l) => l.lease_id === Number(leaseId) && l.end_date === endDate);
+  if (!lease) throw bad(`That lease is not in saifsys's list of leases ending within ${DAYS_AHEAD} days.`, 404);
+  await db.prepare(`INSERT INTO lease_renewal_rera_checks (lease_id, end_date, pct, user_id, checked_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (lease_id, end_date) DO UPDATE SET pct = EXCLUDED.pct, user_id = EXCLUDED.user_id, checked_at = EXCLUDED.checked_at`)
+    .run(lease.lease_id, lease.end_date, p, user?.id || null, secs());
+  return reraCheckOf(lease.lease_id, lease.end_date);
+}
+
+/** The RERA check on a lease and end date, with who did it, or null. */
+export async function reraCheckOf(leaseId, endDate) {
+  const c = await db.prepare(`SELECT c.pct, c.checked_at AS at, u.name AS by FROM lease_renewal_rera_checks c LEFT JOIN users u ON u.id = c.user_id
+    WHERE c.lease_id = ? AND c.end_date = ?`).get(Number(leaseId) || 0, String(endDate || ''));
+  return c ? { pct: Number(c.pct), by: c.by || null, at: Number(c.at) } : null;
+}
+
 // ---------- notice of non-renewal, from Legal ----------
 //
 // A held lease the company will not renew: Legal tells the tenant by email, from the legal@
@@ -2175,8 +2200,11 @@ export async function nudge() {
   const started = new Set((await db.prepare('SELECT lease_id, end_date FROM lease_renewals').all()).map((x) => `${x.lease_id}:${x.end_date}`));
   const told = new Set((await db.prepare('SELECT lease_id, end_date FROM lease_renewal_nudges').all()).map((x) => `${x.lease_id}:${x.end_date}`));
   const held = await heldKeys();
+  // Already checked on the RERA index: the person knows, it only waits for Start.
+  const checked = new Set((await db.prepare('SELECT lease_id, end_date FROM lease_renewal_rera_checks').all()).map((x) => `${x.lease_id}:${x.end_date}`));
   const fresh = (await dueLeases()).filter((l) => daysLeft(l.end_date) <= SEND_AT && !l.saifsys_renewal && !l.saifsys_rejected
-    && !started.has(`${l.lease_id}:${l.end_date}`) && !told.has(`${l.lease_id}:${l.end_date}`) && !held.has(`${l.lease_id}:${l.end_date}`));
+    && !started.has(`${l.lease_id}:${l.end_date}`) && !told.has(`${l.lease_id}:${l.end_date}`) && !held.has(`${l.lease_id}:${l.end_date}`)
+    && !checked.has(`${l.lease_id}:${l.end_date}`));
   if (!fresh.length) return 0;
   for (const l of fresh) await db.prepare('INSERT INTO lease_renewal_nudges (lease_id, end_date) VALUES (?, ?) ON CONFLICT DO NOTHING').run(l.lease_id, l.end_date);
   const one = fresh.length === 1 ? `${fresh[0].building} ${fresh[0].unit}` : `${fresh.length} leases`;
@@ -2233,13 +2261,15 @@ const out = (r) => r && {
 };
 
 const daysLeft = (end) => daysBetween(today(), end);
-const card = (l, r, hold = null) => ({
+const card = (l, r, hold = null, rera = null) => ({
   lease_id: l.lease_id, building: l.building, unit: l.unit, unit_type: l.unit_type, bedrooms: l.bedrooms, tenant: l.tenant, email: l.email || null,
   premises_number: l.premises_number || null, ejari: l.ejari || null, start_date: l.start_date, end_date: l.end_date,
   annual_rent: l.annual_rent, cheques: l.cheques, days_left: daysLeft(l.end_date), saifsys_renewal: l.saifsys_renewal || null,
   saifsys_rejected: !!l.saifsys_rejected,
   // On hold: why, who and when, so nobody wonders later why it never started.
   hold: hold ? { reason: hold.reason, by: hold.by || null, at: Number(hold.at) } : null,
+  // RERA index checked: the %, who and when.
+  rera_check: rera ? { pct: Number(rera.pct), by: rera.by || null, at: Number(rera.at) } : null,
   renewal: out(r),
 });
 
@@ -2432,8 +2462,10 @@ leaseRenewalRoutes.get('/', wrap(async (req, res) => {
   const byLease = new Map(rows.map((r) => [`${r.lease_id}:${r.end_date}`, r]));
   const holds = new Map((await db.prepare(`SELECT h.lease_id, h.end_date, h.reason, h.created_at AS at, u.name AS by
     FROM lease_renewal_holds h LEFT JOIN users u ON u.id = h.user_id WHERE h.released_at IS NULL`).all()).map((h) => [`${h.lease_id}:${h.end_date}`, h]));
-  const list = leases.map((l) => { const k = `${l.lease_id}:${l.end_date}`; const r = byLease.get(k); byLease.delete(k); return card(l, r, holds.get(k)); });
-  for (const r of byLease.values()) list.push(card(r.lease, r, holds.get(`${r.lease_id}:${r.end_date}`))); // renewed or ended since: still shown a while
+  const checks = new Map((await db.prepare(`SELECT c.lease_id, c.end_date, c.pct, c.checked_at AS at, u.name AS by
+    FROM lease_renewal_rera_checks c LEFT JOIN users u ON u.id = c.user_id`).all()).map((c) => [`${c.lease_id}:${c.end_date}`, c]));
+  const list = leases.map((l) => { const k = `${l.lease_id}:${l.end_date}`; const r = byLease.get(k); byLease.delete(k); return card(l, r, holds.get(k), checks.get(k)); });
+  for (const r of byLease.values()) { const k = `${r.lease_id}:${r.end_date}`; list.push(card(r.lease, r, holds.get(k), checks.get(k))); } // renewed or ended since: still shown a while
   const s = await settings();
   const acc = await inbox();
   res.json({
@@ -2511,6 +2543,7 @@ leaseRenewalRoutes.post('/notice', wrap(async (req, res) => { res.json(out(await
 leaseRenewalRoutes.post('/:id/notice/reply', wrap(async (req, res) => { res.json(out(await noticeReply(req.user, req.params.id, req.body || {}))); }));
 leaseRenewalRoutes.post('/:id/notice/bring-in', wrap(async (req, res) => { const { n, renewal } = await bringInNotice(req.user, req.params.id); res.json({ n, renewal: out(renewal) }); }));
 leaseRenewalRoutes.put('/hold', wrap(async (req, res) => { res.json(await editHold(req.user, req.body || {})); }));
+leaseRenewalRoutes.post('/rera-check', wrap(async (req, res) => { res.json(await reraChecked(req.user, req.body || {})); }));
 leaseRenewalRoutes.post('/hold/release', wrap(async (req, res) => { res.json(await release(req.user, req.body || {})); }));
 leaseRenewalRoutes.get('/fees/:leaseId', wrap(async (req, res) => { res.json(await startFees(req.params.leaseId)); }));
 leaseRenewalRoutes.post('/draft', wrap(async (req, res) => { res.json(await draft(req.user, req.body || {})); }));

@@ -1152,6 +1152,22 @@ test('on hold: a scheduled offer waits on its day and goes once released; the ti
   await assert.rejects(R.hold(boss, { lease_id: later.lease_id, end_date: later.end_date, reason: 'late' }), /already gone/);
 });
 
+test('RERA index checked: kept with who and when, checking again replaces it, and the nudge leaves it out', async () => {
+  const boss = await setup();
+  stub({ leases: [LEASE, { ...LEASE, lease_id: 295, unit: '611' }] });
+  await assert.rejects(R.reraChecked(boss, { lease_id: LEASE.lease_id, end_date: LEASE.end_date, pct: '' }), /Pick the %/);
+  await assert.rejects(R.reraChecked(boss, { lease_id: 999, end_date: LEASE.end_date, pct: 5 }), /not in saifsys/);
+  const c = await R.reraChecked(boss, { lease_id: LEASE.lease_id, end_date: LEASE.end_date, pct: 10 });
+  assert.deepEqual([c.pct, c.by], [10, 'Boss']);
+  assert.ok(c.at > 0);
+  const again = await R.reraChecked(boss, { lease_id: LEASE.lease_id, end_date: LEASE.end_date, pct: 15 });
+  assert.equal(again.pct, 15, 'checked again: the new % replaces the old');
+  assert.equal((await db.prepare('SELECT COUNT(*)::int AS n FROM lease_renewal_rera_checks').get()).n, 1);
+  R.resetNudge();
+  assert.equal(await R.nudge(), 1, 'only the unchecked lease is nudged');
+  assert.match(world.pushes.at(-1), /611 is due/);
+});
+
 test('the RERA check: leases 120 days from the end that nobody started are told once, in one push', async () => {
   const boss = await setup();
   stub({ leases: [LEASE, { ...LEASE, lease_id: 295, unit: '611' }, { ...LEASE, lease_id: 296, end_date: '2026-12-31' }] });
