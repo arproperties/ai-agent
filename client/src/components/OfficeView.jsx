@@ -10,7 +10,8 @@ import { createOfficeScene, minuteOf } from '../lib/officeScene';
 // covers what runs outside those hours. "Watch today" plays the whole day in about two minutes.
 // Master only. The drawing is lib/officeScene.js.
 
-// The deck is always night-dark (it is drawn in the team view's look), so the panels over it are dark glass in either theme.
+// The deck is always night-dark (it is drawn in the team view's look), so the panels over it are dark glass in either theme,
+// and the whole screen is `on-dark`: in the light theme white-on-dark text would otherwise turn to ink and vanish.
 const PANEL = 'rounded-2xl border border-white/10 bg-[#0d0b24]/75 text-white backdrop-blur-md';
 const MUTE = 'text-white/55';
 const CHIP = 'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition';
@@ -88,7 +89,7 @@ export default function OfficeView({ onBack }) {
   const counts = useMemo(() => { const c = {}; for (const w of data?.work || []) c[w.who] = (c[w.who] || 0) + 1; return c; }, [data]);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-[#05040f] text-white">
+    <div className="on-dark fixed inset-0 z-50 overflow-hidden bg-[#05040f] text-white">
       <div ref={stage} className="absolute inset-0" />
 
       {/* Names under each person (over their house when they are home), bubbles over their heads. */}
