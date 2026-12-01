@@ -125,30 +125,80 @@ const sprite = (map, color, size, opacity = 1, blending = THREE.NormalBlending) 
   s.scale.set(size, size, 1); return s;
 };
 
-/** An employee as the team view draws an agent: a disc in their two colours with their job's
- *  icon on it, in a ring, with a soft halo, floating over the floor. (Little people looked like
- *  a cartoon, 2026-12-01.) It glides where a person would walk. */
+/** An employee: a person of real proportions, like the figures in an architect's model, in a
+ *  jacket of their colour over a white shirt, with no face drawn. (Capsule people looked like a
+ *  cartoon and plain discs did not look like staff, 2026-12-01.) Their job's icon floats over
+ *  their head as a badge, the disc the team view gives an agent. Limbs hang from joints so they
+ *  can sit, walk and type. */
 function person(pair, icon, dot) {
   const color = LIGHT ? pair[1] : pair[0];
+  const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, metalness: 0, transparent: true, ...(LIGHT ? {} : { emissive: c, emissiveIntensity: 0.18 }), ...extra });
+  const jacket = mat(new THREE.Color(pair[0]).lerp(new THREE.Color(pair[1]), 0.55));
+  const shirt = mat(LIGHT ? '#ffffff' : '#e7e5f4');
+  const trousers = mat(LIGHT ? '#3b3757' : '#2c2848');
+  const skin = mat(LIGHT ? '#e4dcd3' : '#b9aea6');
+  const hair = mat(LIGHT ? '#2b2533' : '#3a3346');
+  const shoe = mat('#1b1826');
+  const mats = [jacket, shirt, trousers, skin, hair, shoe];
+  const limb = (r1, r2, len, m) => { const x = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, 14), m); x.position.y = -len / 2; return x; };
+  const sc = (o, x, y, z) => { o.scale.set(x, y, z); return o; };
+  const ball = (r, m) => new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), m);
   const g = new THREE.Group();
-  const body = new THREE.Group(); g.add(body); // what bobs and lifts
-  const halo = sprite(dot, color, 2.4, LIGHT ? 0.22 : 0.3, glow());
-  const plate = sprite(discTex(pair), LIGHT ? 0xffffff : 0xb4b4b4, 1.08); // dimmed under the dark deck's glow, or it washes out
-  const ring = sprite(ringTex(), color, 1.3);
-  const mark = sprite(iconTex(icon), 0xffffff, 0.54);
-  for (const x of [halo, plate, ring, mark]) body.add(x);
+  const body = new THREE.Group(); g.add(body); // what sinks onto the chair and bobs
+  const hips = at(new THREE.Group(), 0, 0.9, 0); body.add(hips);
+  hips.add(sc(ball(0.16, trousers), 1, 0.55, 0.72));
+  // Legs: thigh from the hip, shin from the knee, a shoe on the end.
+  const leg = (x) => {
+    const thigh = at(new THREE.Group(), x, 0, 0); hips.add(thigh);
+    thigh.add(limb(0.075, 0.06, 0.44, trousers));
+    const knee = at(new THREE.Group(), 0, -0.44, 0); thigh.add(knee);
+    knee.add(ball(0.06, trousers)); knee.add(limb(0.058, 0.045, 0.42, trousers));
+    const foot = at(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.24), shoe), 0, -0.44, 0.05); knee.add(foot);
+    return { thigh, knee };
+  };
+  const legs = [leg(-0.085), leg(0.085)];
+  // The torso turned on a lathe: broad at the shoulders, in at the waist, flattened front to back.
+  const torso = new THREE.Mesh(new THREE.LatheGeometry([[0.001, 0], [0.15, 0], [0.155, 0.1], [0.14, 0.24], [0.165, 0.38], [0.195, 0.47], [0.165, 0.53], [0.05, 0.57], [0.001, 0.57]].map(([r, y]) => new THREE.Vector2(r, y)), 28), jacket);
+  torso.scale.z = 0.6; hips.add(torso);
+  // The shirt showing in the open collar.
+  const collar = at(new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 3), shirt), 0, 0.46, 0.085);
+  collar.rotation.x = Math.PI; collar.scale.z = 0.25; hips.add(collar);
+  const neck = at(new THREE.Group(), 0, 0.56, 0); hips.add(neck);
+  neck.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.09, 12), skin), 0, 0.04, 0));
+  const head = at(new THREE.Group(), 0, 0.09, 0); neck.add(head);
+  head.add(sc(at(ball(0.1, skin), 0, 0.11, 0.005), 0.88, 1.12, 0.98));
+  const cap = at(new THREE.Mesh(new THREE.SphereGeometry(0.103, 18, 10, 0, TAU, 0, Math.PI * 0.55), hair), 0, 0.125, -0.012);
+  cap.scale.set(0.9, 1.1, 1.02); cap.rotation.x = -0.25; head.add(cap);
+  // Arms: upper arm from the shoulder, forearm from the elbow, a hand.
+  const arm = (x) => {
+    const shoulder = at(new THREE.Group(), x, 0.5, 0); hips.add(shoulder);
+    shoulder.add(ball(0.062, jacket)); shoulder.add(limb(0.058, 0.048, 0.3, jacket));
+    const elbow = at(new THREE.Group(), 0, -0.3, 0); shoulder.add(elbow);
+    elbow.add(limb(0.046, 0.036, 0.27, jacket));
+    elbow.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.03, 10), shirt), 0, -0.27, 0)); // a cuff
+    elbow.add(sc(at(ball(0.04, skin), 0, -0.31, 0), 0.7, 1.15, 1));
+    shoulder.rotation.z = x < 0 ? -0.06 : 0.06;
+    return { shoulder, elbow };
+  };
+  const arms = [arm(-0.205), arm(0.205)];
+  // The badge: their job's icon on a disc in their two colours, floating over the head.
+  const badge = at(new THREE.Group(), 0, 2.05, 0); g.add(badge);
+  const halo = sprite(dot, color, 1.3, LIGHT ? 0.22 : 0.3, glow());
+  const plate = sprite(discTex(pair), LIGHT ? 0xffffff : 0xb4b4b4, 0.5);
+  const ring = sprite(ringTex(), color, 0.6);
+  const mark = sprite(iconTex(icon), 0xffffff, 0.26);
+  for (const x of [halo, plate, ring, mark]) badge.add(x);
   halo.renderOrder = 1; plate.renderOrder = 2; ring.renderOrder = 3; mark.renderOrder = 4;
-  // The card they carry to the tray, held beside them.
-  const paper = at(sprite(null, LIGHT ? '#ffffff' : '#fdf2f8', 0.34), 0.62, -0.3, 0);
-  paper.scale.set(0.3, 0.38, 1); paper.visible = false; body.add(paper);
-  // A shadow under them on the floor, so a floating disc still stands somewhere.
-  const shade = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), new THREE.MeshBasicMaterial({ map: dot, color: LIGHT ? '#4c1d95' : color, transparent: true, opacity: LIGHT ? 0.18 : 0.35, depthWrite: false, toneMapped: false, blending: glow() }));
+  // The card they carry to the tray, held in front.
+  const paper = at(new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.28), neon(LIGHT ? '#ffffff' : '#fdf2f8', 0.95, { side: THREE.DoubleSide })), 0, 0.28, 0.3);
+  paper.rotation.x = -0.5; paper.visible = false; hips.add(paper);
+  const shade = new THREE.Mesh(new THREE.CircleGeometry(0.4, 32), new THREE.MeshBasicMaterial({ map: dot, color: LIGHT ? '#4c1d95' : color, transparent: true, opacity: LIGHT ? 0.2 : 0.35, depthWrite: false, toneMapped: false, blending: glow() }));
   shade.rotation.x = -Math.PI / 2; shade.position.y = 0.02; g.add(shade);
-  const hit = at(new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 8), new THREE.MeshBasicMaterial({ visible: false })), 0, 1.35, 0);
+  const hit = at(new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), new THREE.MeshBasicMaterial({ visible: false })), 0, 1.1, 0);
   g.add(hit);
-  const top = at(new THREE.Object3D(), 0, 2, 0); g.add(top); // where the bubble hangs
-  const foot = at(new THREE.Object3D(), 0, 0.75, 0); g.add(foot); // and the name tag, under the disc
-  return { g, body, halo, ring, shade, paper, hit, top, foot };
+  const top = at(new THREE.Object3D(), 0, 2.4, 0); g.add(top); // where the bubble hangs
+  const foot = at(new THREE.Object3D(), 0, -0.05, 0); g.add(foot); // and the name tag
+  return { g, body, hips, legs, arms, head: neck, badge, halo, ring, paper, shade, hit, top, foot, mats };
 }
 
 /** A workstation: a glass desk edged in the person's neon, a screen floating over it, a chair. */
@@ -183,17 +233,34 @@ function desk(color) {
   return { g, tex, scr: scr.material, edge: edge.material, frame: frame.material, pad: pad.material, fill: fill.material };
 }
 
-/** A home pod on the outer ring: a glass dome on a lit ring, its light on while someone is in. */
+/** A home on the outer ring: a little house with a pitched roof in its person's colour, its
+ *  windows warm while someone is in. The door faces the office. (Glass domes did not read as
+ *  homes, 2026-12-01.) */
 function pod(color) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 28, 14, 0, TAU, 0, Math.PI / 2), glass('#191636', { transparent: true, opacity: LIGHT ? 0.28 : 0.85, depthWrite: !LIGHT })));
-  const inner = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 10, 0, TAU, 0, Math.PI / 2), add(color, 0.1));
-  g.add(inner);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.97, 0.035, 8, 48), neon(color));
-  ring.rotation.x = Math.PI / 2; at(ring, 0, 0.03, 0); g.add(ring);
-  const door = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.55), add(color, 0.5));
-  at(door, 0, 0.3, 0.93); g.add(door);
-  return { g, inner: inner.material, ring: ring.material, door: door.material };
+  const W = 1.5; const D = 1.2; const Hh = 0.95;
+  const walls = new THREE.BoxGeometry(W, Hh, D);
+  g.add(at(new THREE.Mesh(walls, glass('#1a1735', {}, '#ffffff')), 0, Hh / 2, 0));
+  const line = (geo, y = 0) => { const l = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color, toneMapped: false, transparent: true })); l.position.y = y; return l; };
+  const ring = line(walls, Hh / 2); g.add(ring);
+  // The roof: a gable run along the width, overhanging the walls a little.
+  const tri = new THREE.Shape(); tri.moveTo(-D / 2 - 0.12, 0); tri.lineTo(D / 2 + 0.12, 0); tri.lineTo(0, 0.6); tri.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(tri, { depth: W + 0.16, bevelEnabled: false });
+  roofGeo.translate(0, 0, -(W + 0.16) / 2); roofGeo.rotateY(Math.PI / 2);
+  const roofMat = new THREE.MeshStandardMaterial({ color: LIGHT ? new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.35) : new THREE.Color(color).multiplyScalar(0.45), roughness: 0.55, metalness: LIGHT ? 0 : 0.3 });
+  g.add(at(new THREE.Mesh(roofGeo, roofMat), 0, Hh, 0));
+  const roofLine = line(roofGeo, Hh); g.add(roofLine); roofLine.material = ring.material;
+  g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 0.16), glass('#1a1735', {}, '#ffffff')), 0.42, Hh + 0.45, 0.18)); // a chimney
+  // The windows and door are on the side facing the office (-z, the house is turned to face out).
+  const win = add('#fde68a', 0.1); const front = -D / 2 - 0.006;
+  for (const x of [-0.45, 0.45]) {
+    const w = at(new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.3), win), x, 0.58, front); w.rotation.y = Math.PI; g.add(w);
+    const f = line(new THREE.PlaneGeometry(0.34, 0.32)); f.material = ring.material; f.position.set(x, 0.58, front - 0.002); f.rotation.y = Math.PI; g.add(f);
+  }
+  const door = at(new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.56), add(color, 0.5)), 0, 0.28, front); door.rotation.y = Math.PI; g.add(door);
+  // A path of light from the door, so the walk to work starts somewhere.
+  const step = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.5), add(color, 0.18)); step.rotation.x = -Math.PI / 2; at(step, 0, 0.02, front - 0.28); g.add(step);
+  return { g, inner: win, ring: ring.material, door: door.material };
 }
 
 /** Distance along a path of points, and the point and heading at a fraction of it. */
@@ -347,6 +414,10 @@ export function createOfficeScene(el, { light = false, onPick, onWork, onClock }
       const h = pod(color); h.g.position.copy(polar(a, RH)); h.g.rotation.y = a; world.add(h.g);
       const p = person(pair, s.icon, dot); world.add(p.g);
       const seat = polar(a, R + 0.75);
+      // A stool at the lunch table, so a person sitting down to eat has something under them.
+      const st = polar(a, RL);
+      world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.06, 20), glass('#221f40')), st.x, 0.45, st.z));
+      world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8), glass('#2e2a52')), st.x, 0.21, st.z));
       // The wire from the screen to Reem, with sparks running in while its person works.
       const from = polar(a, R - 0.25).setY(1.8);
       const curve = new THREE.QuadraticBezierCurve3(from, polar(a, R * 0.5).setY(CORE_Y + 2.2), new THREE.Vector3(0, CORE_Y, 0).add(polar(a, 1.1)));
@@ -567,20 +638,33 @@ export function createOfficeScene(el, { light = false, onPick, onWork, onClock }
       P.g.position.copy(s.pos);
       const talking = P.say && P.say.until > now;
       const typing = s.working && s.sit && !P.guard;
-      // Floating over the chair at work and the stool at lunch, a touch higher when moving, and
-      // breathing gently; a disc that has something to say swells and its ring brightens.
-      const lift = s.walk ? 1.6 : s.sit ? 1.45 : 1.5;
-      const dozing = P.guard && !s.working; // the guard rests in the day: low and dim
-      P.body.position.y = (dozing ? 1.0 : lift) + Math.sin(t * 1.6 + (P.offset || 0)) * 0.05;
-      const big = talking ? 1.22 + Math.sin(t * 8) * 0.04 : 1;
-      P.body.scale.setScalar(big);
+      // Turned to face where they are going, or the desk, or the lunch table.
+      P.g.rotation.y = s.walk ? s.heading : (s.eat ? P.mealFace : P.face);
+      const dozing = P.guard && !s.working; // the guard rests in the day, head down
+      const pace = now * 6.5 + (P.offset || 0);
+      const swing = s.walk ? Math.sin(pace) * 0.5 : 0;
+      // Seated, the hips drop onto the chair and the thighs come forward; walking, the legs swing
+      // and the body rises and falls with each step.
+      P.body.position.y = s.sit ? -0.42 : s.walk ? Math.abs(Math.cos(pace)) * 0.03 - 0.02 : 0;
+      P.legs[0].thigh.rotation.x = s.sit ? -1.5 : swing; P.legs[1].thigh.rotation.x = s.sit ? -1.5 : -swing;
+      P.legs[0].knee.rotation.x = s.sit ? 1.5 : Math.max(0, -swing) * 0.9; P.legs[1].knee.rotation.x = s.sit ? 1.5 : Math.max(0, swing) * 0.9;
+      const tap = (k) => Math.sin(now * (talking ? 14 : 5) + k) * (talking ? 0.08 : 0.03);
+      const carrying = P.paper.visible;
+      P.arms.forEach((A, k) => {
+        A.shoulder.rotation.x = typing ? -0.45 + tap(k) : s.eat ? -0.5 : carrying ? -0.55 : (k ? swing : -swing) * 0.7;
+        A.elbow.rotation.x = typing ? -1.05 : s.eat ? (k ? -1.3 + Math.sin(now * 2) * 0.3 : -1) : carrying ? -0.9 : s.walk ? -0.25 : -0.12;
+      });
+      P.head.rotation.x = dozing ? 0.45 : typing ? 0.12 : 0;
+      P.hips.rotation.x = typing ? 0.06 : 0;
+      // The badge bobs over the head and swells when they have something to say.
+      P.badge.position.y = (s.sit ? 1.65 : 2.08) + Math.sin(t * 1.6 + (P.offset || 0)) * 0.04;
+      P.badge.scale.setScalar(talking ? 1.35 + Math.sin(t * 8) * 0.05 : 1);
       P.ring.material.opacity = talking ? 1 : typing || P.guard ? 0.85 : 0.6;
       P.halo.material.opacity = (LIGHT ? 0.2 : 0.28) * (talking ? 2 : typing ? 1.2 : 1) * (dozing ? 0.4 : 1);
-      P.body.children.forEach((c) => { if (c !== P.paper && c !== P.halo && c !== P.ring) c.material.opacity = dozing ? 0.55 : 1; });
-      P.shade.scale.setScalar(1 / (0.6 + P.body.position.y * 0.3));
+      P.badge.children.forEach((c) => { if (c !== P.halo && c !== P.ring) c.material.opacity = dozing ? 0.55 : 1; });
       if (P.guard && guardBeam) guardBeam.material.opacity = s.working ? 0.07 + Math.sin(t * 2) * 0.03 : 0;
       if (P.house) {
-        P.house.inner.opacity = s.lit ? 0.35 + Math.sin(t * 1.3 + P.offset) * 0.05 : 0.04;
+        P.house.inner.opacity = s.lit ? 0.8 + Math.sin(t * 1.3 + P.offset) * 0.06 : 0.06;
         P.house.door.opacity = s.lit ? 0.8 : 0.2;
         P.house.ring.opacity = s.lit ? 1 : 0.45;
       }
