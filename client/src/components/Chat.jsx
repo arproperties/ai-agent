@@ -54,6 +54,8 @@ const IconBtn = ({ icon, label, onClick, className = '' }) => (
   </button>
 );
 
+const DONE_MAIL = ['sent', 'rejected', 'failed'];
+
 export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [] }, onDueChanged, onConversation = () => {}, onMenu, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, railHidden = false, draft = '', onOpenCase, onOpenFeeds, faceOn = false, embedded = false, title = '', subtitle = '', onClose, intro = null }) {
   // intro: what an embedded chat opens on instead of the general welcome: { title, text, prompts }.
   // embedded: the chat inside another screen's side panel (the renewal page): no menu, Feeds or
@@ -71,6 +73,11 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [details, setDetails] = useState(null); // file open in the details sheet
   const [chatFiles, setChatFiles] = useState(null); // list of this chat's attachments
   const [drafts, setDrafts] = useState([]); // every email written in this chat, whatever became of it
+  const [mailTray, setMailTray] = useState(false); // the sheet of this chat's finished emails
+  // Emails that are sent, rejected or failed have done their job in the conversation: they
+  // wait behind the envelope at the top instead of filling the chat. One still waiting for
+  // approval stays in the chat, where it can be approved.
+  const doneDrafts = drafts.filter((d) => DONE_MAIL.includes(d.status));
   const [mailbox, setMailbox] = useState(null); // the address a draft would be sent from
   const [reminders, setReminders] = useState([]); // reminders for other people got ready in this chat
   const [duties, setDuties] = useState([]); // responsibility changes got ready in this chat (master only)
@@ -423,6 +430,13 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-p1 px-1 text-[10px] font-semibold leading-4 text-white">{docIds.length}</span>
           </button>
         )}
+        {doneDrafts.length > 0 && (
+          <button onClick={() => setMailTray(true)} aria-label="Emails in this chat" title="Emails in this chat"
+            className="relative grid size-10 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt">
+            <Icon name="mail" />
+            <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-p1 px-1 text-[10px] font-semibold leading-4 text-white">{doneDrafts.length}</span>
+          </button>
+        )}
         {!embedded && !(user.role === 'master' && onOpenFeeds) && <IconBtn icon="edit" label="New Reem chat" onClick={onNewChat} />}
         {embedded && onClose && <IconBtn icon="x" label="Close the chat" onClick={onClose} />}
       </header>
@@ -572,7 +586,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 onKeep={m.role === 'assistant' && !m.streaming && !lastDrawing(m.content || '') ? savedIdOf(m) : undefined}
                 onPdf={savedIdOf(m) && m.content && !(m.role === 'assistant' && lastDrawing(m.content)) ? () => setPdfOf({ id: savedIdOf(m), content: m.content, own: m.role === 'user' }) : undefined} />
             ))}
-            {drafts.map((d) => (
+            {drafts.filter((d) => !DONE_MAIL.includes(d.status)).map((d) => (
               <DraftCard key={d.id} draft={d} from={d.from || mailbox}
                 onChanged={(u) => setDrafts((ds) => ds.map((x) => (x.id === u.id ? u : x)))}
                 onRemoved={(id) => setDrafts((ds) => ds.filter((x) => x.id !== id))} />
@@ -673,6 +687,19 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
         <LiveVoice agents={agents} faceOn={faceOn} onAsk={(text, onDelta) => send(text, [], { onDelta })} onClose={() => setLive(false)} onError={flash} />
       )}
 
+      {mailTray && (
+        <Sheet title="Emails in this chat" onClose={() => setMailTray(false)}
+          icon={<span className="grid size-8 place-items-center rounded-full bg-p1/20 text-p1"><Icon name="mail" size={16} /></span>}>
+          <div className="space-y-2.5">
+            {doneDrafts.length === 0 && <p className="text-sm text-mute">No finished emails in this chat.</p>}
+            {doneDrafts.slice().reverse().map((d) => (
+              <DraftCard key={d.id} draft={d} from={d.from || mailbox}
+                onChanged={(u) => setDrafts((ds) => ds.map((x) => (x.id === u.id ? u : x)))}
+                onRemoved={(id) => setDrafts((ds) => ds.filter((x) => x.id !== id))} />
+            ))}
+          </div>
+        </Sheet>
+      )}
       {chatFiles && (
         <Sheet title="Files in this chat" onClose={() => setChatFiles(null)}
           icon={<span className="grid size-8 place-items-center rounded-full bg-p1/20 text-p1"><Icon name="clip" size={16} /></span>}>
