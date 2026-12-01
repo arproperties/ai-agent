@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, FastForward, Radio, X, Inbox } from 'lucide-react';
+import { Archive, Bot, Building2, ChevronLeft, FastForward, FileText, Inbox, Mail, PenLine, Radar, Radio, RefreshCw, ShieldCheck, Wallet, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { createOfficeScene, minuteOf } from '../lib/officeScene';
 
@@ -25,6 +25,9 @@ const LOOK = {
     bubble: "border-stroke bg-surface text-txt shadow-lg data-[hot='1']:border-p2/70",
   },
 };
+// Each employee's icon, drawn on their disc in the scene (the agents' watchers share one).
+const ICONS = { mail: Mail, renewals: RefreshCw, documents: FileText, secretary: PenLine, tenants: Building2, records: Archive, accounts: Wallet, guard: ShieldCheck };
+const iconOf = (key) => ICONS[key] || (key.startsWith('agent-') ? Radar : Bot);
 const CHIP = 'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition';
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 const timeOf = (at) => hhmm(minuteOf(at));
@@ -54,6 +57,7 @@ export default function OfficeView({ onBack }) {
   const stage = useRef(null);
   const scene = useRef(null);
   const nodes = useRef(new Map());
+  const marks = useRef(null);
 
   const load = () => api.get('/office').then((d) => { setData(d); return d; }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -79,7 +83,9 @@ export default function OfficeView({ onBack }) {
   useEffect(() => {
     if (!data || !scene.current) return;
     scene.current.setLabels(nodes.current);
-    scene.current.setStaff(data.staff);
+    // The icons, drawn white by the browser here and handed over as SVG, as the team view does.
+    const drawn = [...(marks.current?.querySelectorAll('svg') || [])];
+    scene.current.setStaff(data.staff.map((s, i) => ({ ...s, icon: drawn[i] ? new XMLSerializer().serializeToString(drawn[i]) : null })));
   }, [staffKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (data) scene.current?.setWork(data.work); }, [data]);
   const watch = (on) => { setReplay(on); setFeed([]); scene.current?.setClock({ replay: on }); };
@@ -106,6 +112,7 @@ export default function OfficeView({ onBack }) {
   return (
     <div className={`fixed inset-0 z-50 overflow-hidden ${ui.root}`}>
       <div ref={stage} className="absolute inset-0" />
+      <div ref={marks} hidden>{(data?.staff || []).map((s) => { const I = iconOf(s.key); return <I key={s.key} size={256} color="#ffffff" strokeWidth={1.6} />; })}</div>
 
       {/* Names under each person (over their house when they are home), bubbles over their heads. */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
