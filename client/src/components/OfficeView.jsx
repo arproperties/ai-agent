@@ -10,7 +10,9 @@ import { createOfficeScene, minuteOf } from '../lib/officeScene';
 // covers what runs outside those hours. "Watch today" plays the whole day in about two minutes.
 // Master only. The drawing is lib/officeScene.js.
 
-const PANEL = 'rounded-2xl border border-stroke bg-surface/90 backdrop-blur';
+// The deck is always night-dark (it is drawn in the team view's look), so the panels over it are dark glass in either theme.
+const PANEL = 'rounded-2xl border border-white/10 bg-[#0d0b24]/75 text-white backdrop-blur-md';
+const MUTE = 'text-white/55';
 const CHIP = 'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition';
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 const timeOf = (at) => hhmm(minuteOf(at));
@@ -27,15 +29,6 @@ function phase(m) {
   if (m < 18 * 60 + 40) return 'Six o\'clock: everyone is going home';
   return 'Evening: the night guard is on duty';
 }
-// The sky behind the floor: night, dawn, day and dusk.
-function skyOf(m, light) {
-  const h = m / 60;
-  if (h < 5.5 || h >= 20) return light ? 'linear-gradient(#1e1b4b, #3b3570)' : 'linear-gradient(#05040f, #14112b)';
-  if (h < 7.5) return 'linear-gradient(#fdba74, #fde7f3 60%, #ede9fe)';
-  if (h < 17.5) return light ? 'linear-gradient(#e0f2fe, #f5f3ff 70%)' : 'linear-gradient(#0f172a, #1e1b3a)';
-  return 'linear-gradient(#f97316, #c084fc 55%, #312e81)';
-}
-
 export default function OfficeView({ onBack }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -46,7 +39,6 @@ export default function OfficeView({ onBack }) {
   const stage = useRef(null);
   const scene = useRef(null);
   const nodes = useRef(new Map());
-  const light = typeof document !== 'undefined' && document.documentElement.dataset.mode === 'light';
 
   const load = () => api.get('/office').then((d) => { setData(d); return d; }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -59,7 +51,6 @@ export default function OfficeView({ onBack }) {
 
   useEffect(() => {
     const s = createOfficeScene(stage.current, {
-      light,
       onPick: (key) => key && setPicked(key),
       onWork: (w) => setFeed((f) => [w, ...f].slice(0, 4)),
       onClock: setMinute,
@@ -97,7 +88,7 @@ export default function OfficeView({ onBack }) {
   const counts = useMemo(() => { const c = {}; for (const w of data?.work || []) c[w.who] = (c[w.who] || 0) + 1; return c; }, [data]);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden" style={{ background: skyOf(minute, light), transition: 'background 2s' }}>
+    <div className="fixed inset-0 z-50 overflow-hidden bg-[#05040f] text-white">
       <div ref={stage} className="absolute inset-0" />
 
       {/* Names under each person (over their house when they are home), bubbles over their heads. */}
@@ -105,12 +96,12 @@ export default function OfficeView({ onBack }) {
         {(data?.staff || []).map((s) => (
           <div key={s.key}>
             <button ref={pin(s.key, 'tag')} onClick={() => setPicked(s.key)} style={{ opacity: 0 }}
-              className="pointer-events-auto absolute left-0 top-0 flex flex-col items-center whitespace-nowrap rounded-lg bg-surface/80 px-2 py-0.5 text-center shadow-sm backdrop-blur will-change-transform">
-              <span className="text-[11px] font-medium">{s.title}</span>
-              <span ref={pin(s.key, 'status')} className="text-[10px] text-mute" />
+              className="pointer-events-auto absolute left-0 top-0 flex flex-col items-center whitespace-nowrap rounded-xl px-2 py-1 text-center font-mono uppercase text-white [text-shadow:0_0_8px_rgba(167,139,250,0.9)] will-change-transform hover:bg-white/10">
+              <span className="text-[11px] font-medium tracking-[0.16em]">{s.title}</span>
+              <span ref={pin(s.key, 'status')} className="text-[9px] tracking-[0.12em] text-white/55" />
             </button>
             <div ref={pin(s.key, 'bubble')} style={{ opacity: 0 }}
-              className="absolute left-0 top-0 max-w-[230px] rounded-2xl rounded-bl-sm border border-stroke bg-surface px-3 py-1.5 text-[11px] leading-snug shadow-lg will-change-transform data-[hot='1']:border-warn/60" />
+              className="absolute left-0 top-0 max-w-[230px] rounded-2xl rounded-bl-sm border border-p1/50 bg-[#0d0b24]/85 px-3 py-1.5 text-[11px] leading-snug text-white shadow-[0_0_24px_rgba(167,139,250,0.45)] backdrop-blur will-change-transform data-[hot='1']:border-p2/80 data-[hot='1']:shadow-[0_0_24px_rgba(244,114,182,0.55)]" />
           </div>
         ))}
         <button ref={pin('tray', 'tag')} onClick={() => setPicked('tray')} style={{ opacity: 0 }}
@@ -121,15 +112,15 @@ export default function OfficeView({ onBack }) {
 
       <header className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start gap-2 px-4 pb-3 pt-safe md:px-8">
         <div className={`${PANEL} pointer-events-auto mt-1 flex items-center gap-2 py-1 pl-1 pr-4`}>
-          <button onClick={onBack} aria-label="Back" className="grid size-10 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><ChevronLeft size={22} /></button>
+          <button onClick={onBack} aria-label="Back" className="grid size-10 shrink-0 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"><ChevronLeft size={22} /></button>
           <div>
             <h1 className="text-lg font-light leading-tight">Office</h1>
-            <p className="text-xs text-mute">{data ? `${data.staff.length} employees · 9:00–18:00, lunch 13:00–14:00, every day` : 'Opening…'}</p>
+            <p className={`text-xs ${MUTE}`}>{data ? `${data.staff.length} employees · 9:00–18:00, lunch 13:00–14:00, every day` : 'Opening…'}</p>
           </div>
         </div>
         <div className={`${PANEL} pointer-events-auto order-last mx-auto mt-1 w-full md:w-auto px-4 py-2 text-center md:absolute md:left-1/2 md:top-3 md:order-none md:mt-0 md:-translate-x-1/2`}>
-          <p className="text-2xl font-light tabular-nums leading-none">{hhmm(minute)} <span className="text-xs text-mute">Dubai</span></p>
-          <p className="mt-1 text-[11px] text-mute">{replay ? 'Replaying today · ' : ''}{phase(minute)}</p>
+          <p className="text-2xl font-light tabular-nums leading-none">{hhmm(minute)} <span className={`text-xs ${MUTE}`}>Dubai</span></p>
+          <p className={`mt-1 text-[11px] ${MUTE}`}>{replay ? 'Replaying today · ' : ''}{phase(minute)}</p>
         </div>
         <div className="pointer-events-auto ml-auto flex items-center gap-2 pt-1">
           {replay
@@ -145,7 +136,7 @@ export default function OfficeView({ onBack }) {
         <ul className={`${PANEL} absolute bottom-3 left-3 right-3 space-y-1.5 p-3 text-xs md:right-auto md:w-[420px]`}>
           {feed.map((w, i) => (
             <li key={`${w.at}${w.who}${i}`} className={`flex gap-2 ${i ? 'opacity-60' : ''}`}>
-              <span className="shrink-0 tabular-nums text-mute">{timeOf(w.at)}</span>
+              <span className={`shrink-0 tabular-nums ${MUTE}`}>{timeOf(w.at)}</span>
               <span className="shrink-0 font-medium">{nameOf(w.who)}</span>
               <span className="min-w-0 truncate">{w.text}</span>
             </li>
@@ -153,7 +144,7 @@ export default function OfficeView({ onBack }) {
         </ul>
       )}
       {!feed.length && !picked && data && (
-        <p className={`${PANEL} pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 w-max max-w-[92vw] px-3 py-1.5 text-center text-xs text-mute`}>Tap anyone to see what they did today. Drag to look around.</p>
+        <p className={`${PANEL} pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 w-max max-w-[92vw] px-3 py-1.5 text-center text-xs ${MUTE}`}>Tap anyone to see what they did today. Drag to look around.</p>
       )}
 
       {(person || picked === 'tray') && (
@@ -161,24 +152,24 @@ export default function OfficeView({ onBack }) {
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-base font-medium">{person ? person.title : 'Your tray'}</p>
-              <p className="text-xs text-mute">{person ? `${scene.current?.statusOf(person.key) || ''} · ${counts[person.key] || 0} jobs today` : `${forYou.length} waiting on you today`}</p>
+              <p className={`text-xs ${MUTE}`}>{person ? `${scene.current?.statusOf(person.key) || ''} · ${counts[person.key] || 0} jobs today` : `${forYou.length} waiting on you today`}</p>
             </div>
-            <button onClick={() => setPicked(null)} aria-label="Close" className="-mr-1.5 -mt-1.5 grid size-8 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><X size={16} /></button>
+            <button onClick={() => setPicked(null)} aria-label="Close" className="-mr-1.5 -mt-1.5 grid size-8 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"><X size={16} /></button>
           </div>
-          <p className="mt-2 text-[13px] text-txt/85">{person ? person.does : 'What the employees brought you today: drafts to approve, tenant replies to send, report notes. Open "Needs you" in the menu to act on them.'}</p>
+          <p className="mt-2 text-[13px] text-white/85">{person ? person.does : 'What the employees brought you today: drafts to approve, tenant replies to send, report notes. Open "Needs you" in the menu to act on them.'}</p>
           {person?.off && <p className="mt-2 text-xs text-warn">This agent is paused, so its employee is on leave.</p>}
-          <ul className="mt-3 space-y-2 border-t border-stroke pt-3 text-xs">
+          <ul className="mt-3 space-y-2 border-t border-white/10 pt-3 text-xs">
             {(person ? theirs : forYou).map((w, i) => (
               <li key={i} className="flex gap-2.5">
-                <span className="shrink-0 tabular-nums text-mute">{timeOf(w.at)}</span>
+                <span className={`shrink-0 tabular-nums ${MUTE}`}>{timeOf(w.at)}</span>
                 <span className="min-w-0">
                   {w.text}
-                  {w.for && <span className="block text-mute">{person ? `${nameOf(w.for)}'s job, done out of hours` : `by the night guard, for ${nameOf(w.for)}`}</span>}
+                  {w.for && <span className={`block ${MUTE}`}>{person ? `${nameOf(w.for)}'s job, done out of hours` : `by the night guard, for ${nameOf(w.for)}`}</span>}
                   {person && w.forYou && <span className="ml-1 text-warn">· in your tray</span>}
                 </span>
               </li>
             ))}
-            {!(person ? theirs : forYou).length && <li className="text-mute">Nothing yet today.</li>}
+            {!(person ? theirs : forYou).length && <li className={MUTE}>Nothing yet today.</li>}
           </ul>
         </div>
       )}
