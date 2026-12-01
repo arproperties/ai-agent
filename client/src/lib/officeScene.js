@@ -315,9 +315,12 @@ export function createOfficeScene(el, { light = false, onPick, onWork, onClock }
     // On the light page there is no slab: the grid lies on the page itself, as the team view's does.
     if (!LIGHT) world.add(deck);
     if (!LIGHT) world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(RH + 2.4, RH + 2.1, 0.6, 96, 1, true), glass('#12102a')), 0, -0.3, 0));
-    const grid = new THREE.PolarGridHelper(RH + 2.4, 24, 10, 96, P1, P1);
-    grid.material.transparent = true; grid.material.opacity = LIGHT ? 0.3 : 0.14; grid.position.y = 0.005; world.add(grid);
-    for (const [r, w, c, o] of [[RH + 2.38, 0.08, P1, 0.9], [R + 1.95, 0.04, P1, 0.35], [R - 0.75, 0.03, P3, 0.3], [RL + 0.55, 0.04, P2, 0.3], [RH - 1.2, 0.03, P1, 0.25]]) {
+    // The light page's ground is the team view's: one plain square grid of fine violet lines, and
+    // nothing else on the floor; the dark deck keeps its round grid and lit circles.
+    const size = Math.ceil((RH + 2.4) * 2.3);
+    const grid = LIGHT ? new THREE.GridHelper(size, Math.round(size / 1.25), '#8b5cf6', '#8b5cf6') : new THREE.PolarGridHelper(RH + 2.4, 24, 10, 96, P1, P1);
+    grid.material.transparent = true; grid.material.opacity = LIGHT ? 0.28 : 0.14; grid.position.y = 0.005; world.add(grid);
+    if (!LIGHT) for (const [r, w, c, o] of [[RH + 2.38, 0.08, P1, 0.9], [R + 1.95, 0.04, P1, 0.35], [R - 0.75, 0.03, P3, 0.3], [RL + 0.55, 0.04, P2, 0.3], [RH - 1.2, 0.03, P1, 0.25]]) {
       const m = new THREE.Mesh(new THREE.RingGeometry(r - w, r, 128), add(c, o));
       m.rotation.x = -Math.PI / 2; m.position.y = 0.01; world.add(m); rings.push({ m: m.material, o });
     }
