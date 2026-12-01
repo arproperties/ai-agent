@@ -24,6 +24,7 @@ import { permission } from '../lib/push';
 import Composer from './Composer';
 import LiveVoice from './LiveVoice';
 import Sheet from './Sheet';
+import SidePanel from './SidePanel';
 import ShareSheet from './ShareSheet';
 import CarrySheet from './CarrySheet';
 import PdfSheet from './PdfSheet';
@@ -688,7 +689,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
       )}
 
       {mailTray && (
-        <Sheet title="Emails in this chat" onClose={() => setMailTray(false)}
+        <SidePanel title="Emails in this chat" onClose={() => setMailTray(false)}
           icon={<span className="grid size-8 place-items-center rounded-full bg-p1/20 text-p1"><Icon name="mail" size={16} /></span>}>
           <div className="space-y-2.5">
             {doneDrafts.length === 0 && <p className="text-sm text-mute">No finished emails in this chat.</p>}
@@ -698,7 +699,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 onRemoved={(id) => setDrafts((ds) => ds.filter((x) => x.id !== id))} />
             ))}
           </div>
-        </Sheet>
+        </SidePanel>
       )}
       {chatFiles && (
         <Sheet title="Files in this chat" onClose={() => setChatFiles(null)}
