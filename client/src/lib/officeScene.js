@@ -27,33 +27,53 @@ const H = (h, m = 0) => h * 60 + m;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-// The neon each employee, their desk, pod and wire glow in. Given in turn round the ring rather
+// Each employee's two colours, run one into the other like the team view's discs (the agents'
+// colours in Avatar.jsx, and a few more in the same spirit). Given in turn round the ring rather
 // than from their look, because many share a look (every agent's employee is violet) and the ring
-// read as one grey-violet smear; one colour each, like the team view's stops.
-const NEONS = ['#22d3ee', '#34d399', '#fbbf24', '#fb7185', '#a78bfa', '#38bdf8', '#a3e635', '#fb923c', '#e879f9', '#818cf8', '#2dd4bf', '#f472b6'];
-const GUARD_NEON = '#7dd3fc';
+// read as one smear. The light theme draws in both, the dark one glows in the first.
+const PAIRS = [
+  ['#a78bfa', '#d946ef'], ['#38bdf8', '#6366f1'], ['#fcd34d', '#f97316'], ['#34d399', '#06b6d4'], ['#fb7185', '#db2777'],
+  ['#f0abfc', '#c026d3'], ['#7dd3fc', '#0284c7'], ['#fdba74', '#ea580c'], ['#86efac', '#059669'], ['#a5b4fc', '#4f46e5'],
+];
+const GUARD_PAIR = ['#94a3b8', '#475569'];
+// Which theme the deck is being drawn for; set by createOfficeScene (there is one at a time).
+let LIGHT = false;
+const glow = () => (LIGHT ? THREE.NormalBlending : THREE.AdditiveBlending); // light added to a pale page is not seen
 const P1 = '#a78bfa'; const P2 = '#f472b6'; const P3 = '#38bdf8';
 const CORE_Y = 3.4;
 
 // ---------- materials ----------
 
-/** A figure's skin: dark glass with a neon rim and a slow scan line, so it reads as a hologram. */
-function holo(color, time, dim = 1) {
+/** A figure's skin. Dark: dark glass with a neon rim and a slow scan line, a hologram. Light: the
+ *  person's two colours from feet to head, softly shaded, like the team view's discs stood up. */
+function holo([top, bottom], time, dim = 1) {
   return new THREE.ShaderMaterial({
-    uniforms: { c: { value: new THREE.Color(color).multiplyScalar(dim) }, t: time, lit: { value: 1 } },
+    defines: LIGHT ? { LIGHTMODE: 1 } : {},
+    uniforms: { ca: { value: new THREE.Color(top).multiplyScalar(dim) }, cb: { value: new THREE.Color(bottom).multiplyScalar(dim) }, t: time, lit: { value: 1 } },
     vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
       void main() { vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; vec4 mv = viewMatrix * w;
         vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 c; uniform float t; uniform float lit; varying vec3 vN; varying vec3 vV; varying float vY;
+    fragmentShader: `uniform vec3 ca; uniform vec3 cb; uniform float t; uniform float lit; varying vec3 vN; varying vec3 vV; varying float vY;
       void main() { float f = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.0);
+      #ifdef LIGHTMODE
+        vec3 c = mix(cb, ca, smoothstep(0.1, 1.75, vY));
+        float d = max(dot(normalize(vN), normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
+        vec3 col = c * (0.68 + 0.32 * d) * (0.85 + 0.15 * lit) + vec3(pow(f, 3.0) * 0.3);
+      #else
+        vec3 c = ca;
         float scan = 0.8 + 0.2 * sin(vY * 38.0 - t * 3.0);
         vec3 col = c * (0.3 + 0.15 * lit) + c * f * (0.5 + 1.1 * lit) * scan;
-        gl_FragColor = vec4(col, 1.0); }`,
+      #endif
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
   });
 }
-const glass = (color = '#15132b', extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.6, ...extra });
+// Dark glass on the dark deck; on the light one the same pieces are white, like paper models.
+const glass = (color = '#15132b', extra = {}, pale = '#ffffff') => new THREE.MeshStandardMaterial(LIGHT
+  ? { color: pale, roughness: 0.55, metalness: 0, ...extra } : { color, roughness: 0.25, metalness: 0.6, ...extra });
 const neon = (color, opacity = 1, extra = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, toneMapped: false, depthWrite: false, ...extra });
-const add = (color, opacity = 1) => neon(color, opacity, { blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+const add = (color, opacity = 1) => neon(color, opacity, { blending: glow(), side: THREE.DoubleSide });
 const at = (o, x = 0, y = 0, z = 0) => { o.position.set(x, y, z); return o; };
 
 function paint(w, h, draw) {
@@ -89,7 +109,7 @@ function orb(radius, count, dot) {
     col.set([k.r, k.g, k.b], i * 3);
   }
   const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const points = new THREE.Points(geo, new THREE.PointsMaterial({ map: dot, size: radius * 0.11, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({ map: dot, size: radius * (LIGHT ? 0.15 : 0.11), vertexColors: true, transparent: true, depthWrite: false, blending: glow(), toneMapped: false }));
   points.userData.tick = (t, stir = 0) => {
     for (let i = 0; i < count; i++) {
       const [x, y, z] = [base[i * 3], base[i * 3 + 1], base[i * 3 + 2]];
@@ -106,8 +126,10 @@ function orb(radius, count, dot) {
 // ---------- the pieces ----------
 
 /** A figure about 1.65 tall, facing +z, in its own neon. */
-function person(color, time) {
-  const skin = holo(color, time); const dark = holo(color, time, 0.55); const face = holo(new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.05), time);
+function person(pair, time) {
+  const color = LIGHT ? pair[1] : pair[0];
+  const skin = holo(pair, time); const dark = holo(pair, time, LIGHT ? 0.8 : 0.55);
+  const face = holo(pair.map((c) => new THREE.Color(c).lerp(new THREE.Color('#ffffff'), LIGHT ? 0.25 : 0.05)), time);
   const g = new THREE.Group();
   const body = new THREE.Group(); g.add(body);
   const leg = (x) => {
@@ -128,7 +150,7 @@ function person(color, time) {
   const head = at(new THREE.Group(), 0, 1.47, 0); body.add(head);
   head.add(new THREE.Mesh(new THREE.SphereGeometry(0.19, 24, 18), face));
   // A visor across the eyes, the one bright line on the face.
-  head.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.05), neon('#ffffff')), 0, 0.02, 0.16));
+  head.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.05), neon(LIGHT ? '#312e81' : '#ffffff')), 0, 0.02, 0.16));
   const paper = at(new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.3), neon(color, 0.75, { side: THREE.DoubleSide })), 0, 0.98, 0.32);
   paper.visible = false; body.add(paper);
   const hit = at(new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 8), new THREE.MeshBasicMaterial({ visible: false })), 0, 0.95, 0);
@@ -152,6 +174,10 @@ function desk(color) {
   const tex = screenTex();
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.72), add(color, 0.85));
   scr.material.map = tex; at(scr, 0, 1.42, 0.22); scr.rotation.y = Math.PI; scr.rotation.x = 0.12; g.add(scr);
+  if (LIGHT) { // on a pale page the screen needs a pane of its own behind the lines
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.72), neon('#ffffff', 0.75, { side: THREE.DoubleSide }));
+    pane.position.copy(scr.position); pane.rotation.copy(scr.rotation); pane.translateZ(-0.01); g.add(pane);
+  }
   const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.24, 0.76)), new THREE.LineBasicMaterial({ color, toneMapped: false, transparent: true }));
   frame.position.copy(scr.position); frame.rotation.copy(scr.rotation); g.add(frame);
   // The pad on the floor, which lights up while its person works.
@@ -169,7 +195,7 @@ function desk(color) {
 /** A home pod on the outer ring: a glass dome on a lit ring, its light on while someone is in. */
 function pod(color) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 28, 14, 0, TAU, 0, Math.PI / 2), glass('#191636', { transparent: true, opacity: 0.85 })));
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 28, 14, 0, TAU, 0, Math.PI / 2), glass('#191636', { transparent: true, opacity: LIGHT ? 0.28 : 0.85, depthWrite: !LIGHT })));
   const inner = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 10, 0, TAU, 0, Math.PI / 2), add(color, 0.1));
   g.add(inner);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.97, 0.035, 8, 48), neon(color));
@@ -196,10 +222,11 @@ function along(points, f) {
   return { p: points[points.length - 1].clone(), heading: 0 };
 }
 
-export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+export function createOfficeScene(el, { light = false, onPick, onWork, onClock } = {}) {
+  LIGHT = !!light;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: LIGHT });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = LIGHT ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; // the light theme's colours as they are
   el.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none';
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -216,20 +243,22 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
 
   // The sky: a deep gradient that warms at dawn and dusk and lifts a little by day.
   const skyU = { top: { value: new THREE.Color('#03020a') }, mid: { value: new THREE.Color('#0d0b24') } };
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(180, 32, 16), new THREE.ShaderMaterial({
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(180, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: skyU,
     vertexShader: 'varying vec3 vP; void main() { vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform vec3 top; uniform vec3 mid; varying vec3 vP; void main() { float h = clamp(vP.y * 2.2, 0.0, 1.0); gl_FragColor = vec4(mix(mid, top, h), 1.0); }',
-  })));
+  }));
+  // The light theme has no sky: the deck stands on the page itself, as the team view does.
+  if (!LIGHT) scene.add(skyDome);
   const stars = new Float32Array(700 * 3);
   for (let i = 0; i < 700; i++) { const p = new THREE.Vector3().randomDirection().multiplyScalar(60 + Math.random() * 80); p.y = Math.abs(p.y) * 0.9 + 2; stars.set([p.x, p.y, p.z], i * 3); }
   const starMat = new THREE.PointsMaterial({ map: dot, size: 0.7, color: '#c4b5fd', transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-  scene.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(stars, 3)), starMat));
+  if (!LIGHT) scene.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(stars, 3)), starMat));
 
-  const hemi = new THREE.HemisphereLight('#a5b4fc', '#0b0a1a', 0.6);
-  const coreLight = new THREE.PointLight('#c4b5fd', 30, 26, 1.6);
+  const hemi = LIGHT ? new THREE.HemisphereLight('#ffffff', '#ddd6fe', 2) : new THREE.HemisphereLight('#a5b4fc', '#0b0a1a', 0.6);
+  const coreLight = new THREE.PointLight('#c4b5fd', LIGHT ? 0 : 30, 26, 1.6);
   coreLight.position.set(0, CORE_Y, 0);
-  const key = new THREE.DirectionalLight('#e0e7ff', 0.6); key.position.set(-8, 12, 10);
+  const key = new THREE.DirectionalLight('#ffffff', LIGHT ? 1.4 : 0.6); key.position.set(-8, 12, 10);
   scene.add(hemi, coreLight, key);
 
   const composer = new EffectComposer(renderer);
@@ -281,11 +310,13 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
     const angleOf = (i) => (crew.length > 1 ? GAP + i * step : Math.PI);
 
     // The deck: dark glass, a polar grid, and lit circles under the desks, the table and the pods.
-    const deck = new THREE.Mesh(new THREE.CircleGeometry(RH + 2.4, 96), glass('#0a0918', { roughness: 0.75, metalness: 0.25 })); // matt, or Reem's light shines off it in a white streak
-    deck.rotation.x = -Math.PI / 2; world.add(deck);
-    world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(RH + 2.4, RH + 2.1, 0.6, 96, 1, true), glass('#12102a')), 0, -0.3, 0));
+    const deck = new THREE.Mesh(new THREE.CircleGeometry(RH + 2.4, 96), glass('#0a0918', { roughness: 0.75, metalness: 0.25 }, '#f6f4ff')); // matt, or Reem's light shines off it in a white streak
+    deck.rotation.x = -Math.PI / 2;
+    // On the light page there is no slab: the grid lies on the page itself, as the team view's does.
+    if (!LIGHT) world.add(deck);
+    if (!LIGHT) world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(RH + 2.4, RH + 2.1, 0.6, 96, 1, true), glass('#12102a')), 0, -0.3, 0));
     const grid = new THREE.PolarGridHelper(RH + 2.4, 24, 10, 96, P1, P1);
-    grid.material.transparent = true; grid.material.opacity = 0.14; grid.position.y = 0.005; world.add(grid);
+    grid.material.transparent = true; grid.material.opacity = LIGHT ? 0.3 : 0.14; grid.position.y = 0.005; world.add(grid);
     for (const [r, w, c, o] of [[RH + 2.38, 0.08, P1, 0.9], [R + 1.95, 0.04, P1, 0.35], [R - 0.75, 0.03, P3, 0.3], [RL + 0.55, 0.04, P2, 0.3], [RH - 1.2, 0.03, P1, 0.25]]) {
       const m = new THREE.Mesh(new THREE.RingGeometry(r - w, r, 128), add(c, o));
       m.rotation.x = -Math.PI / 2; m.position.y = 0.01; world.add(m); rings.push({ m: m.material, o });
@@ -296,10 +327,10 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
     const ped = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.04, 8, 64), neon(P1)); ped.rotation.x = Math.PI / 2; at(ped, 0, 0.5, 0); world.add(ped);
     world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, CORE_Y - 0.5, 32, 1, true), add(P1, 0.12)), 0, 0.5 + (CORE_Y - 0.5) / 2, 0));
     core = orb(1.55, 2600, dot); at(core, 0, CORE_Y, 0); world.add(core);
-    const table = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.85, 96), glass('#1b1838', { transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+    const table = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.85, 96), glass('#1b1838', { transparent: true, opacity: LIGHT ? 0.55 : 0.9, side: THREE.DoubleSide }));
     table.rotation.x = -Math.PI / 2; at(table, 0, 0.74, 0); world.add(table);
     for (const r of [1.9, 2.85]) { const e = new THREE.Mesh(new THREE.TorusGeometry(r, 0.02, 6, 96), neon(P2, 0.45)); e.rotation.x = Math.PI / 2; at(e, 0, 0.76, 0); world.add(e); }
-    world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.72, 48, 1, true), glass('#14122a', { side: THREE.DoubleSide })), 0, 0.37, 0));
+    if (!LIGHT) world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.72, 48, 1, true), glass('#14122a', { side: THREE.DoubleSide })), 0, 0.37, 0));
 
     // The boss's tray at the front: a lit pad where the cards pile up.
     const trayAt = polar(0, R + 0.2);
@@ -315,19 +346,20 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
     trayCurve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, CORE_Y, 0), new THREE.Vector3(trayAt.x, CORE_Y + 1.2, trayAt.z * 0.5), new THREE.Vector3(trayAt.x, 0.95, trayAt.z));
 
     crew.forEach((s, i) => {
-      const color = NEONS[i % NEONS.length];
+      const pair = PAIRS[i % PAIRS.length];
+      const color = LIGHT ? pair[1] : pair[0];
       const a = angleOf(i);
       const d = desk(color);
       d.g.position.copy(polar(a, R)); d.g.rotation.y = a + Math.PI; world.add(d.g); desks.set(s.key, d);
       const h = pod(color); h.g.position.copy(polar(a, RH)); h.g.rotation.y = a; world.add(h.g);
-      const p = person(color, time); world.add(p.g);
+      const p = person(pair, time); world.add(p.g);
       const seat = polar(a, R + 0.75);
       // The wire from the screen to Reem, with sparks running in while its person works.
       const from = polar(a, R - 0.25).setY(1.8);
       const curve = new THREE.QuadraticBezierCurve3(from, polar(a, R * 0.5).setY(CORE_Y + 2.2), new THREE.Vector3(0, CORE_Y, 0).add(polar(a, 1.1)));
-      const wire = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(40)), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.25, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const wire = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(40)), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.25, toneMapped: false, blending: glow(), depthWrite: false }));
       world.add(wire);
-      const sparks = [0, 0.5].map((ph) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); sp.scale.setScalar(0.35); world.add(sp); return { sp, ph }; });
+      const sparks = [0, 0.5].map((ph) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color, transparent: true, depthWrite: false, blending: glow(), toneMapped: false })); sp.scale.setScalar(0.35); world.add(sp); return { sp, ph }; });
       wires.set(s.key, { curve, mat: wire.material, sparks, color });
       // Round the desk on the way in to the table, and round the outer ring to the tray.
       const side = a + 0.22;
@@ -351,7 +383,7 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
       world.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.9, 0.12, 6), glass('#1d1a3a')), post.x, 0.06, post.z));
       const gr = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.03, 6, 6), neon(P3)); gr.rotation.x = Math.PI / 2; at(gr, post.x, 0.13, post.z); world.add(gr);
       guardBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 3, 6, 1, true), add(P3, 0.08)); at(guardBeam, post.x, 1.6, post.z); world.add(guardBeam);
-      const p = person(GUARD_NEON, time); world.add(p.g);
+      const p = person(GUARD_PAIR, time); world.add(p.g);
       p.body.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.08, 18), neon(P3)), 0, 1.64, 0)); // his cap
       people.set('guard', { ...p, key: 'guard', guard: true, seat: post.clone().setY(0.12), face: Math.atan2(-post.x, -post.z), say: null, trip: null });
     }
@@ -412,7 +444,7 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
   }
   function spark(curve, color, dur, then) {
     if (!world) return;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color, transparent: true, depthWrite: false, blending: glow(), toneMapped: false }));
     sp.scale.setScalar(0.9); world.add(sp);
     bursts.push({ sp, curve, start: performance.now() / 1000, dur, then });
   }
@@ -527,14 +559,14 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
     skyU.top.value.copy(NIGHT_TOP).lerp(DAY_TOP, day);
     skyU.mid.value.copy(NIGHT_MID).lerp(DAY_MID, day).lerp(DUSK, edge * 0.6);
     starMat.opacity = 0.25 + (1 - day) * 0.65;
-    hemi.intensity = 0.35 + day * 0.5;
+    if (!LIGHT) hemi.intensity = 0.35 + day * 0.5;
     for (const r of rings) r.m.opacity = r.o * (0.7 + (1 - day) * 0.5);
 
     if (core) {
       const kick = core.userData.kick = Math.max(0, (core.userData.kick || 0) - 0.02);
       core.userData.tick(t, kick);
       core.scale.setScalar(1 + kick * 0.15);
-      coreLight.intensity = 22 + Math.sin(t * 1.6) * 4 + kick * 30;
+      if (!LIGHT) coreLight.intensity = 22 + Math.sin(t * 1.6) * 4 + kick * 30;
     }
 
     for (const P of people.values()) {
@@ -603,7 +635,7 @@ export function createOfficeScene(el, { onPick, onWork, onClock } = {}) {
 
     if (Math.floor(minute) !== lastClock) { lastClock = Math.floor(minute); onClock?.(minute); }
     controls.update();
-    composer.render();
+    if (LIGHT) renderer.render(scene, camera); else composer.render(); // no bloom on a pale page: it only greys it
   }
   step();
 

@@ -10,10 +10,21 @@ import { createOfficeScene, minuteOf } from '../lib/officeScene';
 // covers what runs outside those hours. "Watch today" plays the whole day in about two minutes.
 // Master only. The drawing is lib/officeScene.js.
 
-// The deck is always night-dark (it is drawn in the team view's look), so the panels over it are dark glass in either theme,
-// and the whole screen is `on-dark`: in the light theme white-on-dark text would otherwise turn to ink and vanish.
-const PANEL = 'rounded-2xl border border-white/10 bg-[#0d0b24]/75 text-white backdrop-blur-md';
-const MUTE = 'text-white/55';
+// Like the team view, the deck follows the theme: a neon deck in space in the dark one, the
+// app's own pale ground and gradient colours in the light one. The dark screen is `on-dark`
+// and wears dark glass, or in the light theme its white text would turn to ink and vanish.
+const LOOK = {
+  dark: {
+    root: 'on-dark bg-[#05040f] text-white', panel: 'rounded-2xl border border-white/10 bg-[#0d0b24]/75 text-white backdrop-blur-md', mute: 'text-white/55',
+    tag: 'text-white [text-shadow:0_0_8px_rgba(167,139,250,0.9)] hover:bg-white/10',
+    bubble: "border-p1/50 bg-[#0d0b24]/85 text-white shadow-[0_0_24px_rgba(167,139,250,0.45)] data-[hot='1']:border-p2/80 data-[hot='1']:shadow-[0_0_24px_rgba(244,114,182,0.55)]",
+  },
+  light: {
+    root: 'bg-bg text-txt', panel: 'rounded-2xl border border-stroke bg-surface/85 backdrop-blur', mute: 'text-mute',
+    tag: 'text-txt hover:bg-p1/10',
+    bubble: "border-stroke bg-surface text-txt shadow-lg data-[hot='1']:border-p2/70",
+  },
+};
 const CHIP = 'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition';
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 const timeOf = (at) => hhmm(minuteOf(at));
@@ -31,6 +42,9 @@ function phase(m) {
   return 'Evening: the night guard is on duty';
 }
 export default function OfficeView({ onBack }) {
+  const light = typeof document !== 'undefined' && document.documentElement.dataset.mode === 'light';
+  const ui = LOOK[light ? 'light' : 'dark'];
+  const PANEL = ui.panel; const MUTE = ui.mute;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [replay, setReplay] = useState(false);
@@ -52,6 +66,7 @@ export default function OfficeView({ onBack }) {
 
   useEffect(() => {
     const s = createOfficeScene(stage.current, {
+      light,
       onPick: (key) => key && setPicked(key),
       onWork: (w) => setFeed((f) => [w, ...f].slice(0, 4)),
       onClock: setMinute,
@@ -89,7 +104,7 @@ export default function OfficeView({ onBack }) {
   const counts = useMemo(() => { const c = {}; for (const w of data?.work || []) c[w.who] = (c[w.who] || 0) + 1; return c; }, [data]);
 
   return (
-    <div className="on-dark fixed inset-0 z-50 overflow-hidden bg-[#05040f] text-white">
+    <div className={`fixed inset-0 z-50 overflow-hidden ${ui.root}`}>
       <div ref={stage} className="absolute inset-0" />
 
       {/* Names under each person (over their house when they are home), bubbles over their heads. */}
@@ -97,12 +112,12 @@ export default function OfficeView({ onBack }) {
         {(data?.staff || []).map((s) => (
           <div key={s.key}>
             <button ref={pin(s.key, 'tag')} onClick={() => setPicked(s.key)} style={{ opacity: 0 }}
-              className="pointer-events-auto absolute left-0 top-0 flex flex-col items-center whitespace-nowrap rounded-xl px-2 py-1 text-center font-mono uppercase text-white [text-shadow:0_0_8px_rgba(167,139,250,0.9)] will-change-transform hover:bg-white/10">
+              className={`pointer-events-auto absolute left-0 top-0 flex flex-col items-center whitespace-nowrap rounded-xl px-2 py-1 text-center font-mono uppercase will-change-transform ${ui.tag}`}>
               <span className="text-[11px] font-medium tracking-[0.16em]">{s.title}</span>
-              <span ref={pin(s.key, 'status')} className="text-[9px] tracking-[0.12em] text-white/55" />
+              <span ref={pin(s.key, 'status')} className={`text-[9px] tracking-[0.12em] ${MUTE}`} />
             </button>
             <div ref={pin(s.key, 'bubble')} style={{ opacity: 0 }}
-              className="absolute left-0 top-0 max-w-[230px] rounded-2xl rounded-bl-sm border border-p1/50 bg-[#0d0b24]/85 px-3 py-1.5 text-[11px] leading-snug text-white shadow-[0_0_24px_rgba(167,139,250,0.45)] backdrop-blur will-change-transform data-[hot='1']:border-p2/80 data-[hot='1']:shadow-[0_0_24px_rgba(244,114,182,0.55)]" />
+              className={`absolute left-0 top-0 max-w-[230px] rounded-2xl rounded-bl-sm border px-3 py-1.5 text-[11px] leading-snug backdrop-blur will-change-transform ${ui.bubble}`} />
           </div>
         ))}
         <button ref={pin('tray', 'tag')} onClick={() => setPicked('tray')} style={{ opacity: 0 }}
