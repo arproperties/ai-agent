@@ -222,8 +222,8 @@ test('overview: occupancy, rent due and collected, overdue and leases ending com
   // Cancelled: what had fallen due is still owed (the rest of September); October and November are taken off.
   await cancelBooking(bk.id, 'Left early', null, at);
   o = await overview({ months: 3 }, at);
-  // Sara no longer lives here: her debt moves from the overdue list to the former tenants' list.
-  assert.deepEqual([o.overdue.total, o.overdue.former.total, o.collection.due, o.collection.collected, o.units.vacant], [0, 2500, 4500, 2000, 2]);
+  // The lease is cancelled: its debt moves from the active-leases card to the past-leases one.
+  assert.deepEqual([o.overdue.total, o.overdue.past.total, o.collection.due, o.collection.collected, o.units.vacant], [0, 2500, 4500, 2000, 2]);
   assert.deepEqual((await bookingPayments(bk.id, at)).map((r) => [r.due_date, r.amount, r.left, r.status]), [['2026-09-15', 4500, 2500, 'overdue']]);
   assert.deepEqual((await listAlerts({}, at)).filter((a) => a.rule === 'overdue').map((a) => [a.tenant, a.amount]), [['Sara', 2500]], 'and it is still chased');
   assert.equal((await report('rent-roll', {}, at)).summary.at(-1).value, 2500, 'the rent roll says what a tenant who left still owes');

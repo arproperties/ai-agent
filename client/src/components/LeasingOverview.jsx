@@ -292,7 +292,7 @@ export default function LeasingOverview({ onPay, onAlerts }) {
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Tile icon={Banknote} label="Overdue rent" value={aed(d.overdue.total)} trend={t.overdue}
+        <Tile icon={Banknote} label="Overdue · active leases" value={aed(d.overdue.total)} trend={t.overdue}
           change={owedChange} goodUp={false} sub={pct(Math.abs(owedChange))} />
         <Tile icon={DoorOpen} label="Vacant units" value={d.units.vacant} trend={t.vacant}
           change={vacantChange} goodUp={false} sub={Math.abs(vacantChange)} />
@@ -303,7 +303,7 @@ export default function LeasingOverview({ onPay, onAlerts }) {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Attention title="Overdue" hint={`${d.overdue.rows.length} current tenants`} rows={d.overdue.rows} empty="Nobody is overdue." onPick={pick}>
+        <Attention title="Overdue · active leases" hint={aed(d.overdue.active.total)} rows={d.overdue.active.rows} empty="No active lease is overdue." onPick={pick}>
           {(u) => (
             <>
               <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-bad/15 text-xs font-semibold text-bad">{initials(u.tenant)}</div>
@@ -315,15 +315,15 @@ export default function LeasingOverview({ onPay, onAlerts }) {
             </>
           )}
         </Attention>
-        {/* What tenants who have moved out still owe, kept off the overdue list (the boss, 2026-12-04). */}
-        <Attention title="Former tenants' debt" hint={aed(d.overdue.former.total)} rows={d.overdue.former.rows} empty="No former tenant owes anything." onPick={pick}>
+        {/* What is still owed on leases that have ended or were cancelled (Francis, 2026-12-04). */}
+        <Attention title="Overdue · past leases" hint={aed(d.overdue.past.total)} rows={d.overdue.past.rows} empty="No past lease is owed anything." onPick={pick}>
           {(u) => (
             <>
               <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/[0.07] text-xs font-semibold text-mute">{initials(u.tenant)}</div>
               <Who u={u} />
               <div className="shrink-0 text-right">
                 <p className="text-sm">{aed(u.owed)}</p>
-                <p className="text-xs text-mute">left {usDate(u.moved_out)}</p>
+                <p className="text-xs text-mute">ended {usDate(u.ended)}</p>
               </div>
             </>
           )}
