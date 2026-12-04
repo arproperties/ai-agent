@@ -87,26 +87,30 @@ test('a Rent Manager payment has no receipt', async () => {
   await assert.rejects(receiptPdf(rm.id), /no receipt/);
   assert.ok(await receiptPdf(cash.id));
 });
-test('reports leave Rent Manager money out of what was received', async () => {
+// The boss, 2026-12-04: "The transaction we imported from rental management won't count it as collected. Fix this first."
+test('reports count Rent Manager money as collected, shown as Paid in Rent Manager', async () => {
   const { staff, base } = await setup();
   const bk = await createBooking({ ...base, billed_from: '2026-11-01', from_rent_manager: true }, staff);
   await payBooking(bk.id, { amount: 300, method: 'rent_manager', received_on: '2026-10-29', keep_credit: true }, staff, '2026-10-30');
   await payBooking(bk.id, { amount: 100, method: 'cash', received_on: '2026-10-29', keep_credit: true }, staff, '2026-10-30');
   const c = await runReport('collections', { from: '2026-10-01', to: '2026-10-30' }, '2026-10-30');
-  assert.equal(c.rows.length, 1);
-  assert.equal(c.total.amount, 100);
+  assert.equal(c.rows.length, 2);
+  assert.equal(c.total.amount, 400);
+  assert.ok(c.rows.some((r) => r.method === 'Paid in Rent Manager' && r.amount === 300));
+  assert.equal(c.summary.find((f) => f.label === 'Collected').value, 400);
   const d = await runReport('daily', { day: '2026-10-29' }, '2026-10-30');
-  assert.equal(d.rows.filter((r) => r.what === 'Payment received').length, 1);
+  assert.equal(d.rows.filter((r) => r.what === 'Payment received').length, 2);
+  assert.equal(d.summary.find((f) => f.label === 'Collected').value, 400);
 });
-test('the dashboard counts only money received here, not Rent Manager money', async () => {
+test('the dashboard counts Rent Manager money as collected, as a method of its own', async () => {
   const { staff, base } = await setup();
   const bk = await createBooking({ ...base, start_date: '2026-10-01', end_date: '2027-09-30' }, staff);
   await payBooking(bk.id, { amount: 300, method: 'rent_manager', received_on: '2026-10-02' }, staff, '2026-10-30');
   await payBooking(bk.id, { amount: 400, method: 'cash', received_on: '2026-10-03', keep_credit: true }, staff, '2026-10-30');
   const o = await overview({}, '2026-10-30');
-  assert.equal(o.methods.reduce((t, m) => t + m.amount, 0), 400);
-  assert.equal(o.methods.some((m) => m.key === 'rent_manager'), false);
-  assert.equal(o.collection.collected, 400);
+  assert.equal(o.methods.reduce((t, m) => t + m.amount, 0), 700);
+  assert.equal(o.methods.find((m) => m.key === 'rent_manager').amount, 300);
+  assert.equal(o.collection.collected, 700);
 });
 
 test('a draft ticked from Rent Manager later becomes one, and unticking undoes it', async () => {

@@ -1636,15 +1636,15 @@ export async function overview({ company_id, building_id, months } = {}, today =
 
   // Twelve months ending this month: the rent falling due in each and how much of it has come in,
   // then how full the buildings were, and what was owed, at each month's end.
-  const notRM = (x) => x.method !== RENT_MANAGER; // money received in Rent Manager is not counted as collected here
+  // Money paid in Rent Manager counts as collected too (the boss, 2026-12-04); it shows as its own method.
   const first = `${today.slice(0, 7)}-01`;
   const monthly = Array.from({ length: 12 }, (_, i) => {
     const month = addMonths(first, i - 11).slice(0, 7);
     const mine = dues.filter((p) => p.kind === 'rent' && p.due.startsWith(month));
-    return { month, due: total(mine), collected: total(mine.flatMap((p) => p.payments).filter(notRM)), inPeriod: i >= 12 - span };
+    return { month, due: total(mine), collected: total(mine.flatMap((p) => p.payments)), inPeriod: i >= 12 - span };
   });
   const period = new Set(monthly.filter((m) => m.inPeriod).map((m) => m.month));
-  const received = dues.filter((p) => p.kind === 'rent' && period.has(p.due.slice(0, 7))).flatMap((p) => p.payments).filter(notRM);
+  const received = dues.filter((p) => p.kind === 'rent' && period.has(p.due.slice(0, 7))).flatMap((p) => p.payments);
   const ends = Array.from({ length: 12 }, (_, i) => (i === 11 ? today : iso(dayNo(addMonths(first, i - 10)) - 1)));
   const letAt = ends.map((d) => lettable.filter((u) => letOn(u, d)).length);
   const owedAt = (d) => total(dues.filter((p) => p.due < d && isCurrent(p.booking_id)),(p) => Math.max(0, p.amount - total(p.payments.filter((x) => x.received_on <= d))));
@@ -1667,7 +1667,7 @@ export async function overview({ company_id, building_id, months } = {}, today =
         return { label, amount: total(band, (p) => p.left), count: new Set(band.map((p) => p.booking_id)).size };
       }),
     },
-    methods: METHODS.filter(([key]) => key !== RENT_MANAGER).map(([key, label]) => ({ key, label, amount: total(received.filter((p) => p.method === key)) })),
+    methods: METHODS.map(([key, label]) => ({ key, label, amount: total(received.filter((p) => p.method === key)) })),
     dueSoon: dues.filter((p) => p.left > 0).map(({ payments, ...p }) => ({ ...p, rent: p.left, date: p.due, due_in: dayNo(p.due) - T }))
       .filter((p) => p.due_in >= 0 && p.due_in <= 6).sort((a, b) => a.due_in - b.due_in),
     ending: rows.filter((u) => u.days_left <= ENDING).sort((a, b) => a.days_left - b.days_left),

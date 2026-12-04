@@ -201,7 +201,7 @@ test('overview: occupancy, rent due and collected, overdue and leases ending com
   o = await overview({ months: 3 }, at);
   assert.deepEqual(o.collection, { due: 9000, collected: 2000 });
   assert.equal(o.overdue.total, 2500);
-  assert.deepEqual(o.methods.map((m) => [m.key, m.amount]), [['transfer', 2000], ['cash', 0], ['card', 0], ['money_order', 0], ['online', 0], ['zego', 0]]);
+  assert.deepEqual(o.methods.map((m) => [m.key, m.amount]), [['transfer', 2000], ['cash', 0], ['card', 0], ['money_order', 0], ['online', 0], ['zego', 0], ['rent_manager', 0]]);
   assert.deepEqual(o.trends.overdue.slice(10), [4500, 2500], 'what was owed at the end of September is not changed by a payment in October');
   assert.ok(o.activity.some((x) => x.kind === 'payment' && x.amount === 2000));
 
