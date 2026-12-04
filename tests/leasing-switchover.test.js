@@ -102,6 +102,19 @@ test('reports count Rent Manager money as collected, shown as Paid in Rent Manag
   assert.equal(d.rows.filter((r) => r.what === 'Payment received').length, 2);
   assert.equal(d.summary.find((f) => f.label === 'Collected').value, 400);
 });
+// Francis, 2026-12-04: "why it's not showing for other months". Rent imported from Rent Manager came in as
+// charges named "Rent…", not as rent rows, so the chart showed months before the switch-over nearly empty.
+test('the dashboard rent chart counts charges named Rent or Prorated rent, not Pet Rent', async () => {
+  const { staff, base } = await setup();
+  const bk = await createBooking({ ...base, billed_from: '2026-11-01', from_rent_manager: true }, staff);
+  for (const [label, amount] of [['Rent', 1000], ['Rent - HUD portion', 400], ['Prorated rent', 300], ['Pet Rent', 10], ['WASHER/DRYER - RENTING OUR LAUNDRY MACHINE', 50]]) {
+    await addCharge(bk.id, { label, due_date: '2026-10-01', amount }, staff);
+  }
+  await payBooking(bk.id, { amount: 1760, method: 'rent_manager', received_on: '2026-10-01' }, staff, '2026-10-30');
+  const oct = (await overview({}, '2026-10-30')).monthly.find((m) => m.month === '2026-10');
+  assert.equal(oct.due, 1700);
+  assert.equal(oct.collected, 1700, 'what paid the rent rows, not Pet Rent or the washer');
+});
 test('the dashboard counts Rent Manager money as collected, as a method of its own', async () => {
   const { staff, base } = await setup();
   const bk = await createBooking({ ...base, start_date: '2026-10-01', end_date: '2027-09-30' }, staff);

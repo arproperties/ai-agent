@@ -1644,14 +1644,17 @@ export async function overview({ company_id, building_id, months } = {}, today =
   // Twelve months ending this month: the rent falling due in each and how much of it has come in,
   // then how full the buildings were, and what was owed, at each month's end.
   // Money paid in Rent Manager counts as collected too (the boss, 2026-12-04); it shows as its own method.
+  // Rent brought over from Rent Manager is in as charges named "Rent…" or "Prorated rent…" (Rent - HUD portion,
+  // Rent - JAN…): they count as rent here too. Pet Rent and rentals of machines do not (Francis, 2026-12-04).
+  const isRent = (p) => p.kind === 'rent' || (p.kind === 'charge' && /^(prorated\s+)?rent\b/i.test(String(p.name || '').trim()));
   const first = `${today.slice(0, 7)}-01`;
   const monthly = Array.from({ length: 12 }, (_, i) => {
     const month = addMonths(first, i - 11).slice(0, 7);
-    const mine = dues.filter((p) => p.kind === 'rent' && p.due.startsWith(month));
+    const mine = dues.filter((p) => isRent(p) && p.due.startsWith(month));
     return { month, due: total(mine), collected: total(mine.flatMap((p) => p.payments)), inPeriod: i >= 12 - span };
   });
   const period = new Set(monthly.filter((m) => m.inPeriod).map((m) => m.month));
-  const received = dues.filter((p) => p.kind === 'rent' && period.has(p.due.slice(0, 7))).flatMap((p) => p.payments);
+  const received = dues.filter((p) => isRent(p) && period.has(p.due.slice(0, 7))).flatMap((p) => p.payments);
   const ends = Array.from({ length: 12 }, (_, i) => (i === 11 ? today : iso(dayNo(addMonths(first, i - 10)) - 1)));
   const letAt = ends.map((d) => lettable.filter((u) => letOn(u, d)).length);
   const owedAt = (d) => total(dues.filter((p) => p.due < d && isActive(p.booking_id)),(p) => Math.max(0, p.amount - total(p.payments.filter((x) => x.received_on <= d))));
