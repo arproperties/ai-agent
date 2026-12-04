@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Banknote, CalendarCheck, CalendarClock, DoorOpen, Download, FileText, Hourglass, Loader2, Printer, Table2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Banknote, CalendarCheck, CalendarClock, DoorOpen, Download, FileText, Hourglass, Loader2, Printer, Table2, UserX } from 'lucide-react';
 import { api } from '../lib/api';
+import { sortRows } from '../lib/reportSort';
 import Select from './Select';
 import DateField from './DateField';
 import { usDate, usPhone } from '../lib/usFormat';
@@ -28,7 +29,8 @@ const GHOST ='flex items-center gap-1.5 rounded-full border border-stroke/70 px-
 export const REPORTS = [
   ['daily', 'Daily report', 'One day: the money that came in, what fell due, move-ins and move-outs, leases made and cancelled.', CalendarCheck, 'violet', 'Daily'],
   ['rent-roll', 'Rent roll', 'Every unit: who is in it, the rent, the contract dates and what is overdue.', Table2, 'blue', 'Rent roll'],
-  ['aging', 'Overdue by age', 'What each tenant owes, by how long it has been waiting.', Hourglass, 'from-orange-400 to-red-500 shadow-red-500/30', 'Overdue'],
+  ['aging', 'Overdue by age', 'What each current tenant owes, by how long it has been waiting.', Hourglass, 'from-orange-400 to-red-500 shadow-red-500/30', 'Overdue'],
+  ['former', 'Former tenants', 'What tenants who have moved out still owe.', UserX, 'from-rose-400 to-fuchsia-600 shadow-fuchsia-500/30', 'Former'],
   ['collections', 'Collections', 'Payments received between two dates, by method and by building.', Banknote, 'teal', 'Collected'],
   ['expiring', 'Expiring leases', 'Leases ending soon, and whether each is renewed.', CalendarClock, 'amber', 'Expiring'],
   ['vacancy', 'Vacant units', 'Empty units and how long each has stood empty.', DoorOpen, 'slate', 'Vacant'],
@@ -94,7 +96,12 @@ export default function LeasingReports({ name = 'daily', onName: setName, onPay 
   const [buildings, setBuildings] = useState([]);
   const [tenants, setTenants] = useState([]);
   const [f, setF] = useState({ company_id: '', building_id: '', from: '', to: '', days: '90', tenant_id: '', day: '' });
-  const [r, setR] = useState(null);
+  const [loaded, setR] = useState(null);
+  // A click on a column heading sorts by it; a second click turns it round. Excel and the printer get the same order.
+  const [by, setBy] = useState(null);
+  useEffect(() => setBy(null), [name]);
+  const r = loaded && by && loaded.columns.some((c) => c.key === by.key) ? { ...loaded, rows: sortRows(loaded.rows, by) } : loaded;
+  const sortBy = (c) => setBy(by?.key === c.key ? { ...by, dir: -by.dir } : { key: c.key, kind: c.kind, dir: 1 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -118,7 +125,7 @@ export default function LeasingReports({ name = 'daily', onName: setName, onPay 
 
   const hasTotal = r && Object.keys(r.total).length > 0;
   // The screen shows a page at a time; the total row, Excel and the printer still cover every row.
-  const paged = usePaged(r?.rows, [name, ...Object.values(f)].join('|'));
+  const paged = usePaged(r?.rows, [name, ...Object.values(f), by?.key, by?.dir].join('|'));
   return (
     <div className="space-y-4">
       <div className="flex gap-5 overflow-x-auto border-b border-stroke text-sm">
@@ -198,7 +205,18 @@ export default function LeasingReports({ name = 'daily', onName: setName, onPay 
                 <table className="w-full whitespace-nowrap text-sm">
                   <thead>
                     <tr className="border-b border-stroke text-[11px] uppercase tracking-wider text-mute">
-                      {r.columns.map((c) => <th key={c.key} className={`px-3 py-2.5 font-medium ${right(c.kind) ? 'text-right' : 'text-left'}`}>{c.label}</th>)}
+                      {r.columns.map((c) => {
+                        const on = by?.key === c.key;
+                        const Arrow = by?.dir === -1 ? ArrowDown : ArrowUp;
+                        return (
+                          <th key={c.key} aria-sort={on ? (by.dir === 1 ? 'ascending' : 'descending') : undefined} className={`px-3 py-2.5 font-medium ${right(c.kind) ? 'text-right' : 'text-left'}`}>
+                            <button onClick={() => sortBy(c)} title={`Sort by ${c.label}`}
+                              className={`inline-flex items-center gap-1 uppercase tracking-wider hover:text-txt ${on ? 'text-p1' : ''} ${right(c.kind) ? 'flex-row-reverse' : ''}`}>
+                              {c.label}{on && <Arrow size={12} />}
+                            </button>
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stroke/60">

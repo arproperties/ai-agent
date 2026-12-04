@@ -46,7 +46,7 @@ function rentRoll(s) {
 function aging(s) {
   const by = new Map();
   for (const p of s.dues) {
-    if (!p.left || p.due >= s.today) continue;
+    if (!p.left || p.due >= s.today || !s.isCurrent(p.booking_id)) continue; // former tenants: the 'former' report
     const age = s.T - dayNo(p.due);
     const b = s.bookingOf.get(p.booking_id);
     const r = by.get(p.booking_id) || by.set(p.booking_id, { tenant: p.tenant, tenant_id: b.tenant_id, phone: usPhone(b.tenant_phone), company: p.company, building: p.building, unit_no: p.unit_no,
@@ -63,6 +63,21 @@ function aging(s) {
     columns: [col('tenant', 'Tenant'), col('phone', 'Phone'), ...PLACE, ...AGING.map(([label], i) => col(`b${i}`, label, 'money')), col('owed', 'Total owed', 'money'), col('days', 'Days late', 'int')],
     rows, total: sums,
     summary: [fig('Total overdue', sums.owed), fig('Tenants behind', new Set(rows.map((r) => r.tenant_id)).size, 'int'), ...AGING.map(([label], i) => fig(label, sums[`b${i}`]))],
+  };
+}
+
+/** What tenants who no longer live in any unit still owe, one line per lease, biggest first. */
+function former(s) {
+  const rows = s.overdue.filter((o) => !o.current).sort((a, b) => b.owed - a.owed).map((o) => {
+    const b = s.bookingOf.get(o.booking_id);
+    return { tenant: o.tenant, tenant_id: o.tenant_id, phone: usPhone(b.tenant_phone), company: o.company, building: o.building, unit_no: o.unit_no,
+      moved_out: o.moved_out, owed: o.owed, days: o.days_overdue, booking_id: o.booking_id };
+  });
+  return {
+    title: 'Former tenants’ debt',
+    columns: [col('tenant', 'Tenant'), col('phone', 'Phone'), ...PLACE, col('moved_out', 'Lease ended', 'date'), col('owed', 'Owed', 'money'), col('days', 'Days late', 'int')],
+    rows, total: { owed: total(rows, (r) => r.owed) },
+    summary: [fig('Owed by former tenants', total(rows, (r) => r.owed)), fig('Former tenants', new Set(rows.map((r) => r.tenant_id)).size, 'int')],
   };
 }
 
@@ -184,7 +199,7 @@ async function daily(s, { day }) {
   };
 }
 
-export const REPORTS = { daily, 'rent-roll': rentRoll, aging, collections, expiring, vacancy, statement };
+export const REPORTS = { daily, 'rent-roll': rentRoll, aging, former, collections, expiring, vacancy, statement };
 
 /** One report, for one company, one building, or everything (the statement is one tenant, everywhere). */
 export async function report(name, q = {}, today = todayHere()) {

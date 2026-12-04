@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Banknote, BellRing, Building2, CalendarClock, CalendarDays, ChevronRight, DoorOpen, Paperclip } from 'lucide-react';
 import { api } from '../lib/api';
 import { money } from '../lib/region';
+import { usDate } from '../lib/usFormat';
 import Select from './Select';
 import { ALERT_KINDS } from './LeasingAlerts';
 
@@ -301,8 +302,8 @@ export default function LeasingOverview({ onPay, onAlerts }) {
         <Tile icon={Paperclip} label="Missing contracts" value={d.missingContracts} sub="confirmed, no contract on file" className="col-span-2 lg:col-span-1" />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Attention title="Overdue" hint={`${d.overdue.rows.length} tenants`} rows={d.overdue.rows} empty="Nobody is overdue." onPick={pick}>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <Attention title="Overdue" hint={`${d.overdue.rows.length} current tenants`} rows={d.overdue.rows} empty="Nobody is overdue." onPick={pick}>
           {(u) => (
             <>
               <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-bad/15 text-xs font-semibold text-bad">{initials(u.tenant)}</div>
@@ -310,6 +311,19 @@ export default function LeasingOverview({ onPay, onAlerts }) {
               <div className="shrink-0 text-right">
                 <p className="text-sm">{aed(u.owed)}</p>
                 <p className={`text-xs ${u.days_overdue > 30 ? 'text-bad' : 'text-warn'}`}>{u.days_overdue} days late</p>
+              </div>
+            </>
+          )}
+        </Attention>
+        {/* What tenants who have moved out still owe, kept off the overdue list (the boss, 2026-12-04). */}
+        <Attention title="Former tenants' debt" hint={aed(d.overdue.former.total)} rows={d.overdue.former.rows} empty="No former tenant owes anything." onPick={pick}>
+          {(u) => (
+            <>
+              <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/[0.07] text-xs font-semibold text-mute">{initials(u.tenant)}</div>
+              <Who u={u} />
+              <div className="shrink-0 text-right">
+                <p className="text-sm">{aed(u.owed)}</p>
+                <p className="text-xs text-mute">left {usDate(u.moved_out)}</p>
               </div>
             </>
           )}

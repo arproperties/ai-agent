@@ -22,7 +22,7 @@ import { RENEWAL_TOOLS, RENEWAL_STATUS, renewalTools } from './renewals.js';
 // She raises a work order for a repair, moves it on as she is told (assigned, done, closed…) and says what is open.
 // She never records a payment, cancels a lease or deletes: people do that on the screens.
 
-const REPORT = { rent_roll: 'rent-roll', overdue: 'aging', collections: 'collections', expiring_leases: 'expiring', vacant_units: 'vacancy' };
+const REPORT = { rent_roll: 'rent-roll', overdue: 'aging', former_tenants_debt: 'former', collections: 'collections', expiring_leases: 'expiring', vacant_units: 'vacancy' };
 const ASK = 'Use only what the user has told you: ask for anything missing, and never invent a name, a phone number, a price or a date.';
 const INSPECT_FIRST = 'Ask the user how they found the unit and write it down with leasing_record_inspection (or they can do it on the screens: Leasing, the lease, Move-in inspection), then confirm the lease.';
 const str = { type: 'string' };
@@ -35,7 +35,7 @@ const DISCOUNTS = { type: 'array', maxItems: 10, items: { type: 'object', proper
 export const LEASING_TOOLS = [
   {
     name: 'leasing_report',
-    description: 'Look up the property leasing records: who rents which unit and for how much (rent_roll), who is behind on rent and by how long (overdue), '
+    description: 'Look up the property leasing records: who rents which unit and for how much (rent_roll), which current tenants are behind on rent and by how long (overdue), what tenants who have moved out still owe (former_tenants_debt), '
       + 'payments received between two dates (collections), leases ending soon (expiring_leases), or empty units (vacant_units: it also says which of them cannot be leased yet, the last tenant not being inspected out). '
       + 'The result says which currency the amounts are in. Use it for any question about tenants, rent, occupancy or collections. Read-only.',
     input_schema: {

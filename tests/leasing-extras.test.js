@@ -311,7 +311,10 @@ test('Riley reads the leasing records, and only reads', async () => {
 
   const late = await ask('leasing_report', { report: 'overdue', building: 'tow' });
   assert.match(late.content, /^Overdue by age \(Tower, ACE/);
-  assert.match(late.content, /Tenant: Sara/);
+  // Sara's lease has ended, so what she owes is on the former tenants' list, not the overdue one.
+  const gone = await ask('leasing_report', { report: 'former_tenants_debt', building: 'tow' });
+  assert.match(gone.content, /^Former tenants’ debt \(Tower, ACE/);
+  assert.match(gone.content, /Tenant: Sara/);
   const none = await ask('leasing_report', { report: 'rent_roll', building: 'Palm' });
   assert.equal(none.is_error, true);
   assert.match(none.content, /No building matches "Palm"\. There are: Tower/);

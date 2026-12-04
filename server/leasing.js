@@ -1569,16 +1569,23 @@ export async function snapshot({ company_id, building_id } = {}, today = todayHe
       return { ...where(b), id: i.id, kind: i.kind, name: dueName(i), due: i.due, amount, paid, left: money(Math.max(0, amount - paid)), payments };
     });
 
+  // A current tenant has a confirmed lease, in any building, that has not ended (or not begun).
+  // Anyone else who owes is a former tenant: their debt is listed apart (the boss, 2026-12-04).
+  const living = new Set((await db.prepare("SELECT DISTINCT tenant_id FROM lease_bookings WHERE status = 'confirmed' AND end_date >= ?::date").all(today)).map((r) => r.tenant_id));
+
   // Who is behind: what each booking owes on payments whose day has passed, and since when.
   const late = new Map();
   for (const p of dues) {
     if (p.due >= today || !p.left) continue;
     const { id, kind, name, due, amount, paid, left, payments, ...who } = p;
-    const o = late.get(p.booking_id) || late.set(p.booking_id, { ...who, owed: 0, days_overdue: 0 }).get(p.booking_id);
+    const b = bookingOf.get(p.booking_id);
+    const o = late.get(p.booking_id) || late.set(p.booking_id, { ...who, tenant_id: b.tenant_id, current: living.has(b.tenant_id), moved_out: b.end_date, owed: 0, days_overdue: 0 }).get(p.booking_id);
     o.owed = money(o.owed + left);
     o.days_overdue = Math.max(o.days_overdue, T - dayNo(due));
   }
+  // Every booking that owes (current and former), as the alerts and the "in all" figures need.
   const overdue = [...late.values()].sort((a, b) => b.days_overdue - a.days_overdue);
+  const isCurrent = (bookingId) => late.get(bookingId)?.current ?? living.has(bookingOf.get(bookingId)?.tenant_id);
 
   // Each unit as it stands today. Overdue wins over ending soon for its colour; both are let.
   const rows = units.map((u) => {
@@ -1607,7 +1614,7 @@ export async function snapshot({ company_id, building_id } = {}, today = todayHe
   const staffOf = new Map();
   for (const r of await db.prepare('SELECT building_id, user_id FROM prop_building_staff').all()) staffOf.set(r.building_id, [...(staffOf.get(r.building_id) || []), r.user_id]);
 
-  return { today, T, every, list, units, rows, bookings, bookingOf, confirmed, pays, dues, overdue, refunds, staffOf, where, letOn };
+  return { today, T, every, list, units, rows, bookings, bookingOf, confirmed, pays, dues, overdue, isCurrent, refunds, staffOf, where, letOn };
 }
 
 // ---------- overview ----------
@@ -1619,7 +1626,10 @@ export async function snapshot({ company_id, building_id } = {}, today = todayHe
  */
 export async function overview({ company_id, building_id, months } = {}, today = todayHere()) {
   const span = [1, 3, 12].includes(Number(months)) ? Number(months) : 1;
-  const { T, every, list, units, rows, bookings, bookingOf, confirmed, pays, dues, overdue, where, letOn } = await snapshot({ company_id, building_id }, today);
+  const { T, every, list, units, rows, bookings, bookingOf, confirmed, pays, dues, overdue: everyone, isCurrent, where, letOn } = await snapshot({ company_id, building_id }, today);
+  // The overdue list is tenants still living here; what people who have left owe is a list of its own.
+  const overdue = everyone.filter((o) => o.current);
+  const former = everyone.filter((o) => !o.current).sort((a, b) => b.owed - a.owed);
   const count = (s) => rows.filter((u) => u.status === s).length;
   const lettable = units.filter((u) => !u.blocked);
   const letCount = rows.filter((u) => u.tenant).length;
@@ -1637,7 +1647,7 @@ export async function overview({ company_id, building_id, months } = {}, today =
   const received = dues.filter((p) => p.kind === 'rent' && period.has(p.due.slice(0, 7))).flatMap((p) => p.payments).filter(notRM);
   const ends = Array.from({ length: 12 }, (_, i) => (i === 11 ? today : iso(dayNo(addMonths(first, i - 10)) - 1)));
   const letAt = ends.map((d) => lettable.filter((u) => letOn(u, d)).length);
-  const owedAt = (d) => total(dues.filter((p) => p.due < d), (p) => Math.max(0, p.amount - total(p.payments.filter((x) => x.received_on <= d))));
+  const owedAt = (d) => total(dues.filter((p) => p.due < d && isCurrent(p.booking_id)),(p) => Math.max(0, p.amount - total(p.payments.filter((x) => x.received_on <= d))));
 
   return {
     filters: {
@@ -1650,9 +1660,10 @@ export async function overview({ company_id, building_id, months } = {}, today =
     monthly,
     overdue: {
       total: total(overdue, (o) => o.owed), rows: overdue,
-      // Each unpaid amount by its own age, as the "Overdue by age" report has it.
+      former: { total: total(former, (o) => o.owed), rows: former },
+      // Each unpaid amount by its own age, as the "Overdue by age" report has it (current tenants).
       aging: AGING.map(([label, from, to]) => {
-        const band = dues.filter((p) => p.left && p.due < today && T - dayNo(p.due) >= from && T - dayNo(p.due) <= to);
+        const band = dues.filter((p) => p.left && p.due < today && isCurrent(p.booking_id) && T - dayNo(p.due) >= from && T - dayNo(p.due) <= to);
         return { label, amount: total(band, (p) => p.left), count: new Set(band.map((p) => p.booking_id)).size };
       }),
     },
