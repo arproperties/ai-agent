@@ -151,7 +151,9 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
     ['rejected', 'Rejected', leases.filter(rejected)],
     // Staff started these in saifsys themselves; Reem only shows where they are.
     ['saifsys', 'Initiated in saifsys', leases.filter((l) => !l.renewal && l.saifsys_renewal)],
-    ['expired', 'Expired', (expired || []).filter((l) => narrow(l) && !closed.has(`${l.lease_id}:${l.end_date}`))],
+    // Only leases nobody has dealt with: once staff record the move-out in saifsys the tenant
+    // has left as planned, so it leaves this list (the user, 2026-12-05).
+    ['expired', 'Expired', (expired || []).filter((l) => narrow(l) && !l.move_out_date && !closed.has(`${l.lease_id}:${l.end_date}`))],
   ];
   const shown = (tabs.find((t) => t[0] === tab) || tabs[0])[2];
   const dld = (
