@@ -1392,7 +1392,8 @@ function Renewal({ id, onBack, chat = null }) {
 
   return (
     <Page title={`${r.building} · ${r.unit}`} onBack={onBack}>
-      <div className={`space-y-5 pb-10 transition-[padding] duration-300 ease-out ${side && !leaving ? 'lg:pr-[25rem] xl:pr-[29rem]' : ''}`}>
+      {/* The page keeps its full width when Ask AI opens: the panel lies over it (the user, 2026-12-05). */}
+      <div className="space-y-5 pb-10">
         {/* Who, the rent, and the time left: one band across the top */}
         <div className="rounded-3xl border border-stroke bg-white/[0.04] px-5 py-4">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
@@ -1555,7 +1556,7 @@ function Renewal({ id, onBack, chat = null }) {
         </Sheet>
       )}
       {/* The chat beside the renewal: the same chat as everywhere, which already knows this lease.
-          On a computer it sits on the right and the page makes room; on a phone it covers the page. */}
+          On a computer it sits on the right, over the page; on a phone it covers the page. */}
       {side?.kind === 'team' && (
         <SidePanel key="team" leaving={leaving} icon={Mail} title="Email someone" subtitle={`About ${r.building} ${r.unit} · from your own mailbox`} onClose={closeSide}>
           <TeamMail id={id} onClose={closeSide} onSent={() => { closeSide(); load(); }} />
@@ -1582,7 +1583,7 @@ function Renewal({ id, onBack, chat = null }) {
 
 /**
  * A panel that slides in from the right of the renewal page, as Ask AI does: on a computer
- * the page makes room for it, on a phone it covers the page. Used by Email someone.
+ * it lies over the page's right side, on a phone it covers the page. Used by Email someone.
  */
 function SidePanel({ leaving, icon: I, title, subtitle, onClose, children }) {
   return (
