@@ -242,6 +242,30 @@ async function expiredLeases(from, to) {
   return leases;
 }
 
+/**
+ * The unit of each expired lease as saifsys has it today. Staff rarely type a move-out
+ * date, but they do mark the unit vacant or let it to someone new: either way the old
+ * tenant has gone and the lease needs nothing more (the user, 2026-12-05).
+ * Answers 'lease_id' → true for the leases that are dealt with.
+ */
+async function dealtWith(leases) {
+  const { buildings = [] } = await D.ask('realestate', 'buildings_3d', {});
+  const ids = new Map(buildings.map((b) => [b.name, b.id]));
+  const units = new Map();
+  for (const name of new Set(leases.map((l) => l.building))) {
+    if (!ids.has(name)) continue;
+    const { units: list = [] } = await D.ask('realestate', 'building_3d', { id: ids.get(name) }).catch(() => ({}));
+    for (const u of list) units.set(`${name}|${String(u.unit).toUpperCase()}`, u);
+  }
+  const done = new Set();
+  for (const l of leases) {
+    const u = units.get(`${l.building}|${String(l.unit).toUpperCase()}`);
+    if (!u) continue;
+    if (u.status === 'vacant' || (u.lease && u.lease.start_date > l.start_date)) done.add(l.lease_id);
+  }
+  return done;
+}
+
 // ---------- the emails ----------
 
 const subjectOf = (r) => `Lease renewal: ${r.lease.building}, Unit ${r.lease.unit}`;
@@ -2449,7 +2473,10 @@ const masterOnly = (req, res, next) => (isMaster(req.user) ? next() : res.status
 // The Expired tab: leases whose end passed with no renewal, newest first. View only.
 leaseRenewalRoutes.get('/expired', wrap(async (req, res) => {
   if (!saifsysConfigured()) return res.json({ leases: [] });
-  const leases = await expiredLeases(req.query.from, req.query.to);
+  const all = await expiredLeases(req.query.from, req.query.to);
+  // Leave out the ones whose tenant has gone: a move-out date, an empty unit or a new tenant.
+  const done = await dealtWith(all).catch(() => new Set());
+  const leases = all.filter((l) => !l.move_out_date && !done.has(l.lease_id));
   res.json({ leases: leases.map((l) => ({ ...card(l, null), move_out_date: l.move_out_date || null, saifsys_last: l.saifsys_last || null })) });
 }));
 
