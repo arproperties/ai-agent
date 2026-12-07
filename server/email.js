@@ -217,6 +217,9 @@ export function statusFor(name, input = {}) {
 
 // ctx: { agentId, conversationId, onDraft, canAddAddress } — onDraft puts the approval card in the chat
 // as the draft is written, rather than making the user go and look for it.
+// A subject without its Re:/Fw: prefixes, for telling whether two drafts are the same email.
+const bareSubject = (s) => String(s || '').replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, '').trim().toLowerCase();
+
 function writeTools(ctx) {
   const show = (d) => { ctx.onDraft?.(draftOut(d)); return d; };
   const waiting = (d) => `Draft ${d.id} is written and is now in front of ${ctx.userName || 'the user'} with Approve and Reject buttons. ` +
@@ -264,6 +267,19 @@ function writeTools(ctx) {
     return waitingNow.find((d) => sameTo(JSON.parse(d.to_addrs || '[]'), to || []))?.id ?? null;
   };
 
+  // Drafts and emails are both numbered, and the agent once redid "draft 1217" by replying to
+  // email INBOX:1217, an unrelated email, so the letter went into that thread (2026-12-07).
+  // An email id whose number is a draft in this chat that is not itself a reply to that email
+  // is that mix-up, and is refused with what to do instead.
+  const notADraftNumber = async (userId, id) => {
+    const m = /^INBOX:(\d+)$/i.exec(String(id || '').trim());
+    if (!m || !ctx.conversationId) return;
+    const d = await getDraft(userId, Number(m[1]));
+    if (!d || Number(d.conversation_id) !== Number(ctx.conversationId) || d.reply_to_id === String(id).trim()) return;
+    throw new Error(`${id} is not an email: ${m[1]} is the number of draft ${m[1]} in this chat. ` +
+      `To redo that draft, call create_draft (or reply_email with the id of the email it answers, from search_email) and pass replaces: ${m[1]}.`);
+  };
+
   // Taken back only once its replacement exists: a corrected draft that fails to write
   // leaves the old one waiting, rather than nothing.
   const replace = async (userId, oldId) => {
@@ -282,6 +298,7 @@ function writeTools(ctx) {
       const acc = await imapAccount(userId);
       // in_reply_to is optional here and best-effort: a draft that cannot be threaded is
       // still a draft worth showing, so a failed lookup loses the headers, not the email.
+      if (in_reply_to) await notADraftNumber(userId, in_reply_to);
       let thread = in_reply_to ? await imapActions.original(userId, in_reply_to).catch(() => null) : null;
       // A "Re: …" with no id is the agent answering an email whose id it no longer has (chat
       // history keeps only words). Without the headers it would open a new thread on the
@@ -290,8 +307,11 @@ function writeTools(ctx) {
       // A correction of a reply ("add the Cc", "change a line") is often written as a fresh
       // draft. It must stay a reply: without the old draft's headers it lands on the other
       // side as a separate email, so the thread and subject are taken from the draft it replaces.
+      // Only when the subject says it is the same email, though: a draft given a subject of its
+      // own is a new email: a letter was once threaded under an unrelated
+      // email because the bad draft it replaced was threaded there (2026-12-07).
       const prev = !thread && replaces ? await getDraft(userId, Number(replaces)) : null;
-      if (prev?.in_reply_to) {
+      if (prev?.in_reply_to && (!String(subject || '').trim() || bareSubject(subject) === bareSubject(prev.subject))) {
         thread = { messageId: prev.in_reply_to, refs: prev.refs };
         replyToId = prev.reply_to_id;
         if (!/^\s*re\s*:/i.test(subject || '')) subject = prev.subject;
@@ -310,6 +330,7 @@ function writeTools(ctx) {
     },
 
     reply_email: async (userId, { message_id, body, cc, reply_all, attachments, replaces: asked }) => {
+      await notADraftNumber(userId, message_id);
       if (!await externalId(userId)) await checkAddresses(cc, { canAdd: ctx.canAddAddress });
       const o = await imapActions.original(userId, message_id);
       const acc = await imapAccount(userId);
