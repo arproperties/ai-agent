@@ -206,6 +206,41 @@ test('a corrected reply written as a new draft stays in the same thread', async 
   assert.equal(now.subject, 'Re: Software Related Additional Requirements');
 });
 
+test('a corrected draft with a subject of its own is a new email, not the old reply', async () => {
+  await reset();
+  const userId = await mailbox(true);
+  const { createDraft } = await import('../server/drafts.js');
+  // The bad draft, threaded onto an unrelated case email.
+  const first = await createDraft(userId, {
+    to: ['bob@acme.ae'], subject: 'Re: Fw: Fw: an older matter', body: 'first',
+    inReplyTo: '<case@acme.ae>', refs: '<case@acme.ae>', replyToId: 'INBOX:1217',
+  });
+  const m = await connectedMailbox(userId);
+  await m.run({ id: 'b', name: 'create_draft', input: {
+    to: ['bob@acme.ae'], subject: 'A new letter', body: 'second', replaces: first.id,
+  } });
+
+  const [now] = await listDrafts(userId, { status: 'pending' });
+  assert.equal(now.subject, 'A new letter');
+  assert.equal(now.in_reply_to, null);
+  assert.equal(now.reply_to_id, null);
+});
+
+test('a draft number passed as an email id is refused, not threaded onto that email', async () => {
+  await reset();
+  const userId = await mailbox(true);
+  const conv = await db.prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?) RETURNING id').run(userId, 't');
+  const m = await connectedMailbox(userId, { conversationId: conv.id });
+  await m.run({ id: 'a', name: 'create_draft', input: { to: ['bob@acme.ae'], subject: 'A new letter', body: 'first' } });
+  const [d] = await listDrafts(userId, {});
+
+  const out = await m.run({ id: 'b', name: 'reply_email', input: { message_id: `INBOX:${d.id}`, body: 'second' } });
+  assert.match(out.content, /is not an email/);
+  const out2 = await m.run({ id: 'c', name: 'create_draft', input: { to: ['bob@acme.ae'], body: 'x', in_reply_to: `INBOX:${d.id}` } });
+  assert.match(out2.content, /is not an email/);
+  assert.equal((await listDrafts(userId, {})).length, 1);
+});
+
 test('a draft the user already decided on is not taken back', async () => {
   await reset();
   const userId = await mailbox(true);
