@@ -42,9 +42,10 @@ function chipOf(l) {
   if (r?.status === 'notice' && !r.waiting && !r.dispute) return STATUS.notice;
   if (l.hold && !r) return ['On hold', 'warn'];
   if (r?.dispute && !DONE.includes(r.status)) return ['Dispute', 'bad'];
+  // Closed wins over a late email: a tenant's "we left, keys on Monday" after the end date is not work.
+  if (leftAsAgreed(l)) return [`Closed · left ${day(l.end_date)}`, 'mute'];
   if (r?.waiting) return WAITING[r.waiting];
   if (r?.status === 'scheduled') return [`Sends ${day(r.sendOn)}`, 'p1'];
-  if (leftAsAgreed(l)) return [`Closed · left ${day(l.end_date)}`, 'mute'];
   if (movingOut(l)) return [l.days_left === 0 ? 'Leaves today' : `Leaves in ${l.days_left} day${l.days_left === 1 ? '' : 's'}`, l.days_left <= 30 ? 'bad' : 'warn'];
   if (r) return STATUS[r.status];
   if (l.expired) return [l.move_out_date ? `Moved out ${day(l.move_out_date)}` : `Ended ${-l.days_left} day${l.days_left === -1 ? '' : 's'} ago`, 'bad'];
@@ -62,7 +63,10 @@ function leftAsAgreed(l) { return l.renewal?.status === 'not_renewing' && l.days
 const rejected = (l) => !l.renewal && l.saifsys_rejected;
 // A renewal the staff ran in saifsys, with no renewal of Reem's: tapping it shows what they did there.
 const inSaifsys = (l) => !l.renewal && !!(l.saifsys_renewal || l.saifsys_rejected || l.saifsys_last);
-const needsYou = (l) => !!(l.renewal?.waiting || (l.renewal?.dispute && !DONE.includes(l.renewal.status)) || l.renewal?.status === 'papers_ok' || l.renewal?.status === 'draft');
+// A finished renewal never needs anyone: renewed, closed, or the tenant left as agreed, even if
+// their last email (a move-out or key-handover note) is still marked as unanswered.
+const finished = (l) => leftAsAgreed(l) || ['converted', 'closed'].includes(l.renewal?.status);
+const needsYou = (l) => !finished(l) && !!(l.renewal?.waiting || (l.renewal?.dispute && !DONE.includes(l.renewal.status)) || l.renewal?.status === 'papers_ok' || l.renewal?.status === 'draft');
 
 const Chip = ({ c: [label, tone] }) => <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs ${CHIP[tone]}`}>{label}</span>;
 
