@@ -328,7 +328,16 @@ const wrap = (fn) => (req, res) => fn(req, res).catch((e) => res.status(e.status
 
 // The list: saifsys's stays with each one's case, and the vacancies.
 arsRenewalRoutes.get('/', wrap(async (req, res) => {
-  const list = saifsysConfigured() ? await stays() : [];
+  // saifsys not answering: the page still opens with what Reem keeps (cases, timelines, Vacancies), with a notice.
+  let list = [];
+  let saifsysDown = null;
+  if (saifsysConfigured()) {
+    try {
+      list = await stays();
+    } catch (e) {
+      saifsysDown = e.message;
+    }
+  }
   const cases = await db.prepare('SELECT * FROM ars_renewals ORDER BY id DESC').all();
   const byStay = new Map(cases.map((c) => [`${c.booking_id}:${c.check_out}`, c]));
   const seen = new Set();
@@ -341,9 +350,9 @@ arsRenewalRoutes.get('/', wrap(async (req, res) => {
     return { ...s, renewal: c ? { id: c.id, stage: c.stage, new_check_out: c.new_check_out, move_out_date: c.move_out_date } : null };
   });
   // Cases whose stay left saifsys's list (renewed further out, or checked out): still shown, from what was kept.
-  const gone = cases.filter((c) => !seen.has(c.id)).map((c) => ({ ...c.stay, renewal: { id: c.id, stage: c.stage, new_check_out: c.new_check_out, move_out_date: c.move_out_date }, gone: true }));
+  const gone = cases.filter((c) => !seen.has(c.id)).map((c) => ({ ...c.stay, renewal: { id: c.id, stage: c.stage, new_check_out: c.new_check_out, move_out_date: c.move_out_date }, gone: !saifsysDown }));
   const vacancies = await db.prepare('SELECT * FROM ars_vacancies ORDER BY free_from, id').all();
-  const today = saifsysConfigured() ? await unitsToday() : { empty: [], inNow: new Map() };
+  const today = saifsysConfigured() && !saifsysDown ? await unitsToday() : { empty: [], inNow: new Map() };
   const vacantNow = today.empty;
   // A stay past its check-out whose unit has a different guest in now was, most likely, never checked out.
   for (const s of out) {
@@ -356,7 +365,7 @@ arsRenewalRoutes.get('/', wrap(async (req, res) => {
   res.json({
     vacantNow,
     today: dubaiDate(), startAt: (await settings()).start_days, stays: [...out, ...gone], vacancies,
-    saifsys: saifsysConfigured(), saifsysActions: saifsysActionsConfigured(), sending: sendingOn(),
+    saifsys: saifsysConfigured(), saifsysActions: saifsysActionsConfigured(), sending: sendingOn(), saifsysDown,
   });
 }));
 
@@ -520,8 +529,15 @@ arsRenewalRoutes.post('/:id/renewing', wrap(async (req, res) => {
     }
   }
   const q = (await act(req, 'quote', { booking_id: c.booking_id, new_check_out: to, ...(amount ? { amount } : {}) })).quote;
-  if (!q.unit_free) throw bad(`The unit is not free until ${to}: ${q.conflicts.join(', ')}.`, 409);
-  await setCase(c.id, { stage: 'renewing', new_check_out: to, quote: q });
+  if (!q.unit_free) {
+    const inTheWay = Array.isArray(q.conflicts) && q.conflicts.length ? `: ${q.conflicts.join(', ')}.` : '. Check the unit\'s bookings in saifsys.';
+    throw bad(`The unit is not free until ${to}${inTheWay}`, 409);
+  }
+  // Saved only if the case is still waiting for payment now: a payment confirmed while saifsys was pricing (another
+  // person, another tab) is never overwritten by this new date and price.
+  const saved = await db.prepare(`UPDATE ars_renewals SET stage = 'renewing', new_check_out = ?, quote = ?, updated_at = ?
+    WHERE id = ? AND stage IN ('asked', 'renewing', 'overstay') RETURNING id`).get(to, JSON.stringify(q), now(), c.id);
+  if (!saved) throw bad('Someone has just confirmed the payment for this renewal (or closed it). Refresh the page.', 409);
   await event(c.id, 'step', `Renewing to ${to}: ${q.nights} nights, AED ${q.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}. Waiting for payment.`,
     'Ask the guest to pay this amount in advance and send the proof. The stay is not extended and the access code is not given until the payment is confirmed here.', req.user.id);
   res.json({ quote: q });
@@ -574,10 +590,14 @@ arsRenewalRoutes.post('/:id/moving-out', wrap(async (req, res) => {
   const live = (await stays()).find((x) => x.booking_id === c.booking_id);
   if (!live) throw bad('saifsys no longer shows this stay as current; check the booking in saifsys.', 409);
   const date = live.check_out;
-  if (date !== c.stay.check_out) {
-    await event(c.id, 'step', `End date changed in saifsys: ${c.stay.check_out} → ${date}`, null, req.user.id);
+  if (date !== c.check_out) {
+    // The case follows the stay to its new end date (check_out is what the list and the daily scan match it on), so
+    // the stay is never shown twice, nor asked again. Another case already on that date: refused, never a duplicate.
+    const other = await db.prepare('SELECT id FROM ars_renewals WHERE booking_id = ? AND check_out = ? AND id <> ?').get(c.booking_id, date, c.id);
+    if (other) throw bad(`This stay already has another renewal for ${date}: open that one.`, 409);
+    await event(c.id, 'step', `End date changed in saifsys: ${c.check_out} → ${date}`, null, req.user.id);
     c.stay = { ...c.stay, ...live };
-    await setCase(c.id, { stay: c.stay });
+    await setCase(c.id, { stay: c.stay, check_out: date });
   }
   await act(req, 'moving_out', { booking_id: c.booking_id, date, note: String(req.body?.note || '') });
   await setCase(c.id, { stage: 'moving_out', move_out_date: date });
@@ -623,6 +643,8 @@ arsRenewalRoutes.post('/:id/overstay', wrap(async (req, res) => {
 
 arsRenewalRoutes.post('/:id/close', wrap(async (req, res) => {
   const c = await caseOf(req.params.id);
+  // Only a case still under way; a finished one (renewed and paid, guest left, closed) keeps its outcome.
+  if (FINISHED.includes(c.stage)) throw bad(`This renewal is already finished (${c.stage.replace('_', ' ')}); it can't be closed.`, 409);
   await setCase(c.id, { stage: 'closed' });
   await event(c.id, 'step', 'Closed', String(req.body?.why || '').trim() || null, req.user.id);
   await closeVacancies(c, req.user.id, 'the case was closed');

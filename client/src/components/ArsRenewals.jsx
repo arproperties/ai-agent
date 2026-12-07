@@ -86,6 +86,7 @@ export default function ArsRenewalsPage({ onBack }) {
       ) : (
         <div className="space-y-4 pb-8">
           {!data.saifsys && <Problem text="saifsys is not connected, so there are no stays to show." />}
+          {data.saifsysDown && <p className="flex items-start gap-1.5 text-sm text-warn"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> saifsys did not answer ({data.saifsysDown}), so this shows what Reem has kept and no new stays. Steps that need saifsys (pricing, payment, moving out) will not work until it is back. Refresh later.</p>}
           {!data.saifsysActions && <Problem text="saifsys is not connected for actions, so renewals cannot be priced or saved." />}
           {!data.sending && <p className="rounded-xl bg-warn/10 px-3.5 py-2 text-sm text-warn">Emails to guests are off on this copy: Reem writes them and keeps them on the stay, marked not sent.</p>}
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
