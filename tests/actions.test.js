@@ -6,7 +6,7 @@ import { ensureActionAccess } from '../server/db.js';
 import { ACTIONS, userActions, listAppActions, setAppActions, actionFor, actionGate, COVERED } from '../server/actions.js';
 import { moduleGate } from '../server/modules.js';
 import { LABELS } from '../server/activity.js';
-import { leasingRoutes } from '../server/leasing.js';
+import { leasingRoutes, createBooking } from '../server/leasing.js';
 import { historyRoutes } from '../server/leasingHistory.js';
 import { inspectionRoutes } from '../server/inspections.js';
 import { workOrderRoutes } from '../server/workOrders.js';
@@ -180,6 +180,25 @@ test('with add but no edit, nothing already there can be changed', async () => {
   assert.equal(await hit('PUT', '/leasing/bookings/1', {}), 403);
   assert.equal(await hit('POST', '/leasing/bookings/1/confirm'), 403);
   assert.notEqual(await hit('POST', '/leasing/tenants', {}), 403, 'adding is still theirs');
+});
+
+// The New lease form saves a draft as soon as it can, then sends the rest as changes to it,
+// and the lease is confirmed after its move-in: all part of adding it. Someone else's draft,
+// or a lease once confirmed, is still an edit.
+test('with add but no edit, a person finishes the new lease they started, and only that', async () => {
+  const { master, d } = await diana('add');
+  const c = await create('company', { name: 'ACE' });
+  const bl = await create('building', { name: 'Tower' }, c.id);
+  const u = await create('unit', { unit_no: '101' }, bl.id);
+  const lease = { unit_id: u.id, start_date: '2027-01-01', end_date: '2027-12-31', rent_amount: 900, tenant: { full_name: 'Test' } };
+  const mine = await createBooking(lease, d.id);
+  assert.equal(await hit('PUT', `/leasing/bookings/${mine.id}`, { ...lease, rent_amount: 950 }), 200, 'the draft saves again');
+  const theirs = await createBooking({ ...lease, start_date: '2028-01-01', end_date: '2028-12-31' }, master.id);
+  assert.equal(await hit('PUT', `/leasing/bookings/${theirs.id}`, lease), 403, 'someone else’s draft');
+  assert.equal(await hit('POST', `/leasing/bookings/${theirs.id}/confirm`), 403);
+  assert.notEqual(await hit('POST', `/leasing/bookings/${mine.id}/confirm`), 403, 'confirming it after the move-in');
+  await db.prepare("UPDATE lease_bookings SET status = 'confirmed' WHERE id = ?").run(mine.id);
+  assert.equal(await hit('PUT', `/leasing/bookings/${mine.id}`, lease), 403, 'once confirmed, changing it is an edit');
 });
 
 test('without add, nothing new; reading is untouched', async () => {

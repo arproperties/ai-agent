@@ -83,10 +83,24 @@ export function actionFor(method, path) {
   return line ? line[1] : action;
 }
 
+// The New lease form saves a draft as soon as it can and sends the rest as changes to it; the
+// lease is confirmed once its move-in is done. For the person who started it, that is all still
+// adding: their own draft, until it is confirmed. Anyone else's, or a confirmed lease, is an edit.
+const OWN_DRAFT = /^\/leasing\/bookings\/(\d+)(\/confirm)?$/;
+async function finishingOwnDraft(req) {
+  const m = OWN_DRAFT.exec(req.path.toLowerCase().replace(/\/$/, ''));
+  if (!m || req.method !== (m[2] ? 'POST' : 'PUT')) return false;
+  const b = await db.prepare('SELECT status, created_by FROM lease_bookings WHERE id = ?').get(Number(m[1]));
+  return !!b && b.status === 'draft' && b.created_by === req.user.id;
+}
+
 /** Refuses a change the person has not been ticked for. Mount at /api, after moduleGate. */
 export function actionGate(req, res, next) {
   const action = actionFor(req.method, req.path);
   if (!action || isMaster(req.user)) return next();
-  userActions(req.user).then((have) => (have.includes(action) ? next()
-    : res.status(403).json({ error: `You are not allowed to ${action} here. Ask the master.` })), next);
+  (async () => {
+    const have = await userActions(req.user);
+    if (have.includes(action) || (action === 'edit' && have.includes('add') && await finishingOwnDraft(req))) return next();
+    res.status(403).json({ error: `You are not allowed to ${action} here. Ask the master.` });
+  })().catch(next);
 }
