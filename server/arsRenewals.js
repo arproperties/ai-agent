@@ -242,11 +242,11 @@ async function setCase(id, fields) {
  * The guest renewed after all (paid): an open Vacancies entry from this stay is taken off, so marketing never offers
  * a unit the guest has just paid to keep. Only once the payment is confirmed, never on pricing alone.
  */
-export async function closeVacancies(c, userId) {
+export async function closeVacancies(c, userId, why = 'the guest renewed') {
   const closed = await db.prepare(`UPDATE ars_vacancies SET status = 'taken' WHERE (renewal_id = ? OR booking_id = ?) AND status = 'open'
     RETURNING unit, free_from`).all(c.id, c.booking_id);
   for (const v of closed) {
-    await event(c.id, 'step', `Unit ${v.unit} taken off Vacancies: the guest renewed`, `It was listed as free from ${v.free_from}.`, userId);
+    await event(c.id, 'step', `Unit ${v.unit} taken off Vacancies: ${why}`, `It was listed as free from ${v.free_from}.`, userId);
   }
   return closed.length;
 }
@@ -552,7 +552,10 @@ arsRenewalRoutes.post('/:id/paid', wrap(async (req, res) => {
     throw e;
   }
   await setCase(c.id, { stage: 'renewed', payment_ref: ref, invoice: r.invoice_number || null });
-  await event(c.id, 'step', `Paid (ref ${ref}): stay extended to ${r.check_out}, invoice ${r.invoice_number || '-'}`,
+  // already_done: saifsys had extended and billed it on an earlier try whose answer was lost; nothing was billed again.
+  await event(c.id, 'step', r.already_done
+    ? `Paid (ref ${ref}): saifsys had already extended the stay to ${r.check_out}, invoice ${r.invoice_number || '-'} (nothing billed again)`
+    : `Paid (ref ${ref}): stay extended to ${r.check_out}, invoice ${r.invoice_number || '-'}`,
     `${r.warning ? `${r.warning}\n` : ''}Record the payment on the booking in saifsys, then release the new access code. Only now.`, req.user.id);
   await closeVacancies(c, req.user.id);
   const s = await settings();
@@ -593,6 +596,14 @@ arsRenewalRoutes.post('/:id/vacated', wrap(async (req, res) => {
   if (!['moving_out', 'overstay'].includes(c.stage)) throw bad('Only a guest moving out can be marked gone.', 409);
   await setCase(c.id, { stage: 'vacated' });
   await event(c.id, 'step', 'Guest has left', String(req.body?.how || '').trim() || null, req.user.id);
+  // After an overstay the unit was taken off Vacancies; it is empty now, so it goes back on, free from today.
+  if (c.stage === 'overstay') {
+    const today = dubaiDate();
+    const back = await db.prepare(`INSERT INTO ars_vacancies (renewal_id, booking_id, unit, building, free_from) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (booking_id, free_from) DO UPDATE SET status = 'open' RETURNING id`)
+      .get(c.id, c.booking_id, c.stay.unit, c.stay.building || null, today);
+    if (back) await event(c.id, 'step', `Unit ${c.stay.unit} back on Vacancies, free from ${today}`, null, req.user.id);
+  }
   res.json({ ok: true });
 }));
 
@@ -604,6 +615,7 @@ arsRenewalRoutes.post('/:id/overstay', wrap(async (req, res) => {
   if (!['asked', 'renewing', 'moving_out'].includes(c.stage)) throw bad('This stay is finished.', 409);
   const r = await act(req, 'overstay', { booking_id: c.booking_id, note: String(req.body?.note || '') });
   await setCase(c.id, { stage: 'overstay' });
+  await closeVacancies(c, req.user.id, 'the guest is still in (overstay)'); // not free while the guest is in
   await event(c.id, 'step', `Overstay: still in ${r.days_over} day(s) after ${r.check_out}, noted in saifsys`,
     `Charges: ${overstayCharge(await settings(), Number(r.days_over) || 0)}.\nFollow up with the guest. Do not give a new access code without a paid renewal.`, req.user.id);
   res.json({ ok: true });
@@ -613,6 +625,7 @@ arsRenewalRoutes.post('/:id/close', wrap(async (req, res) => {
   const c = await caseOf(req.params.id);
   await setCase(c.id, { stage: 'closed' });
   await event(c.id, 'step', 'Closed', String(req.body?.why || '').trim() || null, req.user.id);
+  await closeVacancies(c, req.user.id, 'the case was closed');
   res.json({ ok: true });
 }));
 
