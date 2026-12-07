@@ -183,9 +183,9 @@ test('with add but no edit, nothing already there can be changed', async () => {
 });
 
 // The New lease form saves a draft as soon as it can, then sends the rest as changes to it,
-// and the lease is confirmed after its move-in: all part of adding it. Someone else's draft,
-// or a lease once confirmed, is still an edit.
-test('with add but no edit, a person finishes the new lease they started, and only that', async () => {
+// and the lease is confirmed after its move-in: all part of adding it, whoever started the
+// draft. A lease once confirmed is still an edit.
+test('with add but no edit, any draft lease can be updated and confirmed, a confirmed one cannot', async () => {
   const { master, d } = await diana('add');
   const c = await create('company', { name: 'ACE' });
   const bl = await create('building', { name: 'Tower' }, c.id);
@@ -194,8 +194,9 @@ test('with add but no edit, a person finishes the new lease they started, and on
   const mine = await createBooking(lease, d.id);
   assert.equal(await hit('PUT', `/leasing/bookings/${mine.id}`, { ...lease, rent_amount: 950 }), 200, 'the draft saves again');
   const theirs = await createBooking({ ...lease, start_date: '2028-01-01', end_date: '2028-12-31' }, master.id);
-  assert.equal(await hit('PUT', `/leasing/bookings/${theirs.id}`, lease), 403, 'someone else’s draft');
-  assert.equal(await hit('POST', `/leasing/bookings/${theirs.id}/confirm`), 403);
+  assert.equal(await hit('PUT', `/leasing/bookings/${theirs.id}`, { ...lease, start_date: '2028-01-01', end_date: '2028-12-31' }), 200, 'someone else’s draft too');
+  assert.notEqual(await hit('POST', `/leasing/bookings/${theirs.id}/confirm`), 403);
+  assert.equal(await hit('PUT', '/leasing/bookings/999999', lease), 403, 'no such lease: refused, not let through');
   assert.notEqual(await hit('POST', `/leasing/bookings/${mine.id}/confirm`), 403, 'confirming it after the move-in');
   await db.prepare("UPDATE lease_bookings SET status = 'confirmed' WHERE id = ?").run(mine.id);
   assert.equal(await hit('PUT', `/leasing/bookings/${mine.id}`, lease), 403, 'once confirmed, changing it is an edit');

@@ -924,8 +924,9 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
     // A draft is confirmed after its move-in inspection; a renewal has none to do.
     moveInDue || (b.status === 'draft' && !b.moved_in && !b.renewed_from) ? [LogIn, 'Move-in inspection', () => onInspect('move_in'), 'How the tenant finds the unit. The lease is confirmed after it']
       : [ClipboardCheck, 'Inspections', () => onInspect(), 'The unit’s condition: make-ready, move-in and move-out'],
-    canDo('edit') && b.status === 'draft' && (b.moved_in || b.renewed_from) && [Check, 'Confirm', () => act(() => api.post(`/leasing/bookings/${b.id}/confirm`))],
-    canDo('edit') && b.status !== 'cancelled' && [Pencil, 'Edit', onEdit],
+    // A draft is a lease still being added: Add is enough to change or confirm it (server/actions.js).
+    (canDo('edit') || canDo('add')) && b.status === 'draft' && (b.moved_in || b.renewed_from) && [Check, 'Confirm', () => act(() => api.post(`/leasing/bookings/${b.id}/confirm`))],
+    (canDo('edit') || (canDo('add') && b.status === 'draft')) && b.status !== 'cancelled' && [Pencil, 'Edit', onEdit],
     canDo('delete') && b.status === 'draft' && [Trash2, 'Delete', () => confirm('Delete this draft?') && act(() => api.del(`/leasing/bookings/${b.id}`)), '', true],
     canDo('edit') && b.status === 'confirmed' && [X, 'Cancel lease', () => { const reason = prompt('Why is this lease cancelled? (What is already due stays owed; later payments are taken off.)'); if (reason) act(() => api.post(`/leasing/bookings/${b.id}/cancel`, { reason })); }, '', true],
   ].filter(Boolean);
