@@ -11,7 +11,7 @@ import { isMaster } from './access.js';
 import { EMBED_MODEL } from './config.js';
 import { isDrawing, readDrawing } from './dwg.js';
 import { isIfc, isRevit, ifcHeader, readIfc, REVIT_HELP } from './ifc.js';
-import { pdfTextLayer, scrambledArabic } from './pdfText.js';
+import { pdfTextLayer, scrambledArabic, markupNotice } from './pdfText.js';
 import { isOffice, officeText, isHeic, heicToJpeg } from './officeFiles.js';
 
 export { pdfTextLayer, scrambledArabic };
@@ -27,8 +27,9 @@ export async function extractText({ buffer, mimetype, originalname }, { onProgre
   const ext = originalname.split('.').pop().toLowerCase();
   mimetype = String(mimetype || '');
   if (mimetype === 'application/pdf' || ext === 'pdf') {
-    const { text, pages, readPages } = await pdfTextLayer(buffer);
-    return readPages ? readPdfPages(buffer, pages, { name: originalname, onProgress }) : text;
+    const { text, markup, pages, readPages } = await pdfTextLayer(buffer);
+    const body = readPages ? await readPdfPages(buffer, pages, { name: originalname, onProgress }) : text;
+    return `${markupNotice(markup)}${body}${markup}`;
   }
   if (ext === 'docx') return (await mammoth.extractRawText({ buffer })).value;
   if (isDrawing(originalname)) { onProgress?.(`Opening the drawing ${originalname}…`); return readDrawing(buffer, originalname); }
@@ -351,9 +352,12 @@ export async function indexChunks(doc, text) {
  * the new one, and the history tool can still say what it was before.
  *
  * `judge` decides which of the similar current memories the new one makes out of date;
- * tests pass their own so no model is called.
+ * tests pass their own so no model is called. `keep` are memories that may not be replaced
+ * here: facts learned together, from one message, sit side by side. Told four facts about one
+ * contract at once, each new one was taken as an update of the one before, and only the last
+ * survived.
  */
-export async function addMemory(userId, text, { judge = whichReplaced } = {}) {
+export async function addMemory(userId, text, { judge = whichReplaced, keep = [] } = {}) {
   const [vec] = await embed([text]);
   const lit = toVecLiteral(vec);
   if (lit) {
@@ -371,7 +375,7 @@ export async function addMemory(userId, text, { judge = whichReplaced } = {}) {
   // "Shakir was only a candidate" never met "Shakir must send daily reports". Memories that
   // name the same person or thing are judged too.
   const close = await rank('memories', { sql: 't.user_id = ? AND t.replaced_at IS NULL AND t.id <> ?', params: [userId, id] }, text, vec, 8);
-  const near = [...new Set([...close, ...(await sameNames(userId, id, text))])].slice(0, 20);
+  const near = [...new Set([...close, ...(await sameNames(userId, id, text))])].filter((n) => !keep.includes(n)).slice(0, 20);
   if (near.length) {
     const rows = await db.prepare(`SELECT id, text FROM memories WHERE id IN (${near.map(() => '?').join(',')})`).all(...near);
     const old = (await judge(text, rows).catch(() => [])).filter((x) => rows.some((r) => r.id === x));
@@ -415,6 +419,9 @@ async function whichReplaced(text, rows) {
         'preference that changed)? Also any it shows to be wrong: the user corrected it (someone was only a candidate, never ' +
         'had that role, a role now held by someone else, a status that has ended). ' +
         'A fact that merely adds detail, or is about something else, is NOT out of date. ' +
+        'Two facts about the same project, contract, building or person but about different things (its price and its deadline, ' +
+        'who supplies what, a separate claim or dispute) both stay: only replace a fact whose own statement the new fact changes. ' +
+        'When unsure, keep it. ' +
         'Reply with ONLY a JSON array of their ids, e.g. [12], or [] for none.',
     }
   );
@@ -774,7 +781,11 @@ export async function learn(user, userText, reply, { agentId = null, conversatio
     personal = clean(JSON.parse(out.match(/\[[\s\S]*\]/)?.[0] || '[]'));
   }
 
-  for (const f of personal.slice(0, 5)) await addMemory(user.id, f);
+  const saved = [];
+  for (const f of personal.slice(0, 5)) {
+    const id = await addMemory(user.id, f, { keep: saved });
+    if (id) saved.push(id);
+  }
   for (const f of company.slice(0, 3)) await saveFact(user, agentId, conversationId, f);
   return { personal, company };
 }

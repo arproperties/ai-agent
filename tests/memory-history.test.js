@@ -54,3 +54,19 @@ test('history and replacement never reach another person', async () => {
   const hers = await memoryHistory(sara, 'Building A rent');
   assert.ok(hers.flat().every((m) => !/50,000/.test(m.text)), "Tom's memory is not in Sara's history");
 });
+
+test('facts learned together do not replace each other', async () => {
+  await reset();
+  const sara = await makeUser('Sara');
+  // One message, four facts about one contract: each is its own fact, not an update of the last.
+  const price = await addMemory(sara, 'Tower B contract price is 200,000', { judge: replacesNone });
+  const deadline = await addMemory(sara, 'Tower B contractor must confirm by 15 March', { judge: replacesAll, keep: [price] });
+  const row = await db.prepare('SELECT replaced_at FROM memories WHERE id = ?').get(price);
+  assert.equal(row.replaced_at, null, 'a fact saved alongside is never a candidate');
+
+  // A later message can still update it.
+  const later = await addMemory(sara, 'Tower B contract price is 210,000', { judge: replacesAll });
+  const after = await db.prepare('SELECT replaced_by FROM memories WHERE id = ?').get(price);
+  assert.equal(after.replaced_by, later);
+  assert.ok(deadline);
+});
