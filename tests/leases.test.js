@@ -80,11 +80,53 @@ test('the lease file: everything saifsys gives, and the earlier leases on the sa
 test('in chat: search, then the file of any lease, last year\'s too', async () => {
   stub();
   const kit = await L.leaseKit({ id: 1, role: 'master' });
-  assert.deepEqual(kit.definitions.map((d) => d.name), ['lease_search', 'lease_file']);
+  assert.deepEqual(kit.definitions.map((d) => d.name), ['lease_search', 'lease_file', 'lease_documents', 'lease_document_read']);
   const found = JSON.parse((await kit.run({ id: 'a', name: 'lease_search', input: { q: 'park place 610' } })).content);
   assert.equal(found.leases.length, 3);
   const old = JSON.parse((await kit.run({ id: 'b', name: 'lease_file', input: { lease_id: 120 } })).content);
   assert.equal(old.lease.id, 120);
   const wrong = await kit.run({ id: 'c', name: 'lease_file', input: {} });
   assert.equal(wrong.is_error, true);
+});
+
+test('the papers on a lease: listed with an open link, a file only when it is on that lease, read in chat', async () => {
+  const DOCS = [
+    { id: '12', type: 'Tenancy Contract', file_name: 'FL 404 TC.pdf', mime: 'application/pdf', expires: '2027-03-09', has_file: true },
+    { id: 'tscan_3', type: 'Tenant signed tenancy scan', file_name: 'signed.pdf', mime: 'application/pdf', expires: null, has_file: true },
+    { id: '13', type: 'Cheque Copy', file_name: '', mime: '', expires: null, has_file: false },
+  ];
+  const fetched = [];
+  L.useForTests({
+    configured: () => true,
+    ask: async (module, action, params) => {
+      assert.equal(`${module}/${action}`, 'legal/lease_documents');
+      return { documents: params.id === 250 ? DOCS : [] };
+    },
+    file: async (module, action, params) => {
+      fetched.push(`${module}/${action}/${params.lease_id}/${params.id}`);
+      return new Response(Buffer.from('%PDF-1.4 signed'), { headers: { 'content-type': 'application/pdf' } });
+    },
+    read: async ({ buffer }) => `It says: ${buffer.toString()}`,
+  });
+
+  const docs = await L.leaseDocuments(250);
+  assert.equal(docs[0].open, '/api/leases/250/documents/12/file');
+  assert.equal(docs[1].open, '/api/leases/250/documents/tscan_3/file');
+  assert.equal(docs[2].open, null, 'no file, no link');
+
+  const f = await L.leaseDocumentFile(250, 'tscan_3');
+  assert.equal(f.mime, 'application/pdf');
+  assert.equal(f.name, 'signed.pdf');
+  assert.deepEqual(fetched, ['legal/lease_document_file/250/tscan_3']);
+  await assert.rejects(L.leaseDocumentFile(999, '12'), /not on this lease/, 'a paper of another lease is never fetched');
+  await assert.rejects(L.leaseDocumentFile(250, '13'), /no file/);
+  assert.equal(fetched.length, 1);
+
+  const kit = await L.leaseKit({ id: 1, role: 'master' });
+  const list = JSON.parse((await kit.run({ id: 'a', name: 'lease_documents', input: { lease_id: 250 } })).content);
+  assert.equal(list.documents.length, 3);
+  assert.equal(list.documents[0].open, '/api/leases/250/documents/12/file');
+  const read = JSON.parse((await kit.run({ id: 'b', name: 'lease_document_read', input: { lease_id: 250, document_id: '12' } })).content);
+  assert.match(read.text, /signed/);
+  assert.equal(read.document.open, '/api/leases/250/documents/12/file');
 });

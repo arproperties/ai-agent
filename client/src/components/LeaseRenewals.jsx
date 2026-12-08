@@ -1719,6 +1719,8 @@ function LeaseFigures({ f, compact = false, onOpen }) {
       {!compact && l.renewal_terms && <p className="mt-3 text-xs text-mute"><span className="text-txt">Renewal terms:</span> {l.renewal_terms}</p>}
       {!compact && l.notes && <p className="mt-2 whitespace-pre-wrap text-xs text-mute"><span className="text-txt">Notes:</span> {l.notes}</p>}
 
+      <LeaseDocuments leaseId={l.id} open={!compact} />
+
       {onOpen && f.earlier?.length > 0 && (
         <div className="mt-3 border-t border-stroke pt-2.5">
           <p className="text-xs text-mute">Earlier leases on this unit</p>
@@ -1735,6 +1737,51 @@ function LeaseFigures({ f, compact = false, onOpen }) {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The papers on the lease in saifsys (its Documents tab): signed contract, Ejari, IDs, cheque
+ * copies, the tenant's portal scans. Each opens in a new tab, fetched from saifsys there and
+ * then; Reem keeps none of them (server/leases.js).
+ */
+function LeaseDocuments({ leaseId, open: startOpen }) {
+  const [docs, setDocs] = useState(null);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(startOpen);
+  useEffect(() => { api.get(`/leases/${leaseId}/documents`).then((r) => setDocs(r.documents || [])).catch((e) => setError(e.message)); }, [leaseId]);
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <div className="mt-3 border-t border-stroke pt-2.5">
+      {error ? <p className="text-xs text-mute">Documents: {error}</p>
+        : !docs ? <p className="flex items-center gap-2 text-xs text-mute"><Loader2 size={12} className="animate-spin" /> Documents…</p>
+        : !docs.length ? <p className="text-xs text-mute">No documents on this lease in saifsys.</p>
+        : (
+          <>
+            <button onClick={() => setOpen(!open)} className="flex items-center gap-1 text-xs text-p1">
+              <ChevronLeft size={12} className={`transition ${open ? 'rotate-90' : '-rotate-90'}`} /> {open ? 'Hide' : 'Show'} the {docs.length} document{docs.length === 1 ? '' : 's'}
+            </button>
+            {open && (
+              <div className="mt-1 space-y-0.5">
+                {docs.map((d) => {
+                  const expired = d.expires && d.expires < today;
+                  const Row = d.open ? 'a' : 'div';
+                  return (
+                    <Row key={d.id} {...(d.open ? { href: d.open, target: '_blank', rel: 'noreferrer' } : {})}
+                      title={[d.file_name, d.uploaded_by && `uploaded by ${d.uploaded_by}`, d.from_lease && `from lease ${d.from_lease}`].filter(Boolean).join(' · ')}
+                      className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${d.open ? 'transition hover:bg-white/10' : 'opacity-60'}`}>
+                      <FileText size={13} className="shrink-0 text-mute" />
+                      <span className="min-w-0 flex-1 truncate">{d.type}{d.from_lease ? <span className="text-mute"> · earlier lease</span> : null}</span>
+                      {d.expires && <span className={`shrink-0 ${expired ? 'text-bad' : 'text-mute'}`}>{expired ? 'expired ' : ''}{day(d.expires)}</span>}
+                      {d.open ? <ExternalLink size={12} className="shrink-0 text-mute" /> : <span className="shrink-0 text-mute">no file</span>}
+                    </Row>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+    </div>
   );
 }
 

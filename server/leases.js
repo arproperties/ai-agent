@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { isMaster, isExternal } from './access.js';
 import { userModules } from './modules.js';
 import { userModules as saifsysModules } from './saifsys/index.js';
-import { askSaifsys, saifsysConfigured, dubaiDate } from './saifsys/client.js';
+import { askSaifsys, fileFromSaifsys, saifsysConfigured, dubaiDate } from './saifsys/client.js';
+import { inlineType } from './files.js';
 
 // Leases, one place for all of Reem: a search over saifsys's leases and the whole lease file
 // of one (rent and every charge, deposit, cheques and their status, what is owed, payments,
@@ -12,6 +13,12 @@ import { askSaifsys, saifsysConfigured, dubaiDate } from './saifsys/client.js';
 // read it. Read only: saifsys's own door (api/jarvis/v1/modules/legal.php, actions
 // `leases` and `lease`) is the source, and nothing here writes back.
 //
+// The papers on the lease (saifsys's Documents tab: the signed tenancy contract, Ejari,
+// passport, Emirates ID, visa, cheque copies, the tenant's portal scans) come from the same
+// door (`lease_documents`, `lease_document_file`). Like every saifsys file they stay in
+// saifsys: fetched when someone opens or reads one, never saved here. Everyone who may read
+// leases may open them, passports included (Francis, 2026-12-08).
+//
 // Who may read them: the master, anyone with saifsys's Real Estate module, and anyone with
 // Lease renewals. Never an external user.
 
@@ -19,7 +26,7 @@ const bad = (message, status = 400) => Object.assign(new Error(message), { statu
 const FRESH = 5 * 60_000; // a lease file read in the last five minutes is used again, not fetched
 
 // Everything that reaches outside, swappable for the tests.
-const D = { ask: askSaifsys, configured: saifsysConfigured, now: () => Date.now() };
+const D = { ask: askSaifsys, file: fileFromSaifsys, configured: saifsysConfigured, now: () => Date.now(), read: null };
 export const useForTests = (over) => { Object.assign(D, over); cache.clear(); };
 
 /** May this person read saifsys leases, in chat and on screens? */
@@ -63,6 +70,38 @@ export async function leaseFile(leaseId, { fresh = false, ask = D.ask } = {}) {
   cache.set(id, { at: D.now(), file: out });
   if (cache.size > 200) cache.delete(cache.keys().next().value);
   return out;
+}
+
+/** Where the screens and chat open one paper of a lease. */
+export const documentUrl = (leaseId, docId) => `/api/leases/${Number(leaseId)}/documents/${encodeURIComponent(docId)}/file`;
+
+/** The papers on a lease's Documents tab in saifsys, newest first: details only. */
+export async function leaseDocuments(leaseId, { ask = D.ask } = {}) {
+  const id = Number(leaseId) || 0;
+  if (!id) throw bad('Which lease? Search for it first.');
+  const docs = (await ask('legal', 'lease_documents', { id })).documents || [];
+  return docs.map((d) => ({ ...d, open: d.has_file ? documentUrl(id, d.id) : null }));
+}
+
+/** One paper's file, fetched from saifsys now: { buffer, mime, name }. Only one on that lease's list. */
+export async function leaseDocumentFile(leaseId, docId) {
+  const doc = (await leaseDocuments(leaseId)).find((d) => String(d.id) === String(docId));
+  if (!doc?.has_file) throw bad('That document is not on this lease, or saifsys has no file for it.', 404);
+  const res = await D.file('legal', 'lease_document_file', { lease_id: Number(leaseId), id: doc.id });
+  const mime = (res.headers.get('content-type') || doc.mime || 'application/octet-stream').split(';')[0];
+  return { buffer: Buffer.from(await res.arrayBuffer()), mime, name: doc.file_name || `${doc.type}.pdf`, doc };
+}
+
+/** What one paper says, read from its file now (a scan or photo described). Not kept. */
+async function leaseDocumentText(leaseId, docId) {
+  const file = await leaseDocumentFile(leaseId, docId);
+  const read = D.read || (async ({ buffer, mime, name }) => {
+    const { extractText, describeImage, IMAGE_TYPES } = await import('./knowledge.js');
+    return IMAGE_TYPES.includes(mime) ? describeImage({ buffer, mimetype: mime }) : extractText({ buffer, mimetype: mime, originalname: name });
+  });
+  const text = String(await read(file) || '').replace(/\u0000/g, '').trim();
+  return { document: { type: file.doc.type, file_name: file.doc.file_name, expires: file.doc.expires, open: file.doc.open },
+    text: text.slice(0, 60_000) || 'Nothing readable in this file.' };
 }
 
 const aed = (n) => `AED ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -114,13 +153,29 @@ const DEFS = [
     { q: { type: 'string', description: 'At least 2 characters.' } }, ['q']),
   tool('lease_file', 'One saifsys lease whole: tenant, term, rent, every charge (chiller, admin, parking, storeroom, service charge), deposit, cheques with their status ' +
     '(cleared, pending, bounced and why), payments, what is owed, Ejari, renewal terms, staff notes, violations, move-out notices, saifsys legal cases and hearings, ' +
-    'the tenant\'s other leases, and the earlier leases on the same unit. For last year\'s figures, call it again with an earlier lease\'s id.',
+    'the tenant\'s other leases, and the earlier leases on the same unit. For last year\'s figures, call it again with an earlier lease\'s id. ' +
+    'The papers themselves (signed contract, Ejari certificate, IDs) are in lease_documents.',
     { lease_id: { type: 'integer', description: 'From lease_search, or an id in another lease file.' } }, ['lease_id']),
+  tool('lease_documents', 'The papers saifsys holds on a lease (its Documents tab): the signed tenancy contract, the Ejari certificate, the tenant\'s passport, ' +
+    'Emirates ID and visa, cheque copies, "All documents" bundles, and the signed contract scans the tenant uploaded in the portal, each with its type, file name, ' +
+    'expiry and who uploaded it. Use it whenever the user asks for a contract, Ejari, an ID or any paper of a lease or tenant (lease_search first for the id). ' +
+    'Each has an `open` link: give it to the user as a markdown link, e.g. [Open the tenancy contract](/api/leases/250/documents/12/file), copied exactly. ' +
+    'To say what a paper says (names, dates, figures, whether it is signed), read it with lease_document_read.',
+    { lease_id: { type: 'integer', description: 'From lease_search.' } }, ['lease_id']),
+  tool('lease_document_read', 'Read one paper from lease_documents now (the contract\'s clauses, the Ejari dates, an ID\'s expiry, a scan described). ' +
+    'Answer from what it says, and give its `open` link too.',
+    { lease_id: { type: 'integer' }, document_id: { type: 'string', description: 'The `id` from lease_documents, as given (e.g. "12" or "tscan_3").' } }, ['lease_id', 'document_id']),
 ];
-const STATUS = { lease_search: 'Searching saifsys leases…', lease_file: 'Reading the lease from saifsys…' };
+const STATUS = { lease_search: 'Searching saifsys leases…', lease_file: 'Reading the lease from saifsys…',
+  lease_documents: 'Looking at the lease papers in saifsys…', lease_document_read: 'Reading the paper from saifsys…' };
 const HANDLERS = {
   lease_search: async ({ q }) => JSON.stringify({ leases: await searchLeases(q) }),
   lease_file: async ({ lease_id: id }) => JSON.stringify({ today: dubaiDate(D.now()), ...(await leaseFile(id)) }),
+  lease_documents: async ({ lease_id: id }) => {
+    const documents = (await leaseDocuments(id)).map(({ mime, has_file, ...d }) => d);
+    return JSON.stringify({ today: dubaiDate(D.now()), documents, ...(documents.length ? {} : { note: 'saifsys has no papers on this lease.' }) });
+  },
+  lease_document_read: async ({ lease_id: id, document_id: docId }) => JSON.stringify(await leaseDocumentText(id, docId)),
 };
 
 /** Leases in chat, read only, for whoever may read them. */
@@ -150,4 +205,14 @@ leaseRoutes.use(wrap(async (req, res, next) => {
   next();
 }));
 leaseRoutes.get('/search', wrap(async (req, res) => { res.json({ leases: await searchLeases(req.query.q) }); }));
+leaseRoutes.get('/:id/documents', wrap(async (req, res) => { res.json({ documents: await leaseDocuments(req.params.id) }); }));
+// Opened in the app when it is safe to show (PDF, picture), downloaded otherwise; never kept.
+leaseRoutes.get('/:id/documents/:docId/file', wrap(async (req, res) => {
+  const file = await leaseDocumentFile(req.params.id, req.params.docId);
+  const inline = !req.query.download && inlineType({ mime: file.mime, name: file.name });
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.type(inline || 'application/octet-stream').send(file.buffer);
+}));
 leaseRoutes.get('/:id', wrap(async (req, res) => { res.json(await leaseFile(req.params.id, { fresh: req.query.fresh === '1' })); }));

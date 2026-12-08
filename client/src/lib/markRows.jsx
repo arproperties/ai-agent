@@ -46,5 +46,12 @@ function Table({ node, ...props }) {
   return <div className="overflow-x-auto"><table {...props} style={{ display: 'table', width: '100%' }} /></div>;
 }
 
+// A file Reem links to in a reply (a lease paper from saifsys, /api/...) opens in a new tab,
+// so the chat stays where it was; other links behave as before.
+function Link({ node, href, ...props }) {
+  const own = typeof href === 'string' && href.startsWith('/api/');
+  return <a href={href} {...props} {...(own ? { target: '_blank', rel: 'noreferrer' } : {})} />;
+}
+
 /** react-markdown components for chat replies. */
-export const markdownComponents = { table: Table };
+export const markdownComponents = { table: Table, a: Link };
