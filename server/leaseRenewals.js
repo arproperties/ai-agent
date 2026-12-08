@@ -2474,9 +2474,12 @@ const masterOnly = (req, res, next) => (isMaster(req.user) ? next() : res.status
 leaseRenewalRoutes.get('/expired', wrap(async (req, res) => {
   if (!saifsysConfigured()) return res.json({ leases: [] });
   const all = await expiredLeases(req.query.from, req.query.to);
-  // Leave out the ones whose tenant has gone: a move-out date, an empty unit or a new tenant.
-  const done = await dealtWith(all).catch(() => new Set());
-  const leases = all.filter((l) => !l.move_out_date && !done.has(l.lease_id));
+  // Only leases saifsys still holds as active after their end: nobody has dealt with those.
+  // A lease staff marked expired in saifsys is closed and stays off the tab (the user, 2026-12-08),
+  // as do ones whose tenant has gone: a move-out date, an empty unit or a new tenant.
+  const open = all.filter((l) => l.status !== 'expired' && !l.move_out_date);
+  const done = await dealtWith(open).catch(() => new Set());
+  const leases = open.filter((l) => !done.has(l.lease_id));
   res.json({ leases: leases.map((l) => ({ ...card(l, null), move_out_date: l.move_out_date || null, saifsys_last: l.saifsys_last || null })) });
 }));
 
