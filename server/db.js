@@ -1985,6 +1985,9 @@ await db.exec(`
   ALTER TABLE lease_renewal_settings ADD COLUMN IF NOT EXISTS paused BOOLEAN NOT NULL DEFAULT false;
   -- bcc: addresses copied silently (Bcc) on every renewal email to a tenant, e.g. accounts.
   ALTER TABLE lease_renewal_settings ADD COLUMN IF NOT EXISTS bcc JSONB NOT NULL DEFAULT '["accounts@ainalreempro.com"]';
+  -- The rule book: the master's own pricing rules for renewals (fees by unit type, as ranges), one
+  -- free-text box on the Lease renewals page that every renewal AI reads.
+  ALTER TABLE lease_renewal_settings ADD COLUMN IF NOT EXISTS rule_book TEXT;
   -- Leases the renewals people were told need the RERA check, so each is told once.
   CREATE TABLE IF NOT EXISTS lease_renewal_nudges (
     lease_id INTEGER NOT NULL,

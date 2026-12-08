@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink, Loader2, AlertTriangle, Send, Check, X, Mail, Inbox, FileText, ShieldCheck, ShieldAlert, Scale,
-  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil,
+  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil, BookOpen, ChevronDown,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
@@ -188,6 +188,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
           {!data.inbox && <Problem text="The Tenant care inbox is not connected, so no email can go to a tenant. Connect it under Tenant care." />}
           {!data.saifsys && <Problem text="saifsys is not connected for actions, so renewals cannot be priced or saved." />}
           {data.settings?.paused && <Problem text="Reem is paused on every lease: staff do each step by hand. The master can turn it back on in Settings (the gear at the top)." />}
+          <RuleBook text={data.ruleBook || ''} canEdit={!!data.master} onSaved={load} />
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="glass flex flex-1 items-center gap-2 rounded-xl px-3.5 py-2">
               <Search size={15} className="shrink-0 text-mute" />
@@ -2084,6 +2085,51 @@ function Event({ e, r, newest, busy, onReadAgain }) {
         )}
       </div>
     </li>
+  );
+}
+
+// ---------- the rule book ----------
+
+/**
+ * One box on the Lease renewals page with the master's own pricing rules (fees by unit type, as
+ * ranges). Every renewal AI reads it: Ask AI, the advisors and the reply suggestions. Closed by
+ * default so it doesn't push the list down; the master types in it, everyone else reads it.
+ */
+function RuleBook({ text, canEdit, onSaved }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(text);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setDraft(text); }, [text]);
+  const changed = draft.trim() !== text.trim();
+  const save = async () => {
+    setBusy(true); setError('');
+    try { await api.put('/lease-renewals/rule-book', { text: draft }); await onSaved(); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="glass rounded-xl">
+      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm">
+        <BookOpen size={15} className="shrink-0 text-mute" />
+        <span className="flex-1">Rule book</span>
+        <span className="text-xs text-mute">{text.trim() ? 'Reem follows this on every renewal' : 'Empty'}</span>
+        <ChevronDown size={15} className={`shrink-0 text-mute transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="space-y-2 px-3.5 pb-3.5">
+          <textarea value={draft} onChange={(e) => setDraft(e.target.value)} readOnly={!canEdit} rows={12}
+            placeholder={'1br\nRoom rent as per rera\nChiller fee (5000 to 7000) + vat\nparking (3000 to 3500) + vat\n…'}
+            className="w-full resize-y rounded-2xl border border-stroke bg-black/20 px-3 py-2.5 font-mono text-sm outline-none focus:border-p1/60" />
+          <Problem text={error} />
+          {canEdit && (
+            <div className="flex items-center justify-end gap-2">
+              {changed && <button onClick={() => setDraft(text)} className="text-sm text-mute hover:text-txt">Undo</button>}
+              <Btn primary busy={busy} disabled={!changed} onClick={save}><Check size={14} /> Save</Btn>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

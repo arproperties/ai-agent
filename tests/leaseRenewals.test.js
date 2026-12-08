@@ -1865,3 +1865,21 @@ test('notes: the team writes them on the timeline, Reem reads them, the tenant a
   await R.deleteNote(boss, r.id, noteId); // the master may
   assert.equal((await db.prepare(`SELECT count(*)::int AS n FROM lease_renewal_events WHERE kind = 'note'`).get()).n, 0);
 });
+
+test('rule book: every advisor reads it, with the unit type to pick its part', async () => {
+  const boss = await setup();
+  const rdc = await agent(boss.id, 'RDC');
+  await db.prepare(`UPDATE lease_renewal_settings SET advisors = ?, rule_book = ?`)
+    .run(JSON.stringify([rdc]), '1br\nChiller fee (5000 to 7000) + vat\n\n2br\nChiller fee (6000 to 8000) + vat');
+  stub();
+  let facts = '';
+  R.useForTests({ advise: async ({ facts: f }) => { facts = f; return { view: 'ok', reply: null }; } });
+  const r = await start(boss, 42000);
+  assert.equal(await R.askAdvisors(await R.getRenewal(r.id), { user: boss, ask: 'Can we lower the chiller?' }), 1);
+  assert.match(facts, /rule book[\s\S]*this unit's type \(1br\)[\s\S]*Chiller fee \(5000 to 7000\)/);
+
+  // Emptied: nothing about a rule book reaches the AI.
+  await db.prepare(`UPDATE lease_renewal_settings SET rule_book = NULL`).run();
+  await R.askAdvisors(await R.getRenewal(r.id), { user: boss, ask: 'Again' });
+  assert.doesNotMatch(facts, /rule book/i);
+});
