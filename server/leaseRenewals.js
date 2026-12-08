@@ -2474,13 +2474,44 @@ const masterOnly = (req, res, next) => (isMaster(req.user) ? next() : res.status
 leaseRenewalRoutes.get('/expired', wrap(async (req, res) => {
   if (!saifsysConfigured()) return res.json({ leases: [] });
   const all = await expiredLeases(req.query.from, req.query.to);
-  // Only leases saifsys still holds as active after their end: nobody has dealt with those.
-  // A lease staff marked expired in saifsys is closed and stays off the tab (the user, 2026-12-08),
-  // as do ones whose tenant has gone: a move-out date, an empty unit or a new tenant.
-  const open = all.filter((l) => l.status !== 'expired' && !l.move_out_date);
-  const done = await dealtWith(open).catch(() => new Set());
-  const leases = open.filter((l) => !done.has(l.lease_id));
+  // Leave out the ones whose tenant has gone: a move-out date, an empty unit or a new tenant.
+  // Not saifsys's 'expired' status: saifsys sets it by itself on every lease once its end passes.
+  const done = await dealtWith(all).catch(() => new Set());
+  const leases = all.filter((l) => !l.move_out_date && !done.has(l.lease_id));
   res.json({ leases: leases.map((l) => ({ ...card(l, null), move_out_date: l.move_out_date || null, saifsys_last: l.saifsys_last || null })) });
+}));
+
+// An expired lease's emails with the tenant, from the Tenant care inbox and legal@, newest first,
+// so staff can read what was said and decide (the user, 2026-12-08). Read live, kept nowhere, no AI.
+leaseRenewalRoutes.get('/expired/:leaseId/emails', wrap(async (req, res) => {
+  const leaseId = Number(req.params.leaseId);
+  const lease = saifsysConfigured() ? (await expiredLeases()).find((l) => l.lease_id === leaseId) : null;
+  if (!lease) return res.status(404).json({ error: 'Not found' });
+  const tenant = String(lease.email || '').trim().toLowerCase();
+  if (!tenant) return res.json({ email: null, emails: [] });
+  const boxes = [await inbox(), await legalBox().catch(() => null)].filter(Boolean);
+  const ours = boxes.map((b) => String(b.email).toLowerCase());
+  const domain = ours[0]?.split('@')[1];
+  const since = legalSince(lease);
+  const twice = new Set();
+  const emails = [];
+  for (const acc of boxes) {
+    for (const m of await D.past(acc, tenant, since).catch(() => [])) {
+      const from = String(m.from || '').toLowerCase();
+      const fromTenant = from === tenant;
+      if (!onMail(m, tenant) || (!fromTenant && !(ours.includes(from) || (domain && from.endsWith(`@${domain}`))))) continue;
+      // One email in both boxes (or the Sent copy and ours) shows once.
+      const key = m.messageId || `${from}|${m.subject || ''}|${Math.floor((m.at || 0) / 60)}`;
+      if (twice.has(key)) continue;
+      twice.add(key);
+      emails.push({
+        from, name: m.name || null, fromTenant, subject: String(m.subject || ''), at: m.at || null,
+        text: (tenantWords(m.text) || String(m.text || '')).slice(0, 20000),
+        files: (m.attachments || []).map((a) => a.filename).filter(Boolean),
+      });
+    }
+  }
+  res.json({ email: tenant, emails: emails.sort((a, b) => (b.at || 0) - (a.at || 0)) });
 }));
 
 leaseRenewalRoutes.get('/', wrap(async (req, res) => {

@@ -111,6 +111,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
   const [open, setOpen] = useState(openFirst || null); // a renewal's id
   const [starting, setStarting] = useState(null); // a lease to start
   const [history, setHistory] = useState(null); // a lease whose renewal the staff ran in saifsys
+  const [ended, setEnded] = useState(null); // an expired lease: its emails with the tenant
   const [holding, setHolding] = useState(null); // a lease to put on hold, or one on hold to see why
   const [notice, setNotice] = useState(null); // { lease, mode: 'write' | 'sent' }: Legal's notice of non-renewal
   const [settingsOpen, setSettingsOpen] = useState(false); // the master's settings, in a sheet so they don't sit under the list
@@ -217,7 +218,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
           {tab === 'expired' && <Problem text={expiredError} />}
           {shown.length === 0 ? <p className="pt-12 text-center text-sm text-mute">Nothing here.</p> : (
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {shown.map((l) => <LeaseCard key={`${l.lease_id}:${l.end_date}`} l={l} onHold={() => setHolding(l)} onOpen={() => (l.renewal ? setOpen(l.renewal.id) : l.hold ? setHolding(l) : inSaifsys(l) ? setHistory(l) : l.expired ? null : setStarting(l))} />)}
+              {shown.map((l) => <LeaseCard key={`${l.lease_id}:${l.end_date}`} l={l} onHold={() => setHolding(l)} onOpen={() => (l.renewal ? setOpen(l.renewal.id) : l.hold ? setHolding(l) : l.expired ? setEnded(l) : inSaifsys(l) ? setHistory(l) : setStarting(l))} />)}
             </ul>
           )}
         </div>
@@ -227,6 +228,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
           <Settings s={data.settings} agents={data.agents} inbox={data.inbox} onSaved={() => { load(); setSettingsOpen(false); }} />
         </Sheet>
       )}
+      {ended && <ExpiredSheet lease={ended} onClose={() => setEnded(null)} onSaifsys={() => { setHistory(ended); setEnded(null); }} />}
       {history && <SaifsysSheet lease={history} onClose={() => setHistory(null)} onTaken={(r) => { setHistory(null); load(); if (r?.id) setOpen(r.id); }} />}
       {starting && <StartSheet lease={starting} onClose={() => setStarting(null)} onDone={(r) => { setStarting(null); load(); if (r?.id) setOpen(r.id); }}
         onChecked={load} onHold={() => { setHolding(starting); setStarting(null); }} />}
@@ -246,7 +248,7 @@ function LeaseCard({ l, onOpen, onHold }) {
   const canHold = !l.hold && (fresh || ['draft', 'scheduled'].includes(r?.status));
   return (
     <li className="relative">
-      <button onClick={onOpen} disabled={!r && !!l.expired && !inSaifsys(l)}
+      <button onClick={onOpen}
         className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-white/[0.04] p-4 text-left transition hover:bg-white/[0.07] disabled:cursor-default ${needsYou(l) ? 'border-warn/50' : 'border-stroke'}`}>
         <div className="flex w-full items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -499,6 +501,38 @@ const stamp = (s) => (s ? `${day(s)}${String(s).length > 10 ? `, ${String(s).sli
 const Fact = ({ label, children }) => (children ? (
   <div className="flex gap-3 text-sm"><span className="w-28 shrink-0 text-mute">{label}</span><span className="min-w-0 flex-1">{children}</span></div>
 ) : null);
+
+/**
+ * An expired lease: every email with the tenant in the Tenant care inbox and legal@, newest
+ * first, so staff can read the conversation and decide (the user, 2026-12-08). View only.
+ */
+function ExpiredSheet({ lease, onClose, onSaifsys }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api.get(`/lease-renewals/expired/${lease.lease_id}/emails`).then(setData).catch((e) => setError(e.message));
+  }, [lease.lease_id]);
+  return (
+    <Sheet title={`${lease.building} · Unit ${lease.unit}`} icon={<Mail size={18} className="text-mute" />} wide="text" onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-mute">{lease.tenant} · ended {day(lease.end_date)}{data?.email ? ` · ${data.email}` : ''}</p>
+        {inSaifsys(lease) && <Btn onClick={onSaifsys}><History size={15} /> The renewal in saifsys</Btn>}
+        <Problem text={error} />
+        {!error && !data && <div className="grid place-items-center py-10 text-mute"><Loader2 className="animate-spin" /></div>}
+        {data && !data.email && <p className="py-8 text-center text-sm text-mute">saifsys has no email for this tenant.</p>}
+        {data?.email && data.emails.length === 0 && <p className="py-8 text-center text-sm text-mute">No emails with this tenant in the Tenant care inbox or legal@.</p>}
+        {(data?.emails || []).map((m, i) => (
+          <div key={i} className={`rounded-xl p-3 text-sm ${m.fromTenant ? 'bg-white/5' : 'bg-p1/10'}`}>
+            <p className="text-xs text-mute">{m.fromTenant ? 'Tenant' : m.name || m.from} · {m.at ? dubaiStamp(m.at) : ''}</p>
+            {m.subject && <p className="mt-1 font-medium">{m.subject}</p>}
+            <p className="mt-1 whitespace-pre-wrap">{m.text}</p>
+            {m.files.length > 0 && <p className="mt-2 flex items-center gap-1 text-xs text-mute"><Paperclip size={12} /> {m.files.join(', ')}</p>}
+          </div>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
 
 /** What saifsys holds on a lease's renewal: who did what, what the tenant said, step by step. */
 function SaifsysSheet({ lease, onClose, onTaken }) {
