@@ -123,7 +123,7 @@ export const indexRentFrom = (current, pct) => Math.max(Number(current), down100
 
 // ---------- settings ----------
 
-const DEFAULTS = { payee: null, actor_id: null, reminders: true, auto: {}, advisors: [], paused: false, bcc: ['accounts@ainalreempro.com'], rule_book: '' };
+const DEFAULTS = { payee: null, actor_id: null, reminders: true, auto: {}, advisors: [], paused: false, bcc: ['accounts@ainalreempro.com'], rule_book: null };
 
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 /** The addresses copied silently on a renewal's emails: valid ones only, never the tenant's own. */
@@ -132,8 +132,28 @@ const bccFor = (s, r) => [...new Set((s.bcc || []).map((x) => String(x).trim().t
 
 export async function settings() {
   const s = await db.prepare('SELECT * FROM lease_renewal_settings WHERE id = 1').get();
-  return s ? { ...DEFAULTS, ...s } : { ...DEFAULTS };
+  const out = s ? { ...DEFAULTS, ...s } : { ...DEFAULTS };
+  // Never saved: the master's starting rules (the user, 2026-12-08). Saved empty stays empty.
+  if (out.rule_book === null || out.rule_book === undefined) out.rule_book = DEFAULT_RULE_BOOK;
+  return out;
 }
+
+// The rule book is a reference for the team on every renewal: the fees we charge by unit type,
+// as ranges, and any other rule the master types. The page works the 5% VAT out. No AI reads
+// it: replies and suggestions stay as they were (the user, 2026-12-08).
+const FEES = (chiller) => `Room rent as per rera
+Chiller fee (${chiller}) + vat
+parking (3000 to 3500) + vat
+admin (1500) + vat
+Small storeroom (1200 to 1500) + vat
+Big storeroom (1700 to 2000) + vat`;
+export const DEFAULT_RULE_BOOK = `1br
+${FEES('5000 to 7000')}
+If the rent is under 50,000, try to adjust the price from the other charges.
+
+2br
+${FEES('6000 to 8000')}
+If the rent is under 70,000, try to adjust the price from the other charges.`;
 
 // ---------- the papers ----------
 
@@ -1687,24 +1707,7 @@ const factsOf = (r, s) => [
   ['agreed', 'papers_ok'].includes(r.status) ? `The rent is agreed at ${aed(r.agreed)}; the tenant still has to send the signed agreement${r.lease.payment_method === 'cheque' ? ' and photos of the cheques' : ''}.` : '',
   r.quote?.terms_text ? `Terms: ${r.quote.terms_text.replace(/\n/g, ' ')}` : '',
   r.quote?.required_documents_text ? `Documents needed: ${r.quote.required_documents_text.replace(/\n/g, '; ')}` : '',
-  ruleBook(r, s),
 ].filter(Boolean).join('\n');
-
-/**
- * The master's rule book, for every AI that advises or writes on a renewal: the fees we ask
- * by unit type, as ranges. The AI uses the section for this unit to judge what may be offered
- * when a tenant pushes back. The amounts in an email still come from saifsys's quote.
- */
-function ruleBook(r, s) {
-  const text = String(s.rule_book || '').trim();
-  if (!text) return '';
-  return [
-    `Our rule book for renewals (the landlord's own rules). Use the part for this unit's type (${r.lease.unit_type || 'not known: ask the team if it matters'}).`,
-    'A range "X to Y" is what we may charge for that fee: we never go below X or above Y. "As per RERA" means the rent follows the RERA index increase.',
-    'When the tenant asks for less, suggest what the rule book allows; anything outside it needs the team to agree first.',
-    text,
-  ].join('\n');
-}
 
 /**
  * How saifsys lays the cheques out, for the AI writing to the tenant: the offer's cheques with
@@ -2552,7 +2555,7 @@ leaseRenewalRoutes.get('/', wrap(async (req, res) => {
       payee: s.payee || '', reminders: !!s.reminders, paused: !!s.paused, bcc: s.bcc || [],
       advisors: (await advisors(s)).map((a) => a.id),
     },
-    ruleBook: s.rule_book || '',
+    ruleBook: s.rule_book,
     // The team the master picks advisors from: their own agents.
     agents: isMaster(req.user) ? (await db.prepare('SELECT id, name, icon, color FROM agents WHERE user_id = ? ORDER BY id').all(req.user.id)) : [],
     hasAdvisors: !!(s.advisors || []).length,
@@ -2595,7 +2598,7 @@ leaseRenewalRoutes.get('/:id', wrap(async (req, res) => {
     e.error = d?.status === 'failed' ? d.error || 'It could not be sent.' : null;
   }
   res.json({
-    ...card(r.lease, r, await holdOf(r.lease_id, r.end_date)), legal: await isNotice(r), legalFrom: LEGAL_ADDRESS, advisors: (await advisors(await settings())).length, paused: !!(await settings()).paused,
+    ...card(r.lease, r, await holdOf(r.lease_id, r.end_date)), legal: await isNotice(r), legalFrom: LEGAL_ADDRESS, ruleBook: (await settings()).rule_book, advisors: (await advisors(await settings())).length, paused: !!(await settings()).paused,
     // Who "Ask advisors" offers: the picked advisors (ticked), then the person's own agents.
     askable: (await askable(req.user, await settings())).map(({ id, name, icon, color, picked }) => ({ id, name, icon, color, picked })),
     events: events.map(({ user_id: by, ...e }) => ({
@@ -2696,10 +2699,11 @@ leaseRenewalRoutes.get('/:id/case-pack', wrap(async (req, res) => {
 leaseRenewalRoutes.post('/:id/mark', wrap(async (req, res) => { res.json(out(await mark(req.user, req.params.id, req.body?.what))); }));
 
 // The rule book box on the Lease renewals page: everyone with the page reads it, the master changes it.
+// Saved empty stays empty; only a rule book never saved shows the starting rules.
 leaseRenewalRoutes.put('/rule-book', masterOnly, wrap(async (req, res) => {
   const text = String(req.body?.text ?? '').slice(0, 10000);
   await db.prepare(`INSERT INTO lease_renewal_settings (id, rule_book, updated_at) VALUES (1, ?, ${NOW})
-    ON CONFLICT (id) DO UPDATE SET rule_book = EXCLUDED.rule_book, updated_at = EXCLUDED.updated_at`).run(text.trim() || null);
+    ON CONFLICT (id) DO UPDATE SET rule_book = EXCLUDED.rule_book, updated_at = EXCLUDED.updated_at`).run(text.trim());
   res.json({ ok: true, text: text.trim() });
 }));
 

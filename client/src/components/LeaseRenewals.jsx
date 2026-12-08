@@ -4,6 +4,7 @@ import {
   CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil, BookOpen, ChevronDown,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { parseRuleBook, unitKey, underAmount, withVat } from '../lib/ruleBook';
 import Page from './Page';
 import Sheet from './Sheet';
 import Picker from './Picker';
@@ -1561,6 +1562,7 @@ function Renewal({ id, onBack, chat = null }) {
                 {rn.workflowId && <p className="mt-2 text-xs text-mute">saifsys renewal #{rn.workflowId}</p>}
               </section>
             )}
+            {r.ruleBook && <RuleCard text={r.ruleBook} unitType={r.unit_type} bedrooms={r.bedrooms} rent={rn.indexRent ?? rn.agreed ?? rn.offer ?? null} />}
             <section className="p-5">
               <p className="font-medium">Email the team</p>
               <p className="mt-1 text-xs text-mute">Accounts review, legal, or a colleague. Reem writes it from this lease; it goes from your own mailbox.</p>
@@ -2090,21 +2092,70 @@ function Event({ e, r, newest, busy, onReadAgain }) {
 
 // ---------- the rule book ----------
 
+const money = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const range = (a, b) => (a === b ? money(a) : `${money(a)} – ${money(b)}`);
+
 /**
- * One box on the Lease renewals page with the master's own pricing rules (fees by unit type, as
- * ranges). Every renewal AI reads it: Ask AI, the advisors and the reply suggestions. Closed by
- * default so it doesn't push the list down; the master types in it, everyone else reads it.
+ * One part of the rule book as a table: each fee, its 5% VAT and the total, worked out from
+ * what the master typed. rent is the renewal's rent, on a renewal's page only: the RERA row
+ * shows it, and a rule like "under 50,000" says whether it applies to this lease.
+ */
+function RuleTable({ rows, rent = null }) {
+  if (!rows.length) return null;
+  const fees = rows.filter((x) => x.kind !== 'note');
+  const notes = rows.filter((x) => x.kind === 'note');
+  return (
+    <div className="space-y-2">
+      {fees.length > 0 && (
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-xs text-mute"><th className="py-1 font-normal">Charge</th><th className="py-1 text-right font-normal">Amount</th><th className="py-1 text-right font-normal">+ 5% VAT</th><th className="py-1 text-right font-normal">Total</th></tr></thead>
+          <tbody>
+            {fees.map((x, i) => (x.kind === 'rent' ? (
+              <tr key={i} className="border-t border-stroke/60">
+                <td className="py-1.5 pr-2">Rent <span className="text-xs text-mute">as per RERA</span></td>
+                <td className="py-1.5 text-right">{rent ? money(rent) : '—'}</td><td className="py-1.5 text-right text-mute">—</td><td className="py-1.5 text-right">{rent ? money(rent) : '—'}</td>
+              </tr>
+            ) : (
+              <tr key={i} className="border-t border-stroke/60">
+                <td className="py-1.5 pr-2">{x.label}</td>
+                <td className="whitespace-nowrap py-1.5 text-right">{range(x.min, x.max)}</td>
+                <td className="whitespace-nowrap py-1.5 text-right text-mute">{x.vat ? range(withVat(x.min, true) - x.min, withVat(x.max, true) - x.max) : '—'}</td>
+                <td className="whitespace-nowrap py-1.5 text-right font-medium">{range(withVat(x.min, x.vat), withVat(x.max, x.vat))}</td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+      )}
+      {notes.map((x, i) => {
+        const under = rent ? underAmount(x.text) : null;
+        const applies = under !== null && rent < under;
+        return (
+          <p key={i} className={`rounded-xl px-3 py-2 text-sm ${applies ? 'bg-warn/15 text-warn' : 'bg-white/[0.04] text-mute'}`}>
+            {x.text}{applies && <span className="block text-xs">Applies here: the rent is {money(rent)}.</span>}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * One box on the Lease renewals page with the master's own rules for renewals (fees by unit
+ * type, as ranges, and any other rule). A reference for the team: the page works out the 5%
+ * VAT; no AI reads it. Closed by default so it doesn't push the list down.
  */
 function RuleBook({ text, canEdit, onSaved }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { setDraft(text); }, [text]);
   const changed = draft.trim() !== text.trim();
+  const book = parseRuleBook(text);
   const save = async () => {
     setBusy(true); setError('');
-    try { await api.put('/lease-renewals/rule-book', { text: draft }); await onSaved(); } catch (e) { setError(e.message); }
+    try { await api.put('/lease-renewals/rule-book', { text: draft }); await onSaved(); setEditing(false); } catch (e) { setError(e.message); }
     setBusy(false);
   };
   return (
@@ -2112,24 +2163,58 @@ function RuleBook({ text, canEdit, onSaved }) {
       <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm">
         <BookOpen size={15} className="shrink-0 text-mute" />
         <span className="flex-1">Rule book</span>
-        <span className="text-xs text-mute">{text.trim() ? 'Reem follows this on every renewal' : 'Empty'}</span>
+        <span className="text-xs text-mute">{text.trim() ? 'Your reference for every renewal' : 'Empty'}</span>
         <ChevronDown size={15} className={`shrink-0 text-mute transition ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="space-y-2 px-3.5 pb-3.5">
-          <textarea value={draft} onChange={(e) => setDraft(e.target.value)} readOnly={!canEdit} rows={12}
-            placeholder={'1br\nRoom rent as per rera\nChiller fee (5000 to 7000) + vat\nparking (3000 to 3500) + vat\n…'}
-            className="w-full resize-y rounded-2xl border border-stroke bg-black/20 px-3 py-2.5 font-mono text-sm outline-none focus:border-p1/60" />
-          <Problem text={error} />
-          {canEdit && (
-            <div className="flex items-center justify-end gap-2">
-              {changed && <button onClick={() => setDraft(text)} className="text-sm text-mute hover:text-txt">Undo</button>}
-              <Btn primary busy={busy} disabled={!changed} onClick={save}><Check size={14} /> Save</Btn>
-            </div>
+        <div className="space-y-3 px-3.5 pb-3.5">
+          {editing ? (
+            <>
+              <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} autoFocus
+                className="w-full resize-y rounded-2xl border border-stroke bg-black/20 px-3 py-2.5 font-mono text-sm outline-none focus:border-p1/60" />
+              <p className="text-xs text-mute">A line like "1br" or "2br" starts a unit type. "Chiller fee (5000 to 7000) + vat" is a fee: the 5% VAT is worked out for you. Any other line is a rule, shown as you write it.</p>
+              <Problem text={error} />
+              <div className="flex items-center justify-end gap-2">
+                <button onClick={() => { setDraft(text); setEditing(false); }} className="text-sm text-mute hover:text-txt">Cancel</button>
+                <Btn primary busy={busy} disabled={!changed} onClick={save}><Check size={14} /> Save</Btn>
+              </div>
+            </>
+          ) : (
+            <>
+              {!book.sections.length && !book.general.length && <p className="text-sm text-mute">Nothing written yet.</p>}
+              <RuleTable rows={book.general} />
+              <div className="grid gap-4 md:grid-cols-2">
+                {book.sections.map((sec, i) => (
+                  <div key={i} className="rounded-2xl border border-stroke p-3">
+                    <p className="mb-1 font-medium">{sec.title}</p>
+                    <RuleTable rows={sec.rows} />
+                  </div>
+                ))}
+              </div>
+              {canEdit && <div className="flex justify-end"><Btn onClick={() => setEditing(true)}><Pencil size={14} /> Edit</Btn></div>}
+            </>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+/** On a renewal's page: the rule book part for this unit's type, with this lease's rent. */
+function RuleCard({ text, unitType, bedrooms, rent }) {
+  const book = parseRuleBook(text);
+  const key = unitKey(unitType, bedrooms);
+  const sec = book.sections.find((x) => x.key === key);
+  if (!sec && !book.general.length) return null;
+  return (
+    <section className="p-5">
+      <p className="flex items-center gap-2 font-medium"><BookOpen size={15} className="text-mute" /> Rule book{sec ? ` · ${sec.title}` : ''}</p>
+      <p className="mt-1 text-xs text-mute">{sec ? 'Your rules for this unit type, with 5% VAT worked out.' : `No part for this unit type (${unitType || 'not known'}).`}</p>
+      <div className="mt-3 space-y-3">
+        <RuleTable rows={book.general} rent={rent} />
+        {sec && <RuleTable rows={sec.rows} rent={rent} />}
+      </div>
+    </section>
   );
 }
 

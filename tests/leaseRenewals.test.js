@@ -1866,20 +1866,19 @@ test('notes: the team writes them on the timeline, Reem reads them, the tenant a
   assert.equal((await db.prepare(`SELECT count(*)::int AS n FROM lease_renewal_events WHERE kind = 'note'`).get()).n, 0);
 });
 
-test('rule book: every advisor reads it, with the unit type to pick its part', async () => {
+test('rule book: a reference for people only, no AI reads it; the starting rules until one is saved', async () => {
   const boss = await setup();
   const rdc = await agent(boss.id, 'RDC');
-  await db.prepare(`UPDATE lease_renewal_settings SET advisors = ?, rule_book = ?`)
-    .run(JSON.stringify([rdc]), '1br\nChiller fee (5000 to 7000) + vat\n\n2br\nChiller fee (6000 to 8000) + vat');
+  await db.prepare(`UPDATE lease_renewal_settings SET advisors = ?`).run(JSON.stringify([rdc]));
+  assert.match((await R.settings()).rule_book, /^1br\n[\s\S]*Chiller fee \(5000 to 7000\) \+ vat[\s\S]*under 70,000/, 'never saved: the starting rules');
+  await db.prepare(`UPDATE lease_renewal_settings SET rule_book = ''`).run();
+  assert.equal((await R.settings()).rule_book, '', 'saved empty stays empty');
+  await db.prepare(`UPDATE lease_renewal_settings SET rule_book = ?`).run('1br\nChiller fee (5000 to 7000) + vat');
   stub();
   let facts = '';
   R.useForTests({ advise: async ({ facts: f }) => { facts = f; return { view: 'ok', reply: null }; } });
   const r = await start(boss, 42000);
   assert.equal(await R.askAdvisors(await R.getRenewal(r.id), { user: boss, ask: 'Can we lower the chiller?' }), 1);
-  assert.match(facts, /rule book[\s\S]*this unit's type \(1br\)[\s\S]*Chiller fee \(5000 to 7000\)/);
-
-  // Emptied: nothing about a rule book reaches the AI.
-  await db.prepare(`UPDATE lease_renewal_settings SET rule_book = NULL`).run();
-  await R.askAdvisors(await R.getRenewal(r.id), { user: boss, ask: 'Again' });
-  assert.doesNotMatch(facts, /rule book/i);
+  assert.match(facts, /AED 36,000 a year/);
+  assert.doesNotMatch(facts, /rule book|5000 to 7000/i);
 });
