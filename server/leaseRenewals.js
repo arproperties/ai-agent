@@ -123,7 +123,7 @@ export const indexRentFrom = (current, pct) => Math.max(Number(current), down100
 
 // ---------- settings ----------
 
-const DEFAULTS = { payee: null, actor_id: null, reminders: true, auto: {}, advisors: [], paused: false, bcc: ['accounts@ainalreempro.com'] };
+const DEFAULTS = { payee: null, actor_id: null, reminders: true, auto: {}, advisors: [], paused: false, bcc: ['accounts@ainalreempro.com'], rule_book: '' };
 
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 /** The addresses copied silently on a renewal's emails: valid ones only, never the tenant's own. */
@@ -1687,7 +1687,24 @@ const factsOf = (r, s) => [
   ['agreed', 'papers_ok'].includes(r.status) ? `The rent is agreed at ${aed(r.agreed)}; the tenant still has to send the signed agreement${r.lease.payment_method === 'cheque' ? ' and photos of the cheques' : ''}.` : '',
   r.quote?.terms_text ? `Terms: ${r.quote.terms_text.replace(/\n/g, ' ')}` : '',
   r.quote?.required_documents_text ? `Documents needed: ${r.quote.required_documents_text.replace(/\n/g, '; ')}` : '',
+  ruleBook(r, s),
 ].filter(Boolean).join('\n');
+
+/**
+ * The master's rule book, for every AI that advises or writes on a renewal: the fees we ask
+ * by unit type, as ranges. The AI uses the section for this unit to judge what may be offered
+ * when a tenant pushes back. The amounts in an email still come from saifsys's quote.
+ */
+function ruleBook(r, s) {
+  const text = String(s.rule_book || '').trim();
+  if (!text) return '';
+  return [
+    `Our rule book for renewals (the landlord's own rules). Use the part for this unit's type (${r.lease.unit_type || 'not known: ask the team if it matters'}).`,
+    'A range "X to Y" is what we may charge for that fee: we never go below X or above Y. "As per RERA" means the rent follows the RERA index increase.',
+    'When the tenant asks for less, suggest what the rule book allows; anything outside it needs the team to agree first.',
+    text,
+  ].join('\n');
+}
 
 /**
  * How saifsys lays the cheques out, for the AI writing to the tenant: the offer's cheques with
@@ -2535,6 +2552,7 @@ leaseRenewalRoutes.get('/', wrap(async (req, res) => {
       payee: s.payee || '', reminders: !!s.reminders, paused: !!s.paused, bcc: s.bcc || [],
       advisors: (await advisors(s)).map((a) => a.id),
     },
+    ruleBook: s.rule_book || '',
     // The team the master picks advisors from: their own agents.
     agents: isMaster(req.user) ? (await db.prepare('SELECT id, name, icon, color FROM agents WHERE user_id = ? ORDER BY id').all(req.user.id)) : [],
     hasAdvisors: !!(s.advisors || []).length,
@@ -2676,6 +2694,14 @@ leaseRenewalRoutes.get('/:id/case-pack', wrap(async (req, res) => {
 }));
 
 leaseRenewalRoutes.post('/:id/mark', wrap(async (req, res) => { res.json(out(await mark(req.user, req.params.id, req.body?.what))); }));
+
+// The rule book box on the Lease renewals page: everyone with the page reads it, the master changes it.
+leaseRenewalRoutes.put('/rule-book', masterOnly, wrap(async (req, res) => {
+  const text = String(req.body?.text ?? '').slice(0, 10000);
+  await db.prepare(`INSERT INTO lease_renewal_settings (id, rule_book, updated_at) VALUES (1, ?, ${NOW})
+    ON CONFLICT (id) DO UPDATE SET rule_book = EXCLUDED.rule_book, updated_at = EXCLUDED.updated_at`).run(text.trim() || null);
+  res.json({ ok: true, text: text.trim() });
+}));
 
 leaseRenewalRoutes.put('/settings', masterOnly, wrap(async (req, res) => {
   const b = req.body || {};
