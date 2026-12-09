@@ -619,7 +619,8 @@ const ACTIONS = {
   index: { from: ['offer_sent', 'negotiating'], title: (rent) => `RERA index rent offered · ${aed(rent)}` },
   accept: { from: ['offer_sent', 'negotiating'], title: (rent) => `Agreed · ${aed(rent)}` },
   not_renewing: { from: ['offer_sent', 'negotiating', 'agreed', 'papers_ok'], title: () => 'Not renewing: leaves when the lease ends' },
-  reply: { from: OPEN, title: () => 'Reply sent' },
+  // Renewed too: staff still write to the tenant after (the signed contract, the Ejari).
+  reply: { from: [...OPEN, 'converted'], title: () => 'Reply sent' },
   remind: { from: ['offer_sent', 'negotiating', 'agreed'], title: () => 'Dispute reminder sent' },
   fix: { from: ['agreed'], title: () => 'Asked to fix the papers' },
   convert: { from: ['agreed', 'papers_ok'], title: (rent) => `Renewed in saifsys · ${aed(rent)}` },

@@ -1573,7 +1573,7 @@ function Renewal({ id, onBack, chat = null }) {
                 )}
               </div>
               {noting && <div className="mb-3"><NoteBox onSave={addNote} onCancel={() => setNoting(false)} /></div>}
-              <Timeline r={r} busy={busy} onReadAgain={readAgain} onRemove={removeAdvice} onNotes={load} onReply={r.legal ? (words) => setSheet({ legalReply: words || '' }) : !DONE.includes(s) ? (words) => setSheet({ compose: { id, action: 'reply', words } }) : null} />
+              <Timeline r={r} busy={busy} onReadAgain={readAgain} onRemove={removeAdvice} onNotes={load} onReply={r.legal ? (words) => setSheet({ legalReply: words || '' }) : !DONE.includes(s) || s === 'converted' ? (words) => setSheet({ compose: { id, action: 'reply', words } }) : null} />
             </div>
           </div>
 
@@ -1882,7 +1882,7 @@ function nextStep(r) {
   if (s === 'draft') return { tone: 'you', icon: FileText, title: 'The offer is saved as a draft', sub: 'Nothing has gone to the tenant or saifsys, and Reem will not send it by itself.', main: ['continue_draft'], more: ['delete_draft'] };
   if (s === 'scheduled' && (!rn.auto || r.paused)) return { tone: 'you', icon: Send, title: 'The offer is ready: send it', sub: `Reem will not send it by itself. It was due on ${day(rn.sendOn)}.`, main: ['send_now'], more: ['unschedule'] };
   if (s === 'scheduled') return { tone: 'wait', icon: Clock, title: `Reem sends the offer on ${day(rn.sendOn)}`, sub: '120 days before the lease ends. Nothing has gone to the tenant yet.', main: ['send_now'], more: ['unschedule'] };
-  if (s === 'converted') return { tone: 'done', icon: Check, title: 'Renewed', sub: 'saifsys has the new lease.', main: [], more: [] };
+  if (s === 'converted') return { tone: 'done', icon: Check, title: 'Renewed', sub: 'saifsys has the new lease. You can still email the tenant with Reply.', main: ['reply'], more: [] };
   if (s === 'not_renewing' && r.days_left < 0) return { tone: 'done', icon: X, title: `Closed: the tenant left on ${day(r.end_date)}`, sub: 'They did not renew, as agreed. Nothing more goes to the tenant.', main: [], more: [] };
   if (s === 'not_renewing') return { tone: 'done', icon: Ban, title: `Not renewing: leaves on ${day(r.end_date)}`, sub: 'The lease runs to its end date as normal, rent and cheques included. No more renewal emails or reminders go to the tenant.', main: [], more: [] };
   if (s === 'closed') return { tone: 'done', icon: X, title: 'Handled outside Reem', sub: 'No more emails or reminders go to the tenant.', main: [], more: [] };
