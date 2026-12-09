@@ -750,6 +750,24 @@ test('send test: the Agree email with the previewed contract goes only to the ty
   assert.equal((await timeline(r.id)).length, events, 'nothing on the timeline');
 });
 
+test('a reply carries the person\'s own files, several at once: in the email, on the test, and kept on the timeline', async () => {
+  const boss = await setup();
+  stub();
+  const r = await start(boss);
+  const files = [
+    { filename: 'cheque-1.jpg', contentType: 'image/jpeg', content: Buffer.from('one').toString('base64') },
+    { filename: 'receipt.pdf', contentType: 'application/pdf', content: Buffer.from('two').toString('base64') },
+  ];
+  await R.sendTest(boss, { id: r.id, action: 'reply', text: 'Dear Mohamed Saeed,\n\nAttached.', test_to: 'me@company.com' }, files);
+  assert.match(lastMail(), /cheque-1\.jpg/);
+  assert.match(lastMail(), /receipt\.pdf/);
+  await R.send(boss, { id: r.id, action: 'reply', text: 'Dear Mohamed Saeed,\n\nAttached.' }, files);
+  assert.match(lastMail(), /filename=cheque-1\.jpg/);
+  assert.match(lastMail(), /filename=receipt\.pdf/);
+  const kept = await db.prepare('SELECT name FROM lease_renewal_files WHERE renewal_id = ? ORDER BY id').all(r.id);
+  assert.deepEqual(kept.map((f) => f.name).slice(-2), ['cheque-1.jpg', 'receipt.pdf']);
+});
+
 test('send test: same figures print the draft lease as it is; a reply has no attachment; the tenant\'s address is refused', async () => {
   const boss = await setup();
   stub();

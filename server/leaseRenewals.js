@@ -1,9 +1,11 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { mkdirSync } from 'node:fs';
 import { writeFile, readFile, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { simpleParser } from 'mailparser';
 import { db } from './db.js';
+import { fileName } from './files.js';
 import { DATA_DIR } from './config.js';
 import { isMaster, listedAgents } from './access.js';
 import { decrypt } from './secrets.js';
@@ -1047,10 +1049,10 @@ export async function ideas(id) {
  * the email goes out on its own. saifsys's renewal notice PDF is left off on purpose: the
  * office did not want it attached. A person's Send, or Reem on the day.
  */
-async function sendOffer(r, { text, fees, user = null }) {
+async function sendOffer(r, { text, fees, user = null, attachments = [] }) {
   const { renewal } = await saifsys('start', { lease_id: r.lease.lease_id, end_date: r.lease.end_date, rent: r.offer, cheques: r.cheques, ...feesOf(fees) });
   r = await update(r.id, { status: 'offer_sent', workflow_id: renewal.workflow_id, plan: null, waiting: null, error: null });
-  await mail(r, { title: ACTIONS.start.title(r.offer), text, user, data: { rent: r.offer, source: r.rent_source } });
+  await mail(r, { title: ACTIONS.start.title(r.offer), text, attachments, user, data: { rent: r.offer, source: r.rent_source } });
   return getRenewal(r.id);
 }
 
@@ -1083,11 +1085,12 @@ async function setCharges(r, p, note) {
 }
 
 /** Send what the person approved, and move the renewal (and saifsys) along with it. */
-export async function send(user, body) {
+export async function send(user, body, files = []) {
   const p = await prepare(body);
   const text = String(body.text || '').trim() || p.text;
   if (body.action === 'reply' && !String(body.text || '').trim()) throw bad('Write the reply first.');
-  const attachments = [];
+  // The person's own files (Attach), on whatever email this step sends.
+  const attachments = [...files];
   const title = p.a.title(p.amount);
   const { s } = p;
   let r = p.r;
@@ -1106,13 +1109,14 @@ export async function send(user, body) {
           VALUES (?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (lease_id, end_date) DO NOTHING RETURNING id`).get(r.lease.lease_id, r.lease.end_date, ...args);
     if (!made) throw bad('This renewal has already started.', 409);
     if (p.sendOn) {
+      if (files.length) throw bad('An offer Reem sends later cannot carry attached files. Remove them, or send the offer on its day.');
       // Too early for the offer: kept, with its words, and sent by Reem on the day.
       r = await getRenewal(made.id);
       await step(r, `Offer ready: Reem sends it on ${longDate(p.sendOn)}`, { user });
       return r;
     }
     try {
-      return await sendOffer(await getRenewal(made.id), { text, fees: p.fees, user });
+      return await sendOffer(await getRenewal(made.id), { text, fees: p.fees, user, attachments });
     } catch (e) {
       // Nothing went: the lease is free to start again, or back to the draft it was.
       if (draft) await db.prepare(`UPDATE lease_renewals SET status = 'draft', plan = ? WHERE id = ? AND status = 'scheduled'`).run(JSON.stringify(draft.plan), made.id);
@@ -1127,7 +1131,7 @@ export async function send(user, body) {
     else await saifsys('rent', { workflow_id: r.workflow_id, rent: p.amount, cheques: p.cheques, note });
     await saifsys('status', { workflow_id: r.workflow_id, status: 'negotiation' });
     r = await update(r.id, { status: 'negotiating', offer: p.amount, cheques: p.cheques, rent_source: p.source, quote: p.quote, tenant_offer: null, waiting: null, reminders: 0 });
-    await mail(r, { title, text, user, data: { rent: p.amount, source: p.source } });
+    await mail(r, { title, text, attachments, user, data: { rent: p.amount, source: p.source } });
     return getRenewal(r.id);
   }
 
@@ -1147,14 +1151,14 @@ export async function send(user, body) {
   if (body.action === 'not_renewing') {
     await saifsys('status', { workflow_id: r.workflow_id, status: 'rejected', note: `The tenant is not renewing: they leave when the lease ends, ${longDate(r.lease.end_date)}` });
     r = await update(r.id, { status: 'not_renewing', waiting: null });
-    await mail(r, { title, text, user });
+    await mail(r, { title, text, attachments, user });
     return getRenewal(r.id);
   }
 
   if (body.action === 'convert') {
     const { renewal } = await saifsys('convert', { workflow_id: r.workflow_id, expected_total: r.quote.cheques_total });
     r = await update(r.id, { status: 'converted', waiting: null, error: null });
-    await mail(r, { title, text, user, data: { saifsys: renewal } });
+    await mail(r, { title, text, attachments, user, data: { saifsys: renewal } });
     await D.todo(user?.id || r.started_by || (await holders())[0], {
       text: `${r.lease.payment_method === 'cheque' ? 'Collect the original cheques and register' : 'Register'} the Ejari for ${r.lease.building} ${r.lease.unit}`,
       notes: `Renewed by email at ${aed(r.agreed)} a year, ${longDate(r.quote.start_date)} to ${longDate(r.quote.end_date)}. saifsys renewal #${r.workflow_id}.`,
@@ -1168,7 +1172,7 @@ export async function send(user, body) {
       .get(secs(), user?.id || null, r.id);
     if (!d) throw bad('There is no reminder waiting to go: the tenant may have replied, or it was sent already.', 409);
     try {
-      const eventId = await mail(r, { title: `Dispute reminder ${d.n} sent`, text, user });
+      const eventId = await mail(r, { title: `Dispute reminder ${d.n} sent`, text, attachments, user });
       await db.prepare('UPDATE lease_renewal_dispute_reminders SET event_id = ? WHERE id = ?').run(eventId, d.id);
     } catch (e) {
       await db.prepare(`UPDATE lease_renewal_dispute_reminders SET status = 'ready', sent_at = NULL, user_id = NULL WHERE id = ?`).run(d.id);
@@ -1179,7 +1183,7 @@ export async function send(user, body) {
 
   // reply / fix: an email, nothing else moves.
   r = await update(r.id, { waiting: null, reminders: 0 });
-  await mail(r, { title, text, user });
+  await mail(r, { title, text, attachments, user });
   if (body.action === 'reply') await db.prepare('DELETE FROM lease_renewal_drafts WHERE renewal_id = ?').run(r.id);
   return getRenewal(r.id);
 }
@@ -1190,7 +1194,7 @@ export async function send(user, body) {
  * else happens: saifsys keeps its figures, the renewal does not move, no one is copied, and
  * nothing goes on the timeline or the thread. The tenant's own address is refused.
  */
-export async function sendTest(user, body) {
+export async function sendTest(user, body, files = []) {
   const to = String(body.test_to || '').trim().toLowerCase();
   if (!EMAIL.test(to)) throw bad('Type the email address the test goes to.');
   const p = await prepare(body);
@@ -1199,7 +1203,7 @@ export async function sendTest(user, body) {
   if (!String(text || '').trim()) throw bad('Write the email first.');
   const acc = await inbox();
   if (!acc) throw bad('The Tenant care inbox is not connected, so the test cannot go.', 409);
-  const attachments = [];
+  const attachments = [...files];
   if (body.action === 'accept') {
     // The contract as the real Send would make it. New figures are previewed in saifsys and
     // undone there; the same figures print the draft lease as it is.
@@ -2488,6 +2492,26 @@ export async function renewalChatBrief(user, conversationId) {
 export const leaseRenewalRoutes = Router();
 leaseRenewalRoutes.use(needsModule('renewals'));
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+// Files the person attaches to a renewal email (Attach on the email window). Sent as form data:
+// the email's fields in "data", the files in "files". Kept in memory, then on the timeline with
+// the email. 20 MB in all, so the email still gets through the mail server once encoded.
+const ATTACH_MB = 20;
+const attachUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: ATTACH_MB * 1024 * 1024, files: 10 } }).array('files', 10);
+const attach = (req, res, next) => {
+  req.attached = [];
+  if (!req.is('multipart/form-data')) return next();
+  attachUpload(req, res, (e) => {
+    if (e) {
+      const why = e.code === 'LIMIT_FILE_SIZE' ? `Each file can be up to ${ATTACH_MB} MB.` : e.code === 'LIMIT_FILE_COUNT' || e.code === 'LIMIT_UNEXPECTED_FILE' ? 'Up to 10 files can go on one email.' : e.message;
+      return res.status(400).json({ error: why });
+    }
+    try { req.body = JSON.parse(req.body?.data || '{}'); } catch { return res.status(400).json({ error: 'The email could not be read. Try again.' }); }
+    const files = req.files || [];
+    if (files.reduce((t, f) => t + f.size, 0) > ATTACH_MB * 1024 * 1024) return res.status(400).json({ error: `The attached files come to more than ${ATTACH_MB} MB together. Remove some, or send them in a second email.` });
+    req.attached = files.map((f) => ({ filename: fileName(f), contentType: f.mimetype || 'application/octet-stream', content: f.buffer.toString('base64') }));
+    next();
+  });
+};
 const masterOnly = (req, res, next) => (isMaster(req.user) ? next() : res.status(403).json({ error: 'Only the master can change this' }));
 
 // The Expired tab: leases whose end passed with no renewal, newest first. View only.
@@ -2629,9 +2653,9 @@ leaseRenewalRoutes.post('/rera-check', wrap(async (req, res) => { res.json(await
 leaseRenewalRoutes.post('/hold/release', wrap(async (req, res) => { res.json(await release(req.user, req.body || {})); }));
 leaseRenewalRoutes.get('/fees/:leaseId', wrap(async (req, res) => { res.json(await startFees(req.params.leaseId)); }));
 leaseRenewalRoutes.post('/draft', wrap(async (req, res) => { res.json(await draft(req.user, req.body || {})); }));
-leaseRenewalRoutes.post('/send', wrap(async (req, res) => { res.json(out(await send(req.user, req.body || {}))); }));
+leaseRenewalRoutes.post('/send', attach, wrap(async (req, res) => { res.json(out(await send(req.user, req.body || {}, req.attached))); }));
 leaseRenewalRoutes.post('/offer-draft', wrap(async (req, res) => { res.json(out(await saveOfferDraft(req.user, req.body || {}))); }));
-leaseRenewalRoutes.post('/send-test', wrap(async (req, res) => { res.json(await sendTest(req.user, req.body || {})); }));
+leaseRenewalRoutes.post('/send-test', attach, wrap(async (req, res) => { res.json(await sendTest(req.user, req.body || {}, req.attached)); }));
 // "Check for replies": the Tenant care inbox now, then any new email read, instead of waiting for the clock.
 leaseRenewalRoutes.post('/check', wrap(async (req, res) => {
   await D.checkMail();

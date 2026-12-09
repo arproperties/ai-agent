@@ -966,6 +966,11 @@ export function figureProblems(text) {
   return out;
 }
 
+// Files a person can attach to one renewal email; the server holds the same limits.
+const MAX_FILES = 10;
+const MAX_ATTACH_MB = 20;
+const fileSize = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
 /** The email a step sends, written by Reem, read (and changed if need be) by the person, then sent. */
 function Compose({ ask, onClose, onSent }) {
   const [d, setD] = useState(null);
@@ -1010,9 +1015,27 @@ function Compose({ ask, onClose, onSent }) {
     setDrafting(true); setError('');
     try { onSent(await api.post('/lease-renewals/offer-draft', { ...ask, text })); } catch (e) { setError(e.message); setDrafting(false); }
   };
+  // The person's own files (Attach), several at once, sent with the email and the test.
+  const [files, setFiles] = useState([]);
+  const picker = useRef(null);
+  const addFiles = (list) => {
+    const all = [...files];
+    for (const f of list) if (!all.some((x) => x.name === f.name && x.size === f.size)) all.push(f);
+    if (all.length > MAX_FILES) return setError(`Up to ${MAX_FILES} files can go on one email.`);
+    if (all.reduce((t, f) => t + f.size, 0) > MAX_ATTACH_MB * 1024 * 1024) return setError(`The files come to more than ${MAX_ATTACH_MB} MB together. Send the rest in a second email.`);
+    setError(''); setFiles(all);
+  };
+  // With files, the email goes as form data (its fields in "data"); without, as before.
+  const post = (path, body) => {
+    if (!files.length) return api.post(path, body);
+    const form = new FormData();
+    form.append('data', JSON.stringify(body));
+    for (const f of files) form.append('files', f, f.name);
+    return api.upload(path, form);
+  };
   const send = async () => {
     setBusy(true); setError(''); sending.current = true;
-    try { onSent(await api.post('/lease-renewals/send', { ...ask, text })); } catch (e) { sending.current = false; setError(e.message); setBusy(false); }
+    try { onSent(await post('/lease-renewals/send', { ...ask, text })); } catch (e) { sending.current = false; setError(e.message); setBusy(false); }
   };
   // "Send test": the same email to an address the person types (their own to begin with).
   // Nothing else happens: saifsys, the renewal and the tenant are left as they are.
@@ -1022,7 +1045,7 @@ function Compose({ ask, onClose, onSent }) {
   useEffect(() => { api.get('/auth/me').then((x) => setTestTo((t) => t || x?.user?.email || '')).catch(() => {}); }, []);
   const sendTest = async () => {
     setTesting(true); setError(''); setTested('');
-    try { setTested((await api.post('/lease-renewals/send-test', { ...ask, text, test_to: testTo.trim() })).to); } catch (e) { setError(e.message); }
+    try { setTested((await post('/lease-renewals/send-test', { ...ask, text, test_to: testTo.trim() })).to); } catch (e) { setError(e.message); }
     setTesting(false);
   };
   const offer = d?.rent && ask.action !== 'convert';
@@ -1067,9 +1090,16 @@ function Compose({ ask, onClose, onSent }) {
             </div>
             <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Email"
               className="block h-[45dvh] min-h-60 w-full resize-y border-t border-stroke bg-transparent px-4 py-3.5 text-[15px] leading-relaxed outline-none" />
-            {d.attachments.length > 0 && (
+            {(d.attachments.length > 0 || files.length > 0) && (
               <div className="flex flex-wrap gap-1.5 border-t border-stroke px-4 py-2.5">
                 {d.attachments.map((a) => <span key={a} className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-xs text-mute"><Paperclip size={12} /> {a}</span>)}
+                {files.map((f, i) => (
+                  <span key={`${f.name}-${f.size}`} className="flex max-w-full items-center gap-1 rounded-full bg-p1/10 py-1 pl-2.5 pr-1 text-xs">
+                    <Paperclip size={12} className="shrink-0" /> <span className="truncate">{f.name}</span> <span className="shrink-0 text-mute">{fileSize(f.size)}</span>
+                    <button type="button" disabled={busy || testing} onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`}
+                      className="grid size-5 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt disabled:opacity-40"><X size={12} /></button>
+                  </span>
+                ))}
               </div>
             )}
           </div>
@@ -1106,7 +1136,7 @@ function Compose({ ask, onClose, onSent }) {
             </div>
             <p className="mt-1.5 text-xs text-mute">
               {tested ? <span className="text-txt">Test sent to {tested}. Nothing went to the tenant and nothing changed.</span>
-                : 'The same email, with the contract if there is one, marked [TEST]. The tenant gets nothing and saifsys does not change.'}
+                : 'The same email, with the contract and your attached files if there are any, marked [TEST]. The tenant gets nothing and saifsys does not change.'}
             </p>
           </div>
 
@@ -1123,6 +1153,12 @@ function Compose({ ask, onClose, onSent }) {
           )}
           <div className="sticky bottom-0 -mx-5 flex flex-wrap justify-end gap-2 border-t border-stroke bg-surface px-5 pb-1 pt-3">
             {ask.action === 'reply' && <Btn busy={rewriting} disabled={!text.trim() || busy} onClick={() => rewrite()}><Sparkles size={14} /> Rewrite with Reem</Btn>}
+            {!d.sendOn && (
+              <>
+                <input ref={picker} type="file" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
+                <Btn disabled={busy || rewriting} onClick={() => picker.current?.click()}><Paperclip size={14} /> Attach{files.length ? ` (${files.length})` : ''}</Btn>
+              </>
+            )}
             <Btn onClick={onClose}>Cancel</Btn>
             {ask.action === 'start' && <Btn busy={drafting} disabled={!text.trim() || busy} onClick={saveDraft}><FileText size={14} /> Save as draft</Btn>}
             <Btn primary busy={busy} disabled={!text.trim() || rewriting || drafting} onClick={send}>{d.sendOn ? <><Clock size={14} /> Send on {day(d.sendOn)}</> : <><Send size={14} /> Send</>}</Btn>
