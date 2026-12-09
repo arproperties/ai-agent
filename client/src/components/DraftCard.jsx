@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { cleanEmail } from '../lib/email';
 import { splitTables, numeric } from '../lib/emailTable';
 import { flyLoopTo } from './PaperPlane';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // An email an agent wrote, waiting for the person whose name it would go out under.
 // The whole body is shown, not a preview: approving something you have only seen the top
@@ -196,7 +197,7 @@ function DraftEditor({ draft, onSaved, onCancel }) {
         <input value={f.subject} onChange={set('subject')} maxLength={200} className={`${field} mt-1`} />
       </label>
       <label className="block text-xs text-mute">Message
-        <textarea value={f.body} onChange={set('body')} rows={Math.min(18, Math.max(6, f.body.split('\n').length + 1))} maxLength={20000}
+        <textarea value={f.body} onChange={set('body')} onPaste={pastePlain} rows={Math.min(18, Math.max(6, f.body.split('\n').length + 1))} maxLength={20000}
           dir="auto" className={`${field} mt-1 resize-y leading-relaxed text-txt`} />
       </label>
       {error && <p className="text-xs text-bad">{error}</p>}

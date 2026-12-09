@@ -8,6 +8,7 @@ import Page from './Page';
 import Picker from './Picker';
 import Sheet from './Sheet';
 import RenewalCasePage, { StatusChip, ContractSalary, ProposalForm, ProposalView, canPropose } from './RenewalCase';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Document Renewals (server/documentRenewals.js): the employees whose labour contract runs
 // out within 60 days, to renew or terminate (the contract is the one paper the company
@@ -342,7 +343,7 @@ function CaseEmail({ caseId, renew }) {
           <Addresses label="To" value={to} onChange={setTo} choices={d.addresses || []} />
           <Addresses label="Cc" value={cc} onChange={setCc} choices={d.addresses || []} />
           <label className="block space-y-1"><span className="text-xs text-mute">Subject</span><input value={subject} onChange={(e) => setSubject(e.target.value)} className={field} /></label>
-          <label className="block space-y-1"><span className="text-xs text-mute">Message</span><textarea value={body} onChange={(e) => setBody(e.target.value)} rows={10} className={field} /></label>
+          <label className="block space-y-1"><span className="text-xs text-mute">Message</span><textarea value={body} onChange={(e) => setBody(e.target.value)} onPaste={pastePlain} rows={10} className={field} /></label>
           {renew && d.documents.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-xs text-mute">Attach their documents</p>

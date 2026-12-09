@@ -3,6 +3,7 @@ import { ChevronLeft, Loader2, Search, CheckCircle2, XCircle, AlertTriangle, Sen
 import { api } from '../lib/api';
 import { cleanEmail } from '../lib/email';
 import { useRecorder } from '../lib/useRecorder';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Mail routing, the master's alone: the one mailbox the company is written to, and who each
 // email in it is passed on to (server/mailRouting.js). The master only writes the rules;
@@ -175,7 +176,7 @@ function Rules({ data, onSaved }) {
   return (
     <Card title="Rules">
       <p className="text-sm text-mute">Write who gets what, in plain words, by name or by job. Reem finds each person among the staff in Reem, then reads each new email and follows this.</p>
-      <textarea value={text} onChange={(e) => { setText(e.target.value); setBefore(null); }} rows={7} disabled={busy === 'draft' || busy === 'voice'}
+      <textarea value={text} onChange={(e) => { setText(e.target.value); setBefore(null); }} onPaste={pastePlain} rows={7} disabled={busy === 'draft' || busy === 'voice'}
         placeholder="Who gets which emails, one line each"
         className={`${field} resize-y`} />
       <div className="flex flex-wrap gap-2">

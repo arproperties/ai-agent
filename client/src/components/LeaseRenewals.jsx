@@ -10,6 +10,7 @@ import Sheet from './Sheet';
 import Picker from './Picker';
 import Avatar from './Avatar';
 import Chat from './Chat';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Lease renewals (server/leaseRenewals.js): saifsys's leases ending within 150 days, and each
 // renewal run with its tenant by email from here. The person's step is Start, with the
@@ -405,7 +406,7 @@ function LegalCompose({ draftBody, sendTo, intro, sendLabel, firstText = '', onS
       {(text || subject) && (
         <>
           <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className={fieldCls} />
-          <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Email" className={`${fieldCls} h-[40dvh] min-h-56 resize-y leading-relaxed`} />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Email" onPaste={pastePlain} className={`${fieldCls} h-[40dvh] min-h-56 resize-y leading-relaxed`} />
         </>
       )}
       {!text && <button onClick={() => setText(' ')} className="text-xs text-mute underline-offset-2 hover:text-txt hover:underline">Write it myself</button>}
@@ -1088,7 +1089,7 @@ function Compose({ ask, onClose, onSent }) {
               {d.cc?.length > 0 && <div className="flex gap-3 px-4 py-2.5"><span className="w-16 shrink-0 text-mute">Cc</span><span className="min-w-0 break-all">{d.cc.join(', ')}</span></div>}
               <div className="flex gap-3 px-4 py-2.5"><span className="w-16 shrink-0 text-mute">Subject</span><span className="min-w-0 font-medium">{d.subject}</span></div>
             </div>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Email"
+            <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Email" onPaste={pastePlain}
               className="block h-[45dvh] min-h-60 w-full resize-y border-t border-stroke bg-transparent px-4 py-3.5 text-[15px] leading-relaxed outline-none" />
             {(d.attachments.length > 0 || files.length > 0) && (
               <div className="flex flex-wrap gap-1.5 border-t border-stroke px-4 py-2.5">
@@ -1242,7 +1243,7 @@ function TeamMail({ id, onClose, onSent }) {
                 </div>
                 {busy === 'write'
                   ? <div className="grid h-[34dvh] min-h-52 place-items-center border-t border-stroke text-sm text-mute"><span className="flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Reem is writing it from this lease…</span></div>
-                  : <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Email"
+                  : <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Email" onPaste={pastePlain}
                       placeholder={reason === 'other' ? 'Say in a few words what it is about, then tap Write with Reem. Or write the whole email yourself.' : ''}
                       className="block h-[34dvh] min-h-52 w-full resize-y border-t border-stroke bg-transparent px-4 py-3.5 text-[15px] leading-relaxed outline-none placeholder:text-mute/70" />}
               </div>
