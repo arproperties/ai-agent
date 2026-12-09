@@ -1406,7 +1406,7 @@ function Renewal({ id, onBack, chat = null }) {
 
   const mark = async (what) => {
     if (what === 'not_renewing_quiet' && !confirm(`Mark this tenant as not renewing without emailing them? They leave when the lease ends (${day(r.end_date)}). saifsys is told too, and no more renewal emails go to the tenant.`)) return;
-    if (what === 'agreed_quiet' && !confirm(`Mark this renewal as agreed at ${aed(r.renewal.tenantOffer ?? r.renewal.offer)} without emailing the tenant? Use this when they already have the contract. saifsys is told it is accepted; nothing goes to the tenant.`)) return;
+    if (what === 'agreed_quiet' && !confirm(`Mark this renewal as agreed at ${aed(r.renewal.tenantOffer ?? r.renewal.offer)} without emailing the tenant? Use this when they already have the contract and their cheques are in. saifsys is told it is accepted, nothing goes to the tenant, and it is then ready to renew in saifsys.`)) return;
     if (what === 'activate' && !confirm('Renew in saifsys now? saifsys makes the new lease and its cheques. Nothing is emailed to the tenant: tell them yourself with Reply if you want to.')) return;
     if (what === 'close' && !confirm('Take this renewal out of Reem? No more emails or reminders go to the tenant, and you handle it yourself.')) return;
     if (what === 'auto_off' && !confirm('Take over this lease? Reem stops answering the tenant, and you do each step by hand. You can hand it back later.')) return;

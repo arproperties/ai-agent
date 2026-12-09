@@ -1909,7 +1909,7 @@ test('agreed outside Reem: marked agreed and renewed in saifsys with no email to
   const before = world.sent.length;
   world.acts = [];
   r = await R.mark(boss, r.id, 'agreed_quiet');
-  assert.deepEqual([r.status, r.agreed], ['agreed', 39600]);
+  assert.deepEqual([r.status, r.agreed], ['papers_ok', 39600], 'the cheques came first: ready to renew in saifsys');
   assert.deepEqual(world.acts.map((a) => [a.action, a.status]), [['status', 'accepted']], 'saifsys told, no contract made');
   r = await R.mark(boss, r.id, 'activate');
   assert.equal(r.status, 'converted');
