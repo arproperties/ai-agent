@@ -1406,6 +1406,8 @@ function Renewal({ id, onBack, chat = null }) {
 
   const mark = async (what) => {
     if (what === 'not_renewing_quiet' && !confirm(`Mark this tenant as not renewing without emailing them? They leave when the lease ends (${day(r.end_date)}). saifsys is told too, and no more renewal emails go to the tenant.`)) return;
+    if (what === 'agreed_quiet' && !confirm(`Mark this renewal as agreed at ${aed(r.renewal.tenantOffer ?? r.renewal.offer)} without emailing the tenant? Use this when they already have the contract. saifsys is told it is accepted; nothing goes to the tenant.`)) return;
+    if (what === 'activate' && !confirm('Renew in saifsys now? saifsys makes the new lease and its cheques. Nothing is emailed to the tenant: tell them yourself with Reply if you want to.')) return;
     if (what === 'close' && !confirm('Take this renewal out of Reem? No more emails or reminders go to the tenant, and you handle it yourself.')) return;
     if (what === 'auto_off' && !confirm('Take over this lease? Reem stops answering the tenant, and you do each step by hand. You can hand it back later.')) return;
     if (what === 'delete_draft' && !confirm('Delete this draft? Nothing has gone to the tenant; the lease goes back to not started.')) return;
@@ -1446,7 +1448,9 @@ function Renewal({ id, onBack, chat = null }) {
     seen: { label: 'No reply needed', icon: Check, run: () => mark('seen'), busy: busy === 'seen' },
     fix: { label: 'Ask to fix', icon: Repeat, run: () => setSheet({ compose: { id, action: 'fix' } }) },
     papers_ok: { label: 'Papers OK', icon: ShieldCheck, run: () => mark('papers_ok'), busy: busy === 'papers_ok' },
-    convert: { label: 'Renew in saifsys', icon: FileText, run: () => setSheet({ compose: { id, action: 'convert' } }) },
+    // Renewing in saifsys only makes the new lease: no email goes with it.
+    convert: { label: 'Renew in saifsys', icon: FileText, run: () => mark('activate'), busy: busy === 'activate' },
+    agreed_quiet: { label: 'Agreed already, no email', icon: Check, run: () => mark('agreed_quiet'), busy: busy === 'agreed_quiet' },
     not_renewing: { label: 'Not renewing', icon: Ban, run: () => setSheet({ compose: { id, action: 'not_renewing' } }) },
     not_renewing_quiet: { label: 'Not renewing, no email', icon: Ban, run: () => mark('not_renewing_quiet'), busy: busy === 'not_renewing_quiet' },
     close: { label: 'Handle outside Reem', icon: X, run: () => mark('close'), busy: busy === 'close' },
@@ -1878,7 +1882,7 @@ function nextStep(r) {
   if (s === 'draft') return { tone: 'you', icon: FileText, title: 'The offer is saved as a draft', sub: 'Nothing has gone to the tenant or saifsys, and Reem will not send it by itself.', main: ['continue_draft'], more: ['delete_draft'] };
   if (s === 'scheduled' && (!rn.auto || r.paused)) return { tone: 'you', icon: Send, title: 'The offer is ready: send it', sub: `Reem will not send it by itself. It was due on ${day(rn.sendOn)}.`, main: ['send_now'], more: ['unschedule'] };
   if (s === 'scheduled') return { tone: 'wait', icon: Clock, title: `Reem sends the offer on ${day(rn.sendOn)}`, sub: '120 days before the lease ends. Nothing has gone to the tenant yet.', main: ['send_now'], more: ['unschedule'] };
-  if (s === 'converted') return { tone: 'done', icon: Check, title: 'Renewed', sub: 'saifsys has the new lease, and the tenant was told.', main: [], more: [] };
+  if (s === 'converted') return { tone: 'done', icon: Check, title: 'Renewed', sub: 'saifsys has the new lease.', main: [], more: [] };
   if (s === 'not_renewing' && r.days_left < 0) return { tone: 'done', icon: X, title: `Closed: the tenant left on ${day(r.end_date)}`, sub: 'They did not renew, as agreed. Nothing more goes to the tenant.', main: [], more: [] };
   if (s === 'not_renewing') return { tone: 'done', icon: Ban, title: `Not renewing: leaves on ${day(r.end_date)}`, sub: 'The lease runs to its end date as normal, rent and cheques included. No more renewal emails or reminders go to the tenant.', main: [], more: [] };
   if (s === 'closed') return { tone: 'done', icon: X, title: 'Handled outside Reem', sub: 'No more emails or reminders go to the tenant.', main: [], more: [] };
@@ -1888,15 +1892,15 @@ function nextStep(r) {
       sub: `${rn.lastOutAt ? `Our last email went ${when(rn.lastOutAt)}. ` : ''}Nothing goes to the tenant until you tap Send.`,
       main: ['remind', 'reply'], more: end };
   }
-  if (s === 'papers_ok') return { tone: 'go', icon: FileText, title: 'Ready to renew in saifsys', sub: 'saifsys makes the new lease and its cheques, then the tenant is told.', main: ['convert'], more: ['reply', ...end] };
+  if (s === 'papers_ok') return { tone: 'go', icon: FileText, title: 'Ready to renew in saifsys', sub: 'saifsys makes the new lease and its cheques. Nothing is emailed to the tenant.', main: ['convert'], more: ['reply', ...end] };
   if (s === 'agreed') {
     const p = rn.papers;
-    if (p && !p.complete) return { tone: 'you', icon: ShieldAlert, title: `Papers: ${p.missing.length + p.wrong.length} to fix`, sub: 'See what is wrong on the timeline, and ask the tenant to fix it.', main: ['fix', 'papers_ok'], more: ['reply', ...end] };
-    if (p?.complete) return { tone: 'go', icon: ShieldCheck, title: 'The papers match', sub: 'The signed agreement and every cheque match saifsys. Have a look, then confirm.', main: ['papers_ok'], more: ['fix', 'reply', ...end] };
-    return { tone: 'wait', icon: Clock, title: 'Waiting for the papers', sub: rn.auto ? 'The signed agreement and the cheque photos. Reem checks them and asks for fixes; when they match, staff tap Renew in saifsys.' : 'The signed agreement and the cheque photos. Reem checks them when they arrive.', main: ['reply'], more: ['papers_ok', ...end] };
+    if (p && !p.complete) return { tone: 'you', icon: ShieldAlert, title: `Papers: ${p.missing.length + p.wrong.length} to fix`, sub: 'See what is wrong on the timeline, and ask the tenant to fix it.', main: ['fix', 'papers_ok'], more: ['reply', 'convert', ...end] };
+    if (p?.complete) return { tone: 'go', icon: ShieldCheck, title: 'The papers match', sub: 'The signed agreement and every cheque match saifsys. Have a look, then confirm.', main: ['papers_ok'], more: ['fix', 'reply', 'convert', ...end] };
+    return { tone: 'wait', icon: Clock, title: 'Waiting for the papers', sub: rn.auto ? 'The signed agreement and the cheque photos. Reem checks them and asks for fixes; when they match, staff tap Renew in saifsys.' : 'The signed agreement and the cheque photos. Reem checks them when they arrive.', main: ['reply'], more: ['papers_ok', 'convert', ...end] };
   }
   // offer_sent / negotiating
-  const all = ['accept', 'counter', 'index', 'reply', ...end];
+  const all = ['accept', 'agreed_quiet', 'counter', 'index', 'reply', ...end];
   const rest = (main) => all.filter((k) => !main.includes(k));
   if (rn.dispute && rn.waiting === 'reply') {
     const main = ['index', 'reply'];

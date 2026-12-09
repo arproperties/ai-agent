@@ -43,7 +43,7 @@ import { loadAddresses, isKnown, PEOPLE, SHARED, listAddresses } from './address
 //              and checked against saifsys's own cheque schedule; what is wrong is listed and
 //              the person sends it back with a tap, or marks the papers OK.
 //   Convert    saifsys makes the new lease and its cheques with its own code, once; the
-//              tenant is told, and the person gets a to-do for the cheques and the Ejari.
+//              tenant is not emailed, and the person gets a to-do for the cheques and the Ejari.
 //   Silence    Reem reminds a silent tenant by itself, ten days apart, twice; then the renewal
 //              says No answer and waits for a person.
 //
@@ -1084,6 +1084,36 @@ async function setCharges(r, p, note) {
   }
 }
 
+/**
+ * Renew in saifsys: saifsys makes the new lease and its cheques. Nothing is emailed: the
+ * tenant hears from staff (Reply) when they choose, so activating a lease never writes to
+ * them by itself. The Ejari to-do goes to the person who did it.
+ */
+async function activate(r, user) {
+  const { renewal } = await saifsys('convert', { workflow_id: r.workflow_id, expected_total: r.quote.cheques_total });
+  r = await update(r.id, { status: 'converted', waiting: null, error: null });
+  await step(r, `Renewed in saifsys · ${aed(r.agreed)} (no email to the tenant)`, { user, data: { saifsys: renewal } });
+  await D.todo(user?.id || r.started_by || (await holders())[0], {
+    text: `${r.lease.payment_method === 'cheque' ? 'Collect the original cheques and register' : 'Register'} the Ejari for ${r.lease.building} ${r.lease.unit}`,
+    notes: `Renewed at ${aed(r.agreed)} a year, ${longDate(r.quote.start_date)} to ${longDate(r.quote.end_date)}. saifsys renewal #${r.workflow_id}.`,
+  }).catch((e) => console.warn('[lease renewals] to-do:', e.message));
+  return getRenewal(r.id);
+}
+
+/**
+ * The tenant already agreed outside Reem (the contract went from saifsys or by hand): the
+ * renewal is marked agreed at the offer and saifsys told, with no email and no contract, so
+ * staff can then renew it in saifsys.
+ */
+async function agreeQuietly(r, user) {
+  const p = await prepare({ id: r.id, action: 'accept' });
+  if (p.amount !== r.offer || p.cheques !== r.cheques) await saifsys('rent', { workflow_id: r.workflow_id, rent: p.amount, cheques: p.cheques, note: 'Agreed with the tenant' });
+  await saifsys('status', { workflow_id: r.workflow_id, status: 'accepted', note: `Agreed at ${aed(p.amount)} a year (marked in Reem, no email sent)` });
+  r = await update(r.id, { status: 'agreed', agreed: p.amount, offer: p.amount, cheques: p.cheques, quote: p.quote, received: {}, papers: null, waiting: null, reminders: 0 });
+  await step(r, `Agreed · ${aed(p.amount)} (no email sent, the tenant already had it)`, { user });
+  return getRenewal(r.id);
+}
+
 /** Send what the person approved, and move the renewal (and saifsys) along with it. */
 export async function send(user, body, files = []) {
   const p = await prepare(body);
@@ -1155,16 +1185,7 @@ export async function send(user, body, files = []) {
     return getRenewal(r.id);
   }
 
-  if (body.action === 'convert') {
-    const { renewal } = await saifsys('convert', { workflow_id: r.workflow_id, expected_total: r.quote.cheques_total });
-    r = await update(r.id, { status: 'converted', waiting: null, error: null });
-    await mail(r, { title, text, attachments, user, data: { saifsys: renewal } });
-    await D.todo(user?.id || r.started_by || (await holders())[0], {
-      text: `${r.lease.payment_method === 'cheque' ? 'Collect the original cheques and register' : 'Register'} the Ejari for ${r.lease.building} ${r.lease.unit}`,
-      notes: `Renewed by email at ${aed(r.agreed)} a year, ${longDate(r.quote.start_date)} to ${longDate(r.quote.end_date)}. saifsys renewal #${r.workflow_id}.`,
-    }).catch((e) => console.warn('[lease renewals] to-do:', e.message));
-    return getRenewal(r.id);
-  }
+  if (body.action === 'convert') return activate(r, user);
 
   if (body.action === 'remind') {
     // Claimed first, so two taps (or a tap and the clock) never send it twice.
@@ -1637,6 +1658,14 @@ export async function mark(user, id, what) {
     if (r.status !== 'notice') throw bad('Only a lease with a legal notice can be marked like this.', 409);
     await step(r, `Tenant agreed to leave when the lease ends, ${longDate(r.lease.end_date)}`, { user });
     return update(r.id, { status: 'not_renewing', waiting: null });
+  }
+  if (what === 'agreed_quiet') {
+    if (!ACTIONS.accept.from.includes(r.status)) throw bad('This renewal is past agreeing.', 409);
+    return agreeQuietly(r, user);
+  }
+  if (what === 'activate') {
+    if (!ACTIONS.convert.from.includes(r.status)) throw bad('Mark the renewal as agreed first.', 409);
+    return activate(r, user);
   }
   if (what === 'close') {
     if (!OPEN.includes(r.status) && r.status !== 'scheduled') throw bad('This renewal is already finished.', 409);

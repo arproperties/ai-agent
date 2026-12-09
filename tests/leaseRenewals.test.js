@@ -238,10 +238,11 @@ test('negotiation: a counter, a dispute, the RERA index rent, agreement, papers,
   r = await R.getRenewal(r.id);
   assert.equal(r.papers.complete, true);
   await R.mark(boss, r.id, 'papers_ok');
+  const before = world.sent.length;
   r = await R.send(boss, { id: r.id, action: 'convert' });
   assert.equal(r.status, 'converted');
   assert.deepEqual(world.acts.at(-1), { action: 'convert', email: 'care@company.com', workflow_id: 117, expected_total: 37800 });
-  assert.match(lastMail(), /Your renewal of PARK PLACE, Unit 610 is complete/);
+  assert.equal(world.sent.length, before, 'renewing in saifsys emails no one');
   assert.deepEqual(world.todos.map((t) => [t.userId, t.text]), [[boss.id, 'Collect the original cheques and register the Ejari for PARK PLACE 610']]);
   assert.deepEqual(await timeline(r.id), [
     'out: Offer sent · AED 42,000',
@@ -257,7 +258,7 @@ test('negotiation: a counter, a dispute, the RERA index rent, agreement, papers,
     'in: Tenant sent 1 file',
     'papers: Papers complete: everything matches',
     'step: Papers checked and OK',
-    'out: Renewed in saifsys · AED 37,800',
+    'step: Renewed in saifsys · AED 37,800 (no email to the tenant)',
   ]);
 });
 
@@ -928,7 +929,7 @@ test('automatic: asking for less gets the RERA index rent, an acceptance waits f
   assert.deepEqual(world.todos.map((t) => t.userId), [boss.id]);
   assert.deepEqual((await timeline(r.id)).filter((t) => t.startsWith('out')), [
     'out: Offer sent · AED 42,000', 'out: RERA index rent offered · AED 37,800', 'out: Agreed · AED 37,800',
-    'out: Asked to fix the papers', 'out: Renewed in saifsys · AED 37,800',
+    'out: Asked to fix the papers',
   ]);
 });
 
@@ -1899,4 +1900,21 @@ test('rule book: a reference for people only, no AI reads it; the starting rules
   assert.equal(await R.askAdvisors(await R.getRenewal(r.id), { user: boss, ask: 'Can we lower the chiller?' }), 1);
   assert.match(facts, /AED 36,000 a year/);
   assert.doesNotMatch(facts, /rule book|5000 to 7000/i);
+});
+
+test('agreed outside Reem: marked agreed and renewed in saifsys with no email to the tenant at all', async () => {
+  const boss = await setup();
+  stub();
+  let r = await start(boss);
+  const before = world.sent.length;
+  world.acts = [];
+  r = await R.mark(boss, r.id, 'agreed_quiet');
+  assert.deepEqual([r.status, r.agreed], ['agreed', 39600]);
+  assert.deepEqual(world.acts.map((a) => [a.action, a.status]), [['status', 'accepted']], 'saifsys told, no contract made');
+  r = await R.mark(boss, r.id, 'activate');
+  assert.equal(r.status, 'converted');
+  assert.equal(world.acts.at(-1).action, 'convert');
+  assert.equal(world.sent.length, before, 'nothing went to the tenant');
+  assert.deepEqual((await timeline(r.id)).slice(-2), ['step: Agreed · AED 39,600 (no email sent, the tenant already had it)', 'step: Renewed in saifsys · AED 39,600 (no email to the tenant)']);
+  await assert.rejects(R.mark(boss, r.id, 'agreed_quiet'), /past agreeing/);
 });
