@@ -1917,4 +1917,8 @@ test('agreed outside Reem: marked agreed and renewed in saifsys with no email to
   assert.equal(world.sent.length, before, 'nothing went to the tenant');
   assert.deepEqual((await timeline(r.id)).slice(-2), ['step: Agreed · AED 39,600 (no email sent, the tenant already had it)', 'step: Renewed in saifsys · AED 39,600 (no email to the tenant)']);
   await assert.rejects(R.mark(boss, r.id, 'agreed_quiet'), /past agreeing/);
+  // Renewed, staff can still write to the tenant: the reply goes, and it stays renewed.
+  r = await R.send(boss, { id: r.id, action: 'reply', text: 'Dear Mohamed Saeed,\n\nThe signed contract will follow.' });
+  assert.equal(r.status, 'converted');
+  assert.equal(world.sent.length, before + 1);
 });
