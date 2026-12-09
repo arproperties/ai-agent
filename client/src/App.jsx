@@ -14,6 +14,7 @@ import ListsPage from './components/Lists';
 import MeetingsPage from './components/Meetings';
 import TranscribePage from './components/Transcribe';
 import LeaseRenewalsPage from './components/LeaseRenewals';
+import ArsRenewalsPage from './components/ArsRenewals';
 import DocumentRenewalsPage from './components/DocumentRenewals';
 import TranslatePage from './components/Translate';
 import TenantCarePage from './components/TenantCare';
@@ -295,6 +296,7 @@ export default function App() {
           buildings3dOpen={panel === 'buildings3d'} onBuildings3d={() => { setPanel('buildings3d'); setDrawer(false); }}
          
           renewalsOpen={panel === 'renewals'} onRenewals={() => { setJumpToRenewal(null); setPanel('renewals'); setDrawer(false); }}
+          arsRenewalsOpen={panel === 'arsrenewals'} onArsRenewals={() => { setPanel('arsrenewals'); setDrawer(false); }}
           docRenewalsOpen={panel === 'docrenewals'} onDocRenewals={() => { setJumpToDocRenewal(null); setPanel('docrenewals'); setDrawer(false); }}
           modules={modules || []}
           onEditAgent={(a) => { setEditing(a); setDrawer(false); }} onTeam3d={() => { setPanel('team3d'); setDrawer(false); }} onOffice={() => { setPanel('office'); setDrawer(false); }} onFiles={() => { setPanel('files'); setDrawer(false); }} onMemory={() => { setPanel('memory'); setDrawer(false); }}
@@ -367,6 +369,7 @@ export default function App() {
         {panel === 'team3d' && me.role === 'master' && <Suspense fallback={null}><TeamView3D agents={agents} onChat={(draft) => openChat(null, draft)} onBack={() => setPanel(null)} /></Suspense>}
         {panel === 'office' && me.role === 'master' && <Suspense fallback={null}><OfficeView onBack={() => setPanel(null)} /></Suspense>}
         {panel === 'docrenewals' && <DocumentRenewalsPage key={jumpToDocRenewal || 'list'} start={jumpToDocRenewal} onBack={() => { setJumpToDocRenewal(null); setPanel(null); }} />}
+        {panel === 'arsrenewals' && <ArsRenewalsPage onBack={() => setPanel(null)} />}
         {panel === 'renewals' && <LeaseRenewalsPage key={jumpToRenewal || 'list'} open={jumpToRenewal} onBack={() => setPanel(null)}
           chat={agents.length ? { user: me, agents, folders: config.folders, dm, voiceEnabled: config.voice, onOpenFiles: () => setPanel('files') } : null} />}
         {panel === 'case' && caseKey && (

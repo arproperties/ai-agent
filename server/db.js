@@ -3232,3 +3232,67 @@ await db.exec(`
     PRIMARY KEY (type_id, month)
   );
 `);
+
+// ARS renewals (server/arsRenewals.js): the ARS short-term stay renewal & move-out workflow.
+//   ars_renewals: one case per stay and end date; stage is where the case is.
+//   ars_renewal_events: the case timeline (emails out/in, steps, notes); renewal_id is empty for
+//     the agent's own events (daily scan, weekly summary, settings changed).
+//   ars_vacancies: units freed by a move-out, for the marketing agent.
+//   ars_renewal_settings: one row, the saifsys Renewal agent settings screen.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS ars_renewals (
+    id SERIAL PRIMARY KEY,
+    booking_id INTEGER NOT NULL,
+    check_out TEXT NOT NULL,
+    stay JSONB NOT NULL,
+    stage TEXT NOT NULL CHECK (stage IN ('asked', 'renewing', 'renewed', 'moving_out', 'vacated', 'overstay', 'closed')),
+    new_check_out TEXT,
+    quote JSONB,
+    payment_ref TEXT,
+    invoice TEXT,
+    move_out_date TEXT,
+    started_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+    updated_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+    UNIQUE (booking_id, check_out)
+  );
+  CREATE TABLE IF NOT EXISTS ars_renewal_events (
+    id SERIAL PRIMARY KEY,
+    renewal_id INTEGER NOT NULL REFERENCES ars_renewals(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('out', 'in', 'step', 'note')),
+    title TEXT NOT NULL,
+    body TEXT,
+    by_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+  );
+  CREATE INDEX IF NOT EXISTS idx_ars_renewal_events ON ars_renewal_events(renewal_id);
+  CREATE TABLE IF NOT EXISTS ars_vacancies (
+    id SERIAL PRIMARY KEY,
+    renewal_id INTEGER REFERENCES ars_renewals(id) ON DELETE SET NULL,
+    booking_id INTEGER NOT NULL,
+    unit TEXT,
+    building TEXT,
+    free_from TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'taken')),
+    created_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+    UNIQUE (booking_id, free_from)
+  );
+  -- Events of the agent itself (daily scan, weekly summary, settings changed) belong to no one stay.
+  ALTER TABLE ars_renewal_events ALTER COLUMN renewal_id DROP NOT NULL;
+  CREATE TABLE IF NOT EXISTS ars_renewal_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    data JSONB NOT NULL,
+    last_scan TEXT,
+    last_summary TEXT,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+  );
+`);
+// "Reminder N" at most once per case, whatever runs the scan. Kept apart so that old duplicate rows, if any, only
+// leave the index out (logged) instead of stopping the server.
+try {
+  await db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_ars_renewal_reminder ON ars_renewal_events
+    (renewal_id, (substring(title from '^Reminder ([0-9]+):'))) WHERE kind = 'out' AND title ~ '^Reminder [0-9]+:'`);
+} catch (e) {
+  console.error('[ars-renewals] reminder index not made:', e.message);
+}
