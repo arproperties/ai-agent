@@ -3,6 +3,7 @@ import { Loader2, Search, Send, Sparkles, Mic, Square, Paperclip, X, AlertTriang
 import { api } from '../lib/api';
 import { useRecorder } from '../lib/useRecorder';
 import Page from './Page';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Shared inbox: the emails Mail routing passed on to this person (server/sharedInbox.js),
 // read and answered here. The answer goes out from the shared address, in the same thread,
@@ -64,7 +65,7 @@ function Reply({ email, address, onSent }) {
   return (
     <div className="space-y-2 border-t border-stroke/60 pt-3">
       <p className="text-xs text-mute">Your reply goes to {email.name || email.from} from {address || 'the shared address'}.</p>
-      <textarea value={text} onChange={(e) => { setText(e.target.value); setBefore(null); }} rows={7} disabled={busy === 'draft' || busy === 'voice'}
+      <textarea value={text} onChange={(e) => { setText(e.target.value); setBefore(null); }} onPaste={pastePlain} rows={7} disabled={busy === 'draft' || busy === 'voice'}
         placeholder="Write your answer, speak it, or jot a few words and tap Write with Reem"
         className="w-full resize-y rounded-2xl border border-stroke bg-black/20 p-3 text-sm outline-none focus:border-p1/60" />
       {files.length > 0 && (

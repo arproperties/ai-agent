@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, Loader2, Share2 } from 'lucide-react';
 import { api } from '../lib/api';
 import Sheet from './Sheet';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Share a case folder: the case PDF by email, or a link to its files (server/caseShare.js).
 
@@ -42,7 +43,7 @@ function EmailTab({ f }) {
     <form onSubmit={send} className="space-y-3">
       <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="To" inputMode="email" className={field} />
       <input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc (optional)" inputMode="email" className={field} />
-      <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5}
+      <textarea value={body} onChange={(e) => setBody(e.target.value)} onPaste={pastePlain} rows={5}
         placeholder="Message. Left empty, it is the case's latest position."
         className={`${field} resize-none leading-relaxed`} />
       <p className="text-xs text-mute">The full case PDF goes with it. The subject is the folder's name.</p>

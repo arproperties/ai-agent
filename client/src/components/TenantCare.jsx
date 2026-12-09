@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, Loader2, Send, X, AlertTriangle, Check, Search, CheckCircle2, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { cleanEmail } from '../lib/email';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Tenant care: the shared tenant inbox. When a tenant's email does not say which building
 // and unit it is about, Reem replies by itself asking (server/tenantCare.js). Only a reply
@@ -36,7 +37,7 @@ function Ask({ a, onDone }) {
         {a.preview && <p className="mt-1 line-clamp-3 text-mute">{a.preview}</p>}
         <p className="mt-1 text-xs text-mute">{dated(a.receivedAt)}</p>
       </div>
-      <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={8}
+      <textarea value={reply} onChange={(e) => setReply(e.target.value)} onPaste={pastePlain} rows={8}
         className="w-full resize-y rounded-2xl border border-stroke bg-black/20 p-3 text-sm outline-none focus:border-p1/60" />
       {error && <p className="flex items-start gap-1.5 text-sm text-bad"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> {error}</p>}
       <div className="flex justify-end gap-2">

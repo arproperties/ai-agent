@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import Icon from './Icon';
 import Sheet from './Sheet';
 import ShareSheet from './ShareSheet';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Passing a meeting on: the same four things a chat reply offers - a PDF to download, a
 // copy on the Shelf, a message to someone on the team, or an email - with the transcript
@@ -68,7 +69,7 @@ function EmailSheet({ meeting, transcript, people, onClose }) {
           {people.filter((p) => p.email).map((p) => <option key={p.id} value={p.email}>{p.name}</option>)}
         </datalist>
         <input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!!draft} placeholder="Subject" className={field} />
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} disabled={!!draft} rows={10} className={`${field} resize-y leading-relaxed`} />
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} onPaste={pastePlain} disabled={!!draft} rows={10} className={`${field} resize-y leading-relaxed`} />
         <p className="flex items-center gap-1.5 text-xs text-mute">
           <Icon name="pdf" size={14} /> The PDF{transcript ? ', with the transcript,' : ''} is attached. It goes from your own mailbox.
         </p>
