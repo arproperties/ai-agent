@@ -1102,14 +1102,15 @@ async function activate(r, user) {
 
 /**
  * The tenant already agreed outside Reem (the contract went from saifsys or by hand): the
- * renewal is marked agreed at the offer and saifsys told, with no email and no contract, so
- * staff can then renew it in saifsys.
+ * renewal is marked agreed at the offer and saifsys told, with no email and no contract.
+ * The office's flow is cheques in, acknowledged, agreed, then the lease made: the cheques are
+ * already in, so it is ready to renew in saifsys straight away (no "waiting for papers").
  */
 async function agreeQuietly(r, user) {
   const p = await prepare({ id: r.id, action: 'accept' });
   if (p.amount !== r.offer || p.cheques !== r.cheques) await saifsys('rent', { workflow_id: r.workflow_id, rent: p.amount, cheques: p.cheques, note: 'Agreed with the tenant' });
   await saifsys('status', { workflow_id: r.workflow_id, status: 'accepted', note: `Agreed at ${aed(p.amount)} a year (marked in Reem, no email sent)` });
-  r = await update(r.id, { status: 'agreed', agreed: p.amount, offer: p.amount, cheques: p.cheques, quote: p.quote, received: {}, papers: null, waiting: null, reminders: 0 });
+  r = await update(r.id, { status: 'papers_ok', agreed: p.amount, offer: p.amount, cheques: p.cheques, quote: p.quote, received: {}, papers: null, waiting: null, reminders: 0 });
   await step(r, `Agreed · ${aed(p.amount)} (no email sent, the tenant already had it)`, { user });
   return getRenewal(r.id);
 }
