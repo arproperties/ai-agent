@@ -97,8 +97,8 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   // The master's briefing on the first screen (BriefingCard): while it shows, it carries the
   // to-dos and documents itself, so the plain welcome lines step aside.
   const briefs = user.role === 'master' && !embedded && !!onOpenPanel;
-  // Classic (the default style) keeps the plain welcome, so start there without a flash.
-  const [briefState, setBriefState] = useState(() => ((localStorage.getItem('reem:briefing-style') || 'classic') === 'classic' ? 'off' : 'loading')); // 'loading' | 'on' | 'off'
+  // Classic keeps the plain welcome, so start there without a flash (Command is the default).
+  const [briefState, setBriefState] = useState(() => ((localStorage.getItem('reem:briefing-style') || 'command') === 'classic' ? 'off' : 'loading')); // 'loading' | 'on' | 'off'
   const briefShown = briefs && briefState !== 'off';
   const push = usePush();
   const [sharing, setSharing] = useState(null); // id of the reply waiting on a chat to be picked
