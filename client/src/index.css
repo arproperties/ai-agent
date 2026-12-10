@@ -588,6 +588,22 @@ body::after, .sky::after {
 [data-mode="light"] .hud-greet { text-shadow: none; background: linear-gradient(90deg, var(--color-p1), var(--color-p2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 [data-mode="light"] .hud-btn { background: rgb(255 255 255 / 0.7); }
 
+/* "Spotted in your email", under the display in the same look: one compact line per item. */
+.hud-spot { padding: 14px 16px; }
+.hud-spot-h { display: flex; align-items: center; gap: 7px; margin: 0 0 10px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.22em; color: var(--hud-cyan); }
+.hud-spot-h svg { color: var(--hud-warn); } .hud-spot-h span { margin-left: auto; color: var(--hud-dim); }
+.hud-spot-list { display: grid; gap: 6px; }
+@media (min-width: 1100px) { .hud-spot-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.hud-spot-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border-radius: 4px 10px 10px 4px;
+  border-left: 2px solid var(--hud-warn); background: linear-gradient(90deg, color-mix(in srgb, var(--hud-warn) 10%, transparent), transparent); }
+.hud-spot-row b { font-family: system-ui, sans-serif; font-size: 12.5px; font-weight: 600; letter-spacing: 0; }
+.hud-spot-row b + span { font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0; color: var(--hud-dim); }
+.hud-spot-btn { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.12em;
+  color: var(--hud-cyan); border: 1px solid color-mix(in srgb, var(--hud-cyan) 40%, transparent); background: color-mix(in srgb, var(--hud-cyan) 6%, transparent); transition: background 0.2s; }
+.hud-spot-btn:hover { background: color-mix(in srgb, var(--hud-cyan) 18%, transparent); }
+.hud-spot-x { flex: none; color: var(--hud-dim); } .hud-spot-x:hover { color: var(--hud-hi); }
+[data-mode="light"] .hud-spot-row { background: linear-gradient(90deg, color-mix(in srgb, var(--hud-warn) 8%, #fff), rgb(255 255 255 / 0.6)); }
+
 /* the boot sequence */
 .hud-boot { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 12%;
   font-size: 13px; color: var(--hud-cyan); background: color-mix(in srgb, var(--hud-bg) 88%, transparent); animation: hud-boot-out 0.5s ease 1.9s forwards; }

@@ -94,6 +94,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [notices, setNotices] = useState([]); // tenant notices got ready in this chat, waiting for Send
   const [browsing, setBrowsing] = useState([]); // websites Reem used in this chat, live while it works
   const [suggested, setSuggested] = useState([]); // reminders Reem spotted, waiting for a yes or no
+  const [allSpotted, setAllSpotted] = useState(false); // under the briefing: the first few, or all
   // The master's briefing on the first screen (BriefingCard): while it shows, it carries the
   // to-dos and documents itself, so the plain welcome lines step aside.
   const briefs = user.role === 'master' && !embedded && !!onOpenPanel;
@@ -511,9 +512,37 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             )}
             {/* Spotted by Reem in new email and chat. A suggestion, never a reminder until
                 "Remind me" is tapped — then it is an ordinary todo on their own list. */}
-            {/* Under the briefing they are one more panel of it, two to a row, so the page
-                does not end in a long column of cards. */}
+            {/* Under the briefing they are one more panel in its own look: one short line each,
+                the first four, the rest behind "Show all". */}
             {(() => {
+              const accept = (sg) => api.post(`/suggestions/${sg.id}/accept`).then(() => { setSuggested((x) => x.filter((y) => y.id !== sg.id)); onDueChanged?.(); flash('Added to your list'); }).catch((e) => flash(e.message));
+              const dismiss = (sg) => api.post(`/suggestions/${sg.id}/dismiss`).then(() => setSuggested((x) => x.filter((y) => y.id !== sg.id))).catch((e) => flash(e.message));
+              if (briefShown && suggested.length) {
+                const shown = allSpotted ? suggested : suggested.slice(0, 4);
+                return (
+                  <section className="hud hud-spot bf-rise bf-d3 w-full max-w-[1800px] text-left">
+                    <h3 className="hud-spot-h"><Lightbulb size={13} /> SPOTTED IN YOUR EMAIL <span>{String(suggested.length).padStart(2, '0')}</span></h3>
+                    <div className="hud-spot-list">
+                      {shown.map((sg) => (
+                        <div key={`sg${sg.id}`} className="hud-spot-row">
+                          <span className="min-w-0 flex-1">
+                            <b className="block truncate">{sg.text}</b>
+                            <span className="block truncate">
+                              {sg.remind_at ? `${new Date(sg.remind_at * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ` : ''}
+                              {sg.why || (sg.source === 'email' ? 'From your email' : 'From your chats')}
+                            </span>
+                          </span>
+                          <button onClick={() => accept(sg)} title="Remind me" className="hud-spot-btn"><Bell size={13} /> <span className="max-sm:hidden">REMIND</span></button>
+                          <button onClick={() => dismiss(sg)} title="Not needed" aria-label="Not needed" className="hud-spot-x"><X size={14} /></button>
+                        </div>
+                      ))}
+                    </div>
+                    {suggested.length > 4 && (
+                      <div className="mt-3 text-center"><button onClick={() => setAllSpotted((v) => !v)} className="hud-btn">{allSpotted ? 'SHOW LESS' : `SHOW ALL ${suggested.length}`}</button></div>
+                    )}
+                  </section>
+                );
+              }
               const cards = suggested.map((sg) => (
               <div key={`sg${sg.id}`}
                 className={`flex w-full items-center gap-3 rounded-2xl border border-stroke bg-white/[0.04] px-3.5 py-3 text-left ${briefShown ? 'min-w-0' : 'max-w-md'}`}>
@@ -535,16 +564,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 </button>
               </div>
               ));
-              if (!briefShown || !cards.length) return cards;
-              return (
-                <section className="bf-rise bf-d3 bf-panel w-full max-w-5xl text-left">
-                  <div className="mb-3 flex items-center gap-2">
-                    <Lightbulb size={14} className="text-warn" />
-                    <b className="flex-1 text-xs font-semibold uppercase tracking-[0.14em] text-mute">Spotted by Reem in your email · {cards.length}</b>
-                  </div>
-                  <div className="grid gap-2 md:grid-cols-2">{cards}</div>
-                </section>
-              );
+              return cards;
             })()}
             {/* Reminders only reach a phone that has said yes. It cannot be switched on for
                 them, so this stays until they tap it — unless they have blocked it outright. */}
