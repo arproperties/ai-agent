@@ -30,6 +30,7 @@ import CarrySheet from './CarrySheet';
 import PdfSheet from './PdfSheet';
 import { lastDrawing, exportAsked } from '../lib/drawing';
 import { Welcome, InstallHint } from './FirstRun';
+import BriefingCard from './BriefingCard';
 import { FileCard, FileViewer, FileDetail, expiry } from './Knowledge';
 import TalkingFace from './TalkingFace';
 import { useCaseTimer, useCaseFiles, useCaseDeadlines, CaseFiles, CaseTimer, CaseDeadlines, shortClock } from './CaseRails';
@@ -57,7 +58,7 @@ const IconBtn = ({ icon, label, onClick, className = '' }) => (
 
 const DONE_MAIL = ['sent', 'rejected', 'failed'];
 
-export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [] }, onDueChanged, onConversation = () => {}, onMenu, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, railHidden = false, draft = '', onOpenCase, onOpenFeeds, faceOn = false, embedded = false, title = '', subtitle = '', onClose, intro = null }) {
+export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [] }, onDueChanged, onConversation = () => {}, onMenu, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, railHidden = false, draft = '', onOpenCase, onOpenFeeds, onOpenPanel, faceOn = false, embedded = false, title = '', subtitle = '', onClose, intro = null }) {
   // intro: what an embedded chat opens on instead of the general welcome: { title, text, prompts }.
   // embedded: the chat inside another screen's side panel (the renewal page): no menu, Feeds or
   // New chat in its header, its own title, and a close button.
@@ -93,6 +94,12 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [notices, setNotices] = useState([]); // tenant notices got ready in this chat, waiting for Send
   const [browsing, setBrowsing] = useState([]); // websites Reem used in this chat, live while it works
   const [suggested, setSuggested] = useState([]); // reminders Reem spotted, waiting for a yes or no
+  // The master's briefing on the first screen (BriefingCard): while it shows, it carries the
+  // to-dos and documents itself, so the plain welcome lines step aside.
+  const briefs = user.role === 'master' && !embedded && !!onOpenPanel;
+  // Classic (the default style) keeps the plain welcome, so start there without a flash.
+  const [briefState, setBriefState] = useState(() => ((localStorage.getItem('reem:briefing-style') || 'classic') === 'classic' ? 'off' : 'loading')); // 'loading' | 'on' | 'off'
+  const briefShown = briefs && briefState !== 'off';
   const push = usePush();
   const [sharing, setSharing] = useState(null); // id of the reply waiting on a chat to be picked
   const [pdfOf, setPdfOf] = useState(null); // { id, content, own } of the message being made into a PDF
@@ -122,6 +129,10 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const byId = Object.fromEntries(agents.map((a) => [a.id, a]));
 
   const toBottom = () => requestAnimationFrame(() => scrollRef.current && (scrollRef.current.scrollTop = scrollRef.current.scrollHeight));
+  // The briefing is read from the top (the greeting first), not from the bottom like a chat.
+  useEffect(() => {
+    if (briefState === 'on' && !messages.length) requestAnimationFrame(() => scrollRef.current && (scrollRef.current.scrollTop = 0));
+  }, [briefState, messages.length]);
 
   // The cards a chat put up (drafts, reminders, bookings…): on opening it, and again when a
   // reply that was still being written on return has finished.
@@ -473,29 +484,42 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             </div>
           </div>
         ) : messages.length === 0 ? (
-          <div className="flex min-h-full flex-col items-center justify-center gap-6 px-5 py-8 text-center">
+          <div className="relative flex min-h-full flex-col items-center justify-center gap-6 px-5 py-8 text-center">
             {/* Smaller on somebody's very first visit: the orb is the welcome for a
                 returning user, but on day one what is under it has to be on the screen. */}
-            <Orb state={orb} className={firstRun ? 'w-[min(32vw,132px)]' : 'w-[min(52vw,220px)]'} />
-            <div>
-              <b className="block text-[21px] font-light">
-                {orb === 'listening' ? 'Listening…' : orb === 'thinking' ? 'Thinking…' : firstRun ? `Welcome, ${firstName}` : `Hi ${firstName}`}
-              </b>
-              <span className="text-sm text-mute">
-                {firstRun ? 'Start with one of these. The right agent answers.' : 'Ask anything. The right agent will answer.'}
-              </span>
-            </div>
-            <div className="flex -space-x-2">
-              {agents.slice(0, 7).map((a) => <Avatar key={a.id} icon={a.icon} color={a.color} size={30} className="ring-2 ring-bg" />)}
-            </div>
+            {!briefShown && <Orb state={orb} className={firstRun ? 'w-[min(32vw,132px)]' : 'w-[min(52vw,220px)]'} />}
+            {/* The master's first screen: Reem's command centre (greeting, what its team did,
+                what waits on him), with the orb in it. Everyone else keeps the plain welcome. */}
+            {briefs && (
+              <BriefingCard orb={orb} dueNow={dueNow} expiring={expiring} expiryOf={expiry} onShown={setBriefState}
+                onOpenPanel={onOpenPanel} onOpenLists={onOpenLists} onOpenFiles={onOpenFiles} onAsk={(q) => send(q, [])} />
+            )}
+            {!briefShown && (
+              <>
+                <div>
+                  <b className="block text-[21px] font-light">
+                    {orb === 'listening' ? 'Listening…' : orb === 'thinking' ? 'Thinking…' : firstRun ? `Welcome, ${firstName}` : `Hi ${firstName}`}
+                  </b>
+                  <span className="text-sm text-mute">
+                    {firstRun ? 'Start with one of these. The right agent answers.' : 'Ask anything. The right agent will answer.'}
+                  </span>
+                </div>
+                <div className="flex -space-x-2">
+                  {agents.slice(0, 7).map((a) => <Avatar key={a.id} icon={a.icon} color={a.color} size={30} className="ring-2 ring-bg" />)}
+                </div>
+              </>
+            )}
             {/* Spotted by Reem in new email and chat. A suggestion, never a reminder until
                 "Remind me" is tapped — then it is an ordinary todo on their own list. */}
-            {suggested.map((sg) => (
+            {/* Under the briefing they are one more panel of it, two to a row, so the page
+                does not end in a long column of cards. */}
+            {(() => {
+              const cards = suggested.map((sg) => (
               <div key={`sg${sg.id}`}
-                className="flex w-full max-w-md items-center gap-3 rounded-2xl border border-stroke bg-white/[0.04] px-3.5 py-3 text-left">
+                className={`flex w-full items-center gap-3 rounded-2xl border border-stroke bg-white/[0.04] px-3.5 py-3 text-left ${briefShown ? 'min-w-0' : 'max-w-md'}`}>
                 <span className="grid size-8 shrink-0 place-items-center rounded-full bg-warn/15 text-warn"><Lightbulb size={16} /></span>
                 <span className="min-w-0 flex-1">
-                  <b className="block text-sm font-medium">{sg.text}</b>
+                  <b className={`block text-sm font-medium ${briefShown ? 'line-clamp-2' : ''}`}>{sg.text}</b>
                   <span className="block truncate text-xs text-mute">
                     {sg.remind_at ? `${new Date(sg.remind_at * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ` : ''}
                     {sg.why || (sg.source === 'email' ? 'From your email' : 'From your chats')}
@@ -510,7 +534,18 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                   <X size={16} />
                 </button>
               </div>
-            ))}
+              ));
+              if (!briefShown || !cards.length) return cards;
+              return (
+                <section className="bf-rise bf-d3 bf-panel w-full max-w-5xl text-left">
+                  <div className="mb-3 flex items-center gap-2">
+                    <Lightbulb size={14} className="text-warn" />
+                    <b className="flex-1 text-xs font-semibold uppercase tracking-[0.14em] text-mute">Spotted by Reem in your email · {cards.length}</b>
+                  </div>
+                  <div className="grid gap-2 md:grid-cols-2">{cards}</div>
+                </section>
+              );
+            })()}
             {/* Reminders only reach a phone that has said yes. It cannot be switched on for
                 them, so this stays until they tap it — unless they have blocked it outright. */}
             {push.state === 'off' && permission() !== 'denied' && (
@@ -524,7 +559,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 <Icon name="chevron" size={16} className="shrink-0 text-mute" />
               </button>
             )}
-            {dueNow.count > 0 && onOpenLists && (
+            {!briefShown && dueNow.count > 0 && onOpenLists && (
               <button onClick={onOpenLists}
                 className="flex w-full max-w-md items-center gap-3 rounded-2xl border border-p1/40 bg-p1/[0.09] px-3.5 py-3 text-left transition hover:bg-white/[0.07]">
                 <span className="grid size-8 shrink-0 place-items-center rounded-full bg-p1/20 text-p1"><ListTodo size={16} /></span>
@@ -535,7 +570,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 <Icon name="chevron" size={16} className="shrink-0 text-mute" />
               </button>
             )}
-            {expiring.length > 0 && onOpenFiles && (
+            {!briefShown && expiring.length > 0 && onOpenFiles && (
               <button onClick={onOpenFiles}
                 className={`flex w-full max-w-md items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition hover:bg-white/[0.07] ${
                   expiring.some((d) => expiry(d)?.gone) ? 'border-bad/40 bg-bad/[0.07]' : 'border-warn/40 bg-warn/[0.07]'}`}>
@@ -555,7 +590,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 <Icon name="chevron" size={16} className="shrink-0 text-mute" />
               </button>
             )}
-            {starters.length > 0 && (
+            {!briefShown && starters.length > 0 && (
               <div className="flex max-w-xl flex-wrap justify-center gap-2">
                 {starters.map(({ s, a }) => (
                   <button key={a.id + s} onClick={() => send(s, [])}
