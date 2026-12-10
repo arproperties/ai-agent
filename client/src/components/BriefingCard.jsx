@@ -12,9 +12,8 @@ import Cinematic from './briefing/Cinematic';
  * team did while he was away, what waits on him and what to do first; every line opens the
  * thing itself. The same facts come in three looks, picked from the Style menu on top and
  * remembered on this device: Command (a Jarvis-style display), Aurora (soft glass) and
- * Cinematic (one story at a time). Classic, the default, is the home screen as it always was:
- * only the Style menu shows, and the briefing is not even fetched, so nobody is surprised by
- * a new screen until they choose one.
+ * Cinematic (one story at a time). Command is the default. Classic is the home screen as it
+ * always was: only the Style menu shows, and the briefing is not even fetched.
  *
  * onShown('loading' | 'on' | 'off') lets the chat keep its plain welcome when this is off.
  */
@@ -26,7 +25,7 @@ const STYLES = [
 ];
 const STYLE_KEY = 'reem:briefing-style';
 const VIEWS = { command: Command, aurora: Aurora, cinematic: Cinematic };
-const DEFAULT_STYLE = 'classic';
+const DEFAULT_STYLE = 'command';
 
 export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expiryOf, onOpenPanel, onOpenLists, onOpenFiles, onAsk, onShown }) {
   const [b, setB] = useState(null);
