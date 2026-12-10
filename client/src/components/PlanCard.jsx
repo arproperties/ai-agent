@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, ClipboardList, Download, Loader2, RotateCcw, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // A project plan being made from one file (server/projectPlans.js). The reading and the
 // writing run in the background, so the card asks the server how far it is while it works.
@@ -80,7 +81,7 @@ function OneAtATime({ p, onChanged, busy, setBusy, setError }) {
         <div className="h-full rounded-full bg-p1 transition-all" style={{ width: `${(at / qs.length) * 100}%` }} />
       </div>
       <p className="mt-2.5 text-[15px] leading-snug">{qs[at]}</p>
-      <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000}
+      <textarea onPaste={pastePlain} ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && text.trim()) { e.preventDefault(); save(text); } }}
         placeholder="Type your answer…"
         className="glass mt-2 w-full resize-none rounded-xl px-3 py-2 text-sm outline-none focus:border-p1/60" />

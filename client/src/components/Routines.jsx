@@ -4,6 +4,7 @@ import Picker from './Picker';
 import { api } from '../lib/api';
 import { toInput, fromInput, matches, NoMatch } from './Todos';
 import Sheet from './Sheet';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Routines are the things that come back. Nothing here knows about todos, and nothing in
 // Todos.jsx knows about routines — they only ever meet in the tab strip above them.
@@ -197,7 +198,7 @@ function RoutineSheet({ r, onClose, onSaved }) {
           className="w-full rounded-xl border border-stroke bg-white/[0.04] px-3 py-2.5 text-[15px] outline-none focus:border-p1/60" />
         <label className="block space-y-1.5">
           <span className="text-xs text-mute">Notes</span>
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} placeholder="Anything worth keeping with it"
+          <textarea onPaste={pastePlain} value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} placeholder="Anything worth keeping with it"
             className="w-full resize-none rounded-xl border border-stroke bg-white/[0.04] px-3 py-2 text-sm outline-none focus:border-p1/60 placeholder:text-mute/70" />
         </label>
         <div className="space-y-1.5">

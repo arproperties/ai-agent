@@ -3,6 +3,7 @@ import { NotebookPen, PenLine, Type, Search, Pin, Trash2, Loader2, Check, Plus, 
 import { api } from '../lib/api';
 import Page from './Page';
 import DiaryPad, { makeThumb, PAPER } from './DiaryPad';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Diary: the person's own notebook. A page is some writing, a pen drawing, or both, kept
 // to read back later. There is no Save button: a page saves itself a moment after each
@@ -398,7 +399,7 @@ function Editor({ start, onClose }) {
               {!loaded ? (
                 <Loader2 size={20} className="mx-auto my-16 animate-spin" style={{ color: INK_SOFT }} />
               ) : mode === 'write' ? (
-                <textarea ref={bodyRef} value={entry.body || ''} onChange={(e) => edit({ body: e.target.value })} dir="auto" autoFocus={!start.id}
+                <textarea onPaste={pastePlain} ref={bodyRef} value={entry.body || ''} onChange={(e) => edit({ body: e.target.value })} dir="auto" autoFocus={!start.id}
                   placeholder="Dear diary…"
                   className="mt-1 w-full resize-none bg-transparent text-[17px] outline-none placeholder:opacity-40"
                   // Ruled lines, one per line of text.
@@ -667,7 +668,7 @@ export default function DiaryPage({ onBack }) {
             </div>
             <label className="block">
               <span className="mb-1 block text-xs text-mute">What happened <span className="opacity-70">(optional)</span></span>
-              <textarea value={qBody} onChange={(e) => setQBody(e.target.value)} rows={3} placeholder="Write a few lines…" dir="auto" className={`${FIELD} resize-y`} />
+              <textarea onPaste={pastePlain} value={qBody} onChange={(e) => setQBody(e.target.value)} rows={3} placeholder="Write a few lines…" dir="auto" className={`${FIELD} resize-y`} />
             </label>
             <div className="flex justify-end">
               <button disabled={adding || (!qTitle.trim() && !qBody.trim())}

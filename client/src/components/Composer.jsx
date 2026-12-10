@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { listenUntilSilence, finishListening, stopListening, unlockAudio, TAP_TO_STOP } from '../lib/voice';
+import { pastePlain } from '../lib/pastePlain.js';
 
 const ACCEPT = 'image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v,.3gp,audio/*,.opus,.ogg,.oga,.m4a,.aac,.amr,.caf,.mp3,.wav,.pdf,.docx,.dwg,.dxf,.ifc,.rvt,.txt,.md,.csv,.json,.html,.xml,.yaml,.yml,.log,.tsv,.xlsx,.xlsm,.xls,.ods,.pptx,.odp,.odt,.rtf,.eml,.msg,.heic,.heif,.zip';
 
@@ -90,7 +91,7 @@ export default function Composer({ busy, voiceEnabled, carry = [], quote = '', d
   // Browsers call every pasted picture "image.png", so it gets a time in its name to tell them apart.
   const onPaste = (e) => {
     const pasted = [...(e.clipboardData?.files || [])];
-    if (!pasted.length) return; // plain text pastes as usual
+    if (!pasted.length) { pastePlain(e); return; } // text pastes as usual, keeping bullets and paragraphs
     e.preventDefault();
     const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '.');
     const named = pasted.map((f, i) => (f.name === 'image.png' || !f.name

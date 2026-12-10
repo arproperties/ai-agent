@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, Pencil, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // What each person is responsible for. The master writes them from the person's page
 // under People (ResponsibilitiesEditor); everyone reads their own from the gear menu
@@ -18,7 +19,7 @@ function Grow({ value, onChange, ...rest }) {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [value]);
-  return <textarea ref={ref} value={value} onChange={onChange} rows={5} {...rest} />;
+  return <textarea onPaste={pastePlain} ref={ref} value={value} onChange={onChange} rows={5} {...rest} />;
 }
 
 function Form({ start, onSave, onCancel }) {

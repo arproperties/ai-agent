@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ListChecks, Loader2, Plus, Pencil, Trash2, Sparkles, X, Play } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Checklists: the points of one job, ticked each time it is done. A person writes a title
 // and a description, Reem decides the points, and they change what they like before saving.
@@ -226,7 +227,7 @@ function Editor({ start, onSaved, onCancel }) {
   return (
     <form onSubmit={save} className="space-y-3 rounded-2xl border border-stroke/60 bg-white/[0.03] p-3">
       <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Title, e.g. Tenant move-out" className={FIELD} autoFocus={!start} />
-      <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000}
+      <textarea onPaste={pastePlain} value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000}
         placeholder="Describe the job in a line or two. Reem works out the points from this."
         className={`${FIELD} resize-none leading-relaxed`} />
       <div className="grid grid-cols-2 gap-2">

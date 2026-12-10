@@ -366,12 +366,12 @@ function HoldSheet({ lease, onClose, onDone, onNotice }) {
             <p className="mt-2 text-xs text-mute">{[h.by, day(new Date(h.at * 1000).toISOString())].filter(Boolean).join(' · ')}</p>
           </div>
         ) : h ? (
-          <textarea value={reason} onChange={(e) => setReason(e.target.value)} autoFocus maxLength={500}
+          <textarea onPaste={pastePlain} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus maxLength={500}
             className="block min-h-28 w-full resize-y rounded-2xl border border-stroke bg-black/20 px-3 py-2.5 text-sm outline-none focus:border-p1/60" />
         ) : (
           <>
             <p className="text-sm">Reem sends nothing to this tenant while it is on hold. Say why, so everyone knows later.</p>
-            <textarea value={reason} onChange={(e) => setReason(e.target.value)} autoFocus maxLength={500} placeholder="e.g. Owner is selling the unit"
+            <textarea onPaste={pastePlain} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus maxLength={500} placeholder="e.g. Owner is selling the unit"
               className="block min-h-28 w-full resize-y rounded-2xl border border-stroke bg-black/20 px-3 py-2.5 text-sm outline-none focus:border-p1/60" />
           </>
         )}
@@ -430,7 +430,7 @@ function LegalCompose({ draftBody, sendTo, intro, sendLabel, firstText = '', onS
     <div className="space-y-3">
       {intro && <p className="text-sm text-mute">{intro}</p>}
       {!text && (
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should it say? (optional) e.g. the owner is selling, keys back on the end date"
+        <textarea onPaste={pastePlain} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should it say? (optional) e.g. the owner is selling, keys back on the end date"
           className={`${fieldCls} min-h-20 resize-y`} />
       )}
       <Btn primary={!text} busy={busy === 'ai'} onClick={write}><Sparkles size={14} /> {text ? 'Write again with AI (keeps your changes)' : 'Write it with AI'}</Btn>
@@ -478,7 +478,7 @@ function NoticeSheet({ lease, mode, onClose, onDone }) {
           <p className="text-sm text-mute">Not in legal@'s mailbox? Type in when it went and paste what it said, so it is on the unit's record. Nothing is sent.</p>
           <input type="date" value={m.date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setM({ ...m, date: e.target.value })} className={fieldCls} />
           <input value={m.subject} onChange={(e) => setM({ ...m, subject: e.target.value })} placeholder="Subject" className={fieldCls} />
-          <textarea value={m.text} onChange={(e) => setM({ ...m, text: e.target.value })} placeholder="The email Legal sent" className={`${fieldCls} min-h-40 resize-y`} />
+          <textarea onPaste={pastePlain} value={m.text} onChange={(e) => setM({ ...m, text: e.target.value })} placeholder="The email Legal sent" className={`${fieldCls} min-h-40 resize-y`} />
           <Problem text={error} />
           <div className="flex justify-end gap-2">
             <Btn onClick={() => setManual(false)}>Back</Btn>
@@ -2012,7 +2012,7 @@ function NoteBox({ initial = '', onSave, onCancel }) {
   const save = async () => { if (!text.trim() || saving) return; setSaving(true); await onSave(text.trim()); setSaving(false); };
   return (
     <div className="rounded-2xl border border-amber-400/30 bg-amber-500/[0.06] p-3">
-      <textarea value={text} onChange={(ev) => setText(ev.target.value)} autoFocus rows={3} maxLength={4000}
+      <textarea onPaste={pastePlain} value={text} onChange={(ev) => setText(ev.target.value)} autoFocus rows={3} maxLength={4000}
         onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) save(); if (ev.key === 'Escape') onCancel(); }}
         placeholder="e.g. Tenant called, wants 4 cheques instead of 3"
         className="w-full resize-y rounded-xl border border-stroke bg-black/10 p-2.5 text-sm outline-none focus:border-p1/50" />
@@ -2289,7 +2289,7 @@ function RuleBook({ text, canEdit, onSaved }) {
         <div className="space-y-3 px-3.5 pb-3.5">
           {editing ? (
             <>
-              <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} autoFocus
+              <textarea onPaste={pastePlain} value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} autoFocus
                 className="w-full resize-y rounded-2xl border border-stroke bg-black/20 px-3 py-2.5 font-mono text-sm outline-none focus:border-p1/60" />
               <p className="text-xs text-mute">A line like "1br" or "2br" starts a unit type. "Chiller fee (5000 to 7000) + vat" is a fee: the 5% VAT is worked out for you. Any other line is a rule, shown as you write it.</p>
               <Problem text={error} />

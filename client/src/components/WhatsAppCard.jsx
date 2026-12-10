@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MessageCircle, RotateCcw } from 'lucide-react';
 import { whatsappUrl } from '../lib/whatsapp';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // A WhatsApp message Reem got ready (server/whatsapp.js): who it is for, the words, and a button.
 // The words can be changed right here before opening: the button's link is built from whatever
@@ -20,7 +21,7 @@ export default function WhatsAppCard({ card }) {
         <MessageCircle size={13} strokeWidth={2} />
         WhatsApp · {card.name ? `${card.name} · ` : ''}+{card.phone}
       </p>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} dir="auto" aria-label="Message"
+      <textarea onPaste={pastePlain} value={text} onChange={(e) => setText(e.target.value)} dir="auto" aria-label="Message"
         rows={Math.min(8, Math.max(2, text.split('\n').length, Math.ceil(text.length / 70)))}
         className="w-full resize-y rounded-xl bg-white/5 px-3 py-2 text-[15px] leading-snug outline-none focus:ring-1 focus:ring-ok/50" />
       <div className="mt-3 flex flex-wrap items-center gap-2">

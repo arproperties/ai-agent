@@ -5,6 +5,7 @@ import Sheet from './Sheet';
 import Icon from './Icon';
 import Picker from './Picker';
 import { ReminderPhotos } from './TeamReminderCard';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // ---------- time ----------
 // The picker works in the browser's own timezone, which is the user's, so converting to
@@ -257,12 +258,12 @@ function TodoSheet({ t, onClose, onSaved }) {
             <p className="text-[11px] text-mute">Sent {stamp(t.remind_at || t.created_at)}. {t.from_name} sees it when you tick it done.</p>
           </div>
         ) : (
-          <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={Math.min(6, Math.max(2, Math.ceil(text.length / 45)))}
+          <textarea onPaste={pastePlain} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={Math.min(6, Math.max(2, Math.ceil(text.length / 45)))}
             className="w-full resize-none rounded-xl border border-stroke bg-white/[0.04] px-3 py-2.5 text-[15px] outline-none focus:border-p1/60" />
         )}
         <label className="block space-y-1.5">
           <span className="text-xs text-mute">Notes</span>
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={2000} placeholder="Anything worth keeping with it"
+          <textarea onPaste={pastePlain} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={2000} placeholder="Anything worth keeping with it"
             className="w-full resize-none rounded-xl border border-stroke bg-white/[0.04] px-3 py-2 text-sm outline-none focus:border-p1/60 placeholder:text-mute/70" />
         </label>
         {!given && (

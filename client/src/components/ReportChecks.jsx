@@ -3,6 +3,7 @@ import { Loader2, Plus, Copy, Check, X, RotateCw, FileText, History, Sparkles, T
 import { api } from '../lib/api';
 import Page from './Page';
 import SidePanel from './SidePanel';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Settings → Autonomous Agents (server/reportChecks.js; the code still says report checks, the
 // screen's first name). Not the chat agents: each of these works in the background on one kind of
@@ -108,7 +109,7 @@ function CheckDetail({ check, master, onChanged, target }) {
       {check.note && (
         <div>
           <p className="mb-1.5 text-xs text-mute">Message for the writer{check.note_state === 'sent' && ' · sent'}{check.note_state === 'dismissed' && ' · dismissed'}{check.note_state === 'replaced' && ' · a newer copy came in'}{check.note_state === 'past' && ' · from before Reem was watching'}</p>
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} readOnly={!master || !open}
+          <textarea onPaste={pastePlain} value={note} onChange={(e) => setNote(e.target.value)} readOnly={!master || !open}
             rows={Math.min(16, note.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 70)), 0))}
             className={`${FIELD} resize-y text-sm`} />
         </div>
@@ -293,7 +294,7 @@ function WatcherForm({ type, initial, onSaved, onCancel, onDeleted }) {
       <label className="block"><span className="mb-1 block text-xs text-mute">Name</span>
         <input value={t.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Unanswered tenant emails" className={FIELD} /></label>
       <label className="block"><span className="mb-1 block text-xs text-mute">What it does</span>
-        <textarea value={t.brief} onChange={(e) => set('brief', e.target.value)} rows={4} className={`${FIELD} resize-y`} /></label>
+        <textarea onPaste={pastePlain} value={t.brief} onChange={(e) => set('brief', e.target.value)} rows={4} className={`${FIELD} resize-y`} /></label>
       <div>
         <span className="mb-1 block text-xs text-mute">Where it looks (reading only)</span>
         <div className="flex flex-wrap gap-1.5">
@@ -466,7 +467,7 @@ function NewAgent({ onMade, onCancel }) {
     <div className="space-y-4 text-sm">
       <label className="block">
         <span className="mb-1.5 block text-base">What should this agent do?</span>
-        <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} autoFocus
+        <textarea onPaste={pastePlain} value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} autoFocus
           placeholder="Say it in your own words: whose reports to watch, what must be in them, and when to tell you."
           className={`${FIELD} resize-y`} />
       </label>
@@ -534,7 +535,7 @@ function EditAgent({ type, onSaved, onDeleted, onCancel }) {
     <div className="space-y-4 text-sm">
       <label className="block">
         <span className="mb-1.5 block text-base">What should this agent do?</span>
-        <textarea value={brief} onChange={(e) => { setBrief(e.target.value); setPlan(null); }} rows={5}
+        <textarea onPaste={pastePlain} value={brief} onChange={(e) => { setBrief(e.target.value); setPlan(null); }} rows={5}
           placeholder="Say it in your own words." className={`${FIELD} resize-y`} />
       </label>
       {plan ? (

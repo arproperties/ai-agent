@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Check, X, Pencil, Lightbulb } from 'lucide-react';
 import { api } from '../lib/api';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // A rule Reem wrote from the master's correction, waiting on Approve (server/lessons.js).
 // Nothing changes until Approve; then the agent (or every agent) follows it in every chat,
@@ -61,7 +62,7 @@ export default function LessonCard({ proposal: p, onChanged, onStale }) {
         <Lightbulb size={13} strokeWidth={2} /> Learn this?
       </p>
       {editing
-        ? <textarea value={rule} onChange={(e) => setRule(e.target.value)} rows={2} maxLength={300} autoFocus
+        ? <textarea onPaste={pastePlain} value={rule} onChange={(e) => setRule(e.target.value)} rows={2} maxLength={300} autoFocus
             className="w-full resize-none rounded-xl border border-stroke bg-white/5 px-3 py-2 text-[15px] outline-none focus:border-p1/60" />
         : <p className="text-[15px] font-medium">“{rule}”</p>}
 
