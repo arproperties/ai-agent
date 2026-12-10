@@ -476,7 +476,10 @@ body::after, .sky::after {
   background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--hud-cyan) 7%, transparent), transparent); animation: hud-sweep 7s linear infinite; }
 @keyframes hud-sweep { to { top: 100%; } }
 
-.hud-top { position: relative; z-index: 2; display: flex; align-items: center; gap: 14px; padding: 4px 8px 12px; border-bottom: 1px solid var(--hud-line); font-size: 11px; color: var(--hud-ice); }
+.hud-top { position: relative; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 4px 8px 12px; border-bottom: 1px solid var(--hud-line); font-size: 11px; color: var(--hud-ice); }
+.hud-tools { display: inline-flex; align-items: center; gap: 6px; }
+.hud-tools .hud-btn { padding: 5px 10px; font-size: 10.5px; border-radius: 8px; }
+.hud-tools .hud-icon { padding: 5px 7px; }
 .hud-online { display: inline-flex; align-items: center; gap: 6px; color: var(--hud-ok); }
 .hud-online i { width: 7px; height: 7px; border-radius: 50%; background: var(--hud-ok); box-shadow: 0 0 8px var(--hud-ok); animation: bf-ping 1.6s ease-out infinite; }
 @media (max-width: 640px) { .hud-online { display: none; } }

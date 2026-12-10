@@ -52,22 +52,30 @@ export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expi
 
   const m = buildModel(b, { dueNow, expiring, expiryOf, onOpenPanel, onOpenLists, onOpenFiles });
   const View = VIEWS[style];
+  const hudTools = style === 'command';
   return (
     <div className="w-full max-w-[1800px]">
-      <View key={style} m={m} orb={orb} onAsk={onAsk} onOpenPanel={onOpenPanel} />
-      {/* Style menu and settings sit under the display, so it starts right at the top. */}
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-3 pb-2">
-        <StylePicker style={style} onPick={pick} up />
+      {/* Command carries the Style menu and the settings button in its own top bar; the
+          other looks have them under the display. */}
+      <View key={style} m={m} orb={orb} onAsk={onAsk} onOpenPanel={onOpenPanel}
+        tools={hudTools ? (
+          <>
+            <StylePicker style={style} onPick={pick} hud />
+            <button onClick={() => setSettings((v) => !v)} title="Briefing settings" aria-label="Briefing settings" className="hud-btn hud-icon"><Settings2 size={13} /></button>
+          </>
+        ) : null} />
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-3 pb-2 empty:hidden">
+        {!hudTools && <StylePicker style={style} onPick={pick} up />}
         {settings
           ? <BriefingSettings b={b} onClose={() => setSettings(false)} onSaved={(s) => { setSettings(false); if (!s.on) setB({ ...b, on: false }); else load(); }} />
-          : <button onClick={() => setSettings(true)} className="flex items-center gap-1.5 text-xs text-mute hover:text-txt"><Settings2 size={13} /> Briefing settings</button>}
+          : !hudTools && <button onClick={() => setSettings(true)} className="flex items-center gap-1.5 text-xs text-mute hover:text-txt"><Settings2 size={13} /> Briefing settings</button>}
       </div>
     </div>
   );
 }
 
 /** The Style menu: a button with the current look, a list of the three. */
-function StylePicker({ style, onPick, up = false }) {
+function StylePicker({ style, onPick, up = false, hud = false }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -81,15 +89,21 @@ function StylePicker({ style, onPick, up = false }) {
   const cur = STYLES.find((s) => s.key === style);
   return (
     <div ref={ref} className="relative">
+      {hud ? (
+        <button onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open} className="hud-btn">
+          <Palette size={13} /> <span className="max-sm:hidden">STYLE:</span> {cur.name.toUpperCase()} <ChevronDown size={13} className={`transition ${open ? 'rotate-180' : ''}`} />
+        </button>
+      ) : (
       <button onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}
         className="flex items-center gap-2 rounded-full border border-stroke bg-white/[0.06] px-3.5 py-1.5 text-[13px] backdrop-blur hover:border-p1/50">
         <Palette size={14} className="text-p1" /> Style: <b className="font-medium">{cur.name}</b> <ChevronDown size={14} className={`text-mute transition ${open ? 'rotate-180' : ''}`} />
       </button>
+      )}
       {open && (
-        <div role="listbox" className={`absolute z-30 w-72 ${up ? 'bottom-full left-1/2 mb-2 -translate-x-1/2' : 'right-0 top-full mt-2'} overflow-hidden rounded-2xl border border-stroke bg-surface p-1.5 text-left shadow-2xl shadow-black/30`}>
+        <div role="listbox" className={`absolute z-30 w-72 font-sans tracking-normal ${up ? 'bottom-full left-1/2 mb-2 -translate-x-1/2' : 'right-0 top-full mt-2'} overflow-hidden rounded-2xl border border-stroke bg-surface p-1.5 text-left shadow-2xl shadow-black/30`}>
           {STYLES.map((s, i) => (
             <button key={s.key} role="option" aria-selected={s.key === style} onClick={() => { onPick(s.key); setOpen(false); }}
-              className={`flex w-full items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-white/[0.07] ${s.key === style ? 'bg-p1/10' : ''}`}>
+              className={`flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-white/[0.07] ${s.key === style ? 'bg-p1/10' : ''}`}>
               <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-p1 to-p3 text-[11px] font-semibold text-white">{i + 1}</span>
               <span className="min-w-0 flex-1">
                 <b className="block text-sm font-medium">{s.name}</b>

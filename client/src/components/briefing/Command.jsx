@@ -11,7 +11,7 @@ const READ_ICONS = { cards: ClipboardCheck, renewals: Building2, mail: Mail, tea
  * with the day's four numbers wired to it, the priority queue on the left, the AI crew and its
  * live log on the right. Powers on with a short boot sequence, once per session.
  */
-export default function Command({ m, orb, onAsk, onOpenPanel }) {
+export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
   const { b } = m;
   const now = useClock();
   const [booting, setBooting] = useState(() => !sessionStorage.getItem('reem:hud-booted'));
@@ -60,6 +60,7 @@ export default function Command({ m, orb, onAsk, onOpenPanel }) {
         <span className="hidden sm:inline text-[var(--hud-dim)]">{date}</span>
         <span className="ml-auto tabular-nums">{time} <span className="text-[var(--hud-dim)]">DXB</span></span>
         <span className="hud-online"><i />ALL SYSTEMS ONLINE</span>
+        {tools && <span className="hud-tools">{tools}</span>}
       </header>
 
       <div className={`hud-body ${booting ? 'hud-dim' : 'hud-on'}`}>
