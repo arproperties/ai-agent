@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import Page from './Page';
 import { FileViewer, FileDetail, FILE_TYPES, NoteSheet, useFiles } from './Knowledge';
 import { CaseFiles, CaseDeadlines, useCaseFiles, useCaseDeadlines, span } from './CaseRails';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Case Home: everything about one case in one place (server/caseFocus.js caseHome) - its brief,
 // every chat about it, its files, its legal dates and the time spent on it. The files, dates
@@ -52,7 +53,7 @@ export function CaseBrief({ c, onChange, className = 'border-t border-stroke/60 
       )}
       {editing ? (
         <div className="space-y-2">
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} className={`${field} resize-y text-sm leading-relaxed`} />
+          <textarea onPaste={pastePlain} value={text} onChange={(e) => setText(e.target.value)} rows={8} className={`${field} resize-y text-sm leading-relaxed`} />
           <div className="flex gap-2">
             <button type="button" disabled={busy}
               onClick={() => call(editing === 'suggestion'

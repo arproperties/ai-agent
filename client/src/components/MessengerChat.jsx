@@ -10,6 +10,7 @@ import { onLive } from '../lib/live';
 import { listenUntilSilence, finishListening, stopListening, TAP_TO_STOP } from '../lib/voice';
 import Sheet from './Sheet';
 import { YouTubeCards } from './YouTube';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // ---------- small shared helpers (also used by Messenger.jsx) ----------
 const SHADES = ['from-emerald-400 to-teal-600', 'from-sky-400 to-indigo-500', 'from-amber-300 to-orange-500',
@@ -396,7 +397,7 @@ export function Composer({ chatId, reply, onCancelReply, replyName, onSend, voic
           <textarea ref={box} rows={1} value={text}
             placeholder={rec === 'recording' ? 'Listening… tap ■ to send' : rec ? 'Writing down what you said…' : tidying ? (text.trim() ? 'Tidying it up…' : 'Writing a reply…') : placeholder}
             onChange={(e) => change(e.target.value)}
-            onPaste={(e) => { const f = e.clipboardData?.files?.[0]; if (f) { e.preventDefault(); setFile(f); } }}
+            onPaste={(e) => { const f = e.clipboardData?.files?.[0]; if (f) { e.preventDefault(); setFile(f); } else pastePlain(e); }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isTouch && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
             className="max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 leading-snug outline-none placeholder:text-mute/70" />
           {chatId && <button onClick={tidy} disabled={tidying}

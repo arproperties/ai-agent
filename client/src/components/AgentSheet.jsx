@@ -7,6 +7,7 @@ import Picker from './Picker';
 import { FilesPanel } from './Knowledge';
 import Avatar, { AGENT_ICONS, AGENT_COLORS } from './Avatar';
 import TalkingFace, { STYLES as FACE_STYLES, SKINS as FACE_SKINS } from './TalkingFace';
+import { pastePlain } from '../lib/pastePlain.js';
 
 const field = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70';
 const label = 'mb-1.5 block text-xs font-medium tracking-wide text-mute';
@@ -336,7 +337,7 @@ function PersonaTab({ agent, config, onSaved }) {
             <Sparkles size={13} /> {busy === 'draft' ? 'Writing…' : f.persona.length > 150 ? 'Improve' : 'Write it for me'}
           </button>
         </div>
-        <textarea value={f.persona} onChange={set('persona')} rows={4}
+        <textarea onPaste={pastePlain} value={f.persona} onChange={set('persona')} rows={4}
           placeholder="One line is enough, e.g. “Helps me with Instagram marketing for my real estate company”. Then tap Write it for me."
           className={`${field} resize-none leading-relaxed`} />
       </div>
@@ -378,7 +379,7 @@ function PersonaTab({ agent, config, onSaved }) {
           </div>
           <div>
             <label className={label}>QUICK PROMPTS · one per line</label>
-            <textarea value={f.starters} onChange={set('starters')} rows={3} className={`${field} resize-none`} />
+            <textarea onPaste={pastePlain} value={f.starters} onChange={set('starters')} rows={3} className={`${field} resize-none`} />
           </div>
         </div>
       )}

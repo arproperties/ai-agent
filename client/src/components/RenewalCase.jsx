@@ -3,6 +3,7 @@ import { Loader2, AlertTriangle, Check, X, Pause, Play, Ban, FileText, RefreshCw
 import { api } from '../lib/api';
 import Page from './Page';
 import Picker from './Picker';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // One renewal case (server/renewalCases.js): a document being renewed or cancelled, step by
 // step - decide, propose, the PRO, the papers that come back, Verified. People decide every
@@ -313,7 +314,7 @@ export function ProposalForm({ c, contract, employee, paper, busy, onSave }) {
         </div>
       )}
 
-      <Field label="Note"><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className={input} /></Field>
+      <Field label="Note"><textarea onPaste={pastePlain} value={note} onChange={(e) => setNote(e.target.value)} rows={2} className={input} /></Field>
       <div className="flex flex-wrap items-center gap-2">
         <Btn primary busy={busy === 'save'} onClick={save}><Check size={14} /> {mode === 'resolve_first' ? 'Pause to resolve' : c.proposal ? 'Save the changes' : 'Save the proposal'}</Btn>
         {c.proposal && <span className="text-xs text-ok">Saved: ready for the PRO. It can still be changed until the PRO has it.</span>}
@@ -349,7 +350,7 @@ function TaskForm({ pros, c, busy, onCreate }) {
   return (
     <Box title="Give it to the PRO" icon={<Send size={15} />}>
       <Picker value={pro} onChange={setPro} options={pros.map((p) => ({ value: String(p.id), label: p.name || p.email, hint: p.email || undefined }))} placeholder="Choose the PRO" />
-      <Field label="Instructions"><textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={3} className={input}
+      <Field label="Instructions"><textarea onPaste={pastePlain} value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={3} className={input}
         placeholder={c.kind === 'cancel' ? 'Terminate the visa and labour card…' : 'Renew the visa at ICP, bring back the new visa page…'} /></Field>
       <Field label="Due"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={input} /></Field>
       <Btn primary disabled={!pro} busy={busy === 'task'} onClick={() => onCreate({ assignee_id: Number(pro), kind: c.kind === 'cancel' ? 'cancellation' : 'renewal', instructions, due_date: due })}>

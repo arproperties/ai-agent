@@ -3,6 +3,7 @@ import { Camera, ChevronRight, Loader2, Package, Plus, Search, Trash2, X } from 
 import { api } from '../lib/api';
 import Page from './Page';
 import Picker from './Picker';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // Inventory: the things kept in each unit and area of a building - the AC, the fridge,
 // the furniture, the keys. The master keeps every building's, an administrator their own.
@@ -163,7 +164,7 @@ function ItemForm({ inv, start, place: firstPlace, onSaved, onCancel }) {
 
       <div className="space-y-1">
         <span className={LABEL}>NOTES <span className="tracking-normal">(optional)</span></span>
-        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} placeholder="Brand, serial number, what is wrong with it" className={`${FIELD} resize-none`} />
+        <textarea onPaste={pastePlain} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} placeholder="Brand, serial number, what is wrong with it" className={`${FIELD} resize-none`} />
       </div>
 
       {error && <p className="text-sm text-bad">{error}</p>}

@@ -15,6 +15,7 @@ import Page from './Page';
 import Picker from './Picker';
 import Orb from './Orb';
 import { CaseFolders, CaseFolder, useCaseFolders } from './CaseFolders';
+import { pastePlain } from '../lib/pastePlain.js';
 
 // The 3D viewer (three.js, and web-ifc for IFC models) is only fetched when someone opens a model.
 const Model3D = lazy(() => import('./Model3D'));
@@ -135,7 +136,7 @@ export function NoteSheet({ onSave, onClose }) {
     <Sheet title="Write a note" onClose={onClose}
       icon={<span className="grid size-8 place-items-center rounded-full bg-amber-400/20 text-amber-300"><PenLine size={17} /></span>}>
       <form onSubmit={save} className="space-y-3">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} autoFocus required
+        <textarea onPaste={pastePlain} value={text} onChange={(e) => setText(e.target.value)} rows={8} autoFocus required
           placeholder="Anything worth keeping — a policy, a decision, a number you keep looking up…"
           className="glass w-full resize-none rounded-2xl px-3.5 py-3 leading-relaxed outline-none focus:border-p1/70" />
         <p className="text-xs text-mute">It will be named, filed and made searchable just like an uploaded file.</p>
