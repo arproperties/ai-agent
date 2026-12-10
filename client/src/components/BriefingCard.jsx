@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from 'react';
+import { Settings2, X, Palette, Check, ChevronDown } from 'lucide-react';
+import { api } from '../lib/api';
+import Orb from './Orb';
+import { buildModel } from './briefing/parts';
+import Command from './briefing/Command';
+import Aurora from './briefing/Aurora';
+import Cinematic from './briefing/Cinematic';
+
+/**
+ * The briefing (server/briefing.js): Reem speaks first. The master is greeted, told what Reem's
+ * team did while he was away, what waits on him and what to do first; every line opens the
+ * thing itself. The same facts come in three looks, picked from the Style menu on top and
+ * remembered on this device: Command (a Jarvis-style display), Aurora (soft glass) and
+ * Cinematic (one story at a time). Classic, the default, is the home screen as it always was:
+ * only the Style menu shows, and the briefing is not even fetched, so nobody is surprised by
+ * a new screen until they choose one.
+ *
+ * onShown('loading' | 'on' | 'off') lets the chat keep its plain welcome when this is off.
+ */
+const STYLES = [
+  { key: 'classic', name: 'Classic', about: 'The home screen as it is today' },
+  { key: 'command', name: 'Command', about: 'Jarvis-style display: 3D core, live crew log' },
+  { key: 'aurora', name: 'Aurora', about: 'Soft glass tiles and floating numbers' },
+  { key: 'cinematic', name: 'Cinematic', about: 'Reem presents one thing at a time' },
+];
+const STYLE_KEY = 'reem:briefing-style';
+const VIEWS = { command: Command, aurora: Aurora, cinematic: Cinematic };
+const DEFAULT_STYLE = 'classic';
+
+export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expiryOf, onOpenPanel, onOpenLists, onOpenFiles, onAsk, onShown }) {
+  const [b, setB] = useState(null);
+  const [error, setError] = useState('');
+  const [settings, setSettings] = useState(false);
+  const [style, setStyle] = useState(() => { const s = localStorage.getItem(STYLE_KEY); return VIEWS[s] || s === 'classic' ? s : DEFAULT_STYLE; });
+  const classic = style === 'classic';
+
+  const load = () => api.get('/briefing').then(setB).catch((e) => setError(e.message));
+  useEffect(() => { if (!classic && !b) load(); }, [classic]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onShown?.(classic || error || (b && !b.on) ? 'off' : b ? 'on' : 'loading'); }, [classic, b, error, onShown]);
+  const pick = (s) => { setStyle(s); localStorage.setItem(STYLE_KEY, s); };
+
+  // Classic: the old welcome stays; only the Style menu sits in the top corner.
+  if (classic) return <div className="absolute right-4 top-3 z-20"><StylePicker style={style} onPick={pick} /></div>;
+  if (error) return null; // the plain welcome takes over, so a failed briefing costs nothing
+  if (!b) return <Loading orb={orb} />;
+  if (!b.on) {
+    return (
+      <button onClick={() => api.put('/briefing/settings', { on: true }).then(() => { setB(null); load(); })}
+        className="text-xs text-mute underline-offset-2 hover:text-txt hover:underline">Show my briefing</button>
+    );
+  }
+
+  const m = buildModel(b, { dueNow, expiring, expiryOf, onOpenPanel, onOpenLists, onOpenFiles });
+  const View = VIEWS[style];
+  return (
+    <div className="w-full max-w-6xl">
+      <View key={style} m={m} orb={orb} onAsk={onAsk} onOpenPanel={onOpenPanel} />
+      {/* Style menu and settings sit under the display, so it starts right at the top. */}
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-3 pb-2">
+        <StylePicker style={style} onPick={pick} up />
+        {settings
+          ? <BriefingSettings b={b} onClose={() => setSettings(false)} onSaved={(s) => { setSettings(false); if (!s.on) setB({ ...b, on: false }); else load(); }} />
+          : <button onClick={() => setSettings(true)} className="flex items-center gap-1.5 text-xs text-mute hover:text-txt"><Settings2 size={13} /> Briefing settings</button>}
+      </div>
+    </div>
+  );
+}
+
+/** The Style menu: a button with the current look, a list of the three. */
+function StylePicker({ style, onPick, up = false }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const off = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', off);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const cur = STYLES.find((s) => s.key === style);
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}
+        className="flex items-center gap-2 rounded-full border border-stroke bg-white/[0.06] px-3.5 py-1.5 text-[13px] backdrop-blur hover:border-p1/50">
+        <Palette size={14} className="text-p1" /> Style: <b className="font-medium">{cur.name}</b> <ChevronDown size={14} className={`text-mute transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div role="listbox" className={`absolute z-30 w-72 ${up ? 'bottom-full left-1/2 mb-2 -translate-x-1/2' : 'right-0 top-full mt-2'} overflow-hidden rounded-2xl border border-stroke bg-surface p-1.5 text-left shadow-2xl shadow-black/30`}>
+          {STYLES.map((s, i) => (
+            <button key={s.key} role="option" aria-selected={s.key === style} onClick={() => { onPick(s.key); setOpen(false); }}
+              className={`flex w-full items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-white/[0.07] ${s.key === style ? 'bg-p1/10' : ''}`}>
+              <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-p1 to-p3 text-[11px] font-semibold text-white">{i + 1}</span>
+              <span className="min-w-0 flex-1">
+                <b className="block text-sm font-medium">{s.name}</b>
+                <span className="block text-xs text-mute">{s.about}</span>
+              </span>
+              {s.key === style && <Check size={16} className="mt-1 shrink-0 text-p1" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BriefingSettings({ b, onClose, onSaved }) {
+  const [callMe, setCallMe] = useState(b.call_me || '');
+  const [busy, setBusy] = useState(false);
+  const save = (body) => { setBusy(true); api.put('/briefing/settings', body).then(onSaved).finally(() => setBusy(false)); };
+  return (
+    <div className="bf-panel w-full max-w-sm text-left">
+      <div className="flex items-center">
+        <b className="flex-1 text-sm font-medium">Briefing settings</b>
+        <button onClick={onClose} aria-label="Close" className="text-mute hover:text-txt"><X size={16} /></button>
+      </div>
+      <label className="mt-3 block text-xs text-mute">What should Reem call you?</label>
+      <input value={callMe} onChange={(e) => setCallMe(e.target.value)} placeholder="boss" maxLength={40}
+        className="mt-1 w-full rounded-xl border border-stroke bg-transparent px-3 py-2 text-sm outline-none focus:border-p1/60" />
+      <div className="mt-3 flex gap-2">
+        <button disabled={busy} onClick={() => save({ call_me: callMe })}
+          className="flex-1 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">Save</button>
+        <button disabled={busy} onClick={() => save({ on: false })}
+          className="rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:text-txt disabled:opacity-60">Turn off</button>
+      </div>
+    </div>
+  );
+}
+
+function Loading({ orb }) {
+  return (
+    <div className="flex w-full max-w-6xl flex-col items-center gap-4 py-10">
+      <Orb state={orb === 'idle' ? 'thinking' : orb} className="w-[min(40vw,160px)]" />
+      <p className="rb-shimmer text-sm">Reem is getting your briefing ready…</p>
+    </div>
+  );
+}

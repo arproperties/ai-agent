@@ -3231,4 +3231,19 @@ await db.exec(`
     made_at BIGINT NOT NULL DEFAULT ${NOW},
     PRIMARY KEY (type_id, month)
   );
+  -- The briefing on the first screen (server/briefing.js), one row per person:
+  -- on/off, what Reem calls them ('' = "boss" for the master, the first name for others),
+  -- and the visits it counts "while you were away" from. last_seen is this visit's start,
+  -- prev_seen the one before; a visit is everything less than 30 minutes apart.
+  -- suggestion/suggested_at: Reem's one line of advice, kept 30 minutes so a reload costs nothing.
+  CREATE TABLE IF NOT EXISTS briefing_prefs (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    on_open BOOLEAN NOT NULL DEFAULT true,
+    call_me TEXT NOT NULL DEFAULT '',
+    last_seen BIGINT,
+    prev_seen BIGINT,
+    suggestion TEXT NOT NULL DEFAULT '',
+    suggestion_key TEXT NOT NULL DEFAULT '',
+    suggested_at BIGINT
+  );
 `);

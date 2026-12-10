@@ -308,7 +308,8 @@ export default function App() {
           <Chat key={chat.key} user={me} agents={agents} folders={config.folders} dm={dm} conversationId={chat.id} voiceEnabled={config.voice}
             firstRun={convsLoaded && convs.length === 0} expiring={expiring} onOpenFiles={() => setPanel('files')}
             due={due} onDueChanged={loadDue} onOpenLists={() => setPanel('todos')}
-            onConversation={onConversation} onMenu={openMenu} onNewChat={() => openChat(null)} onOpenFeeds={(view) => { setFeedsView(view); setPanel('feeds'); setDrawer(false); }} menuBadge={dm.unread} railHidden={railHidden} draft={chat.draft || ''} onOpenCase={openCase} faceOn={faceOn && !me.external} />
+            onConversation={onConversation} onMenu={openMenu} onNewChat={() => openChat(null)} onOpenFeeds={(view) => { setFeedsView(view); setPanel('feeds'); setDrawer(false); }} menuBadge={dm.unread} railHidden={railHidden} draft={chat.draft || ''} onOpenCase={openCase} faceOn={faceOn && !me.external}
+            onOpenPanel={me.role === 'master' ? (p, id) => { if (p === 'renewals') setJumpToRenewal(id || null); setPanel(p); setDrawer(false); } : undefined} />
         ) : (
           // No chat here means no chat header, so carry the menu button ourselves —
           // otherwise there is no way back to the sidebar (or to sign out) on mobile.
