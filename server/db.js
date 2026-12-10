@@ -3246,4 +3246,43 @@ await db.exec(`
     suggestion_key TEXT NOT NULL DEFAULT '',
     suggested_at BIGINT
   );
+  -- Phase 2 of the briefing: the master's own inbox, sorted (server/inboxSort.js).
+  -- inbox_on: the switch; inbox_push: urgent emails buzz the phone. inbox_uid/inbox_validity:
+  -- the last email read, so each look reads only what is new.
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS inbox_on BOOLEAN NOT NULL DEFAULT true;
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS inbox_push BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS inbox_uid BIGINT;
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS inbox_validity BIGINT;
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS inbox_checked_at BIGINT;
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS inbox_error TEXT NOT NULL DEFAULT '';
+  -- One row per email Reem sorted: grp is needs | fyi | ignore, reason the one line it shows,
+  -- state open | done (he cleared it) | replied (his Sent folder has the answer).
+  CREATE TABLE IF NOT EXISTS inbox_items (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    uid_validity BIGINT NOT NULL,
+    uid BIGINT NOT NULL,
+    message_id TEXT,
+    from_name TEXT NOT NULL DEFAULT '',
+    from_addr TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    preview TEXT NOT NULL DEFAULT '',
+    at BIGINT NOT NULL,
+    grp TEXT NOT NULL DEFAULT 'fyi',
+    reason TEXT NOT NULL DEFAULT '',
+    urgent BOOLEAN NOT NULL DEFAULT false,
+    state TEXT NOT NULL DEFAULT 'open',
+    pushed_at BIGINT,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    UNIQUE (user_id, uid_validity, uid)
+  );
+  CREATE INDEX IF NOT EXISTS inbox_items_user_at ON inbox_items (user_id, at DESC);
+  -- What he taught Reem: "not important" on an email makes its sender fyi, "always tell me" needs.
+  CREATE TABLE IF NOT EXISTS inbox_senders (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    address TEXT NOT NULL,
+    grp TEXT NOT NULL,
+    updated_at BIGINT NOT NULL DEFAULT ${NOW},
+    PRIMARY KEY (user_id, address)
+  );
 `);

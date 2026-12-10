@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Sparkles, Bot, Mail, Volume2 } from 'lucide-react';
 import Orb from '../Orb';
+import Inbox from './Inbox';
 import { CountUp, Typed, ASKS, speak } from './parts';
 
 /**
@@ -69,6 +70,8 @@ export default function Cinematic({ m, orb, onAsk, onOpenPanel }) {
           </button>
         ))}
       </section>
+
+      {m.inbox && <div className="bf-rise bf-d3 mt-6"><Inbox inbox={m.inbox} onAsk={onAsk} /></div>}
 
       <section className="bf-rise bf-d3 mt-6 flex flex-wrap justify-center gap-2">
         {ASKS.map((q) => <button key={q} onClick={() => onAsk(q)} className="bf-ask"><Sparkles size={13} /> {q}</button>)}

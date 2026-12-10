@@ -607,6 +607,40 @@ body::after, .sky::after {
 .hud-spot-x { flex: none; color: var(--hud-dim); } .hud-spot-x:hover { color: var(--hud-hi); }
 [data-mode="light"] .hud-spot-row { background: linear-gradient(90deg, color-mix(in srgb, var(--hud-warn) 8%, #fff), rgb(255 255 255 / 0.6)); }
 
+/* the boss's inbox, sorted by Reem (phase 2), under the display */
+.hud-inbox-wrap { position: relative; z-index: 2; margin-top: 12px; }
+.hud-inbox { padding: 14px 16px; }
+.hud-inbox-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.hud-inbox-title { display: flex; flex: 1; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.22em; color: var(--hud-cyan); white-space: nowrap; }
+.hud-inbox-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; border: 1px solid var(--hud-line); }
+.hud-inbox-tab { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 7px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.14em; color: var(--hud-dim); transition: background 0.2s, color 0.2s; }
+.hud-inbox-tab b { min-width: 20px; padding: 1px 6px; border-radius: 6px; font-size: 11px; text-align: center; color: var(--hud-hi); background: color-mix(in srgb, var(--hud-cyan) 14%, transparent); }
+.hud-inbox-tab.on { color: var(--hud-cyan); background: color-mix(in srgb, var(--hud-cyan) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hud-cyan) 40%, transparent); }
+.hud-inbox-meta { margin: 6px 0 2px; font-size: 10.5px; letter-spacing: 0.1em; color: var(--hud-dim); }
+.hud-inbox-list { display: grid; gap: 7px; margin-top: 8px; }
+@media (min-width: 1100px) { .hud-inbox-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.hud-mail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; padding: 9px 11px; border-radius: 4px 12px 12px 4px;
+  border-left: 2px solid var(--hud-cyan); background: linear-gradient(90deg, color-mix(in srgb, var(--hud-cyan) 9%, transparent), transparent);
+  transition: transform 0.2s, background 0.2s; animation: hud-mail-in 0.45s ease both; }
+.hud-mail:hover { transform: translateX(3px); background: linear-gradient(90deg, color-mix(in srgb, var(--hud-cyan) 18%, transparent), transparent); }
+.hud-mail.urgent { border-left-color: var(--hud-alert); background: linear-gradient(90deg, color-mix(in srgb, var(--hud-alert) 16%, transparent), transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hud-alert) 22%, transparent); }
+@keyframes hud-mail-in { from { opacity: 0; transform: translateY(6px); } }
+.hud-mail-dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--hud-cyan); box-shadow: 0 0 8px var(--hud-cyan); }
+.hud-mail-dot.urgent { background: var(--hud-alert); box-shadow: 0 0 10px var(--hud-alert); animation: hud-blink 1.4s steps(2) infinite; }
+.hud-mail-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--hud-hi); }
+.hud-mail-urgent { flex: none; padding: 1px 6px; border-radius: 5px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.16em; color: var(--hud-alert); border: 1px solid color-mix(in srgb, var(--hud-alert) 50%, transparent); }
+.hud-mail-when { flex: none; margin-left: auto; font-size: 10.5px; color: var(--hud-dim); }
+.hud-mail-reason { display: block; margin-top: 2px; font-family: system-ui, sans-serif; font-size: 12.5px; letter-spacing: 0; line-height: 1.35; color: var(--hud-ice); }
+.hud-mail-subject { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0; color: var(--hud-dim); }
+.hud-mail-acts { display: flex; flex: none; gap: 5px; margin-left: auto; }
+.hud-mail-btn { padding: 5px 9px; gap: 5px; font-size: 10px; border-radius: 8px; }
+.hud-mail-btn:not(.main) { color: var(--hud-dim); border-color: var(--hud-line); }
+.hud-mail-btn:not(.main):hover { color: var(--hud-hi); }
+.hud-mail-btn:disabled { opacity: 0.5; }
+[data-mode="light"] .hud-mail { background: linear-gradient(90deg, color-mix(in srgb, var(--hud-cyan) 7%, #fff), rgb(255 255 255 / 0.6)); }
+[data-mode="light"] .hud-mail.urgent { background: linear-gradient(90deg, color-mix(in srgb, var(--hud-alert) 9%, #fff), rgb(255 255 255 / 0.6)); }
+
 /* the boot sequence */
 .hud-boot { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 12%;
   font-size: 13px; color: var(--hud-cyan); background: color-mix(in srgb, var(--hud-bg) 88%, transparent); animation: hud-boot-out 0.5s ease 1.9s forwards; }

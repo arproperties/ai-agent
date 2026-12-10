@@ -76,6 +76,7 @@ import { meetingShareRoutes } from './meetingShare.js';
 import { drawingRoutes } from './drawing.js';
 import { tenantCareRoutes, startTenantCare } from './tenantCare.js';
 import { mailRoutingRoutes, startMailRouting } from './mailRouting.js';
+import { startInboxSort } from './inboxSort.js';
 import { sharedInboxRoutes } from './sharedInbox.js';
 import { moduleRoutes, needsModule, needsModuleUnless, userModules, giveToEveryoneOnce } from './modules.js';
 import { noticeRoutes } from './notices.js';
@@ -709,6 +710,9 @@ app.listen(PORT, '0.0.0.0', () => {
     billAs({ userId: null, job: 'renewals' }, startLeaseRenewals); // reads tenants' replies to renewals and sends the reminders
     billAs({ userId: null, job: 'mail' }, startMailRouting); // does nothing until the shared mailbox is connected
   }
+  // The master's own inbox, sorted for the briefing. Sorting only reads, so it runs everywhere
+  // (his switch turns it off); urgent emails buzz his phone only where Reem may buzz phones.
+  startInboxSort({ pushing: sending });
   claimPastChats().catch((e) => console.error('[case focus]', e.message)); // chats of agents bound to a case before this ran
   if (sending) startCaseFolders(); // external users' case folders take in new case mail; each folder is billed to its owner
   // Case brief suggestions from quiet case chats, billed to each chat's owner. Live only unless
