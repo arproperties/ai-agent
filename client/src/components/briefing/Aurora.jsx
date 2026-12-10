@@ -1,5 +1,6 @@
 import { Sparkles, ChevronRight, ClipboardCheck, Building2, Mail, Zap, Bot } from 'lucide-react';
 import Orb from '../Orb';
+import Inbox from './Inbox';
 import { CountUp, Typed, Ticker, Ring, ASKS, sinceLabel } from './parts';
 
 /** Aurora: soft glass and colour clouds, the orb with the day's numbers floating around it. */
@@ -86,6 +87,8 @@ export default function Aurora({ m, orb, onAsk, onOpenPanel }) {
             )}
         </Panel>
       </section>
+
+      {m.inbox && <div className="bf-rise bf-d3 mt-6"><Inbox inbox={m.inbox} onAsk={onAsk} /></div>}
 
       <section className="bf-rise bf-d3 mt-6 flex flex-wrap justify-center gap-2">
         {ASKS.map((q) => <button key={q} onClick={() => onAsk(q)} className="bf-ask"><Sparkles size={13} /> {q}</button>)}

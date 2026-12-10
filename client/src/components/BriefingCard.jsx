@@ -50,7 +50,7 @@ export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expi
     );
   }
 
-  const m = buildModel(b, { dueNow, expiring, expiryOf, onOpenPanel, onOpenLists, onOpenFiles });
+  const m = buildModel(b, { dueNow, expiring, expiryOf, onOpenPanel, onOpenLists, onOpenFiles, onAsk });
   const View = VIEWS[style];
   const hudTools = style === 'command';
   return (
@@ -67,7 +67,7 @@ export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expi
       <div className="mt-5 flex flex-wrap items-center justify-center gap-3 pb-2 empty:hidden">
         {!hudTools && <StylePicker style={style} onPick={pick} up />}
         {settings
-          ? <BriefingSettings b={b} onClose={() => setSettings(false)} onSaved={(s) => { setSettings(false); if (!s.on) setB({ ...b, on: false }); else load(); }} />
+          ? <BriefingSettings b={b} onClose={() => { setSettings(false); load(); }} onSaved={(s) => { setSettings(false); if (!s.on) setB({ ...b, on: false }); else load(); }} />
           : !hudTools && <button onClick={() => setSettings(true)} className="flex items-center gap-1.5 text-xs text-mute hover:text-txt"><Settings2 size={13} /> Briefing settings</button>}
       </div>
     </div>
@@ -121,7 +121,11 @@ function StylePicker({ style, onPick, up = false, hud = false }) {
 function BriefingSettings({ b, onClose, onSaved }) {
   const [callMe, setCallMe] = useState(b.call_me || '');
   const [busy, setBusy] = useState(false);
+  const [inboxOn, setInboxOn] = useState(b.inbox_on !== false);
+  const [inboxPush, setInboxPush] = useState(b.inbox_push === true);
   const save = (body) => { setBusy(true); api.put('/briefing/settings', body).then(onSaved).finally(() => setBusy(false)); };
+  // A switch saves at once and keeps the panel open.
+  const keep = (body) => { setBusy(true); api.put('/briefing/settings', body).finally(() => setBusy(false)); };
   return (
     <div className="bf-panel w-full max-w-sm text-left">
       <div className="flex items-center">
@@ -131,6 +135,13 @@ function BriefingSettings({ b, onClose, onSaved }) {
       <label className="mt-3 block text-xs text-mute">What should Reem call you?</label>
       <input value={callMe} onChange={(e) => setCallMe(e.target.value)} placeholder="boss" maxLength={40}
         className="mt-1 w-full rounded-xl border border-stroke bg-transparent px-3 py-2 text-sm outline-none focus:border-p1/60" />
+      {/* Phase 2: the inbox sorting and its buzz, each its own switch. */}
+      <Toggle on={inboxOn} busy={busy} onChange={(v) => { setInboxOn(v); keep({ inbox_on: v }); }}
+        label="Sort my inbox" about="Reem reads your new email and shows what needs you first." />
+      {inboxOn && (
+        <Toggle on={inboxPush} busy={busy} onChange={(v) => { setInboxPush(v); keep({ inbox_push: v }); }}
+          label="Buzz my phone for urgent emails" about="Legal deadlines, bank problems, angry tenants. Never at night." />
+      )}
       <div className="mt-3 flex gap-2">
         <button disabled={busy} onClick={() => save({ call_me: callMe })}
           className="flex-1 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">Save</button>
@@ -138,6 +149,21 @@ function BriefingSettings({ b, onClose, onSaved }) {
           className="rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:text-txt disabled:opacity-60">Turn off</button>
       </div>
     </div>
+  );
+}
+
+function Toggle({ on, busy, onChange, label, about }) {
+  return (
+    <label className="mt-3 flex cursor-pointer items-start gap-3">
+      <span className="min-w-0 flex-1">
+        <b className="block text-sm font-medium">{label}</b>
+        <span className="block text-xs text-mute">{about}</span>
+      </span>
+      <button type="button" role="switch" aria-checked={on} disabled={busy} onClick={() => onChange(!on)}
+        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition disabled:opacity-60 ${on ? 'bg-p1' : 'bg-stroke'}`}>
+        <i className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+      </button>
+    </label>
   );
 }
 

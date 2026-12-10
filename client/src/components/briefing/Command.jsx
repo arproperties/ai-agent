@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Volume2, Square, ChevronRight, ClipboardCheck, Building2, Mail, Sparkles } from 'lucide-react';
 import HudCore from './HudCore';
+import Inbox from './Inbox';
 import { CountUp, Typed, ASKS, useClock, ago, speak } from './parts';
 
 const READ_ICONS = { cards: ClipboardCheck, renewals: Building2, mail: Mail, team: Sparkles };
@@ -143,6 +144,9 @@ export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
         </section>
         </div>
       </div>
+
+      {/* The boss's inbox, sorted by Reem: full width under the display, Needs you first. */}
+      {m.inbox && <div className={`hud-inbox-wrap ${booting ? 'hud-dim' : 'hud-on'}`}><Inbox inbox={m.inbox} onAsk={onAsk} hud /></div>}
 
       {m.ars && (
         <div className="hud-strip">

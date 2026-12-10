@@ -20,6 +20,7 @@ import { dayWork, staff, dayBounds } from './office.js';
 import { needsYou } from './needsYou.js';
 import { dubaiDate, dubaiHour, saifsysConfigured } from './saifsys/client.js';
 import { lookup as arsLookup } from './saifsys/ars.js';
+import { inboxSummary, decide as decideEmail, lookSoon } from './inboxSort.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const VISIT_GAP = 30 * 60; // opening Reem again within half an hour is the same visit
@@ -136,11 +137,15 @@ async function arsToday() {
 
 /** A plain rule for what to do first, used when the AI is unavailable. */
 export function plainAdvice(b) {
+  const urgent = b.inbox?.needs?.find((i) => i.urgent);
+  if (urgent) return `Read the urgent email from ${urgent.from} first: ${urgent.reason}.`;
   const dispute = b.waiting.renewals.items.find((r) => r.dispute);
   if (dispute) return `Start with ${dispute.title}: the tenant ${dispute.why}.`;
   if (b.waiting.cards.total) return `Clear the ${b.waiting.cards.total === 1 ? 'one thing' : `${b.waiting.cards.total} things`} waiting for your OK first.`;
   if (b.waiting.renewals.total) return `Look at ${b.waiting.renewals.items[0].title}: ${b.waiting.renewals.items[0].why}.`;
   if (b.waiting.notes.total) return 'A report note is ready for you to send.';
+  const mail = b.inbox?.needs || [];
+  if (mail.length) return `${mail.length === 1 ? 'One email needs' : `${mail.length} emails need`} your answer, starting with ${mail[0].from}.`;
   return 'Nothing is waiting on you. A good moment to ask me anything.';
 }
 
@@ -152,9 +157,10 @@ async function advice(userId, b, at = now()) {
     tenant_care_waiting: b.waiting.tenants,
     report_notes_waiting: b.waiting.notes.total,
     employees_away: b.away.slice(0, 6).map((g) => `${g.title}: ${g.count} done, latest "${g.latest?.text}"`),
+    emails_need_you: (b.inbox?.needs || []).slice(0, 5).map((i) => `${i.urgent ? 'URGENT ' : ''}${i.from}: ${i.reason}`),
   };
   // Nothing waiting: the plain sentence says it best, and costs nothing.
-  if (!facts.waiting_cards.length && !facts.renewals.length && !facts.tenant_care_waiting && !facts.report_notes_waiting) return plainAdvice(b);
+  if (!facts.waiting_cards.length && !facts.renewals.length && !facts.tenant_care_waiting && !facts.report_notes_waiting && !facts.emails_need_you.length) return plainAdvice(b);
   const key = createHash('sha1').update(JSON.stringify(facts)).digest('hex').slice(0, 16);
   const p = await db.prepare('SELECT suggestion, suggestion_key, suggested_at FROM briefing_prefs WHERE user_id = ?').get(userId);
   if (p?.suggestion && p.suggestion_key === key && at - Number(p.suggested_at || 0) < ADVICE_FOR) return p.suggestion;
@@ -176,15 +182,16 @@ async function advice(userId, b, at = now()) {
 }
 
 /** The whole briefing for one person. */
-export async function briefing(user, { at = now(), withAdvice = true } = {}) {
+export async function briefing(user, { at = now(), withAdvice = true, lookInbox = true } = {}) {
   const p = await prefsOf(user.id);
   const firstName = String(user.name || '').trim().split(/\s+/)[0] || '';
   const name = p.call_me || (isMaster(user) ? 'boss' : firstName);
-  const base = { on: p.on_open, call_me: p.call_me, greeting: `${greetingFor(dubaiHour(at * 1000))}, ${name}` };
+  const base = { on: p.on_open, call_me: p.call_me, inbox_on: p.inbox_on, inbox_push: p.inbox_push, greeting: `${greetingFor(dubaiHour(at * 1000))}, ${name}` };
   if (!p.on_open) return base;
   const since = await markVisit(user.id, at);
-  const [work, waiting, mail, ars] = await Promise.all([awayWork(since, at), waitingOn(user), sharedMailToday(at), arsToday()]);
-  const b = { ...base, since, away: work.groups, recent: work.recent, waiting, mail, ars };
+  if (lookInbox) lookSoon(user); // the inbox sorting, if its last look is over five minutes old; never waited for
+  const [work, waiting, mail, ars, inbox] = await Promise.all([awayWork(since, at), waitingOn(user), sharedMailToday(at), arsToday(), inboxSummary(user.id, at)]);
+  const b = { ...base, since, away: work.groups, recent: work.recent, waiting, mail, ars, inbox };
   b.advice = withAdvice ? await advice(user.id, b, at) : plainAdvice(b);
   return b;
 }
@@ -199,9 +206,17 @@ briefingRoutes.get('/', wrap(async (req, res) => res.json(await briefing(req.use
 // The switch and the name, from the briefing itself: chat-only, no settings page to find.
 briefingRoutes.put('/settings', wrap(async (req, res) => {
   await prefsOf(req.user.id);
-  const { on, call_me: callMe } = req.body || {};
+  const { on, call_me: callMe, inbox_on: inboxOn, inbox_push: inboxPush } = req.body || {};
   if (typeof on === 'boolean') await db.prepare('UPDATE briefing_prefs SET on_open = ? WHERE user_id = ?').run(on, req.user.id);
+  if (typeof inboxOn === 'boolean') await db.prepare('UPDATE briefing_prefs SET inbox_on = ? WHERE user_id = ?').run(inboxOn, req.user.id);
+  if (typeof inboxPush === 'boolean') await db.prepare('UPDATE briefing_prefs SET inbox_push = ? WHERE user_id = ?').run(inboxPush, req.user.id);
   if (typeof callMe === 'string') await db.prepare('UPDATE briefing_prefs SET call_me = ? WHERE user_id = ?').run(callMe.trim().slice(0, 40), req.user.id);
   const p = await prefsOf(req.user.id);
-  res.json({ on: p.on_open, call_me: p.call_me });
+  res.json({ on: p.on_open, call_me: p.call_me, inbox_on: p.inbox_on, inbox_push: p.inbox_push });
+}));
+
+// His decision on one sorted email: done, not_important, important, ignore or reopen.
+briefingRoutes.post('/inbox/:id', wrap(async (req, res) => {
+  const it = await decideEmail(req.user.id, req.params.id, String(req.body?.action || ''));
+  it ? res.json(it) : res.status(404).json({ error: 'Email not found' });
 }));

@@ -22,6 +22,7 @@ import { whatsappKit } from './whatsapp.js';
 import { dropboxKit } from './dropbox.js';
 import { routineKit } from './routines.js';
 import { meetingKit } from './meetings.js';
+import { inboxKit } from './inboxSort.js';
 import { shelfKit, splitParts } from './shelf.js';
 import { chatSearchKit } from './chatSearch.js';
 import { noticeKit } from './notices.js';
@@ -129,7 +130,7 @@ export function finalRules(name) {
 const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' };
 const DEFER_FROM = 25;
 const ALWAYS_LOADED = new Set(['search_files', 'read_file', 'search_chats', 'read_chat',
-  'search_email', 'read_email', 'read_attachment', 'show_attachment', 'reply_email', 'create_draft', 'add_todo', 'list_todos', 'make_picture']);
+  'my_inbox_today', 'search_email', 'read_email', 'read_attachment', 'show_attachment', 'reply_email', 'create_draft', 'add_todo', 'list_todos', 'make_picture']);
 // Haiku 4.5, tried on live, answered "List my routines" without looking for the tool: an agent
 // set to it keeps every tool loaded.
 export function withToolSearch(tools, model = '') {
@@ -832,7 +833,9 @@ async function runChat(req, res) {
     await noticeKit(user, { conversationId: convId, onCard: (c) => send('tenantNotice', c) }), // only with Tenant notices
     // A Dropbox link: read onto their Shelf in the background, into the case this chat is about.
     await dropboxKit(user, { conversationId: convId, agentId: agent.id, caseNumber: focus?.primary?.number }),
-    ...(saifsys ? [saifsys] : []), ...(saifsysAct ? [saifsysAct] : []), ...(leases ? [leases] : []), ...(email ? [email] : []), ...(browser ? [browser] : [])];
+    ...(saifsys ? [saifsys] : []), ...(saifsysAct ? [saifsysAct] : []), ...(leases ? [leases] : []), ...(email ? [email] : []), ...(browser ? [browser] : []),
+    // The master's inbox as Reem sorted it in the background: "anything new?" answered at once.
+    ...(email && inboxKit(user) ? [inboxKit(user)] : [])];
   // A picture asked for in their own words. It is hung on this reply; its own words are
   // what the reply says if the agent adds none.
   let caption = '';

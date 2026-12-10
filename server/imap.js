@@ -213,7 +213,7 @@ export function answered(inbox, sent) {
 }
 
 // The sent mail since `since`, as answered() reads it. At most the newest 400.
-async function sentSince(c, since) {
+export async function sentSince(c, since) {
   const path = await sentPath(c);
   if (!path) return [];
   const lock = await c.getMailboxLock(path, { readOnly: true });
