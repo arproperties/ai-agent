@@ -53,7 +53,7 @@ export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expi
   const m = buildModel(b, { dueNow, expiring, expiryOf, onOpenPanel, onOpenLists, onOpenFiles });
   const View = VIEWS[style];
   return (
-    <div className="w-full max-w-6xl">
+    <div className="w-full max-w-[1800px]">
       <View key={style} m={m} orb={orb} onAsk={onAsk} onOpenPanel={onOpenPanel} />
       {/* Style menu and settings sit under the display, so it starts right at the top. */}
       <div className="mt-5 flex flex-wrap items-center justify-center gap-3 pb-2">
