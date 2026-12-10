@@ -70,6 +70,36 @@ const inSaifsys = (l) => !l.renewal && !!(l.saifsys_renewal || l.saifsys_rejecte
 const finished = (l) => leftAsAgreed(l) || ['converted', 'closed'].includes(l.renewal?.status);
 const needsYou = (l) => !finished(l) && !!(l.renewal?.waiting || (l.renewal?.dispute && !DONE.includes(l.renewal.status)) || l.renewal?.status === 'papers_ok' || l.renewal?.status === 'draft');
 
+// Needs you, most urgent first (the user, 2026-12-10): something broken, then a tenant waiting on
+// us (longest wait first), then papers or a renewal only needing a tap, then a quiet tenant to
+// chase, then an unsent draft. Within each, the lease ending soonest first.
+function urgency(l) {
+  const r = l.renewal;
+  if (r.waiting === 'error') return 0;
+  if (r.waiting === 'reply' || r.dispute) return 1;
+  if (r.waiting === 'papers' || r.status === 'papers_ok') return 2;
+  if (r.waiting === 'no_answer') return 3;
+  return 4;
+}
+const byUrgency = (a, b) => urgency(a) - urgency(b)
+  || (urgency(a) === 1 ? (a.renewal.lastInAt || a.renewal.updatedAt || 0) - (b.renewal.lastInAt || b.renewal.updatedAt || 0) : 0)
+  || String(a.end_date).localeCompare(String(b.end_date));
+// How long the tenant has waited for us, or how long they have been quiet: on the card, so the
+// oldest stands out without opening anything.
+function waitLine(l) {
+  const r = l.renewal;
+  if (!r || !needsYou(l)) return null;
+  // A dispute we already answered is not a tenant waiting on us.
+  const tenantWaits = r.waiting === 'reply' || (r.dispute && !(r.lastOutAt > (r.lastInAt || 0)));
+  const since = tenantWaits ? (r.lastInAt || r.updatedAt) : r.waiting === 'no_answer' ? r.lastOutAt : null;
+  if (!since) return null;
+  const days = Math.floor((Date.now() / 1000 - since) / 86400);
+  const span = days < 1 ? 'today' : `${days} day${days === 1 ? '' : 's'}`;
+  return tenantWaits
+    ? [days < 1 ? 'Tenant wrote today' : `Tenant waiting ${span}`, days >= 3 ? 'text-bad' : 'text-warn']
+    : [days < 1 ? 'Offer sent today' : `No reply for ${span}`, 'text-mute'];
+}
+
 const Chip = ({ c: [label, tone] }) => <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs ${CHIP[tone]}`}>{label}</span>;
 
 const Btn = ({ primary, busy, children, className = '', ...p }) => (
@@ -147,7 +177,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
   const tabs = [
     // A month after they left, a closed one is only under Done.
     ['all', 'All', leases.filter((l) => !leftAsAgreed(l) || l.days_left >= -30)],
-    ['you', 'Needs you', leases.filter(needsYou)],
+    ['you', 'Needs you', leases.filter(needsYou).sort(byUrgency)],
     ['going', 'In progress', leases.filter((l) => l.renewal && !DONE.includes(l.renewal.status) && l.renewal.status !== 'notice')],
     ['new', 'Not started', leases.filter((l) => !l.renewal && !l.saifsys_renewal && !l.saifsys_rejected && !l.hold)],
     // Staff stopped these from starting, with the reason (the user, 2026-11-28).
@@ -267,6 +297,7 @@ function LeaseCard({ l, onOpen, onHold }) {
           ) : <span className="text-base font-medium">{aed(l.annual_rent)}</span>}
           <span className="text-xs text-mute">{movingOut(l) ? 'leaves' : leftAsAgreed(l) ? 'left' : l.days_left < 0 ? 'ended' : 'ends'} {day(l.end_date)}</span>
         </div>
+        {waitLine(l) && <p className={`flex items-center gap-1.5 text-xs font-medium ${waitLine(l)[1]}`}><Clock size={13} className="shrink-0" /> {waitLine(l)[0]}</p>}
         {r?.dispute && live && <p className="flex items-start gap-1.5 text-xs text-bad"><Scale size={13} className="mt-0.5 shrink-0" /> {r.dispute}</p>}
         {l.hold && <HoldLine hold={l.hold} />}
         {!r && (l.premises_number || l.ejari) && (
