@@ -43,20 +43,16 @@ test('the master is called boss unless he chose a name; off shows nothing else',
   assert.equal(b.waiting, undefined);
 });
 
-test('renewals that need a person are listed, a dispute first; finished ones are not', async () => {
+test('lease renewals are not on the boss\'s briefing: Francis and Tauqeer handle them', async () => {
   await reset();
   const u = await master();
   const add = (id, status, waiting, dispute) => db.prepare(`INSERT INTO lease_renewals (lease_id, end_date, lease, status, waiting, dispute)
     VALUES (?, '2027-01-31', ?::jsonb, ?, ?, ?)`).run(id, lease('PARK PLACE', String(id), `Tenant ${id}`), status, waiting, dispute);
   await add(1, 'offer_sent', 'reply', null);
   await add(2, 'negotiating', null, 'rent increase');
-  await add(3, 'converted', null, null);
-  await add(4, 'offer_sent', null, null); // waiting for the tenant, nothing for a person to do
   const b = await briefing(u, { withAdvice: false });
-  assert.equal(b.waiting.renewals.total, 2);
-  assert.equal(b.waiting.renewals.items[0].title, 'PARK PLACE 2');
-  assert.equal(b.waiting.renewals.items[0].dispute, true);
-  assert.match(b.advice, /PARK PLACE 2/);
+  assert.equal(b.waiting.renewals, undefined);
+  assert.doesNotMatch(b.advice, /PARK PLACE/);
 });
 
 test('the shared mailbox counts only today\'s emails in', async () => {
