@@ -133,7 +133,8 @@ test('rent that goes unpaid stays in sight across a renewal and after the tenant
   // She has left, so she is off the overdue list and on the former tenants' list (the boss, 2026-12-04).
   assert.deepEqual((await report('aging', {}, '2027-02-01')).rows.filter((r) => r.tenant === 'Sara'), []);
   assert.deepEqual((await report('former', {}, '2027-02-01')).rows.filter((r) => r.tenant === 'Sara').map((r) => r.owed), [7000, 4500], 'a line for each of her bookings');
-  assert.ok((await listAlerts({}, '2027-02-01')).some((a) => a.rule === 'overdue' && a.tenant === 'Sara' && a.amount === 7000));
+  // Nor is she on the Alerts page: overdue alerts are for people still living here (Francis, 2026-12-11).
+  assert.equal((await listAlerts({}, '2027-02-01')).some((a) => a.rule === 'overdue' && a.tenant === 'Sara'), false);
 
   // The overview's bands and the report's bands are the same figures.
   const o = await overview({}, '2027-02-01');

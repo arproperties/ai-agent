@@ -111,6 +111,8 @@ export async function openAlerts(s, cfg, q = {}) {
   if (cfg.overdue.on) {
     const last = Math.max(...cfg.overdue.days);
     for (const o of s.overdue) {
+      // Only people still living here: what moved-out tenants owe is on the Former tenants report (Francis, 2026-12-11).
+      if (!o.current) continue;
       const d = o.days_overdue;
       add('overdue', o.booking_id, s.bookingOf.get(o.booking_id), { level: 'bad', open: 'pay', amount: o.owed, days: d,
         title: `${o.tenant} owes ${aed(o.owed)}`, detail: `${unit(o)} · ${d} day${d === 1 ? '' : 's'} late`,
