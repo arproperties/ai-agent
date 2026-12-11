@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Mail, Reply, Check, BellOff, Star, Undo2, Loader2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { ago, sinceLabel } from './parts';
+import MailReader, { askReply } from './MailReader';
 
 /**
  * The boss's own inbox, as Reem sorted it in the background (server/inboxSort.js): what needs
- * him first, urgent ones on top, one line each on what is wanted. Tapping an email opens it in
- * the chat; Reply asks Reem for a draft (the usual draft card, so nothing goes out without his
+ * him first, urgent ones on top, one line each on what is wanted. Tapping an email opens it on
+ * the spot to read (MailReader; the priority queue's emails open there too, by the reem:open-mail event); Reply asks Reem for a draft (the usual draft card, so nothing goes out without his
  * OK). "Not important" and "Important" teach Reem the sender; Done takes it off the list.
  *
  * hud: drawn inside the Command display; otherwise as a soft glass panel (Aurora, Cinematic).
@@ -17,6 +18,12 @@ export default function Inbox({ inbox, onAsk, hud = false }) {
   const [fyi, setFyi] = useState(inbox?.fyi || []);
   const [busy, setBusy] = useState(0);
   const [undo, setUndo] = useState(null); // the last email taken off, for one tap back
+  const [reading, setReading] = useState(null); // the email open on screen
+  useEffect(() => {
+    const on = (e) => setReading(e.detail);
+    window.addEventListener('reem:open-mail', on);
+    return () => window.removeEventListener('reem:open-mail', on);
+  }, []);
   useEffect(() => { setNeeds(inbox?.needs || []); setFyi(inbox?.fyi || []); }, [inbox]);
   useEffect(() => { if (!undo) return undefined; const t = setTimeout(() => setUndo(null), 6000); return () => clearTimeout(t); }, [undo]);
 
@@ -34,8 +41,8 @@ export default function Inbox({ inbox, onAsk, hud = false }) {
       if (action !== 'reopen') setUndo({ it, action });
     } finally { setBusy(0); }
   };
-  const open = (it) => onAsk(`Open the email from ${it.from} "${it.subject}" [id: ${it.email_id}] and tell me in short what it says and what I should do.`);
-  const reply = (it) => onAsk(`Draft a reply to the email from ${it.from} "${it.subject}" [id: ${it.email_id}]. Show me the draft first; do not send it.`);
+  const open = (it) => setReading(it);
+  const reply = (it) => onAsk(askReply(it));
 
   const head = !inbox.connected ? 'Connect your mailbox under Email and Reem will sort it for you.'
     : !inbox.checked_at ? 'Reem is reading your inbox for the first time…'
@@ -70,7 +77,7 @@ export default function Inbox({ inbox, onAsk, hud = false }) {
       <div className={c.list}>
         {list.slice(0, 12).map((it) => (
           <div key={it.id} className={c.row(it.urgent && tab === 'needs')}>
-            <button onClick={() => open(it)} className="flex min-w-0 flex-1 items-start gap-2.5 text-left" title="Open in the chat">
+            <button onClick={() => open(it)} className="flex min-w-0 flex-1 items-start gap-2.5 text-left" title="Open the email">
               <i className={c.dot(it.urgent && tab === 'needs')} aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
@@ -96,6 +103,8 @@ export default function Inbox({ inbox, onAsk, hud = false }) {
           </div>
         ))}
       </div>
+
+      {reading && <MailReader item={reading} onAsk={onAsk} onDone={needs.some((x) => x.id === reading.id) ? (it) => act(it, 'done') : null} onClose={() => setReading(null)} />}
 
       {undo && (
         <p className={c.meta}>

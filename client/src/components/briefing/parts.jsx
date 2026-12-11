@@ -15,7 +15,8 @@ export function buildModel(b, { dueNow, expiring = [], expiryOf, onOpenPanel, on
   const mailNeeds = inbox?.needs || [];
   const urgentMail = mailNeeds.filter((i) => i.urgent);
   const toInbox = () => document.getElementById('reem-inbox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  const openMail = (i) => onAsk?.(`Open the email from ${i.from} "${i.subject}" [id: ${i.email_id}] and tell me in short what it says and what I should do.`);
+  // Opens the email on screen to read (the Inbox panel's MailReader), not a chat.
+  const openMail = (i) => window.dispatchEvent(new CustomEvent('reem:open-mail', { detail: i }));
   const needs = w.cards.total + w.tenants + w.notes.total + todos + docs + mailNeeds.length;
   const worked = b.away.reduce((n, g) => n + g.count, 0);
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dubai' });
