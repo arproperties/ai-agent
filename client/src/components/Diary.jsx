@@ -305,6 +305,29 @@ function Editor({ start, onClose }) {
   }[state];
 
   const tool = 'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition hover:bg-white/10';
+  // Drawing gets the whole book: the day's page folds away and the pad spreads across both.
+  const wide = mode === 'draw';
+
+  // Two ways onto the same page: switching keeps both.
+  const modeSwitch = (
+    <div className="inline-flex rounded-full bg-white/[0.07] p-0.5">
+      {[['write', 'Write', Type], ['draw', 'Draw', PenLine]].map(([k, label, I]) => (
+        <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k}
+          className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm transition ${mode === k ? 'bg-p1 text-white shadow-md shadow-p1/30' : 'text-mute hover:text-txt'}`}>
+          <I size={14} /> {label}
+        </button>
+      ))}
+    </div>
+  );
+  const paperPicker = (size) => (
+    <div className="flex flex-wrap gap-2">
+      {Object.entries(ACCENTS).map(([k, p]) => (
+        <button key={k} onClick={() => edit({ color: k })} aria-label={p.name} title={`${p.name} paper`} aria-pressed={colour === k}
+          className={`${size === 8 ? 'size-8' : 'size-6'} rounded-lg transition hover:scale-110 ${colour === k ? 'ring-2 ring-p1 ring-offset-2 ring-offset-surface' : 'ring-1 ring-white/20'}`}
+          style={{ background: swatchOf(k) }} />
+      ))}
+    </div>
+  );
 
   return (
     <Page title={<span className="text-sm text-mute">{entry.created_at ? fullDate(entry.created_at) : 'New page'}</span>} onBack={close}
@@ -326,12 +349,12 @@ function Editor({ start, onClose }) {
         </div>
       )}>
       {/* An open diary: the left page is the day, the right page is where it is written. */}
-      <div className="mx-auto w-full max-w-5xl">
+      <div className={`mx-auto w-full ${wide ? 'max-w-7xl' : 'max-w-5xl'}`}>
         <Book>
-          <div className="grid gap-1 md:grid-cols-2 md:gap-0">
+          <div className={`grid gap-1 md:gap-0 ${wide ? '' : 'md:grid-cols-2'}`}>
 
             {/* ----- the left page ----- */}
-            <div className="relative flex flex-col overflow-hidden rounded-xl px-6 pb-6 pt-9 md:rounded-l-xl md:rounded-r-none md:pl-10 md:pr-12"
+            <div className={`relative ${wide ? 'hidden' : 'flex'} flex-col overflow-hidden rounded-xl px-6 pb-6 pt-9 md:rounded-l-xl md:rounded-r-none md:pl-10 md:pr-12`}
               style={{ background: sheetOf(colour), color: INK, boxShadow: SHEET_SHADOW }}>
               <Clip className="-left-1 top-1.5 rotate-[-28deg]" />
               <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-12 md:block [html[data-mode=light]_&]:opacity-35" style={{ background: 'linear-gradient(to left, rgba(0,0,0,0.38), transparent)' }} />
@@ -353,25 +376,11 @@ function Editor({ start, onClose }) {
                 className="mt-7 w-full border-b bg-transparent pb-2 text-2xl font-bold tracking-tight outline-none placeholder:opacity-40 md:text-3xl"
                 style={{ fontFamily: SERIF, color: INK, borderColor: RULE }} />
 
-              {/* Two ways onto the same page: switching keeps both. */}
-              <div className="mt-5 inline-flex self-start rounded-full bg-white/[0.07] p-0.5">
-                {[['write', 'Write', Type], ['draw', 'Draw', PenLine]].map(([k, label, I]) => (
-                  <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k}
-                    className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm transition ${mode === k ? 'bg-p1 text-white shadow-md shadow-p1/30' : 'text-mute hover:text-txt'}`}>
-                    <I size={14} /> {label}
-                  </button>
-                ))}
-              </div>
+              <div className="mt-5 self-start">{modeSwitch}</div>
 
               <div className="mt-6">
                 <p className="mb-2 text-[11px] font-medium uppercase tracking-wider" style={{ color: INK_SOFT }}>Paper</p>
-                <div className="flex flex-wrap gap-2">
-                  {Object.entries(ACCENTS).map(([k, p]) => (
-                    <button key={k} onClick={() => edit({ color: k })} aria-label={p.name} title={p.name} aria-pressed={colour === k}
-                      className={`size-8 rounded-lg transition hover:scale-110 ${colour === k ? 'ring-2 ring-p1 ring-offset-2 ring-offset-surface' : 'ring-1 ring-white/20'}`}
-                      style={{ background: swatchOf(k) }} />
-                  ))}
-                </div>
+                {paperPicker(8)}
               </div>
 
               <div className="mt-6 space-y-1.5 text-xs" style={{ color: INK_SOFT }}>
@@ -388,12 +397,25 @@ function Editor({ start, onClose }) {
             </div>
 
             {/* ----- the right page ----- */}
-            <div className="relative overflow-hidden rounded-xl px-5 pb-4 pt-8 md:rounded-l-none md:rounded-r-xl md:pl-[4.9rem] md:pr-12"
+            <div className={`relative overflow-hidden rounded-xl px-5 pb-4 ${wide ? 'pt-4 md:px-6' : 'pt-8 md:rounded-l-none md:rounded-r-xl md:pl-[4.9rem] md:pr-12'}`}
               style={{ background: sheetOf(colour), color: INK, boxShadow: SHEET_SHADOW }}>
-              <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 hidden w-12 md:block [html[data-mode=light]_&]:opacity-35" style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.38), transparent)' }} />
+              {wide && (
+                // While drawing, the day's page shrinks to one line above the pad.
+                <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b pb-3" style={{ borderColor: RULE }}>
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs" style={{ color: INK_SOFT }}>
+                    <CalendarDays size={12} /> {born.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}
+                  </span>
+                  <input value={entry.title || ''} onChange={(e) => edit({ title: e.target.value })} placeholder="Title this page" dir="auto" maxLength={200}
+                    className="min-w-[10rem] flex-1 bg-transparent text-lg font-bold tracking-tight outline-none placeholder:opacity-40"
+                    style={{ fontFamily: SERIF, color: INK }} />
+                  {paperPicker(6)}
+                  {modeSwitch}
+                </div>
+              )}
+              <div aria-hidden className={`pointer-events-none absolute inset-y-0 left-0 hidden w-12 ${wide ? '' : 'md:block'} [html[data-mode=light]_&]:opacity-35`} style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.38), transparent)' }} />
               {/* The red margin line, and a ribbon to mark the place. */}
-              <div aria-hidden className="pointer-events-none absolute inset-y-0 hidden w-px md:block" style={{ left: '3.9rem', background: MARGIN }} />
-              <div aria-hidden className="pointer-events-none absolute right-3 top-0 hidden h-[4.5rem] w-5 md:block"
+              <div aria-hidden className={`pointer-events-none absolute inset-y-0 hidden w-px ${wide ? '' : 'md:block'}`} style={{ left: '3.9rem', background: MARGIN }} />
+              <div aria-hidden className={`pointer-events-none absolute right-3 top-0 hidden h-[4.5rem] w-5 ${wide ? '' : 'md:block'}`}
                 style={{ background: 'linear-gradient(180deg, var(--color-p2), color-mix(in srgb, var(--color-p2) 65%, black))', clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%)' }} />
 
               {!loaded ? (
@@ -408,7 +430,7 @@ function Editor({ start, onClose }) {
                     backgroundImage: `linear-gradient(to bottom, transparent 31px, ${RULE} 31px, ${RULE} 32px)`, backgroundSize: '100% 32px', backgroundAttachment: 'local',
                   }} />
               ) : (
-                <div className="-mx-2 mt-1 overflow-hidden rounded-md md:-mr-5">
+                <div className="-mx-2 mt-1 overflow-hidden rounded-md">
                   <DiaryPad initial={drawing} onChange={(d) => { setDrawing(d); onDraw(d); }} />
                 </div>
               )}
