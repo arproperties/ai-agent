@@ -118,7 +118,7 @@ export default function DrawingsPage({ onBack }) {
       {error && <p className="mb-3 text-sm text-bad">{error}</p>}
 
       {/* The pad stays mounted while the history is open, so nothing drawn is lost. */}
-      <div className={`-mx-4 md:-mx-8 ${view === 'pad' ? '' : 'hidden'}`}>
+      <div className={`md:-mx-4 ${view === 'pad' ? '' : 'hidden'}`}>
         <DiaryPad key={padKey} initial={initial} onChange={onDraw} shapesOut />
       </div>
 
