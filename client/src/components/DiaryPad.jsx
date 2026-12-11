@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
-import { PenLine, Highlighter, Eraser, Undo2, Redo2, Trash2, Plus, Shapes, Minus, MoveUpRight, Square, Circle } from 'lucide-react';
+import { PenLine, Highlighter, Eraser, Undo2, Redo2, Trash2, Plus, Shapes, Minus, MoveUpRight, Square, Circle, Triangle, Diamond } from 'lucide-react';
 
 // The Diary's pen. A sheet of paper (always paper-coloured, in either theme, so ink looks
 // like ink) that a finger, a mouse or a stylus draws on.
@@ -21,7 +21,7 @@ export const PAPER = '#fbf8f1';
 export const INKS = ['#1f2937', '#2563eb', '#dc2626', '#16a34a', '#ea580c', '#7c3aed'];
 const MARKS = ['#fde047', '#86efac', '#f9a8d4', '#7dd3fc'];
 const SIZES = [{ px: 2.2, label: 'Fine' }, { px: 4.5, label: 'Medium' }, { px: 9, label: 'Bold' }];
-const SHAPES = [['line', 'Line', Minus], ['arrow', 'Arrow', MoveUpRight], ['rect', 'Box', Square], ['ellipse', 'Circle', Circle]];
+const SHAPES = [['line', 'Line', Minus], ['arrow', 'Arrow', MoveUpRight], ['rect', 'Box', Square], ['ellipse', 'Circle', Circle], ['triangle', 'Triangle', Triangle], ['diamond', 'Diamond', Diamond]];
 
 /** A shape dragged from (x0, y0) to (x1, y1), kept as the corners of its outline so it is
  *  saved, erased, undone and thumbnailed exactly like a pen line. With Shift held a line
@@ -45,6 +45,12 @@ export function makeShape(kind, x0, y0, x1, y1, even) {
   const ey = y0 + dy;
   if (kind === 'rect') {
     add(x0, y0); add(ex, y0); add(ex, ey); add(x0, ey); add(x0, y0);
+  } else if (kind === 'triangle') {
+    // Point at the top, flat base, in the box that was dragged.
+    add(x0 + dx / 2, Math.min(y0, ey)); add(Math.max(x0, ex), Math.max(y0, ey)); add(Math.min(x0, ex), Math.max(y0, ey)); add(x0 + dx / 2, Math.min(y0, ey));
+  } else if (kind === 'diamond') {
+    const [cx, cy] = [x0 + dx / 2, y0 + dy / 2];
+    add(cx, y0); add(ex, cy); add(cx, ey); add(x0, cy); add(cx, y0);
   } else if (kind === 'ellipse') {
     const [cx, cy, rx, ry] = [x0 + dx / 2, y0 + dy / 2, Math.abs(dx / 2), Math.abs(dy / 2)];
     for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2; add(cx + rx * Math.cos(a), cy + ry * Math.sin(a)); }
@@ -185,7 +191,9 @@ function ToolButton({ on, label, onClick, children, disabled }) {
   );
 }
 
-const DiaryPad = forwardRef(function DiaryPad({ initial, onChange }, ref) {
+// shapesOut: each shape gets its own button on the toolbar (the Drawing page), instead of
+// sitting behind one Shapes button (the Diary, where room is short).
+const DiaryPad = forwardRef(function DiaryPad({ initial, onChange, shapesOut = false }, ref) {
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const strokes = useRef(initial?.strokes ? [...initial.strokes] : []);
@@ -382,10 +390,22 @@ const DiaryPad = forwardRef(function DiaryPad({ initial, onChange }, ref) {
       <div className="glass sticky top-0 z-10 flex flex-wrap items-center gap-1 rounded-2xl border border-stroke p-1.5 backdrop-blur-xl">
         <ToolButton on={tool === 'pen'} label="Pen" onClick={() => setTool('pen')}><PenLine size={18} /></ToolButton>
         <ToolButton on={tool === 'mark'} label="Highlighter" onClick={() => setTool('mark')}><Highlighter size={18} /></ToolButton>
-        <ToolButton on={tool === 'shape'} label="Shapes: drag to draw a line, arrow, box or circle" onClick={() => setTool('shape')}><Shapes size={18} /></ToolButton>
-        <ToolButton on={tool === 'erase'} label="Eraser: rub over a line to remove it" onClick={() => setTool('erase')}><Eraser size={18} /></ToolButton>
+        {shapesOut ? (
+          <>
+            <ToolButton on={tool === 'erase'} label="Eraser: rub over a line to remove it" onClick={() => setTool('erase')}><Eraser size={18} /></ToolButton>
+            <span className="mx-1 h-6 w-px bg-stroke" />
+            {SHAPES.map(([k, label, I]) => (
+              <ToolButton key={k} on={tool === 'shape' && shape === k} label={`${label}: drag to draw it (hold Shift to keep it straight or even)`} onClick={() => { setTool('shape'); setShape(k); }}><I size={18} /></ToolButton>
+            ))}
+          </>
+        ) : (
+          <>
+            <ToolButton on={tool === 'shape'} label="Shapes: drag to draw a line, arrow, box, circle, triangle or diamond" onClick={() => setTool('shape')}><Shapes size={18} /></ToolButton>
+            <ToolButton on={tool === 'erase'} label="Eraser: rub over a line to remove it" onClick={() => setTool('erase')}><Eraser size={18} /></ToolButton>
+          </>
+        )}
         <span className="mx-1 h-6 w-px bg-stroke" />
-        {tool === 'shape' && (
+        {tool === 'shape' && !shapesOut && (
           <>
             <div className="flex items-center gap-0.5">
               {SHAPES.map(([k, label, I]) => (

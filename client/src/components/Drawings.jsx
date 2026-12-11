@@ -115,15 +115,15 @@ export default function DrawingsPage({ onBack }) {
           )}
         </div>
       )}>
-      {error && <p className="mx-auto mb-3 max-w-6xl text-sm text-bad">{error}</p>}
+      {error && <p className="mb-3 text-sm text-bad">{error}</p>}
 
       {/* The pad stays mounted while the history is open, so nothing drawn is lost. */}
-      <div className={`mx-auto w-full max-w-6xl ${view === 'pad' ? '' : 'hidden'}`}>
-        <DiaryPad key={padKey} initial={initial} onChange={onDraw} />
+      <div className={`-mx-4 md:-mx-8 ${view === 'pad' ? '' : 'hidden'}`}>
+        <DiaryPad key={padKey} initial={initial} onChange={onDraw} shapesOut />
       </div>
 
       {view === 'history' && (
-        <div className="mx-auto w-full max-w-6xl">
+        <div>
           {!list ? <Loader2 size={20} className="mx-auto my-16 animate-spin text-mute" /> : !list.length ? (
             <p className="my-16 text-center text-sm text-mute">Nothing saved yet. Draw something and tap Save.</p>
           ) : (
