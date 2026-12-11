@@ -54,6 +54,21 @@ test('sorts new mail into needs, fyi and ignore; skips his own mail and made-up 
   assert.equal(s.needs[0].reason, 'About Court hearing moved');
 });
 
+test('only in Cc: the model is told who the email is for, and it is never urgent', async () => {
+  await reset();
+  const u = await master();
+  const prompts = [];
+  const cc = { ...mail(1, 'accounts@company.ae', 'Court papers to tenants today'), to: ['jessa@company.ae'], cc: ['boss@company.ae'] };
+  const to = { ...mail(2, 'lawyer@law.ae', 'Court hearing moved'), to: ['boss@company.ae'] };
+  await sortInbox(u, { at: NOON, ask: async (p) => { prompts.push(p); return model(p); }, read: mailbox([cc, to]) });
+  assert.match(prompts[0], /only in Cc; it is written to jessa@company\.ae/);
+  assert.match(prompts[0], /Written to him\./);
+  const s = await inboxSummary(u.id, NOON);
+  const bySubject = Object.fromEntries(s.needs.map((n) => [n.subject, n.urgent]));
+  assert.equal(bySubject['Court papers to tenants today'], false, 'cc only: not urgent');
+  assert.equal(bySubject['Court hearing moved'], true);
+});
+
 test('a reply he already sent takes the email off the list; done does too', async () => {
   await reset();
   const u = await master();
