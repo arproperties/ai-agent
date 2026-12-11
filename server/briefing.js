@@ -21,6 +21,7 @@ import { needsYou } from './needsYou.js';
 import { dubaiDate, dubaiHour, saifsysConfigured } from './saifsys/client.js';
 import { lookup as arsLookup } from './saifsys/ars.js';
 import { inboxSummary, decide as decideEmail, lookSoon } from './inboxSort.js';
+import { emailForReading } from './imap.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const VISIT_GAP = 30 * 60; // opening Reem again within half an hour is the same visit
@@ -198,6 +199,14 @@ briefingRoutes.put('/settings', wrap(async (req, res) => {
   if (typeof callMe === 'string') await db.prepare('UPDATE briefing_prefs SET call_me = ? WHERE user_id = ?').run(callMe.trim().slice(0, 40), req.user.id);
   const p = await prefsOf(req.user.id);
   res.json({ on: p.on_open, call_me: p.call_me, inbox_on: p.inbox_on, inbox_push: p.inbox_push });
+}));
+
+// One sorted email, whole, for him to read on the briefing before deciding anything: tapping
+// an email opens it here rather than starting a chat.
+briefingRoutes.get('/inbox/:id', wrap(async (req, res) => {
+  const it = await db.prepare('SELECT uid FROM inbox_items WHERE id = ? AND user_id = ?').get(Number(req.params.id) || 0, req.user.id);
+  if (!it) return res.status(404).json({ error: 'Email not found' });
+  res.json(await emailForReading(req.user.id, `INBOX:${it.uid}`));
 }));
 
 // His decision on one sorted email: done, not_important, important, ignore or reopen.

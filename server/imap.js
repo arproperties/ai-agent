@@ -347,6 +347,17 @@ async function readEmail(userId, { id }) {
   ].join('\n');
 }
 
+/** One email for a person to read on screen (the briefing's inbox): the parts, not a prompt. */
+export async function emailForReading(userId, id) {
+  const { p } = await fetchParsed(userId, id);
+  const body = mailText(p).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  return {
+    subject: p.subject || '(no subject)', from: p.from?.text || '', to: p.to?.text || '', cc: p.cc?.text || '',
+    date: p.date ? new Date(p.date).toISOString() : null, files: attached(p).map((a) => a.name),
+    body: body.length > 30000 ? `${body.slice(0, 30000)}\n…` : body,
+  };
+}
+
 export const imapTools = { search_email: searchEmail, read_email: readEmail, read_attachment: readAttachment };
 
 /**
