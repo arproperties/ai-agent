@@ -23,6 +23,8 @@ const CHIP = 'rounded-full border px-3 py-1.5 text-xs transition';
 const PANEL = 'rounded-2xl border border-stroke bg-surface/85 backdrop-blur';
 // The same colours the Overview gives each state.
 const STATUS = { occupied: ['Occupied', 'chart'], ending: ['Ending soon', 'warn'], overdue: ['Overdue', 'bad'], vacant: ['Vacant', 'mute'], blocked: ['Blocked', 'mute'] };
+// "Unit 601", but a room with no number (Laundry Room, Office) by its name alone (Francis, 2026-12-12).
+const unitName = (no) => (/\d/.test(String(no)) ? `Unit ${no}` : no);
 const MODES = [['status', 'Status'], ['rent', 'Rent'], ['ending', 'Lease end']];
 const LIVE = ['open', 'assigned', 'in_progress']; // a repair not done yet
 const FAR = 365; // a lease with this long left, or longer, is as green as it gets
@@ -277,7 +279,7 @@ export default function Building3D({ onPay, onLease, onNew, onInspect, onWork })
 
       {tip && (
         <div className="pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-full rounded-xl border border-stroke bg-surface px-3 py-2 text-xs shadow-xl" style={{ left: hover.x, top: hover.y - 14 }}>
-          <p className="font-medium">Unit {tip.unit_no}<span className="font-normal text-mute"> · {STATUS[tip.status][0]}</span></p>
+          <p className="font-medium">{unitName(tip.unit_no)}<span className="font-normal text-mute"> · {STATUS[tip.status][0]}</span></p>
           {tip.tenant && <p className="text-mute">{tip.tenant} · {money(Math.round(tip.rent))} a month</p>}
         </div>
       )}
@@ -295,7 +297,7 @@ export default function Building3D({ onPay, onLease, onNew, onInspect, onWork })
         <div className={`${PANEL} absolute inset-x-3 bottom-3 max-h-[60%] overflow-y-auto p-4 text-sm md:inset-x-auto md:bottom-auto md:right-3 md:top-28 md:w-72`}>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-base font-medium">Unit {unit.unit_no}</p>
+              <p className="text-base font-medium">{unitName(unit.unit_no)}</p>
               <p className="truncate text-xs text-mute">{[floorName(unit.floor), unit.type].filter(Boolean).join(' · ')}</p>
             </div>
             <button onClick={() => setSelected(null)} aria-label="Close" className="-mr-1.5 -mt-1.5 grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><X size={16} /></button>
