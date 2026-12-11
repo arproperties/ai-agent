@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Volume2, Square, ChevronRight, ClipboardCheck, Building2, Mail, Sparkles } from 'lucide-react';
+import { Volume2, Square, ChevronRight, ClipboardCheck, MessageSquareReply, Mail, Sparkles } from 'lucide-react';
 import HudCore from './HudCore';
 import Inbox from './Inbox';
 import { CountUp, Typed, ASKS, useClock, ago, speak } from './parts';
 
-const READ_ICONS = { cards: ClipboardCheck, renewals: Building2, mail: Mail, team: Sparkles };
+const READ_ICONS = { cards: ClipboardCheck, tenants: MessageSquareReply, mail: Mail, team: Sparkles };
 
 /**
  * Command: Reem as a Jarvis-style heads-up display. Always dark (a screen inside the app),

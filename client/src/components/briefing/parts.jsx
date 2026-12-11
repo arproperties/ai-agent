@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Scale, FileWarning, ListTodo, Building2, ClipboardCheck, MessageSquareReply, Radio, Mail } from 'lucide-react';
+import { FileWarning, ListTodo, ClipboardCheck, MessageSquareReply, Radio, Mail } from 'lucide-react';
 
 /**
  * What every briefing style shows, worked out once from /api/briefing and the app's own
@@ -10,36 +10,34 @@ export function buildModel(b, { dueNow, expiring = [], expiryOf, onOpenPanel, on
   const w = b.waiting;
   const docs = expiring.length;
   const todos = dueNow?.count || 0;
-  const disputes = w.renewals.items.filter((r) => r.dispute).length;
   // The boss's own inbox, sorted by Reem (phase 2): urgent emails lead the queue.
   const inbox = b.inbox?.connected && b.inbox.on ? b.inbox : null;
   const mailNeeds = inbox?.needs || [];
   const urgentMail = mailNeeds.filter((i) => i.urgent);
   const toInbox = () => document.getElementById('reem-inbox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const openMail = (i) => onAsk?.(`Open the email from ${i.from} "${i.subject}" [id: ${i.email_id}] and tell me in short what it says and what I should do.`);
-  const needs = w.cards.total + w.renewals.total + w.tenants + w.notes.total + todos + docs + mailNeeds.length;
+  const needs = w.cards.total + w.tenants + w.notes.total + todos + docs + mailNeeds.length;
   const worked = b.away.reduce((n, g) => n + g.count, 0);
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dubai' });
   const otherMail = mailNeeds.length - urgentMail.length;
   const priority = [
     ...urgentMail.slice(0, 2).map((i) => ({ key: `m${i.id}`, icon: Mail, tone: 'bad', title: `Urgent email from ${i.from}: ${i.reason}`, short: `Urgent · ${i.from}`, sub: i.reason, run: () => openMail(i) })),
     ...(otherMail > 0 ? [{ key: 'mail', icon: Mail, tone: 'p1', title: otherMail === 1 ? '1 email needs your answer' : `${otherMail} emails need your answer`, short: `${otherMail} ${otherMail === 1 ? 'email needs' : 'emails need'} you`, sub: mailNeeds.filter((i) => !i.urgent).slice(0, 2).map((i) => i.from).join(' · '), run: toInbox }] : []),
-    ...w.renewals.items.filter((r) => r.dispute).map((r) => ({ key: `r${r.id}`, icon: Scale, tone: 'bad', title: `${r.title} disputes the offer`, short: `${r.title} · dispute`, sub: r.tenant, run: () => onOpenPanel('renewals', r.id) })),
     ...(w.cards.total ? [{ key: 'cards', icon: ClipboardCheck, tone: 'p1', title: w.cards.total === 1 ? w.cards.items[0].label : `${w.cards.total} things wait for your OK`, short: `${w.cards.total} approvals waiting`, sub: w.cards.items.slice(0, 2).map((i) => i.title || i.label).join(' · '), run: () => onOpenPanel('needsyou') }] : []),
     ...(docs ? [{ key: 'docs', icon: FileWarning, tone: expiring.some((d) => expiryOf(d)?.gone) ? 'bad' : 'warn', title: docs === 1 ? '1 document needs attention' : `${docs} documents need attention`, short: `${docs} documents expiring`, sub: `${expiryOf(expiring[0])?.label || ''} · ${expiring[0].title || expiring[0].name}`, run: onOpenFiles }] : []),
-    ...w.renewals.items.filter((r) => !r.dispute).map((r) => ({ key: `r${r.id}`, icon: Building2, tone: 'warn', title: `${r.title}: ${r.why}`, short: `${r.title} · ${r.why}`, sub: r.tenant, run: () => onOpenPanel('renewals', r.id) })),
     ...(w.tenants ? [{ key: 'tc', icon: MessageSquareReply, tone: 'p1', title: w.tenants === 1 ? '1 tenant reply ready to send' : `${w.tenants} tenant replies ready to send`, short: `${w.tenants} tenant replies`, sub: 'Tenant care', run: () => onOpenPanel('tenantcare') }] : []),
     ...(w.notes.total ? [{ key: 'notes', icon: ClipboardCheck, tone: 'p1', title: w.notes.total === 1 ? '1 report note to send' : `${w.notes.total} report notes to send`, short: `${w.notes.total} report notes`, sub: w.notes.first?.name, run: () => onOpenPanel('reportchecks') }] : []),
     ...(todos ? [{ key: 'todos', icon: ListTodo, tone: 'p1', title: dueNow.label, short: dueNow.label, sub: dueNow.first, run: onOpenLists }] : []),
   ].slice(0, 5);
   return {
-    b, w, docs, todos, disputes, needs, worked, today, priority, inbox,
+    b, w, docs, todos, needs, worked, today, priority, inbox,
     mail: { received: b.mail?.received || 0, passed: b.mail?.passed || 0 },
     team: b.away, recent: b.recent || [], ars: b.ars?.summary || null,
     // The four numbers every style leads with.
     stats: [
       { key: 'needs', n: needs, label: 'Need you', sub: needs ? 'waiting on you' : 'all clear', tone: needs ? 'p2' : 'ok', run: () => onOpenPanel('needsyou') },
-      { key: 'renewals', n: w.renewals.total, label: 'Renewals', sub: disputes ? `${disputes} in dispute` : 'no disputes', tone: disputes ? 'bad' : 'warn', run: () => onOpenPanel('renewals') },
+      // Tenant care, not renewals: Francis and Tauqeer handle renewals, the boss doesn't follow them here.
+      { key: 'tenants', n: w.tenants, label: 'Tenant replies', sub: w.tenants ? 'ready to send' : 'none waiting', tone: w.tenants ? 'warn' : 'ok', run: () => onOpenPanel('tenantcare') },
       inbox
         ? { key: 'mail', n: mailNeeds.length, label: 'Emails need you', sub: urgentMail.length ? `${urgentMail.length} urgent · ${inbox.today?.total || 0} new today` : `${inbox.today?.total || 0} new today, sorted`, tone: urgentMail.length ? 'bad' : 'p3', run: toInbox }
         : { key: 'mail', n: b.mail?.received || 0, label: 'Emails today', sub: `${b.mail?.passed || 0} routed by Reem`, tone: 'p3', run: () => onOpenPanel('mailrouting') },

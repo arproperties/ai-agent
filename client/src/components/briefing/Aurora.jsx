@@ -1,4 +1,4 @@
-import { Sparkles, ChevronRight, ClipboardCheck, Building2, Mail, Zap, Bot } from 'lucide-react';
+import { Sparkles, ChevronRight, ClipboardCheck, Building2, Mail, Zap, Bot, MessageSquareReply } from 'lucide-react';
 import Orb from '../Orb';
 import Inbox from './Inbox';
 import { CountUp, Typed, Ticker, Ring, ASKS, sinceLabel } from './parts';
@@ -10,7 +10,7 @@ export default function Aurora({ m, orb, onAsk, onOpenPanel }) {
     { n: m.needs, label: 'need you', tone: m.needs ? 'p2' : 'ok' },
     { n: m.worked, label: 'done by Reem', tone: 'ok' },
     { n: m.mail.received, label: 'emails today', tone: 'p3' },
-    { n: w.renewals.total, label: 'renewals', tone: m.disputes ? 'bad' : 'warn' },
+    { n: w.tenants, label: 'tenant replies', tone: w.tenants ? 'warn' : 'ok' },
   ];
   return (
     <div className="bf w-full text-left">
@@ -46,7 +46,7 @@ export default function Aurora({ m, orb, onAsk, onOpenPanel }) {
 
       <section className="bf-rise bf-d1 mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile tone="p2" icon={ClipboardCheck} n={w.cards.total} label="Waiting for your OK" sub={w.cards.items[0] ? `Oldest: ${w.cards.items[0].waiting_days} days` : 'All clear'} onClick={() => onOpenPanel('needsyou')} />
-        <Tile tone={m.disputes ? 'bad' : 'warn'} icon={Building2} n={w.renewals.total} label="Renewals need you" sub={m.disputes ? `${m.disputes} in dispute` : 'No disputes'} onClick={() => onOpenPanel('renewals')} />
+        <Tile tone={w.tenants ? 'warn' : 'ok'} icon={MessageSquareReply} n={w.tenants} label="Tenant replies" sub={w.tenants ? 'Ready to send' : 'None waiting'} onClick={() => onOpenPanel('tenantcare')} />
         <Tile tone="p3" icon={Mail} n={m.mail.received} label="Emails today" sub={`${m.mail.passed} routed by Reem`} ring={m.mail.received ? m.mail.passed / m.mail.received : 0} onClick={() => onOpenPanel('mailrouting')} />
         <Tile tone="ok" icon={Zap} n={m.worked} label="Tasks done by Reem" sub={`by ${m.team.length} AI ${m.team.length === 1 ? 'employee' : 'employees'}`} onClick={() => onOpenPanel('office')} />
       </section>

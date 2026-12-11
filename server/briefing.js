@@ -87,29 +87,18 @@ export async function awayWork(since, at = now()) {
   return { groups: [...by.values()].sort((a, b) => b.count - a.count), recent };
 }
 
-/** Lease renewals that need a person: waiting on someone, disputed, papers to check, or a draft. */
-async function renewalsNeedingYou() {
-  const rows = await db.prepare(`SELECT id, status, waiting, dispute, lease->>'building' AS building, lease->>'unit' AS unit,
-      lease->>'tenant' AS tenant, updated_at FROM lease_renewals
-    WHERE status NOT IN ('converted', 'not_renewing', 'closed')
-      AND (waiting IS NOT NULL OR COALESCE(dispute, '') <> '' OR status IN ('papers_ok', 'draft'))
-    ORDER BY (COALESCE(dispute, '') <> '') DESC, updated_at ASC`).all();
-  const why = (r) => (r.dispute ? 'disputes the offer' : r.status === 'papers_ok' ? 'papers ready to check'
-    : r.status === 'draft' ? 'offer ready to send' : r.waiting === 'papers' ? 'waiting for papers'
-      : r.waiting === 'no_answer' ? 'no answer from the tenant' : r.waiting === 'error' ? 'something went wrong' : 'tenant replied');
-  return rows.map((r) => ({ id: r.id, title: `${r.building || ''} ${r.unit || ''}`.trim(), tenant: r.tenant || '', why: why(r), dispute: !!r.dispute }));
-}
-
-/** What is waiting on the master, across Reem: cards in chats, renewals, Tenant care, report notes. */
+/**
+ * What is waiting on the master, across Reem: cards in chats, Tenant care, report notes.
+ * Not lease renewals: Francis and Tauqeer handle those on the renewals page, and the boss
+ * asked not to see them on his briefing (2026-12-11).
+ */
 async function waitingOn(user) {
   const cards = await needsYou(user, 5);
-  const renewals = await renewalsNeedingYou();
   const tenants = (await db.prepare(`SELECT count(*)::int AS n FROM tenant_asks WHERE status = 'pending'`).get()).n;
   const notes = await db.prepare(`SELECT c.id, t.id AS type_id, t.name FROM report_checks c JOIN report_types t ON t.id = c.type_id
     WHERE c.note_state = 'waiting' ORDER BY c.checked_at DESC`).all();
   return {
     cards: { total: cards.total, items: cards.items },
-    renewals: { total: renewals.length, items: renewals.slice(0, 3) },
     tenants,
     notes: { total: notes.length, first: notes[0] ? { type_id: notes[0].type_id, name: notes[0].name } : null },
   };
@@ -139,10 +128,7 @@ async function arsToday() {
 export function plainAdvice(b) {
   const urgent = b.inbox?.needs?.find((i) => i.urgent);
   if (urgent) return `Read the urgent email from ${urgent.from} first: ${urgent.reason}.`;
-  const dispute = b.waiting.renewals.items.find((r) => r.dispute);
-  if (dispute) return `Start with ${dispute.title}: the tenant ${dispute.why}.`;
   if (b.waiting.cards.total) return `Clear the ${b.waiting.cards.total === 1 ? 'one thing' : `${b.waiting.cards.total} things`} waiting for your OK first.`;
-  if (b.waiting.renewals.total) return `Look at ${b.waiting.renewals.items[0].title}: ${b.waiting.renewals.items[0].why}.`;
   if (b.waiting.notes.total) return 'A report note is ready for you to send.';
   const mail = b.inbox?.needs || [];
   if (mail.length) return `${mail.length === 1 ? 'One email needs' : `${mail.length} emails need`} your answer, starting with ${mail[0].from}.`;
@@ -153,14 +139,13 @@ export function plainAdvice(b) {
 async function advice(userId, b, at = now()) {
   const facts = {
     waiting_cards: b.waiting.cards.items.map((i) => `${i.label}: ${i.title} (${i.waiting_days} days)`),
-    renewals: b.waiting.renewals.items.map((r) => `${r.title} ${r.tenant}: ${r.why}`),
     tenant_care_waiting: b.waiting.tenants,
     report_notes_waiting: b.waiting.notes.total,
     employees_away: b.away.slice(0, 6).map((g) => `${g.title}: ${g.count} done, latest "${g.latest?.text}"`),
     emails_need_you: (b.inbox?.needs || []).slice(0, 5).map((i) => `${i.urgent ? 'URGENT ' : ''}${i.from}: ${i.reason}`),
   };
   // Nothing waiting: the plain sentence says it best, and costs nothing.
-  if (!facts.waiting_cards.length && !facts.renewals.length && !facts.tenant_care_waiting && !facts.report_notes_waiting && !facts.emails_need_you.length) return plainAdvice(b);
+  if (!facts.waiting_cards.length && !facts.tenant_care_waiting && !facts.report_notes_waiting && !facts.emails_need_you.length) return plainAdvice(b);
   const key = createHash('sha1').update(JSON.stringify(facts)).digest('hex').slice(0, 16);
   const p = await db.prepare('SELECT suggestion, suggestion_key, suggested_at FROM briefing_prefs WHERE user_id = ?').get(userId);
   if (p?.suggestion && p.suggestion_key === key && at - Number(p.suggested_at || 0) < ADVICE_FOR) return p.suggestion;
