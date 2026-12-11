@@ -3106,6 +3106,23 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS idx_diary_user ON diary_entries(user_id, updated_at DESC);
 `);
 
+// Drawing: a person's own sketches, saved under a name - see server/sketches.js. Its own
+// table, not the Diary's: a drawing is not a diary page. Private to the one who drew it.
+//   drawing: the pen strokes as JSON, so it opens again with every line still undoable.
+//   thumb: a small picture made by the phone, for the history list.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS sketches (
+    id SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    drawing    TEXT NOT NULL,
+    thumb      TEXT,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS idx_sketches_user ON sketches(user_id, updated_at DESC);
+`);
+
 // Activity tracker: the desktop tray app on each employee PC (activity-tracker/, not part of
 // Reem) sends one small summary of the day; Reem emails HR one digest a day. No AI anywhere.
 //   tracker_settings: one row, the master's switches. Off to begin with, because the digest

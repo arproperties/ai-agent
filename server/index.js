@@ -33,6 +33,7 @@ import { lessonRoutes } from './lessons.js';
 import { checklistRoutes } from './checklists.js';
 import { reportCheckRoutes, startReportChecks } from './reportChecks.js';
 import { diaryRoutes } from './diary.js';
+import { sketchRoutes } from './sketches.js';
 import { hrLinkRoutes } from './hrLinks.js';
 import { fileAccessRoutes } from './fileAccess.js';
 import { aiKeyRoutes, hasKey } from './aiKeys.js';
@@ -142,6 +143,7 @@ const upload = {
 // A Diary page carries its pen strokes, which can be more than the usual 1 MB. Signed-in
 // people only, so nobody outside can send big bodies; the usual parser then skips it.
 app.use('/api/diary', requireUser, express.json({ limit: '6mb' }));
+app.use('/api/sketches', requireUser, express.json({ limit: '6mb' })); // the same for a drawing's strokes
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/auth', authRoutes);
@@ -193,6 +195,7 @@ app.use('/api/responsibilities/mine', needsModule('duties')); // their own page;
 app.use('/api/address-book', addressRoutes); // company mailboxes the master added, next to the built-in ones (master only)
 app.use('/api/lessons', lessonRoutes); // rules the master taught agents from chat, shown as Rules (master only)
 app.use('/api/responsibilities', responsibilityRoutes); // who looks after what; written by the master, read by each person
+app.use('/api/sketches', needsModule('drawing'), sketchRoutes); // their own saved drawings, private to them
 app.use('/api/diary', needsModule('diary'), diaryRoutes); // their own notes and pen drawings, private to them
 app.use('/api/report-checks', needsModule('report_checks'), reportCheckRoutes); // work reports checked for what is missing; the master answers the notes
 app.use('/api/checklists', needsModule('checklists'), checklistRoutes); // the points of a job, ticked each time; the master sees everyone's progress

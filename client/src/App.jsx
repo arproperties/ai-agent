@@ -35,6 +35,7 @@ import SharedInboxPage from './components/SharedInbox';
 import ResponsibilitiesPage from './components/Responsibilities';
 import ChecklistsPage from './components/Checklists';
 import DiaryPage from './components/Diary';
+import DrawingsPage from './components/Drawings';
 import AttendancePage from './components/Attendance';
 import ReportChecksPage from './components/ReportChecks';
 import BuildingsPage from './components/Buildings';
@@ -75,7 +76,7 @@ if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || noti
 
 // The module (server/modules.js) each screen belongs to. A screen not listed has its own rule.
 const PANEL_MODULE = { files: 'shelf', todos: 'todos', translate: 'translate', meetings: 'meetings', transcribe: 'transcribe',
-  duties: 'duties', diary: 'diary', checklists: 'checklists', attendance: 'attendance', reportchecks: 'report_checks', tracker: 'activity_reports', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
+  duties: 'duties', diary: 'diary', drawing: 'drawing', checklists: 'checklists', attendance: 'attendance', reportchecks: 'report_checks', tracker: 'activity_reports', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
 
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
@@ -288,6 +289,7 @@ export default function App() {
           dutiesOpen={panel === 'duties'} onDuties={() => { setPanel('duties'); setDrawer(false); }}
           checklistsOpen={panel === 'checklists'} onChecklists={() => { setPanel('checklists'); setDrawer(false); }}
           diaryOpen={panel === 'diary'} onDiary={() => { setPanel('diary'); setDrawer(false); }}
+          drawingOpen={panel === 'drawing'} onDrawing={() => { setPanel('drawing'); setDrawer(false); }}
           attendanceOpen={panel === 'attendance'} onAttendance={() => { setPanel('attendance'); setDrawer(false); }}
           reportChecksOpen={panel === 'reportchecks'} onReportChecks={() => { setPanel('reportchecks'); setDrawer(false); }}
           hasBuildings={hasBuildings} buildingsOpen={panel === 'buildings'} onBuildings={() => { setJumpToBuilding(null); setPanel('buildings'); setDrawer(false); }}
@@ -360,6 +362,7 @@ export default function App() {
         {panel === 'duties' && <ResponsibilitiesPage onBack={() => setPanel(null)} />}
         {panel === 'checklists' && <ChecklistsPage me={me} onBack={() => setPanel(null)} />}
         {panel === 'diary' && <DiaryPage onBack={() => setPanel(null)} />}
+        {panel === 'drawing' && <DrawingsPage onBack={() => setPanel(null)} />}
         {panel === 'attendance' && <AttendancePage onBack={() => setPanel(null)} />}
         {panel === 'reportchecks' && <ReportChecksPage focus={notifiedReportCheck} onBack={() => setPanel(null)} />}
         {panel === 'buildings' && <BuildingsPage me={me} start={jumpToBuilding} onBack={() => setPanel(null)} />}
