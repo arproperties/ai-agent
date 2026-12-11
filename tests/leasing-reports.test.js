@@ -142,3 +142,30 @@ test('rent that goes unpaid stays in sight across a renewal and after the tenant
   assert.deepEqual(o.overdue.aging.map((x) => x.amount), [bands.b0, bands.b1, bands.b2, bands.b3]);
   assert.equal(o.overdue.total, bands.owed);
 });
+
+test('overview: any range of dates, by month, or by quarter past two years (Francis, 2026-12-12)', async () => {
+  await books();
+  // September: Sara's rent of 4,500, 2,000 of it paid.
+  const sep = await overview({ from: '2026-09-01', to: '2026-09-30' }, AT);
+  assert.deepEqual(sep.collection, { due: 4500, collected: 2000 });
+  assert.deepEqual(sep.monthly.map((m) => [m.month, m.span, m.due, m.collected, m.inPeriod]), [['2026-09', 'month', 4500, 2000, true]]);
+  assert.deepEqual(sep.range, { from: '2026-09-01', to: '2026-09-30', span: 'month' });
+
+  // From the 16th of September the 15th is left out; October has Omar's quarter and Sara's month.
+  const part = await overview({ from: '2026-09-16', to: '2026-10-31' }, AT);
+  assert.deepEqual(part.monthly.map((m) => [m.month, m.due]), [['2026-09', 0], ['2026-10', 19500]]);
+  assert.deepEqual(part.collection, { due: 19500, collected: 0 });
+  assert.deepEqual(part.methods.find((x) => x.key === 'transfer').amount, 0, 'the September payment is outside the range');
+
+  // Three years: a bar a quarter.
+  const long = await overview({ from: '2024-01-01', to: '2026-12-31' }, AT);
+  assert.equal(long.monthly.length, 12);
+  assert.ok(long.monthly.every((m) => m.span === 'quarter'));
+  assert.deepEqual(long.monthly.slice(-2).map((m) => [m.month, m.due, m.collected]), [['2026-07', 4500, 2000], ['2026-10', 19500, 0]]);
+  assert.deepEqual(long.collection, { due: 24000, collected: 2000 });
+
+  await assert.rejects(overview({ from: '2026-10-01', to: '2026-09-01' }, AT), /before the start/);
+  await assert.rejects(overview({ from: '2026-13-01', to: '2026-12-01' }, AT), /date/i);
+  // No range: as before, the last twelve months.
+  assert.equal((await overview({ months: 3 }, AT)).monthly.length, 12);
+});

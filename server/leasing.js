@@ -1625,13 +1625,25 @@ export async function snapshot({ company_id, building_id } = {}, today = todayHe
 
 // ---------- overview ----------
 
+/** Two dates chosen for the Overview, checked: null when none are given. Over two years apart, the chart goes by quarter. */
+function rangeOf(from, to) {
+  if (!from && !to) return null;
+  const real = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+  const ok = (s) => { try { return real(s); } catch { return false; } };
+  if (!ok(from) || !ok(to)) throw bad('Choose a start and an end date.');
+  if (to < from) throw bad('The end date is before the start date.');
+  if (addMonths(from, 120) < to) throw bad('Choose ten years or less.');
+  return { from, to, span: addMonths(from, 24) < to ? 'quarter' : 'month' };
+}
+
 /**
  * The Leasing home screen for one company, one building, or everything: occupancy, rent
  * due against collected over the last twelve months, who is overdue, what is due this week
  * and which leases end soon.
  */
-export async function overview({ company_id, building_id, months } = {}, today = todayHere()) {
+export async function overview({ company_id, building_id, months, from, to } = {}, today = todayHere()) {
   const span = [1, 3, 12].includes(Number(months)) ? Number(months) : 1;
+  rangeOf(from, to); // a wrong range is refused before any work is done
   const { T, every, list, units, rows, bookings, bookingOf, confirmed, pays, dues, overdue: everyone, isActive, where, letOn } = await snapshot({ company_id, building_id }, today);
   // Overdue is split by lease (Francis, 2026-12-04): active leases, and past ones (ended or cancelled),
   // each a card of its own. The tile, the age bands and the trend are the active leases.
@@ -1648,13 +1660,32 @@ export async function overview({ company_id, building_id, months } = {}, today =
   // Rent - JAN…): they count as rent here too. Pet Rent and rentals of machines do not (Francis, 2026-12-04).
   const isRent = (p) => p.kind === 'rent' || (p.kind === 'charge' && /^(prorated\s+)?rent\b/i.test(String(p.name || '').trim()));
   const first = `${today.slice(0, 7)}-01`;
-  const monthly = Array.from({ length: 12 }, (_, i) => {
-    const month = addMonths(first, i - 11).slice(0, 7);
-    const mine = dues.filter((p) => isRent(p) && p.due.startsWith(month));
-    return { month, due: total(mine), collected: total(mine.flatMap((p) => p.payments)), inPeriod: i >= 12 - span };
-  });
-  const period = new Set(monthly.filter((m) => m.inPeriod).map((m) => m.month));
-  const received = dues.filter((p) => isRent(p) && period.has(p.due.slice(0, 7))).flatMap((p) => p.payments);
+  const range = rangeOf(from, to);
+  let monthly;
+  let received;
+  if (range) {
+    // Any dates (Francis, 2026-12-12): the rent falling due between them, a bar a month,
+    // or a bar a quarter when they are more than two years apart.
+    const inRange = dues.filter((p) => isRent(p) && p.due >= range.from && p.due <= range.to);
+    const step = range.span === 'quarter' ? 3 : 1;
+    let start = `${range.from.slice(0, 7)}-01`;
+    if (step === 3) start = `${start.slice(0, 5)}${String(Math.floor((Number(start.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
+    monthly = [];
+    for (let s = start; s <= range.to; s = addMonths(s, step)) {
+      const next = addMonths(s, step);
+      const mine = inRange.filter((p) => p.due >= s && p.due < next);
+      monthly.push({ month: s.slice(0, 7), span: range.span, due: total(mine), collected: total(mine.flatMap((p) => p.payments)), inPeriod: true });
+    }
+    received = inRange.flatMap((p) => p.payments);
+  } else {
+    monthly = Array.from({ length: 12 }, (_, i) => {
+      const month = addMonths(first, i - 11).slice(0, 7);
+      const mine = dues.filter((p) => isRent(p) && p.due.startsWith(month));
+      return { month, span: 'month', due: total(mine), collected: total(mine.flatMap((p) => p.payments)), inPeriod: i >= 12 - span };
+    });
+    const period = new Set(monthly.filter((m) => m.inPeriod).map((m) => m.month));
+    received = dues.filter((p) => isRent(p) && period.has(p.due.slice(0, 7))).flatMap((p) => p.payments);
+  }
   const ends = Array.from({ length: 12 }, (_, i) => (i === 11 ? today : iso(dayNo(addMonths(first, i - 10)) - 1)));
   const letAt = ends.map((d) => lettable.filter((u) => letOn(u, d)).length);
   const owedAt = (d) => total(dues.filter((p) => p.due < d && isActive(p.booking_id)),(p) => Math.max(0, p.amount - total(p.payments.filter((x) => x.received_on <= d))));
@@ -1666,6 +1697,7 @@ export async function overview({ company_id, building_id, months } = {}, today =
     },
     units: { total: units.length, let: letCount, occupied: count('occupied'), ending: count('ending'), overdue: count('overdue'), vacant: count('vacant'), blocked: count('blocked') },
     occupancy: lettable.length ? letCount / lettable.length : 0,
+    range,
     collection: { due: total(monthly.filter((m) => m.inPeriod), (m) => m.due), collected: total(monthly.filter((m) => m.inPeriod), (m) => m.collected) },
     monthly,
     overdue: {

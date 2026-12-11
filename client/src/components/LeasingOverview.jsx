@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { money } from '../lib/region';
 import { usDate } from '../lib/usFormat';
 import Select from './Select';
+import DateField from './DateField';
 import { ALERT_KINDS } from './LeasingAlerts';
 
 // Leasing home: the one screen that says how the buildings are doing — occupancy, rent
@@ -12,7 +13,7 @@ import { ALERT_KINDS } from './LeasingAlerts';
 
 const SELECT = 'glass rounded-xl bg-surface px-3.5 py-2 text-sm outline-none focus:border-p1/70';
 const CARD = 'rise rounded-2xl border border-stroke p-4 md:p-5';
-const PERIODS = [[1, 'This month'], [3, '3 months'], [12, '12 months']];
+const PERIODS = [[1, 'This month'], [3, '3 months'], [12, '12 months'], ['custom', 'Custom']];
 // Chart colours, stepped down from the theme's violet, pink and blue so they sit in the
 // dark-surface lightness band and stay apart for colour-blind readers. Fixed per method.
 const VIOLET = 'var(--color-chart)';
@@ -25,6 +26,13 @@ const UNIT = {
   vacant: ['Vacant', 'border border-dashed border-white/30'], blocked: ['Blocked', 'bg-white/10', HATCH],
 };
 const monthName = (ym, opts) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-GB', opts);
+// A bar's names: "Sep" and "September 2026", or for a quarter "Q3 '26" and "Jul – Sep 2026".
+const barNames = (m) => {
+  if (m.span !== 'quarter') return { label: monthName(m.month, { month: 'short' }), full: monthName(m.month, { month: 'long', year: 'numeric' }) };
+  const [y, mo] = m.month.split('-').map(Number);
+  const last = `${y}-${String(mo + 2).padStart(2, '0')}`;
+  return { label: `Q${(mo + 2) / 3} '${String(y).slice(2)}`, full: `${monthName(m.month, { month: 'short' })} – ${monthName(last, { month: 'short', year: 'numeric' })}` };
+};
 
 const aed = (n) => money(Math.round(n));
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
@@ -208,20 +216,33 @@ export default function LeasingOverview({ onPay, onAlerts }) {
   const [company, setCompany] = useState('');
   const [buildingId, setBuildingId] = useState('');
   const [months, setMonths] = useState(1);
+  // Custom dates (Francis, 2026-12-12): asked for once both are filled in.
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [d, setD] = useState(null);
+  // Custom starts as this year so far; either date can then be typed or picked.
+  const startCustom = () => {
+    const n = new Date();
+    const pad = (x) => String(x).padStart(2, '0');
+    setFrom(`${n.getFullYear()}-01-01`);
+    setTo(`${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`);
+  };
   const [error, setError] = useState('');
   const [allBuildings, setAllBuildings] = useState(false);
   const [alerts, setAlerts] = useState(null); // left out of the page if they cannot be had
   useEffect(() => {
     api.get(`/leasing/alerts?company_id=${company}&building_id=${buildingId}`).then((r) => setAlerts(r.alerts)).catch(() => setAlerts(null));
-    api.get(`/leasing/overview?company_id=${company}&building_id=${buildingId}&months=${months}`)
+    const custom = months === 'custom';
+    if (custom && !(from && to)) return;
+    const dates = custom ? `&from=${from}&to=${to}` : `&months=${months}`;
+    api.get(`/leasing/overview?company_id=${company}&building_id=${buildingId}${dates}`)
       .then((r) => { setD(r); setError(''); }).catch((e) => setError(e.message));
-  }, [company, buildingId, months]);
+  }, [company, buildingId, months, from, to]);
 
   if (!d) return <p className="py-10 text-center text-sm text-mute">{error || 'Loading…'}</p>;
 
   const pick = onPay && ((u) => onPay(u.booking_id));
-  const periodLabel = PERIODS.find(([k]) => k === months)[1].toLowerCase();
+  const periodLabel = d.range ? `${usDate(d.range.from)} – ${usDate(d.range.to)}` : PERIODS.find(([k]) => k === months)[1].toLowerCase();
   const rate = d.collection.due ? d.collection.collected / d.collection.due : 0;
   const t = d.trends;
   const occChange = (t.occupancy[11] - t.occupancy[10]) * 100;
@@ -231,7 +252,7 @@ export default function LeasingOverview({ onPay, onAlerts }) {
   // The emptiest buildings first: they are the ones to act on. The rest sit behind "Show all".
   const ranked = [...d.buildings].sort((a, b) => b.vacant - a.vacant);
   const listed = allBuildings ? ranked : ranked.slice(0, 5);
-  const monthly = d.monthly.map((m) => ({ ...m, label: monthName(m.month, { month: 'short' }), full: monthName(m.month, { month: 'long', year: 'numeric' }) }));
+  const monthly = d.monthly.map((m) => ({ ...m, ...barNames(m) }));
 
   return (
     <div className="space-y-4">
@@ -242,9 +263,17 @@ export default function LeasingOverview({ onPay, onAlerts }) {
           options={[['', 'All buildings'], ...d.filters.buildings.filter((b) => !company || b.company_id === Number(company)).map((b) => [b.id, b.name])]} />
         <div className="flex rounded-full border border-stroke p-0.5 text-xs">
           {PERIODS.map(([k, l]) => (
-            <button key={k} onClick={() => setMonths(k)} className={`rounded-full px-3 py-1.5 ${months === k ? 'bg-p1/20 text-p1' : 'text-mute hover:text-txt'}`}>{l}</button>
+            <button key={k} onClick={() => { if (k === 'custom' && !from) startCustom(); setMonths(k); }} className={`rounded-full px-3 py-1.5 ${months === k ? 'bg-p1/20 text-p1' : 'text-mute hover:text-txt'}`}>{l}</button>
           ))}
         </div>
+        {months === 'custom' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-mute">
+            <span>From</span>
+            <DateField value={from} onChange={(e) => setFrom(e.target.value)} max={to || undefined} aria-label="From" className={SELECT} wrap="w-36" />
+            <span>to</span>
+            <DateField value={to} onChange={(e) => setTo(e.target.value)} min={from || undefined} aria-label="To" className={SELECT} wrap="w-36" />
+          </div>
+        )}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
       {d.filters.buildings.length === 0 && <p className={`${CARD} text-sm text-mute`}>No buildings yet. Add companies, buildings and units under Properties and the figures appear here.</p>}
