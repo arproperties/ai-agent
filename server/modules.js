@@ -34,6 +34,7 @@ export const MODULES = [
   { key: 'duties', label: 'My responsibilities', about: 'See what they look after, as you have written it.', everyone: true, company: true },
   // company: for the master and the people they tick, never an external person (for now).
   { key: 'diary', label: 'Diary', about: 'Their own notebook: write notes and draw with a pen to explain, kept to read back later. Private to them.', company: true },
+  { key: 'drawing', label: 'Drawing', about: 'A plain pad to draw on: save a drawing under a name to open again later, or download it as a picture or a PDF. Private to them.', company: true },
   { key: 'checklists', label: 'Checklists', about: 'The points of a job, ticked each time it is done.', everyone: true, company: true },
   { key: 'activity_reports', label: 'Activity reports', about: 'What the activity tracker on each employee PC counted: first and last activity, time per program, idle and away, day by day, with a CSV. Only the master pairs PCs and sets the HR email.', company: true },
   { key: 'report_checks', label: 'Autonomous Agents', about: 'Agents that work in the background: each watches one kind of work report (the school site, cleaning, AC), finds what is missing, buzzes when one is late or under target, sends a 19:00 summary and a monthly report. Made from one sentence. Only the master makes them and answers their notes. Not the chat agents.', company: true },
