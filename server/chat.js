@@ -130,7 +130,11 @@ export function finalRules(name) {
 const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' };
 const DEFER_FROM = 25;
 const ALWAYS_LOADED = new Set(['search_files', 'read_file', 'search_chats', 'read_chat',
-  'my_inbox_today', 'search_email', 'read_email', 'read_attachment', 'show_attachment', 'reply_email', 'create_draft', 'add_todo', 'list_todos', 'make_picture']);
+  'my_inbox_today', 'search_email', 'read_email', 'read_attachment', 'show_attachment', 'reply_email', 'create_draft', 'add_todo', 'list_todos', 'make_picture',
+  // A tenant's Emirates ID, passport, Ejari and signed contract sit on the lease in saifsys, not
+  // on the Shelf. Hidden behind tool search, the Lawyer searched the Shelf only and told the boss
+  // the tenant's ID was not on file while it was on the lease's Documents tab.
+  'lease_search', 'lease_documents', 'lease_document_read']);
 // Haiku 4.5, tried on live, answered "List my routines" without looking for the tool: an agent
 // set to it keeps every tool loaded.
 export function withToolSearch(tools, model = '') {
@@ -143,7 +147,9 @@ export const TOOL_SEARCH_RULE = 'Most of your tools are not listed up front: fin
   'saifsys leases, buildings and their admins, inventory, building projects (deliveries, material, manpower) and project plans, to-dos and routines, ' +
   'meetings, memory history, WhatsApp messages and contacts, reminders to people on the team, responsibilities, tenant notices, Dropbox links, ' +
   'company email addresses, email actions (send, move, mark read), lessons for agents, pictures and the browser. ' +
-  'A tool named anywhere in these instructions is one of them. Before you say you cannot do something, search for a tool that does it.';
+  'A tool named anywhere in these instructions is one of them. Before you say you cannot do something, search for a tool that does it. ' +
+  'A tenant\'s papers (Emirates ID, passport, visa, Ejari, signed contract, cheque copies, trade licence) are on the lease in saifsys: ' +
+  'when asked for one, find the lease with lease_search and check lease_documents before saying it is not on file, and give its open link.';
 
 // How many of the newest file names go with a message the lean way: enough for "the one I just uploaded".
 const LEAN_FILES = 5;
