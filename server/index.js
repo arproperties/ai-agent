@@ -87,6 +87,7 @@ import { leaseRoutes } from './leases.js';
 import { buildings3dRoutes } from './buildings3d.js';
 import { billingContext, billingRoutes, billAs } from './billing.js';
 import { teamActivityRoutes } from './teamActivity.js';
+import { staffAuditRoutes } from './staffAudit.js';
 import { officeRoutes } from './office.js';
 import { briefingRoutes } from './briefing.js';
 import { feedRoutes, startFeeds } from './feeds.js';
@@ -226,6 +227,7 @@ app.use('/api/billing', requireMaster, billingRoutes); // what the AI cost: by p
 app.use('/api/office', requireMaster, officeRoutes); // the Office: Reem's background jobs as virtual employees keeping office hours (master only)
 app.use('/api/briefing', requireMaster, briefingRoutes); // the first screen's briefing: greeting, what Reem's team did, what waits on him (master only)
 app.use('/api/team-activity', requireMaster, teamActivityRoutes); // how each person is using Reem: questions, emails, files, to-dos (master only)
+app.use('/api/staff-audit', requireMaster, staffAuditRoutes); // the staff audit from saifsys and the staff mailboxes (master only)
 app.use('/api/server-health', requireMaster, serverHealthRoutes); // disk, memory, database, backups and their growth (master only)
 app.use('/api/backups', requireMaster, backupRoutes); // download the database and every uploaded file, password asked again (master only)
 app.use('/api/admin', adminRoutes); // master-only oversight; guarded inside the router
