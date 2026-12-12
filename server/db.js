@@ -2397,6 +2397,41 @@ await db.exec(`
   );
 `);
 
+// Settings → Staff audit (server/staffAudit.js), the master's alone.
+//   staff_audit_mailboxes: the staff mailboxes the master typed in for the audit. Kept apart
+//     from imap_accounts on purpose: adding one here connects nothing on the person's own
+//     Email screen, and Reem only counts and lists subjects from it, never reads the text.
+//   staff_audits: one row per audit the master ran. status running → done | failed; step is
+//     what it is doing now, for the page; report is the finished report (markdown), data the
+//     numbers it was made from (saifsys and email), kept so old audits can be compared.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS staff_audit_mailboxes (
+    id SERIAL PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT,
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL DEFAULT 993,
+    username TEXT NOT NULL,
+    password_enc TEXT NOT NULL,
+    checked_at BIGINT,
+    error TEXT,
+    created_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS staff_audits (
+    id SERIAL PRIMARY KEY,
+    from_date TEXT NOT NULL,
+    to_date TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'failed')),
+    step TEXT,
+    report TEXT,
+    data JSONB,
+    error TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    finished_at BIGINT
+  );
+`);
+
 // The AI keys the master types in (server/aiKeys.js): the company's (owner_id 0) and any
 // person's own, which wins for that person. Stored encrypted; .env stays the last fallback.
 // failed_at/failed_reason: the last time the provider turned the key down, shown on screen.
