@@ -43,6 +43,8 @@ const FORMS = {
   building: [
     ['Building', [['name', 'Building name', 'text', 'e.g. Park Place Tower', true], ['area', 'Area / community', 'text', 'e.g. Downtown', true]]],
     ['Location', [['address', 'Address', 'text', '', true], ['city', 'City', 'text', 'e.g. Austin'], ['emirate', 'State', 'state'], ['zip', 'ZIP Code', 'text', 'e.g. 78701'], ['plot_no', 'Plot no.'], ['makani_no', 'Makani no.']]],
+    // What its leases' Floodplain and Flood Notice says (server/leaseContract.js). Staff said every building is both (2026-12-12).
+    ['Flood notice', [['flood_zone', 'In a 100-year floodplain', 'bool', '', true], ['flooded_recently', 'Flooded at least once in the last 5 years', 'bool', '', true]]],
     ['Notes', [['notes', 'Notes', 'area', '', true]]],
   ],
   unit: [
@@ -51,6 +53,7 @@ const FORMS = {
   ],
 };
 const REQUIRED = new Set(['name', 'unit_no']);
+const ON_AT_FIRST = new Set(['flood_zone', 'flooded_recently']); // ticked on a new building
 const SPAN = { true: 'sm:col-span-6', 2: 'sm:col-span-2' };
 const PICTURE = /^image\/(png|jpe?g|webp|gif)$/;
 // What is wrong with what was typed, by input type. The server checks the same (server/properties.js).
@@ -176,7 +179,7 @@ function LogoField({ files, onChange, current }) {
  * wrong with a field is said under it, once it has been left or Save has been pressed.
  */
 function Form({ kind, start, onSave, onCancel, bare, saveLabel = 'Save' }) {
-  const [v, setV] = useState(() => Object.fromEntries(fieldsOf(kind).map(([f, , t]) => [f, start?.[f] ?? (t === 'bool' ? false : '')])));
+  const [v, setV] = useState(() => Object.fromEntries(fieldsOf(kind).map(([f, , t]) => [f, start?.[f] ?? (t === 'bool' ? ON_AT_FIRST.has(f) : '')])));
   const [files, setFiles] = useState([]); // pictures chosen here, sent once the row is saved
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

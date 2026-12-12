@@ -1489,6 +1489,13 @@ await db.exec(`
 `);
 // The lease contract the system made from the lease (server/leaseContract.js), as opposed to the signed copy someone adds.
 await db.exec('ALTER TABLE lease_documents ADD COLUMN IF NOT EXISTS generated BOOLEAN NOT NULL DEFAULT false');
+// The lease package (server/leasePackage.js): a lease's own contract terms as JSON (late fees, pets; see server/leaseTerms.js),
+// and what each building's Floodplain and Flood Notice says. Staff said on 2026-12-12 every building is in a flood zone and has flooded.
+await db.exec(`
+  ALTER TABLE lease_bookings ADD COLUMN IF NOT EXISTS contract_terms TEXT;
+  ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS flood_zone BOOLEAN NOT NULL DEFAULT true;
+  ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS flooded_recently BOOLEAN NOT NULL DEFAULT true;
+`);
 
 // What Claude read off each tenant-list file, by a fingerprint of the file (and of the
 // instructions it was read with), so the same screenshot uploaded again is not paid for twice.

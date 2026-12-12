@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { reset, closeDb, db } from './helpers/db.js';
 import { create } from '../server/properties.js';
 import { createBooking, updateBooking, bookingDocs, addBookingDoc, overview, cancelBooking } from '../server/leasing.js';
-import { contractRow, renderContract, fileContract, keepContract } from '../server/leaseContract.js';
+import { contractRow, renderContract, fileContract, keepContract, packagePages } from '../server/leaseContract.js';
+import { saveDefaults, getDefaults, cleanTerms } from '../server/leaseTerms.js';
 
 test.after(() => closeDb());
 
@@ -26,7 +27,45 @@ test('the contract is typed in from the lease: the parties, the place, the rent,
   assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
   const { PDFDocument } = await import('pdf-lib');
   const doc = await PDFDocument.load(bytes);
-  assert.ok(doc.getPageCount() >= 3, 'the details page, the terms and the bed bug addendum');
+  assert.equal(doc.getPageCount(), 21, 'the staff\'s package, less the Animal Addendum: no animal');
+});
+
+test('the package: every page for a new lease, the Animal Addendum only with an animal, the 8-page lease alone for a renewal (staff, 2026-12-12)', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+  const pagesOf = async (id) => (await PDFDocument.load((await renderContract(await contractRow(id))).bytes)).getPageCount();
+  const pet = await lease({ contract_terms: { pets: [{ type: 'Dog, male', name: 'Rex' }, { type: 'Cat', name: 'Tom' }] } });
+  assert.equal((await contractRow(pet.id)).terms.pets.length, 2);
+  assert.equal(await pagesOf(pet.id), 22);
+  await db.prepare('UPDATE lease_bookings SET renewed_from = id WHERE id = ?').run(pet.id); // stands in for a lease it renews
+  assert.deepEqual(packagePages(await contractRow(pet.id)), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(await pagesOf(pet.id), 8);
+});
+
+test('the lease defaults: kept as typed, an empty one cleared, a new lease starts from their late fees; a lease keeps its own', async () => {
+  await lease();
+  await assert.rejects(saveDefaults({ animal_initial: 150 }), /at most 100/);
+  await assert.rejects(saveDefaults({ reletting: 'abc' }), /number/);
+  assert.deepEqual(await saveDefaults({ owner_name: 'GSL Owner LLC', late_initial: '75', late_daily: 10, admin_fee: '', pet_fee: 300 }),
+    { owner_name: 'GSL Owner LLC', late_initial: 75, late_daily: 10, pet_fee: 300 });
+  assert.equal((await getDefaults()).pet_fee, 300);
+  const u = await db.prepare('SELECT id FROM prop_units LIMIT 1').get();
+  const bk = await createBooking({ unit_id: u.id, start_date: '2027-01-01', end_date: '2027-12-31', rent_amount: 900, tenant: { full_name: 'New One' } });
+  assert.deepEqual(bk.contract_terms, { late_initial: 75, late_daily: 10 });
+  await updateBooking(bk.id, { contract_terms: { late_initial: 40, pets: [{ name: 'Rex' }] } });
+  const p = await contractRow(bk.id);
+  assert.deepEqual([p.terms, p.defaults.owner_name], [{ late_initial: 40, pets: [{ name: 'Rex' }] }, 'GSL Owner LLC']);
+  assert.throws(() => cleanTerms({ pets: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] }), /At most 2/);
+  assert.throws(() => cleanTerms({ late_daily: 5 }), /initial late fee/);
+  assert.equal(cleanTerms({ pets: [{}] }), null);
+});
+
+test('the flood notice says what the building says: in a flood zone and flooded, unless changed', async () => {
+  const bk = await lease();
+  let p = await contractRow(bk.id);
+  assert.deepEqual([p.flood_zone, p.flooded_recently], [true, true]);
+  await db.prepare('UPDATE prop_buildings SET flood_zone = false').run();
+  p = await contractRow(bk.id);
+  assert.equal(p.flood_zone, false);
 });
 
 test('a lease made from the form gets its contract, kept as a generated document; a draft\'s follows its changes, a confirmed one\'s never changes; it does not count as signed', async () => {

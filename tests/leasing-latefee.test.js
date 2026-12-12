@@ -110,3 +110,21 @@ test('the tenant is emailed when the fee goes on, then every 5th day while it is
   await saveSettings({ latefee: { email: 0 } }, '2026-09-01');
   assert.equal((await getSettings()).latefee.email, 0);
 });
+
+test('a lease with late fees of its own: late after the 3rd day, the initial fee, then the daily one for up to 7 days, at most 10% of the rent (Francis, 2026-12-12)', async () => {
+  const { bk } = await sara({ contract_terms: { late_initial: 50, late_daily: 10 } });
+  await saveSettings({ latefee: { on: true } }, '2026-09-01'); // the company's own amounts (50, then 5 a day) do not apply to it
+  // Due the 15th: late after 11:59 p.m. on the 17th, so the fee goes on the 18th, calendar days.
+  assert.deepEqual(await fees(bk.id, '2026-09-17'), []);
+  assert.deepEqual(await fees(bk.id, '2026-09-18'), [['2026-09-15', '2026-09-18', 50]]);
+  assert.deepEqual(await fees(bk.id, '2026-09-20'), [['2026-09-15', '2026-09-18', 70]]);
+  assert.deepEqual(await fees(bk.id, '2026-09-30'), [['2026-09-15', '2026-09-18', 120]], 'seven days of 10, no more');
+
+  const { bk: big } = await sara({ contract_terms: { late_initial: 400, late_daily: 25 } });
+  await saveSettings({ latefee: { on: true } }, '2026-09-01');
+  assert.deepEqual(await fees(big.id, '2026-09-30'), [['2026-09-15', '2026-09-18', 450]], '10% of 4,500');
+
+  const { bk: off } = await sara({ contract_terms: { late_initial: 50 } });
+  await saveSettings({ latefee: { on: false } }, '2026-09-01');
+  assert.deepEqual(await fees(off.id, '2026-09-30'), [], 'the company switch still turns all late fees off');
+});

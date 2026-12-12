@@ -23,7 +23,9 @@ const KINDS = {
     tidy: { trade_license_no: usEin, state: (v) => v.toUpperCase() },
     checks: { trade_license_no: einProblem, email: emailProblem, zip: zipProblem, state: (v) => (/^[A-Z]{2}$/.test(v) ? '' : 'State is two letters, like TX.') } },
   building: { table: 'prop_buildings', parent: 'company_id', need: 'name',
-    fields: { name: 'text', emirate: 'text', city: 'text', zip: 'text', area: 'text', address: 'text', plot_no: 'text', makani_no: 'text', notes: 'text' } },
+    fields: { name: 'text', emirate: 'text', city: 'text', zip: 'text', area: 'text', address: 'text', plot_no: 'text', makani_no: 'text', notes: 'text',
+      // What the Floodplain and Flood Notice of its leases says (server/leasePackage.js).
+      flood_zone: 'bool', flooded_recently: 'bool' } },
   unit: { table: 'prop_units', parent: 'building_id', need: 'unit_no',
     fields: { unit_no: 'text', floor: 'text', type: 'text', size_sqft: 'number', furnished: 'bool',
       dewa_no: 'text', blocked: 'bool', notes: 'text' } },

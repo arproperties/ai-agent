@@ -23,6 +23,7 @@ import Documents from './Documents';
 import TenantHistory from './TenantHistory';
 import TenantImport from './TenantImport';
 import LeaseImport from './LeaseImport';
+import LeaseContractTerms from './LeaseContractTerms';
 import Inspections from './Inspections';
 import WorkOrders from './WorkOrders';
 import Prospects from './Prospects';
@@ -320,6 +321,8 @@ function BookingForm({ start, preset, onDone, onCancel }) {
     // A lease moved over from Rent Manager: the 1st this app takes over billing (server/leasing.js). The tick is for new leases only.
     billed_from: start?.billed_from || '', ...(!start ? { from_rent_manager: !!preset?.from_rent_manager } : {}),
     leasing_agent: start?.leasing_agent || '', ...Object.fromEntries(TICKS.map(([k]) => [k, !!start?.[k]])),
+    // Its late fees and animals, for its contract (LeaseContractTerms). A new lease gets the usual ones there.
+    contract_terms: start?.contract_terms ?? null,
   });
   // Whether this lease is billed on the 1st: every new one is. A lease made before that (prorate empty)
   // keeps rent on its move-in day, and the form does not offer to change it.
@@ -700,6 +703,9 @@ function BookingForm({ start, preset, onDone, onCancel }) {
       </Section>}
 
       {step === 3 && <Section title="Contract & notes">
+        <Group title="Contract" hint="printed on the lease package; the fees are billed as charges">
+          <LeaseContractTerms v={v} setV={setV} isNew={!start} onError={setError} />
+        </Group>
         <Label text="Leasing agent"><input value={v.leasing_agent} onChange={set('leasing_agent')} placeholder="Who let the unit" className={FIELD} /></Label>
         <span className="hidden sm:block" />
         <Label text="Notice date · when the tenant gave notice"><DateField value={v.notice_date} onChange={set('notice_date')} className={FIELD} /></Label>

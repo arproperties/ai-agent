@@ -10,6 +10,7 @@ import { usPhone } from './usFormat.js';
 import { readSlip } from './slipReader.js';
 import { userActions } from './actions.js';
 import { fixedName, lookalike } from './chargeNames.js';
+import { cleanTerms, getDefaults, saveDefaults, DEFAULT_FIELDS, termsOf } from './leaseTerms.js';
 
 export { todayHere };
 
@@ -124,7 +125,7 @@ const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amou
     to_char(b.lease_sign_date, 'YYYY-MM-DD') AS lease_sign_date, to_char(b.move_in_date, 'YYYY-MM-DD') AS move_in_date,
     to_char(b.notice_date, 'YYYY-MM-DD') AS notice_date, to_char(b.expected_move_out, 'YYYY-MM-DD') AS expected_move_out,
     to_char(b.deposit_due, 'YYYY-MM-DD') AS deposit_due,
-    b.no_late_fees, b.no_checks, b.no_partial_payments, b.no_payments, b.no_twa, b.no_emails,
+    b.no_late_fees, b.no_checks, b.no_partial_payments, b.no_payments, b.no_twa, b.no_emails, b.contract_terms,
     EXISTS (SELECT 1 FROM prop_inspections i WHERE i.booking_id = b.id AND i.kind = 'move_out' AND i.complete) AS moved_out,
     to_char(b.start_date, 'YYYY-MM-DD') AS start_date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date,
     u.unit_no, u.floor, u.type AS unit_type, bl.id AS building_id, bl.name AS building, c.id AS company_id, c.name AS company,
@@ -146,7 +147,7 @@ export function bookingStage(b, today = todayHere()) {
 
 const num = (v) => (v == null ? null : Number(v));
 const shape = (b, today) => b && { ...b, fees: JSON.parse(b.fees || '[]'), discounts: JSON.parse(b.discounts || '[]'), discount_value: num(b.discount_value), tax_percent: num(b.tax_percent), part_month_amount: num(b.part_month_amount),
-  shown_rent: num(b.shown_rent), rent_amount_2: num(b.rent_amount_2), rent_lines: b.rent_lines ? JSON.parse(b.rent_lines) : null, ref: bookingRef(b), stage: bookingStage(b, today) };
+  shown_rent: num(b.shown_rent), rent_amount_2: num(b.rent_amount_2), rent_lines: b.rent_lines ? JSON.parse(b.rent_lines) : null, contract_terms: b.contract_terms ? JSON.parse(b.contract_terms) : null, ref: bookingRef(b), stage: bookingStage(b, today) };
 
 /** A lease is a year or more (end on or after the day before the same date next year). */
 export function suggestType(start, end) {
@@ -306,6 +307,8 @@ function bookingFields(body = {}, { partial = false } = {}) {
   }
   if ('leasing_agent' in body) out.leasing_agent = text(body.leasing_agent, 80);
   for (const f of TICKS) if (f in body) out[f] = isTrue(body[f]);
+  // Its own late fees and animals, for its contract and its late fees (server/leaseTerms.js).
+  if ('contract_terms' in body) out.contract_terms = cleanTerms(body.contract_terms);
   return out;
 }
 
@@ -415,6 +418,11 @@ async function freeProspect(prospectId) {
 /** createBooking without its own transaction, for a caller that is already in one. */
 async function makeBooking(body = {}, by, extra = {}, made_as = null) {
   const row = bookingFields(body);
+  // A new lease sent without terms of its own (not from the form) starts from the usual late fees.
+  if (body.contract_terms == null) {
+    const d = await getDefaults();
+    if (d.late_initial != null) row.contract_terms = cleanTerms({ late_initial: d.late_initial, late_daily: d.late_daily });
+  }
   mustLeaveRent(row);
   mustProrateMonthly(row);
   if (!body.unit_id) throw bad('Choose a unit.');
@@ -539,7 +547,7 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
       await db.prepare("DELETE FROM lease_installments i WHERE i.booking_id = ? AND i.kind = 'late' AND NOT EXISTS (SELECT 1 FROM lease_payments p WHERE p.installment_id = i.id)").run(old.id);
     }
     if ('fees' in row) await learnPrices(now.fees, now.building_id);
-    const same = (c) => (c === 'rent_lines' ? row[c] === (old[c] ? JSON.stringify(old[c]) : null) : c === 'fees' || c === 'discounts' ? row[c] === JSON.stringify(old[c]) : String(row[c] ?? '') === String(old[c] ?? '') || (row[c] != null && Number(row[c]) === Number(old[c])));
+    const same = (c) => (c === 'rent_lines' || c === 'contract_terms' ? row[c] === (old[c] ? JSON.stringify(old[c]) : null) : c === 'fees' || c === 'discounts' ? row[c] === JSON.stringify(old[c]) : String(row[c] ?? '') === String(old[c] ?? '') || (row[c] != null && Number(row[c]) === Number(old[c])));
     const changed = cols.filter((c) => c !== 'renewed_from' && !same(c)).map((c) => c.replace(/_id$/, '').replace(/_/g, ' '));
     const shown = changed.filter((c) => c !== 'import batch');
     if (shown.length) await logEvent(old.id, 'changed', shown.join(', '), by);
@@ -987,15 +995,22 @@ export function addWeekdays(n, k) {
  * is charged, so old arrears are not all fined at once. A fee put on because a payment was written
  * down late, when the money had come in time, comes off again.
  */
+/** A lease's own late fee from its contract terms, { initial, daily }, or null when it has none (the company's rule applies). */
+const ownLateFee = (terms) => {
+  const t = termsOf({ contract_terms: terms });
+  return t.late_initial != null ? { initial: Number(t.late_initial), daily: Number(t.late_daily) || 0 } : null;
+};
+
 export async function applyLateFees(today) {
   const row = await db.prepare("SELECT value FROM lease_settings WHERE key = 'alerts'").get();
   const rule = row && JSON.parse(row.value).latefee;
-  if (!rule?.on || !(rule.amount > 0 || rule.percent > 0)) return;
+  // The switch is the company's; the amounts are each lease's own when it has them (Francis, 2026-12-12), else the company's.
+  if (!rule?.on) return;
   const grace = Number(rule.days) || 0;
   const daily = Number(rule.daily) || 0;
   const cap = Number(rule.cap) > 0 ? Number(rule.cap) : Infinity;
   const T = dayNo(today);
-  const rows = await db.prepare(`SELECT r.id, r.booking_id, to_char(r.due_date, 'YYYY-MM-DD') AS due, r.amount FROM lease_installments r JOIN lease_bookings b ON b.id = r.booking_id
+  const rows = await db.prepare(`SELECT r.id, r.booking_id, to_char(r.due_date, 'YYYY-MM-DD') AS due, r.amount, b.contract_terms FROM lease_installments r JOIN lease_bookings b ON b.id = r.booking_id
     WHERE r.kind = 'rent' AND b.status = 'confirmed' AND NOT b.no_late_fees AND r.due_date >= ?::date AND r.due_date < ?::date`).all(rule.since || today, today);
   if (!rows.length) return;
   const pays = await db.prepare(`SELECT installment_id, to_char(received_on, 'YYYY-MM-DD') AS on_day, amount FROM lease_payments
@@ -1004,7 +1019,7 @@ export async function applyLateFees(today) {
   const months = new Map();
   for (const r of rows) {
     const key = `${r.booking_id}|${r.due}`;
-    const m = months.get(key) || { booking_id: r.booking_id, due: r.due, amount: 0, ids: new Set() };
+    const m = months.get(key) || { booking_id: r.booking_id, due: r.due, amount: 0, ids: new Set(), own: ownLateFee(r.contract_terms) };
     m.amount += Number(r.amount);
     m.ids.add(r.id);
     months.set(key, m);
@@ -1014,7 +1029,8 @@ export async function applyLateFees(today) {
     // The day the rent was paid in full, if it has been.
     let sum = 0, full = null;
     for (const p of pays) if (r.ids.has(p.installment_id) && full == null && (sum += Number(p.amount)) >= r.amount - 0.004) full = dayNo(p.on_day);
-    const feeDay = addWeekdays(dayNo(r.due), grace) + 1;
+    // The lease's own: late after 11:59 p.m. on the 3rd day (due on the 1st: from the 4th), as its contract says.
+    const feeDay = r.own ? dayNo(r.due) + 3 : addWeekdays(dayNo(r.due), grace) + 1;
     const fee = await db.prepare("SELECT id FROM lease_installments WHERE booking_id = ? AND kind = 'late' AND label = ?").get(r.booking_id, r.due);
     if (full != null && full < feeDay) {
       // In time after all: the fee comes off, unless money was already taken against it.
@@ -1025,8 +1041,10 @@ export async function applyLateFees(today) {
     // Each day after the fee went on, weekends too, to the month's end, while the rent was still owed.
     const monthEnd = dayNo(lastOfMonth(r.due));
     const upTo = Math.min(T, monthEnd, full != null ? full - 1 : Infinity);
-    const extra = Math.min(cap, daily * Math.max(0, upTo - feeDay));
-    const amount = money(Number(rule.amount || 0) + (Number(r.amount) * Number(rule.percent || 0)) / 100 + extra);
+    const amount = r.own
+      // The initial fee, then the daily fee for up to 7 days; never more than 10% of that month's rent in all.
+      ? money(Math.min(r.own.initial + r.own.daily * Math.min(7, Math.max(0, upTo - feeDay)), Number(r.amount) * 0.1))
+      : money(Number(rule.amount || 0) + (Number(r.amount) * Number(rule.percent || 0)) / 100 + Math.min(cap, daily * Math.max(0, upTo - feeDay)));
     if (!(amount > 0)) continue;
     if (fee) await db.prepare(`UPDATE lease_installments SET amount = GREATEST(?, ${paid}), due_date = ? WHERE id = ?`).run(amount, iso(feeDay), fee.id);
     else await db.prepare("INSERT INTO lease_installments (booking_id, kind, label, due_date, amount) VALUES (?, 'late', ?, ?, ?) ON CONFLICT DO NOTHING").run(r.booking_id, r.due, iso(feeDay), amount);
@@ -1509,10 +1527,12 @@ export async function renewBooking(id, by) {
   if (again) throw bad(`This lease already has a renewal (${bookingRef(await getBooking(again.id))}).`, 409);
   const start = iso(dayNo(b.end_date) + 1);
   const end = iso(dayNo(addMonths(start, monthsOf(b))) - 1);
-  const { id: nextId } = await db.prepare(`INSERT INTO lease_bookings (unit_id, tenant_id, type, start_date, end_date, rent_amount, rent_period, payment_frequency, prorate, fees, tax_percent, source, referred_by, status, renewed_from, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?) RETURNING id`).run(b.unit_id, b.tenant_id, b.type, start, end, b.rent_amount, b.rent_period, b.payment_frequency, b.prorate,
+  const { id: nextId } = await db.prepare(`INSERT INTO lease_bookings (unit_id, tenant_id, type, start_date, end_date, rent_amount, rent_period, payment_frequency, prorate, fees, tax_percent, source, referred_by, status, renewed_from, created_by, contract_terms)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?) RETURNING id`).run(b.unit_id, b.tenant_id, b.type, start, end, b.rent_amount, b.rent_period, b.payment_frequency, b.prorate,
     // A monthly charge that has already stopped stays behind; one still running carries on from the new start.
-    JSON.stringify(b.fees.filter((f) => f.repeats && !(f.until && f.until < start)).map(({ from, ...f }) => f)), b.tax_percent, b.source, b.referred_by, b.id, by ?? null);
+    JSON.stringify(b.fees.filter((f) => f.repeats && !(f.until && f.until < start)).map(({ from, ...f }) => f)), b.tax_percent, b.source, b.referred_by, b.id, by ?? null,
+    // Its late fees and animals carry on too (server/leaseTerms.js).
+    b.contract_terms ? JSON.stringify(b.contract_terms) : null);
   const next = await getBooking(nextId);
   await logEvent(b.id, 'renewed', `Renewal ${next.ref} drafted for ${start} to ${end}`, by);
   await logEvent(next.id, 'created', `Renewal of ${b.ref}, saved as a draft`, by);
@@ -1760,6 +1780,9 @@ leasingRoutes.post('/services', wrap(async (req, res) => res.json(await addServi
 leasingRoutes.put('/services/:id', wrap(async (req, res) => res.json(await updateService(req.params.id, req.body))));
 leasingRoutes.delete('/services/:id', wrap(async (req, res) => res.json(await removeService(req.params.id))));
 
+// The usual amounts and the office's details every new lease's contract starts from (server/leaseTerms.js). Changing them needs Edit.
+leasingRoutes.get('/lease-defaults', wrap(async (req, res) => res.json({ values: await getDefaults(), fields: DEFAULT_FIELDS.map(([key, name, kind]) => ({ key, name, kind })) })));
+leasingRoutes.put('/lease-defaults', wrap(async (req, res) => res.json({ values: await saveDefaults(req.body) })));
 leasingRoutes.get('/sources', wrap(async (req, res) => res.json(await listSources())));
 leasingRoutes.post('/sources', wrap(async (req, res) => res.json(await addSource(req.body, req.user.id))));
 leasingRoutes.put('/sources/:id', wrap(async (req, res) => res.json(await renameSource(req.params.id, req.body))));
