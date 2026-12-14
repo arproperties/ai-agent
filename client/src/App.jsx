@@ -33,6 +33,7 @@ import StaffAuditPage from './components/StaffAudit';
 import ServerHealthPage from './components/ServerHealth';
 import FeedsPage from './components/Feeds';
 import SharedInboxPage from './components/SharedInbox';
+import MyInboxPage from './components/MyInbox';
 import ResponsibilitiesPage from './components/Responsibilities';
 import ChecklistsPage from './components/Checklists';
 import DiaryPage from './components/Diary';
@@ -61,6 +62,7 @@ const notifiedTodos = params.get('todos') === '1' || params.get('reminders') ===
 const notifiedTenantCare = params.get('tenantcare') === '1'; // a tenant email is waiting for a reply
 const notifiedMailRouting = params.get('mailrouting') === '1'; // an email to the shared mailbox could not be passed on
 const notifiedSharedInbox = params.get('sharedinbox') === '1'; // an email to the shared mailbox was passed on to them
+const notifiedMyInbox = params.get('inbox') === '1'; // the master's buzz: a new email needs him
 const notifiedDuties = params.get('responsibilities') === '1'; // the master gave them a new responsibility
 const notifiedRenewal = Number(params.get('renewals')) || null; // a lease renewal needs them: /?renewals=12
 // a document runs out: /?docrenewals=E00056 opens that employee in Document Renewals, =1 the list
@@ -73,7 +75,7 @@ const notifiedReportCheck = params.get('reportchecks') ? (Number(params.get('rep
 const notifiedRenewals = params.has('renewals'); // that one, or the list: /?renewals=list
 // a staff job in one of their buildings needs them: /?building=2&job=41
 const notifiedBuilding = Number(params.get('building')) ? { building: Number(params.get('building')), job: Number(params.get('job')) || null } : null;
-if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || notifiedMailRouting || notifiedSharedInbox || notifiedDuties || notifiedRenewals || notifiedProject || notifiedBuilding || notifiedFeeds || notifiedReportCheck) window.history.replaceState(null, '', '/');
+if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || notifiedMailRouting || notifiedSharedInbox || notifiedMyInbox || notifiedDuties || notifiedRenewals || notifiedProject || notifiedBuilding || notifiedFeeds || notifiedReportCheck) window.history.replaceState(null, '', '/');
 
 // The module (server/modules.js) each screen belongs to. A screen not listed has its own rule.
 const PANEL_MODULE = { files: 'shelf', todos: 'todos', translate: 'translate', meetings: 'meetings', transcribe: 'transcribe',
@@ -101,7 +103,7 @@ export default function App() {
   const openMenu = () => { if (window.matchMedia('(min-width: 768px)').matches) toggleRail(false); else setDrawer(true); };
   const [editing, setEditing] = useState(null); // agent being edited, or {} for a new one
   const [caseKey, setCaseKey] = useState(null); // the case Case Home shows
-  const [panel, setPanel] = useState(outlookReturn ? 'email' : notifiedChat ? 'messages' : notifiedTodos ? 'todos' : notifiedTenantCare ? 'tenantcare' : notifiedMailRouting ? 'mailrouting' : notifiedSharedInbox ? 'sharedinbox' : notifiedDuties ? 'duties' : notifiedRenewals ? 'renewals' : notifiedDocRenewal ? 'docrenewals' : notifiedBuilding ? 'buildings' : notifiedFeeds ? 'feeds' : notifiedReportCheck ? 'reportchecks' : null); // 'files' | 'memory' | 'email' | 'people' | 'messages' | 'todos' | 'meetings' | 'transcribe' | 'translate' | 'tenantcare' | 'duties' | 'checklists' | 'buildings'
+  const [panel, setPanel] = useState(outlookReturn ? 'email' : notifiedChat ? 'messages' : notifiedTodos ? 'todos' : notifiedTenantCare ? 'tenantcare' : notifiedMailRouting ? 'mailrouting' : notifiedSharedInbox ? 'sharedinbox' : notifiedMyInbox ? 'myinbox' : notifiedDuties ? 'duties' : notifiedRenewals ? 'renewals' : notifiedDocRenewal ? 'docrenewals' : notifiedBuilding ? 'buildings' : notifiedFeeds ? 'feeds' : notifiedReportCheck ? 'reportchecks' : null); // 'files' | 'memory' | 'email' | 'people' | 'messages' | 'todos' | 'meetings' | 'transcribe' | 'translate' | 'tenantcare' | 'duties' | 'checklists' | 'buildings'
   const [feedsView, setFeedsView] = useState(notifiedFeeds ? 'feeds' : null); // which Feeds tab the chat header's icon (or the morning buzz) asked for
   const [jumpToChat, setJumpToChat] = useState(notifiedChat); // a team chat a notification asked for
   const [jumpToRenewal, setJumpToRenewal] = useState(notifiedRenewal); // a lease renewal a notification asked for
@@ -158,6 +160,13 @@ export default function App() {
   // A notification tapped while Reem was already open somewhere: the service worker
   // brings that window forward rather than starting a second one, and says what the
   // notice was about — a team chat, or the list of what has just fallen due.
+  // The briefing's inbox panel asks for the full Inbox page.
+  useEffect(() => {
+    const go = () => { setPanel('myinbox'); setDrawer(false); };
+    window.addEventListener('reem:my-inbox', go);
+    return () => window.removeEventListener('reem:my-inbox', go);
+  }, []);
+
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
     const tapped = (e) => {
@@ -168,6 +177,7 @@ export default function App() {
       if (where.get('mailrouting') === '1') { setPanel('mailrouting'); return; }
       if (where.get('feeds') === '1') { setFeedsView('feeds'); setPanel('feeds'); return; }
       if (where.get('sharedinbox') === '1') { setPanel('sharedinbox'); return; }
+      if (where.get('inbox') === '1') { setPanel('myinbox'); return; }
       if (where.get('responsibilities') === '1') { setPanel('duties'); return; }
       if (where.has('renewals')) { setJumpToRenewal(Number(where.get('renewals')) || null); setPanel('renewals'); return; }
       if (where.get('docrenewals')) { setJumpToDocRenewal(where.get('docrenewals')); setPanel('docrenewals'); return; }
@@ -288,6 +298,7 @@ export default function App() {
           trackerOpen={panel === 'tracker'} onTracker={() => { setPanel('tracker'); setDrawer(false); }}
           browserOpen={panel === 'browser'} onBrowser={() => { setPanel('browser'); setDrawer(false); }}
           sharedInbox={sharedInbox} sharedInboxOpen={panel === 'sharedinbox'} onSharedInbox={() => { setPanel('sharedinbox'); setDrawer(false); }}
+          myInboxOpen={panel === 'myinbox'} onMyInbox={() => { setPanel('myinbox'); setDrawer(false); }}
           dutiesOpen={panel === 'duties'} onDuties={() => { setPanel('duties'); setDrawer(false); }}
           checklistsOpen={panel === 'checklists'} onChecklists={() => { setPanel('checklists'); setDrawer(false); }}
           diaryOpen={panel === 'diary'} onDiary={() => { setPanel('diary'); setDrawer(false); }}
@@ -362,6 +373,7 @@ export default function App() {
         {panel === 'browser' && <BrowserSettingsPage onBack={() => setPanel(null)} />}
         {panel === 'backups' && me.role === 'master' && <BackupsPage onBack={() => setPanel(null)} />}
         {panel === 'sharedinbox' && <SharedInboxPage me={me} onBack={() => setPanel(null)} />}
+        {panel === 'myinbox' && me.role === 'master' && <MyInboxPage onBack={() => setPanel(null)} />}
         {panel === 'duties' && <ResponsibilitiesPage onBack={() => setPanel(null)} />}
         {panel === 'checklists' && <ChecklistsPage me={me} onBack={() => setPanel(null)} />}
         {panel === 'diary' && <DiaryPage onBack={() => setPanel(null)} />}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, reset, makeUser, closeDb } from './helpers/db.js';
-import { sortInbox, inboxSummary, decide, pushUrgent, quietHour, inboxKit } from '../server/inboxSort.js';
+import { sortInbox, inboxSummary, decide, pushNew, quietHour, inboxKit } from '../server/inboxSort.js';
 import { briefing } from '../server/briefing.js';
 
 test.after(() => closeDb());
@@ -106,23 +106,29 @@ test('a failed model call stores nothing and keeps the last-read mark, so the ne
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM inbox_items').get()).n, 0);
 });
 
-test('urgent emails buzz once, never at night, and not when he turned it off', async () => {
+test('every new email that needs him buzzes once, urgent first; never at night, fyi, cc or when off', async () => {
   await reset();
   const u = await master();
-  await sortInbox(u, { at: NOON, ask: model, read: mailbox([mail(1, 'lawyer@law.ae', 'Court deadline'), mail(2, 'b@x.ae', 'Invoice')]) });
+  const ccd = { ...mail(4, 'pm@x.ae', 'Invoice for the tower'), to: ['pm2@x.ae'], cc: ['boss@company.ae'] };
+  await sortInbox(u, { at: NOON, ask: model, read: mailbox([mail(1, 'lawyer@law.ae', 'Court deadline'), mail(2, 'b@x.ae', 'Invoice'), mail(3, 'c@x.ae', 'Hello'), ccd]) });
   const sent = [];
   const push = async (ids, msg) => { sent.push(msg); };
-  assert.equal(await pushUrgent(u.id, { push, at: NOON }), 0, 'off until he switches it on');
-  await db.prepare('UPDATE briefing_prefs SET inbox_push = true WHERE user_id = ?').run(u.id);
   assert.equal(quietHour(0), true);
   assert.equal(quietHour(12), false);
-  assert.equal(await pushUrgent(u.id, { push, at: NOON - 11 * 3600 }), 0, 'quiet hours: 01:00 Dubai');
-  assert.equal(await pushUrgent(u.id, { push, at: NOON }), 1);
-  assert.match(sent[0].title, /Urgent email · lawyer/);
-  assert.equal(await pushUrgent(u.id, { push, at: NOON + 60 }), 0, 'only once');
-  await db.prepare('UPDATE briefing_prefs SET inbox_push = false WHERE user_id = ?').run(u.id);
+  assert.equal(await pushNew(u.id, { push, at: NOON - 11 * 3600 }), 0, 'quiet hours: 01:00 Dubai');
+  assert.equal(await pushNew(u.id, { push, at: NOON }), 2, 'on by default: the court email and the invoice, not fyi or cc');
+  assert.match(sent[0].title, /2 new emails need you · 1 urgent/);
+  assert.match(sent[0].body, /^lawyer: About Court deadline/, 'urgent first');
+  assert.equal(sent[0].url, '/?inbox=1', 'opens his Inbox page');
+  assert.equal(await pushNew(u.id, { push, at: NOON + 60 }), 0, 'only once');
+
+  await sortInbox(u, { at: NOON + 120, ask: model, read: async () => ({ mail: [mail(5, 'd@x.ae', 'Invoice 2', NOON + 100)], lastUid: 101, uidValidity: 7, replied: new Set() }) });
+  assert.equal(await pushNew(u.id, { push, at: NOON + 180 }), 1);
+  assert.match(sent[1].title, /^New email · d$/);
+
+  await db.prepare('UPDATE briefing_prefs SET inbox_notify = false WHERE user_id = ?').run(u.id);
   await db.prepare('UPDATE inbox_items SET pushed_at = NULL').run();
-  assert.equal(await pushUrgent(u.id, { push, at: NOON }), 0, 'switched off');
+  assert.equal(await pushNew(u.id, { push, at: NOON }), 0, 'switched off');
 });
 
 test('the briefing carries the inbox and the chat tool answers from it; staff get no kit', async () => {

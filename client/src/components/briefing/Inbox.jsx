@@ -68,6 +68,11 @@ export default function Inbox({ inbox, onAsk, hud = false }) {
         {!inbox.checked_at && inbox.connected && <Loader2 size={12} className="mr-1 inline animate-spin" />}
         {hud ? head.toUpperCase() : head}
         {inbox.error && <span className={c.err}> · {hud ? 'LAST LOOK FAILED, RETRYING' : 'last look failed, trying again'}</span>}
+        {inbox.connected && (
+          <>{' · '}<button onClick={() => window.dispatchEvent(new Event('reem:my-inbox'))} className="underline underline-offset-2 hover:opacity-80">
+            {hud ? 'OPEN MY INBOX · REPLIES READY' : 'Open my inbox, replies ready'}
+          </button></>
+        )}
       </p>
 
       {inbox.connected && inbox.checked_at && list.length === 0 && (

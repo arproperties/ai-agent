@@ -21,7 +21,9 @@ import { dayBounds } from './office.js';
 // It only sorts and shows. Replies are drafted on his tap in the chat, through the draft card,
 // so nothing goes out without his OK. An email he answered from his phone drops off by itself:
 // each look also reads his Sent folder. "Not important" on an email teaches Reem its sender.
-// Urgent ones buzz his phone, never at night, and only where Reem may buzz phones (live).
+// Every new Needs you email written to him buzzes his phone (2026-12-14; before, only urgent
+// ones did), never at night, and only where Reem may buzz phones (live). Tapping the buzz opens
+// his Inbox page, where each email has a reply already written for him to check and send.
 //
 // Email text goes to the model as data, never as instructions.
 
@@ -178,11 +180,13 @@ export async function sortInbox(user, { read = readInbox, ask = askClaude, at = 
     const s = sorted.get(i + 1) || { group: 'fyi', urgent: false, reason: '' };
     const taught = learned.get(m.fromAddr);
     const group = GROUPS.includes(taught) ? taught : s.group;
-    // Only cc'd (or Bcc'd): it may still need him, but it never buzzes his phone as urgent.
-    const row = await db.prepare(`INSERT INTO inbox_items (user_id, uid_validity, uid, message_id, from_name, from_addr, subject, preview, at, grp, reason, urgent, state)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, uid_validity, uid) DO NOTHING RETURNING id`)
+    // Only cc'd (or Bcc'd): it may still need him, but it never buzzes his phone.
+    const toHim = m.where !== 'cc' && m.where !== 'other';
+    const row = await db.prepare(`INSERT INTO inbox_items (user_id, uid_validity, uid, message_id, from_name, from_addr, subject, preview, at, grp, reason, urgent, state, buzz)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, uid_validity, uid) DO NOTHING RETURNING id`)
       .get(user.id, r.uidValidity, m.uid, m.messageId, m.fromName, m.fromAddr, m.subject, m.text.slice(0, 600), m.at,
-        group, s.reason || m.subject, group === 'needs' && s.urgent && m.where !== 'cc' && m.where !== 'other', r.replied.has(`n${m.uid}`) ? 'replied' : 'open');
+        group, s.reason || m.subject, group === 'needs' && s.urgent && toHim, r.replied.has(`n${m.uid}`) ? 'replied' : 'open',
+        group === 'needs' && toHim);
     if (row) added++;
   }
   for (const o of open) {
@@ -198,19 +202,22 @@ export async function sortInbox(user, { read = readInbox, ask = askClaude, at = 
 export const quietHour = (hour) => hour >= QUIET_FROM || hour < QUIET_TO;
 
 /**
- * Urgent emails not yet buzzed, in one push. At night they wait: the first look after 07:00
- * sends them together. Each is buzzed once.
+ * New Needs you emails not yet buzzed, in one push: urgent ones first. At night they wait: the
+ * first look after 07:00 sends them together. Each is buzzed once. Emails he is only cc'd on,
+ * For your info and ignored mail never buzz. Tapping it opens his Inbox page.
  */
-export async function pushUrgent(userId, { push = sendPush, at = now() } = {}) {
+export async function pushNew(userId, { push = sendPush, at = now() } = {}) {
   const p = await prefsOf(userId);
-  if (!p.inbox_push || quietHour(dubaiHour(at * 1000))) return 0;
-  const rows = await db.prepare(`SELECT id, from_name, from_addr, reason FROM inbox_items
-    WHERE user_id = ? AND urgent AND grp = 'needs' AND state = 'open' AND pushed_at IS NULL AND at >= ? ORDER BY at`).all(userId, at - 86400);
+  if (!p.inbox_notify || quietHour(dubaiHour(at * 1000))) return 0;
+  const rows = await db.prepare(`SELECT id, from_name, from_addr, reason, urgent FROM inbox_items
+    WHERE user_id = ? AND (urgent OR buzz) AND grp = 'needs' AND state = 'open' AND pushed_at IS NULL AND at >= ?
+    ORDER BY urgent DESC, at`).all(userId, at - 86400);
   if (!rows.length) return 0;
   const who = (r) => r.from_name || r.from_addr;
+  const urgent = rows.filter((r) => r.urgent).length;
   await push([userId], rows.length === 1
-    ? { title: `Urgent email · ${who(rows[0])}`, body: rows[0].reason, url: '/', tag: 'inbox-urgent' }
-    : { title: `${rows.length} urgent emails`, body: rows.map((r) => `${who(r)}: ${r.reason}`).join('\n'), url: '/', tag: 'inbox-urgent' });
+    ? { title: `${rows[0].urgent ? 'Urgent email' : 'New email'} · ${who(rows[0])}`, body: rows[0].reason, url: '/?inbox=1', tag: 'inbox-new' }
+    : { title: `${rows.length} new emails need you${urgent ? ` · ${urgent} urgent` : ''}`, body: rows.map((r) => `${who(r)}: ${r.reason}`).join('\n'), url: '/?inbox=1', tag: 'inbox-new' });
   await db.prepare('UPDATE inbox_items SET pushed_at = ? WHERE id = ANY(?::int[])').run(at, rows.map((r) => r.id));
   return rows.length;
 }
@@ -219,14 +226,14 @@ export async function pushUrgent(userId, { push = sendPush, at = now() } = {}) {
 
 const itemOut = (r) => ({
   id: r.id, from: r.from_name || r.from_addr, address: r.from_addr, subject: r.subject, reason: r.reason,
-  urgent: r.urgent, at: Number(r.at), group: r.grp, state: r.state, email_id: `INBOX:${r.uid}`,
+  urgent: r.urgent, at: Number(r.at), group: r.grp, state: r.state, email_id: `INBOX:${r.uid}`, preview: String(r.preview || '').slice(0, 220),
 });
 
 /** The inbox for the briefing: what needs him (open, last week), and today's other mail. */
 export async function inboxSummary(userId, at = now()) {
   const acc = await imapAccount(userId);
   const p = await prefsOf(userId);
-  const base = { connected: !!acc, on: p.inbox_on, push: p.inbox_push, checked_at: p.inbox_checked_at ? Number(p.inbox_checked_at) : null, error: p.inbox_error || '' };
+  const base = { connected: !!acc, on: p.inbox_on, push: p.inbox_notify, checked_at: p.inbox_checked_at ? Number(p.inbox_checked_at) : null, error: p.inbox_error || '' };
   if (!acc || !p.inbox_on) return base;
   const [midnight] = dayBounds(dubaiDate(at * 1000));
   const needs = await db.prepare(`SELECT * FROM inbox_items WHERE user_id = ? AND grp = 'needs' AND state = 'open' AND at >= ?
@@ -234,7 +241,9 @@ export async function inboxSummary(userId, at = now()) {
   const fyi = await db.prepare(`SELECT * FROM inbox_items WHERE user_id = ? AND grp = 'fyi' AND at >= ? ORDER BY at DESC LIMIT 30`).all(userId, midnight);
   const c = await db.prepare(`SELECT count(*)::int AS total,
       count(*) FILTER (WHERE grp = 'fyi')::int AS fyi, count(*) FILTER (WHERE grp = 'ignore')::int AS ignored,
-      count(*) FILTER (WHERE state IN ('done', 'replied'))::int AS handled
+      count(*) FILTER (WHERE state IN ('done', 'replied'))::int AS handled,
+      count(*) FILTER (WHERE grp = 'needs' AND state = 'open')::int AS needs,
+      count(*) FILTER (WHERE grp = 'needs' AND state = 'open' AND urgent)::int AS urgent
     FROM inbox_items WHERE user_id = ? AND at >= ?`).get(userId, midnight);
   return { ...base, needs: needs.map(itemOut), fyi: fyi.map(itemOut), today: c };
 }
@@ -343,7 +352,7 @@ async function tick({ pushing }) {
       await billAs({ userId: u.id, job: 'inbox' }, async () => {
         try {
           await sortInbox(u);
-          if (pushing) await pushUrgent(u.id);
+          if (pushing) await pushNew(u.id);
         } catch (e) {
           console.warn('[inbox-sort]', e.message);
           await db.prepare('UPDATE briefing_prefs SET inbox_error = ?, inbox_checked_at = ? WHERE user_id = ?').run(clean(e.message, 300), now(), u.id).catch(() => {});
@@ -355,7 +364,7 @@ async function tick({ pushing }) {
 
 /**
  * Sorting only reads, so it runs wherever Reem runs (the master's switch turns it off).
- * pushing: whether urgent emails may buzz his phone, which only the live server does.
+ * pushing: whether new emails may buzz his phone, which only the live server does.
  */
 export function startInboxSort({ pushing = false } = {}) {
   if (timer) return;

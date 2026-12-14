@@ -22,6 +22,8 @@ import { dubaiDate, dubaiHour, saifsysConfigured } from './saifsys/client.js';
 import { lookup as arsLookup } from './saifsys/ars.js';
 import { inboxSummary, decide as decideEmail, lookSoon } from './inboxSort.js';
 import { emailForReading } from './imap.js';
+import { suggestReply } from './inboxReply.js';
+import { draftOut } from './drafts.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const VISIT_GAP = 30 * 60; // opening Reem again within half an hour is the same visit
@@ -172,8 +174,14 @@ export async function briefing(user, { at = now(), withAdvice = true, lookInbox 
   const p = await prefsOf(user.id);
   const firstName = String(user.name || '').trim().split(/\s+/)[0] || '';
   const name = p.call_me || (isMaster(user) ? 'boss' : firstName);
-  const base = { on: p.on_open, call_me: p.call_me, inbox_on: p.inbox_on, inbox_push: p.inbox_push, greeting: `${greetingFor(dubaiHour(at * 1000))}, ${name}` };
+  const base = {
+    on: p.on_open, call_me: p.call_me, inbox_on: p.inbox_on, inbox_push: p.inbox_notify, speak: p.speak_on_open,
+    greeting: `${greetingFor(dubaiHour(at * 1000))}, ${name}`,
+  };
   if (!p.on_open) return base;
+  // A new visit, not a reload within half an hour: the screen reads the briefing out loud
+  // only then, so reloading the page does not make Reem say it all again.
+  base.fresh = !p.last_seen || at - Number(p.last_seen) > VISIT_GAP;
   const since = await markVisit(user.id, at);
   if (lookInbox) lookSoon(user); // the inbox sorting, if its last look is over five minutes old; never waited for
   const [work, waiting, mail, ars, inbox] = await Promise.all([awayWork(since, at), waitingOn(user), sharedMailToday(at), arsToday(), inboxSummary(user.id, at)]);
@@ -192,13 +200,29 @@ briefingRoutes.get('/', wrap(async (req, res) => res.json(await briefing(req.use
 // The switch and the name, from the briefing itself: chat-only, no settings page to find.
 briefingRoutes.put('/settings', wrap(async (req, res) => {
   await prefsOf(req.user.id);
-  const { on, call_me: callMe, inbox_on: inboxOn, inbox_push: inboxPush } = req.body || {};
+  const { on, call_me: callMe, inbox_on: inboxOn, inbox_push: inboxPush, speak } = req.body || {};
   if (typeof on === 'boolean') await db.prepare('UPDATE briefing_prefs SET on_open = ? WHERE user_id = ?').run(on, req.user.id);
   if (typeof inboxOn === 'boolean') await db.prepare('UPDATE briefing_prefs SET inbox_on = ? WHERE user_id = ?').run(inboxOn, req.user.id);
-  if (typeof inboxPush === 'boolean') await db.prepare('UPDATE briefing_prefs SET inbox_push = ? WHERE user_id = ?').run(inboxPush, req.user.id);
+  if (typeof inboxPush === 'boolean') await db.prepare('UPDATE briefing_prefs SET inbox_notify = ? WHERE user_id = ?').run(inboxPush, req.user.id);
+  if (typeof speak === 'boolean') await db.prepare('UPDATE briefing_prefs SET speak_on_open = ? WHERE user_id = ?').run(speak, req.user.id);
   if (typeof callMe === 'string') await db.prepare('UPDATE briefing_prefs SET call_me = ? WHERE user_id = ?').run(callMe.trim().slice(0, 40), req.user.id);
   const p = await prefsOf(req.user.id);
-  res.json({ on: p.on_open, call_me: p.call_me, inbox_on: p.inbox_on, inbox_push: p.inbox_push });
+  res.json({ on: p.on_open, call_me: p.call_me, inbox_on: p.inbox_on, inbox_push: p.inbox_notify, speak: p.speak_on_open });
+}));
+
+// His Inbox page: the same sorted lists as the briefing, without the rest of it. Opening the
+// page also asks for a fresh look when the last one is over five minutes old.
+briefingRoutes.get('/inbox', wrap(async (req, res) => {
+  lookSoon(req.user);
+  res.json(await inboxSummary(req.user.id));
+}));
+
+// Reem's suggested reply to one email: a waiting draft he checks and sends from the page
+// (PATCH /api/email/drafts/:id to change it, POST …/approve to send). again: write it again,
+// with notes on what to say if he gave any.
+briefingRoutes.post('/inbox/:id/reply', wrap(async (req, res) => {
+  const d = await suggestReply(req.user, req.params.id, { again: req.body?.again === true, notes: String(req.body?.notes || '').slice(0, 2000) });
+  res.json({ draft: draftOut(d) });
 }));
 
 // One sorted email, whole, for him to read on the briefing before deciding anything: tapping

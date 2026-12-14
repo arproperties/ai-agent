@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings2, X, Palette, Check, ChevronDown } from 'lucide-react';
+import { Settings2, X, Palette, Check, ChevronDown, Volume2, Square } from 'lucide-react';
 import { api } from '../lib/api';
 import Orb from './Orb';
-import { buildModel } from './briefing/parts';
+import { buildModel, speak } from './briefing/parts';
+import { speakText, stopSpeaking, unlockAudio } from '../lib/voice';
 import Command from './briefing/Command';
 import Aurora from './briefing/Aurora';
 import Cinematic from './briefing/Cinematic';
@@ -27,12 +28,73 @@ const STYLE_KEY = 'reem:briefing-style';
 const VIEWS = { command: Command, aurora: Aurora, cinematic: Cinematic };
 const DEFAULT_STYLE = 'command';
 
+/**
+ * What Reem says out loud when the master opens Reem (2026-12-14): the greeting, how much
+ * email came in today and how much needs him, the top three in one line each, then the one
+ * line of advice. Numbers come straight from the briefing.
+ */
+export function spokenBriefing(b) {
+  const out = [`${b.greeting}.`];
+  const i = b.inbox;
+  if (i?.on && i.connected && i.today) {
+    const n = i.today.total;
+    out.push(n ? `You have ${n} new email${n === 1 ? '' : 's'} today in your inbox.` : 'No new email today.');
+    const needs = i.needs || [];
+    const urgent = needs.filter((x) => x.urgent).length;
+    if (needs.length) {
+      out.push(`${needs.length === 1 ? 'One needs' : `${needs.length} need`} your answer${urgent ? `, ${urgent} urgent` : ''}.`);
+      needs.slice(0, 3).forEach((x, k) => out.push(`${['First', 'Second', 'Third'][k]}, ${x.from}: ${String(x.reason || x.subject).replace(/[.\s]+$/, '')}.`));
+    } else out.push('Nothing needs your answer.');
+  }
+  // The advice often names the first email again; then it has already been said.
+  const first = i?.needs?.[0]?.from;
+  if (b.advice && !(first && b.advice.includes(first))) out.push(b.advice);
+  return out.join(' ');
+}
+
+/**
+ * Reads the briefing out loud once per visit, in Reem's voice (the browser's own voice when
+ * that is not set up). Browsers do not let a page make sound before the person has touched
+ * it, so when the first try is refused it waits for the first tap or key, anywhere, and
+ * speaks then. state: idle | waiting (for that tap) | loading | speaking.
+ */
+function useSpokenBriefing(b, enabled) {
+  const [state, setState] = useState('idle');
+  const done = useRef(false);
+  useEffect(() => {
+    if (!enabled || !b?.on || !b.speak || !b.fresh || done.current) return undefined;
+    done.current = true;
+    const text = spokenBriefing(b);
+    let gone = false;
+    const show = (st) => { if (!gone) setState(st === 'speaking' || st === 'loading' ? st : 'idle'); };
+    const browserVoice = () => {
+      if (!speak(text)) return show('idle');
+      show('speaking');
+      const iv = setInterval(() => { if (!window.speechSynthesis.speaking) { clearInterval(iv); show('idle'); } }, 400);
+    };
+    const off = () => { window.removeEventListener('pointerdown', onTap, true); window.removeEventListener('keydown', onTap, true); };
+    function onTap() { off(); unlockAudio(); speakText(text, null, show).catch(browserVoice); }
+    speakText(text, null, show).catch((e) => {
+      if (gone) return;
+      if (e?.name === 'NotAllowedError') {
+        setState('waiting');
+        window.addEventListener('pointerdown', onTap, true);
+        window.addEventListener('keydown', onTap, true);
+      } else browserVoice();
+    });
+    return () => { gone = true; off(); };
+  }, [b, enabled]);
+  const stop = () => { stopSpeaking(); window.speechSynthesis?.cancel(); setState('idle'); };
+  return [state, stop];
+}
+
 export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expiryOf, onOpenPanel, onOpenLists, onOpenFiles, onAsk, onShown }) {
   const [b, setB] = useState(null);
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(false);
   const [style, setStyle] = useState(() => { const s = localStorage.getItem(STYLE_KEY); return VIEWS[s] || s === 'classic' ? s : DEFAULT_STYLE; });
   const classic = style === 'classic';
+  const [voice, stopVoice] = useSpokenBriefing(b, !classic && !error);
 
   const load = () => api.get('/briefing').then(setB).catch((e) => setError(e.message));
   useEffect(() => { if (!classic && !b) load(); }, [classic]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,6 +117,20 @@ export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expi
   const hudTools = style === 'command';
   return (
     <div className="w-full max-w-[1800px]">
+      {voice !== 'idle' && (
+        <div className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-4">
+          {voice === 'waiting' ? (
+            <p className="flex items-center gap-2 rounded-full border border-p1/40 bg-surface/90 px-4 py-2 text-sm shadow-lg backdrop-blur">
+              <Volume2 size={15} className="text-p1" /> Tap anywhere to hear your briefing
+            </p>
+          ) : (
+            <button onClick={stopVoice} className="pointer-events-auto flex items-center gap-2 rounded-full border border-p1/40 bg-surface/90 px-4 py-2 text-sm shadow-lg backdrop-blur">
+              <Volume2 size={15} className="animate-pulse text-p1" /> {voice === 'loading' ? 'Reem is about to speak…' : 'Reem is reading your briefing'}
+              <span className="flex items-center gap-1 text-mute"><Square size={11} fill="currentColor" /> Stop</span>
+            </button>
+          )}
+        </div>
+      )}
       {/* Command carries the Style menu and the settings button in its own top bar; the
           other looks have them under the display. */}
       <View key={style} m={m} orb={orb} onAsk={onAsk} onOpenPanel={onOpenPanel}
@@ -123,6 +199,7 @@ function BriefingSettings({ b, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [inboxOn, setInboxOn] = useState(b.inbox_on !== false);
   const [inboxPush, setInboxPush] = useState(b.inbox_push === true);
+  const [speakOn, setSpeakOn] = useState(b.speak !== false);
   const save = (body) => { setBusy(true); api.put('/briefing/settings', body).then(onSaved).finally(() => setBusy(false)); };
   // A switch saves at once and keeps the panel open.
   const keep = (body) => { setBusy(true); api.put('/briefing/settings', body).finally(() => setBusy(false)); };
@@ -135,12 +212,14 @@ function BriefingSettings({ b, onClose, onSaved }) {
       <label className="mt-3 block text-xs text-mute">What should Reem call you?</label>
       <input value={callMe} onChange={(e) => setCallMe(e.target.value)} placeholder="boss" maxLength={40}
         className="mt-1 w-full rounded-xl border border-stroke bg-transparent px-3 py-2 text-sm outline-none focus:border-p1/60" />
+      <Toggle on={speakOn} busy={busy} onChange={(v) => { setSpeakOn(v); keep({ speak: v }); }}
+        label="Read my briefing aloud" about="When you open Reem, it says how many emails came in and which need you." />
       {/* Phase 2: the inbox sorting and its buzz, each its own switch. */}
       <Toggle on={inboxOn} busy={busy} onChange={(v) => { setInboxOn(v); keep({ inbox_on: v }); }}
         label="Sort my inbox" about="Reem reads your new email and shows what needs you first." />
       {inboxOn && (
         <Toggle on={inboxPush} busy={busy} onChange={(v) => { setInboxPush(v); keep({ inbox_push: v }); }}
-          label="Buzz my phone for urgent emails" about="Legal deadlines, bank problems, angry tenants. Never at night." />
+          label="Notify me of new emails" about="Each new email that needs you, urgent ones first. Not newsletters or Cc. Never at night." />
       )}
       <div className="mt-3 flex gap-2">
         <button disabled={busy} onClick={() => save({ call_me: callMe })}
