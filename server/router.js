@@ -1,8 +1,9 @@
 import { db } from './db.js';
-import { ask } from './ai.js';
+import { claude } from './ai.js';
+import { FAST_MODEL } from './config.js';
 
 const SYSTEM = `You route a user's message to the best agent on their personal AI team.
-Reply with ONLY JSON: {"id": <agent id>, "why": "<topic label shown to the user, 2-4 words, e.g. \"Email drafting\" or \"Tenant rent issue\">"}
+Never answer the message itself: only pick who should, with the pick_agent tool.
 Rules:
 - Pick the agent whose expertise, persona and files best match what the user needs right now.
 - Judge attached files by their type and purpose, not by words that merely appear in them (an offer letter for an accountant job is an HR matter; a tenancy contract is a property matter).
@@ -24,6 +25,29 @@ export const isFollowUp = (text, attachments = []) => {
   const n = text.trim().split(/\s+/).filter(Boolean).length;
   return n <= 6 || (n <= 20 && CORRECTION.test(text.trim()));
 };
+
+// Asked for JSON in words, the fast model sometimes answered the boss's message instead, and the
+// pick fell back to whoever was there (98 times in the live log by 2026-12-14). A tool it must
+// call leaves it nothing else to say.
+const PICK = {
+  name: 'pick_agent',
+  description: 'Say which agent should answer the new message.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      id: { type: 'integer', description: 'The id of the agent, from TEAM.' },
+      why: { type: 'string', description: 'Topic label shown to the user, 2-4 words, e.g. "Email drafting" or "Tenant rent issue".' },
+    },
+    required: ['id', 'why'],
+  },
+};
+async function pick(prompt) {
+  const res = await claude.messages.create({
+    model: FAST_MODEL, max_tokens: 200, system: SYSTEM, tools: [PICK], tool_choice: { type: 'tool', name: PICK.name },
+    messages: [{ role: 'user', content: prompt }],
+  });
+  return res.content.find((b) => b.type === 'tool_use')?.input ?? {};
+}
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('router timeout')), ms))]);
 
@@ -87,8 +111,7 @@ export async function pickAgent({ agents, byName = [], userId, text, attachments
     (attachments.length ? `\nATTACHED FILES:\n${attachments.map((a) => `- ${a.name}${a.snippet ? `: ${a.snippet.slice(0, 500).replace(/\s+/g, ' ')}` : ' (image)'}`).join('\n')}` : '');
 
   try {
-    const out = await withTimeout(ask(prompt, { system: SYSTEM, maxTokens: 80 }), 8000);
-    const { id, why } = JSON.parse(out.match(/\{[\s\S]*\}/)[0]);
+    const { id, why } = await withTimeout(pick(prompt), 8000);
     const agent = agents.find((a) => a.id === Number(id));
     if (agent) return { agent, why: why || null };
   } catch (e) {
