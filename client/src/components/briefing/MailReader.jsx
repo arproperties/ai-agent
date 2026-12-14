@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Mail, Reply, Sparkles, Check, Paperclip, Loader2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import Sheet from '../Sheet';
+import MailBody from '../MailBody';
 
 export const askAbout = (it) => `Open the email from ${it.from} "${it.subject}" [id: ${it.email_id}] and tell me in short what it says and what I should do.`;
 export const askReply = (it) => `Draft a reply to the email from ${it.from} "${it.subject}" [id: ${it.email_id}]. Show me the draft first; do not send it.`;
@@ -44,7 +45,7 @@ export default function MailReader({ item, onAsk, onDone, onClose }) {
           {mail.files.length > 0 && (
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-mute"><Paperclip size={13} /> {mail.files.join(' · ')}</p>
           )}
-          <div className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed" dir="auto">{mail.body || '(no text)'}</div>
+          <MailBody mail={mail} className="mt-3" />
         </>
       )}
     </Sheet>

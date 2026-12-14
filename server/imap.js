@@ -6,7 +6,7 @@ import { db } from './db.js';
 import { encrypt, decrypt } from './secrets.js';
 import { smtpDefaults } from './smtp.js';
 import { pickAttachment, attachmentText } from './emailAttachments.js';
-import { mailText } from './mailText.js';
+import { mailText, htmlToText } from './mailText.js';
 
 // Any IMAP mailbox (Titan, Gmail, Zoho, Yahoo, cPanel hosting…). Read-only: folders are opened with EXAMINE,
 // so reading never marks mail as read, and nothing is sent, moved or deleted.
@@ -347,14 +347,21 @@ async function readEmail(userId, { id }) {
   ].join('\n');
 }
 
-/** One email for a person to read on screen (the briefing's inbox): the parts, not a prompt. */
+/**
+ * One email for a person to read on screen (the briefing's inbox, My inbox): the parts, not a
+ * prompt. html is the email as its sender laid it out, shown in a frame that runs no scripts.
+ * body is its text: from the HTML when there is HTML, because many senders' plain-text copy
+ * runs a table's cells together into one line (the cheque reminders, 2026-12-14).
+ */
 export async function emailForReading(userId, id) {
   const { p } = await fetchParsed(userId, id);
-  const body = mailText(p).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const fromHtml = p.html ? htmlToText(p.html) : '';
+  const body = (fromHtml || mailText(p)).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const html = typeof p.html === 'string' && p.html.length <= 2_000_000 ? p.html : '';
   return {
     subject: p.subject || '(no subject)', from: p.from?.text || '', to: p.to?.text || '', cc: p.cc?.text || '',
     date: p.date ? new Date(p.date).toISOString() : null, files: attached(p).map((a) => a.name),
-    body: body.length > 30000 ? `${body.slice(0, 30000)}\n…` : body,
+    body: body.length > 30000 ? `${body.slice(0, 30000)}\n…` : body, html,
   };
 }
 

@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { pastePlain } from '../lib/pastePlain.js';
 import { ago, sinceLabel } from './briefing/parts';
 import Page from './Page';
+import MailBody from './MailBody';
 
 // The boss's own inbox, as Reem sorted it (server/inboxSort.js), on a page of its own. Each
 // email that needs him opens with a reply already written underneath (server/inboxReply.js):
@@ -113,7 +114,7 @@ function Email({ item, tab, open, onToggle, onAct, onSent, busy }) {
           {mail && (
             <>
               <p className="text-xs text-mute">From {mail.from}{mail.cc ? ` · Cc ${mail.cc}` : ''}</p>
-              <div className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl bg-black/20 p-3 text-sm leading-relaxed" dir="auto">{mail.body || '(no text)'}</div>
+              <MailBody mail={mail} />
               {mail.files.length > 0 && <p className="flex flex-wrap items-center gap-1.5 text-xs text-mute"><Paperclip size={13} /> {mail.files.join(' · ')}</p>}
             </>
           )}
