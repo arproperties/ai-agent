@@ -3337,4 +3337,14 @@ await db.exec(`
     updated_at BIGINT NOT NULL DEFAULT ${NOW},
     PRIMARY KEY (user_id, address)
   );
+  -- The boss's own Inbox page (2026-12-14). inbox_notify replaces inbox_push: every new email
+  -- that needs him buzzes his phone, not only urgent ones, and it starts on (he asked for it).
+  -- speak_on_open: Reem reads the morning line out loud when he opens Reem.
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS inbox_notify BOOLEAN NOT NULL DEFAULT true;
+  ALTER TABLE briefing_prefs ADD COLUMN IF NOT EXISTS speak_on_open BOOLEAN NOT NULL DEFAULT true;
+  -- buzz: a Needs you email written to him (not only cc'd), which buzzes his phone once. Old
+  -- rows stay false, so turning this on does not buzz a day's backlog. draft_id: Reem's
+  -- suggested reply to it, an ordinary email draft that waits for his Send.
+  ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS buzz BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS draft_id INTEGER;
 `);
