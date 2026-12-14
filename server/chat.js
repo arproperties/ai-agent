@@ -10,6 +10,7 @@ import { saveUpload, processDocument, isImage, isVideo, fileName, libraryCatalog
 import { connectedMailbox, senderName } from './email.js';
 import { listDrafts } from './drafts.js';
 import { unbacked, claimNote } from './claims.js';
+import { turnNote, offerGate } from './replyShape.js';
 import { todoKit } from './todos.js';
 import { teamReminderKit } from './teamReminders.js';
 import { responsibilityKit } from './responsibilities.js';
@@ -88,7 +89,10 @@ const ADVISOR_RULE = 'You have an advisor, a stronger model. Consult it before a
 // Which model writes the reply, and whether it has the advisor. Auto is the cheap model with
 // an advisor, except for the master: there the stronger model writes every answer itself.
 // A model picked by name on the agent is used as it is, for everyone.
+// Except the older Sonnet, for the master: 17 of the boss's agents were still set to it, at the same price as the
+// newer one his Auto uses, and on his own questions it agreed with him without opening the email (scripts/boss-test.js).
 export function chatModel(user, agent) {
+  if (isMaster(user) && agent.model === 'claude-sonnet-5') return { model: MASTER_MODEL, auto: false };
   if (agent.model !== 'auto') return { model: agent.model, auto: false };
   if (isMaster(user)) return { model: MASTER_MODEL, auto: false };
   return { model: AUTO_MODEL, auto: true };
@@ -112,7 +116,7 @@ export function finalRules(name) {
     `2. Do exactly what ${name} asked, nothing more. When ${name} tells you what to put in an email or a document, every point they gave goes in, ` +
     `each as its own clear, direct sentence, meaning exactly what they said (who does what, who pays). Never soften it into a side note, never leave one out, ` +
     `and add no points, offers or explanations they did not ask for. "Just confirm" means a reply of one or two lines that confirms.\n` +
-    `3. When ${name} corrects you or a draft, write the new version with every earlier instruction still in it plus the correction. ` +
+    `3. When ${name} corrects you or a draft, write the new version with every instruction ${name} gave still in it plus the correction (your own suggestions are not instructions; and "just" or "nothing else" means that point alone, the earlier ones dropped). ` +
     `Before you hand it over, go through each point ${name} has given in this chat, one by one, and check it is in the new version, worded as they meant it. ` +
     `Never tell them a point is in when it is not.\n` +
     `4. Never guess facts about ${name}, the company, its projects or its people (who is the developer, contractor, owner, landlord or tenant, who pays, ` +
@@ -353,8 +357,7 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
   if (mailbox) {
     parts.push(`You can read ${user.name}'s email (${mailbox.address}) with search_email and read_email. Use them when they ask about their emails, ` +
       'messages from someone, bills, bookings or anything likely to be in their inbox. ' +
-      'read_attachment opens a file attached to an email (PDF, Word, text, image): when an email has attachments, offer to read them, ' +
-      'and read them without asking when the answer is plainly in the file. ' +
+      'read_attachment opens a file attached to an email (PDF, Word, text, image): read them without asking when the answer is plainly in the file. ' +
       'When they want the file itself (open, see, get or download it), show_attachment puts it under your reply to open with one tap. ' +
       "When you use an email, mention its sender and date (and link it when an 'Open in Outlook' link is given). " +
       `Listing the inbox already leaves out emails ${user.name} has replied to. Never list an email marked ALREADY REPLIED as needing a reply, ` +
@@ -372,7 +375,7 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
         'when answering an email that already exists, so it threads; if you no longer have its id, find it again with search_email first. mark_read, mark_unread and move_email take effect immediately. ' +
         'Both can carry attachments: a saved file from <file_library> or one attached in this chat, by its file name, or a file from an email ' +
         '(its email id and attachment name) to forward it. Attach only what they asked for, and name the attached files in your reply. ' +
-        `When you draft something, say so plainly and tell ${user.name} it is waiting for their approval. Never claim an email has been sent. ` +
+        `When you draft something, say in one short line that it is waiting for ${user.name}'s approval. Never claim an email has been sent. ` +
         'A draft cannot be edited where it is: to change one (another cc, a new line), write it again with replaces set to its id, ' +
         'and only then say it is updated. ' +
         // Live, 2026-11-30: "Please reject the earlier draft" - one the boss had rejected already.
@@ -710,6 +713,17 @@ export async function chat(req, res) {
   }
 }
 
+// What went wrong, for the person reading the chat. The raw text ("400 {\"type\":\"error\"…") is in the log.
+export function plainError(e) {
+  const t = String(e?.message || '');
+  if (e?.status === 401) return 'Claude API key is invalid';
+  if (/credit balance/i.test(t)) return 'Reem cannot answer right now: the AI credit has run out. Please tell your administrator.';
+  if (/image exceeds|image.*maximum/i.test(t)) return 'That picture is too big to read. Please send a smaller one or a screenshot of it.';
+  if (e?.status === 529 || e?.status === 429 || /overloaded/i.test(t)) return 'The AI service is busy. Please send that again in a minute.';
+  if (/connection error|fetch failed|timed? ?out/i.test(t)) return 'The connection dropped. Please send that again.';
+  return /^\d{3} |[{}]/.test(t) || !t ? 'Something went wrong with that answer. Please send it again.' : t;
+}
+
 async function runChat(req, res) {
   const user = req.user;
   const team = await chatAgents(user);
@@ -894,8 +908,13 @@ async function runChat(req, res) {
   const fetched = new Map(); // pages opened from a link: always listed, they are what the answer was read from
   let cutShort = false; // out of searches, page reads or steps: the app offers Continue
   // A repeat is already the last of the earlier turns: it is not said to the agent twice.
-  const convo = [...toClaude(repeat ? prior.slice(0, -1) : prior), { role: 'user', content: [...blocks, { type: 'text', text: text || 'Please review the attached file(s).' }] }];
+  // Short answers are held to for the master only: tested on his questions (scripts/boss-test.js), not on
+  // staff's, and never on an agent bound to a case, whose people want the full legal answer.
+  const brief = isMaster(user) && !agent.case_key;
+  const convo = [...toClaude(repeat ? prior.slice(0, -1) : prior), { role: 'user', content: [...blocks, { type: 'text', text: text || 'Please review the attached file(s).' },
+    ...(brief ? [{ type: 'text', text: turnNote(user.name, { canDraft: !!mailbox?.canWrite }) }] : [])] }];
   const emit = (t) => { reply += t; send('delta', { text: t }); };
+  const gate = brief ? offerGate(emit) : { push: emit, end() {} }; // the model's own words: a closing "Want me to…?" never reaches the screen
   // Leaving the chat no longer stops the reply; Stop does (stopChat above).
   turn.abort = () => { if (!finished) stream?.abort(); };
 
@@ -929,11 +948,14 @@ async function runChat(req, res) {
       });
       stream.on('streamEvent', (ev) => {
         if (ev.type !== 'content_block_start') return;
+        // Words, then a search or a tool: what was held back goes out before the next part. Text split by
+        // citations is one run of words and stays together.
+        if (ev.content_block.type !== 'text') gate.end();
         // text resuming after a search or email lookup starts a new paragraph (citations also split text into blocks: leave those joined)
         if (ev.content_block.type === 'text' && prevType && prevType !== 'text' && reply && !reply.endsWith('\n')) emit('\n\n');
         prevType = ev.content_block.type;
       });
-      stream.on('text', emit);
+      stream.on('text', gate.push);
       stream.on('contentBlock', (block) => {
         if (block.type === 'server_tool_use' && block.name === 'web_search') {
           send('status', { label: `Searching the web: “${String(block.input?.query || '').slice(0, 60)}”` });
@@ -959,6 +981,7 @@ async function runChat(req, res) {
       let msg;
       try {
         msg = await stream.finalMessage();
+        gate.end();
       } catch (e) {
         // The API key was turned down before a word came: ask once more, on the next key
         // (aiKeys.js has already moved this one to the back).
@@ -993,9 +1016,10 @@ async function runChat(req, res) {
       convo.push({ role: 'assistant', content: msg.content });
     }
   } catch (e) {
+    gate.end(); // stopped or failed part-way: keep what was written
     if (!stream?.aborted) {
       console.error('[chat]', e.message);
-      send('error', { message: e.status === 401 ? 'Claude API key is invalid' : e.message });
+      send('error', { message: plainError(e) });
     }
   }
   finished = true;
