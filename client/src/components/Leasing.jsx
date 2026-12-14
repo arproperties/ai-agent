@@ -27,6 +27,7 @@ import LeaseContractTerms from './LeaseContractTerms';
 import Inspections from './Inspections';
 import WorkOrders from './WorkOrders';
 import Prospects from './Prospects';
+import Applications from './Applications';
 import Archive, { ArchiveSheet, archiveLine } from './Archive';
 import { leasePreset } from '../lib/prospects';
 import { RENT_NAMES, DEPOSIT_NAME, fixedName, lookalike } from '../../../server/chargeNames.js';
@@ -1555,6 +1556,7 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
   if (tab === 'workorders') return <WorkOrders key={key} onBack={onBack} />;
   if (tab === 'tenants') return <Page title="Tenants" onBack={onBack}><Tenants onHistory={(t) => setForm({ historyOf: t })} /></Page>;
   if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} /></Page>;
+  if (tab === 'applications') return <Page title="Applications" onBack={onBack}><Applications key={key} onProspects={can('prospects') ? () => setTab('prospects') : undefined} /></Page>;
   if (tab === 'reports') return <Page title="Reports" onBack={onBack}><LeasingReports key={key} name={report} onName={onReport} onPay={pay} /></Page>;
   if (tab === 'alerts') return <Page title="Alerts" onBack={onBack}><LeasingAlerts key={key} rule={alert} onRule={onAlert} onOpen={openAlert} canOpen={(a) => can(alertModule(a))} /></Page>;
   if (tab === 'documents') return <Page title="Documents" onBack={onBack}><Documents key={key} openId={docOpen} openRenewal={renewalOpen} onOpened={() => { setDocOpen(null); setRenewalOpen(null); }} /></Page>;

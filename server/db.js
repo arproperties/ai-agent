@@ -1415,6 +1415,48 @@ await db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_lease_prospects_booking ON lease_prospects(booking_id);
 `);
+// Rental applications sent in from the public page (server/applications.js), before anyone is a
+// prospect or a tenant. answers_enc: every answer, encrypted; the few columns beside it are what
+// the list shows. agreed: the fees and approval rules as they were when it was signed. office: the
+// form's "office use only" box. screening_*: the Checkr order and the status of each check.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS lease_applications (
+    id SERIAL PRIMARY KEY,
+    submit_key   TEXT NOT NULL UNIQUE,
+    full_name    TEXT NOT NULL,
+    phone        TEXT,
+    email        TEXT,
+    building_id  INTEGER REFERENCES prop_buildings(id) ON DELETE SET NULL,
+    move_in_date DATE,
+    answers_enc  TEXT NOT NULL,
+    agreed       TEXT,
+    signature    TEXT NOT NULL,
+    signed_ip    TEXT,
+    status       TEXT NOT NULL DEFAULT 'new',
+    office       TEXT,
+    prospect_id  INTEGER REFERENCES lease_prospects(id) ON DELETE SET NULL,
+    decided_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    decided_at   BIGINT,
+    screening_key    TEXT,
+    screening_order  TEXT,
+    screening_report TEXT,
+    screening_status TEXT,
+    screening_live   BOOLEAN,
+    screening_checks TEXT,
+    screening_at     BIGINT,
+    created_at   BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS lease_application_files (
+    id SERIAL PRIMARY KEY,
+    application_id INTEGER NOT NULL REFERENCES lease_applications(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,
+    file_path  TEXT NOT NULL,
+    file_name  TEXT,
+    file_mime  TEXT,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS idx_lease_application_files ON lease_application_files(application_id);
+`);
 // Who the energy (electricity and water) bill of a booked unit goes to. false: the company's
 // account, the one whose number is kept on the unit. true: the tenant has opened an account
 // of their own, so the unit's number is not shown while they are in it.

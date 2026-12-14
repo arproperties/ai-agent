@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import Crash from './components/Crash';
@@ -10,12 +10,16 @@ import './index.css';
 watchForErrors();
 startTheme();
 
+// The public rental application (/apply) is its own page: no sign-in, and none of the app.
+const ApplyPage = lazy(() => import('./components/ApplyPage'));
+const applying = /^\/apply\/?$/i.test(window.location.pathname);
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     {/* Outside <Crash>, and beside <App/> rather than inside it: the login screen
         returns early from App, and the background should be there for it too. */}
     <Crash>
-      <App />
+      {applying ? <Suspense fallback={null}><ApplyPage /></Suspense> : <App />}
     </Crash>
   </StrictMode>
 );
