@@ -419,6 +419,8 @@ async function whichReplaced(text, rows) {
         'preference that changed)? Also any it shows to be wrong: the user corrected it (someone was only a candidate, never ' +
         'had that role, a role now held by someone else, a status that has ended). ' +
         'A fact that merely adds detail, or is about something else, is NOT out of date. ' +
+        'A fact about a different building, unit, lease, contract or person is about something else, however alike the wording; ' +
+        'a negotiating position or strategy is never out of date because of one figure in it. ' +
         'Two facts about the same project, contract, building or person but about different things (its price and its deadline, ' +
         'who supplies what, a separate claim or dispute) both stay: only replace a fact whose own statement the new fact changes. ' +
         'When unsure, keep it. ' +
@@ -756,11 +758,17 @@ export async function learn(user, userText, reply, { agentId = null, conversatio
   // theirs: nothing anyone else says can turn into an item on the master's shelf.
   const collecting = isMaster(user) && agentId;
 
+  // The chat's title says what a bare "we agree as per rera index" is about. Without it, on
+  // 2026-12-12 the Park Place 505 renewal's new rent was saved as "Rent for Power Axes contract",
+  // the subject borrowed from the newest memory, and it replaced the boss's pinned Power Axes position.
+  const title = conversationId ? (await db.prepare('SELECT title FROM conversations WHERE id = ?').get(conversationId))?.title : null;
   const out = await ask(
-    `Conversation turn:\nUSER: ${userText.slice(0, 4000)}\nASSISTANT: ${reply.slice(0, 2000)}\n\nAlready known:\n${known.map((k) => `- ${k}`).join('\n') || '(nothing)'}`,
+    `${title ? `Conversation title: ${String(title).slice(0, 200)}\n` : ''}Conversation turn:\nUSER: ${userText.slice(0, 4000)}\nASSISTANT: ${reply.slice(0, 2000)}\n\nAlready known:\n${known.map((k) => `- ${k}`).join('\n') || '(nothing)'}`,
     {
       maxTokens: 400,
-      system: 'You maintain the long-term memory of an assistant. From the turn, extract NEW durable facts that will still be true and useful weeks from now: who the user is, their work, preferences, long-term goals, ongoing projects, important people and assets, and standing instructions. Do NOT store the current request or task itself, one-off questions, advice you gave, small talk, or facts already known. A change to something already known (a new value, a new status) IS new: state it in full as the new fact, e.g. "Building A rent is 60,000". Most turns contain nothing worth storing.'
+      system: 'You maintain the long-term memory of an assistant. From the turn, extract NEW durable facts that will still be true and useful weeks from now: who the user is, their work, preferences, long-term goals, ongoing projects, important people and assets, and standing instructions. Do NOT store the current request or task itself, one-off questions, advice you gave, small talk, or facts already known. A change to something already known (a new value, a new status) IS new: state it in full as the new fact, e.g. "Building A rent is 60,000". Most turns contain nothing worth storing. ' +
+        'Name what a fact is about (the building, unit, lease, contract, project or person) only as this turn or the conversation title names it. ' +
+        'Never take that subject from the already-known facts: they come from other conversations. If the turn does not say what a figure or decision is about, store nothing.'
         + (collecting
           ? ' Sort what you find into two kinds. "personal" - anything about this user themselves, their preferences, their own affairs, a named person, a specific case, a sum of money, or one particular document. "company" - standing rules, policies and processes that would be true for a colleague too, and that you would be comfortable printing in a staff handbook. When in doubt it is personal; most turns produce no company facts at all.'
             + ' Reply with ONLY JSON: {"personal": ["…"], "company": ["…"]}, using [] for either when there is nothing.'

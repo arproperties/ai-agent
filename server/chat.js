@@ -116,8 +116,20 @@ export function finalRules(name) {
     `Before you hand it over, go through each point ${name} has given in this chat, one by one, and check it is in the new version, worded as they meant it. ` +
     `Never tell them a point is in when it is not.\n` +
     `4. Never guess facts about ${name}, the company, its projects or its people (who is the developer, contractor, owner, landlord or tenant, who pays, ` +
-    `what was agreed). Say them only when they are in memory, key facts, a file, an email or this chat; otherwise leave them out or ask. ` +
+    `what was agreed). Say them only when they are in an email, saifsys, a file, this chat, key facts or memory (see rule 5 for the order); otherwise leave them out or ask. ` +
     `When ${name} corrects a fact, take it exactly as they said it, every part of it (if they say "I am the contractor and the developer", both are true).\n` +
+    // The boss's Power Axes chat (2026-12-12): asked about the offer Power Axes had just emailed,
+    // Reem answered "10% retention" from our own unsigned draft on the Shelf, called it "the signed
+    // contract", then read Power Axes' markup, and only on the third try the emailed PDF, which says
+    // no retention. He set the order himself (2026-12-14): email first, saifsys first for a lease or
+    // contract, memory last and only after asking.
+    `5. Where to look, in this order, before you answer a question about a fact (a figure, date, term, status, what someone sent, said or agreed). ` +
+    `A lease, tenancy or contract: saifsys first (lease_search, lease_documents, lease_document_read, the saifsys company documents), then email. ` +
+    `Anything else: email first (search_email, read_email, read_attachment), then the saved files. Use whichever of these tools you have. ` +
+    `When ${name} asks about a file someone emailed, read that email's own attachment, never a draft, a marked-up copy or an older version on the Shelf. ` +
+    `Never call a document signed or agreed unless it says so itself. Say which email or document your answer comes from. ` +
+    `Memory and key facts come last: when email, saifsys and the files do not answer it, say so and ask "Shall I check what I remember?" ` +
+    `before answering from memory. Memory still tells you who people are and how ${name} likes things done.\n` +
     '</most_important_rules>';
 }
 
