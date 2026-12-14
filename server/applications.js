@@ -8,7 +8,7 @@ import { encrypt, decrypt } from './secrets.js';
 import { bad, isDate } from './leasing.js';
 import { saveFile, sendDoc } from './properties.js';
 import { addProspect } from './prospects.js';
-import { getDefaults } from './leaseTerms.js';
+import { getDefaults, saveDefaults } from './leaseTerms.js';
 import { usPhone } from './usFormat.js';
 import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, readSection } from './applicationForm.js';
 import { CHECKS, checkrMode, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
@@ -53,7 +53,8 @@ export async function getSettings() {
 }
 
 export async function saveSettings(body = {}) {
-  const { owner, ...next } = await getSettings();
+  const { owner: was, ...next } = await getSettings();
+  const owner = 'owner' in body ? text(body.owner, 200) || '' : was;
   for (const [k, name] of [['application_fee', 'The application fee'], ['application_deposit', 'The application deposit'], ['returned_fee', 'The returned payment charge']]) {
     if (!(k in body)) continue;
     const n = body[k] === '' || body[k] == null ? null : Number(body[k]);
@@ -66,8 +67,10 @@ export async function saveSettings(body = {}) {
   if (next.open) {
     if (!next.criteria) throw bad('Write the approval rules first: applicants confirm they have read them.');
     if (next.application_fee == null || next.application_deposit == null || next.returned_fee == null) throw bad('Fill in the three fees first (0 if there is none): applicants agree to them.');
-    if (!owner) throw bad('Fill in the owner in the lease defaults first: applicants authorize them by name.');
+    if (!owner) throw bad('Type the owner name first: applicants authorize them by name.');
   }
+  // The one owner name of the app: new lease contracts print it too (leaseTerms.js).
+  if (owner !== was) await saveDefaults({ ...(await getDefaults()), owner_name: owner });
   await db.prepare("INSERT INTO lease_settings (key, value) VALUES ('application', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").run(JSON.stringify(next));
   return getSettings();
 }

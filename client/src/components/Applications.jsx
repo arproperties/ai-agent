@@ -30,7 +30,7 @@ function Settings({ onClose }) {
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const save = async (open) => {
     setBusy(true); setError('');
-    try { setV(await api.put('/leasing/applications/settings', { application_fee: v.application_fee, application_deposit: v.application_deposit, returned_fee: v.returned_fee, criteria: v.criteria, open })); } catch (e) { setError(e.message); }
+    try { setV(await api.put('/leasing/applications/settings', { owner: v.owner, application_fee: v.application_fee, application_deposit: v.application_deposit, returned_fee: v.returned_fee, criteria: v.criteria, open })); } catch (e) { setError(e.message); }
     setBusy(false);
   };
   return (
@@ -47,7 +47,8 @@ function Settings({ onClose }) {
             {canDo('edit') && <button disabled={busy} onClick={() => save(!v.open)} className={v.open ? PLAIN : PRIMARY}>{v.open ? 'Close it' : 'Save and open'}</button>}
           </div>
           <div className={`${CARD} space-y-3`}>
-            <p className="text-xs text-mute">Applicants see these before they sign. Owner named on the form: <b className="text-txt">{v.owner || 'not filled in (Lease defaults)'}</b></p>
+            <p className="text-xs text-mute">Applicants see these before they sign.</p>
+            <Field label="Owner (legal name) · also printed on new leases"><input value={v.owner} onChange={set('owner')} maxLength={200} className={FIELD} /></Field>
             <div className="grid gap-3 sm:grid-cols-3">
               {[['application_fee', 'Application fee ($)'], ['application_deposit', 'Application deposit ($)'], ['returned_fee', 'Returned payment charge ($)']].map(([k, l]) => <Field key={k} label={l}><input inputMode="decimal" value={v[k] ?? ''} onChange={set(k)} className={FIELD} /></Field>)}
             </div>

@@ -29,7 +29,7 @@ process.env.CHECKR_TENANT_URL = `http://127.0.0.1:${fake.address().port}`;
 const { moduleGate } = await import('../server/modules.js');
 const { actionGate } = await import('../server/actions.js');
 const { create } = await import('../server/properties.js');
-const { saveDefaults } = await import('../server/leaseTerms.js');
+const { saveDefaults, getDefaults } = await import('../server/leaseTerms.js');
 const { listProspects } = await import('../server/prospects.js');
 const { applyRoutes, applicationRoutes, saveSettings, getApplication, listApplications, decide, startScreening, refreshScreening, removeApplication, limit, fileKind } = await import('../server/applications.js');
 
@@ -88,6 +88,10 @@ test('the page is closed until staff open it, and cannot open without the fees',
   assert.equal((await send({ answers: {} })).status, 403);
   await assert.rejects(saveSettings({ open: true }), /three fees/);
   await assert.rejects(saveSettings({ open: true, application_fee: 0, application_deposit: 0, returned_fee: 0 }), /owner/);
+  // Typed here, it is the lease defaults' owner, and the other defaults stay.
+  await saveDefaults({ office_phone: '409-555-0100' });
+  assert.equal((await saveSettings({ owner: ' Oak Homes LLC ', open: true, application_fee: 0, application_deposit: 0, returned_fee: 0 })).open, true);
+  assert.deepEqual(await getDefaults(), { owner_name: 'Oak Homes LLC', office_phone: '409-555-0100' });
 });
 
 test('an application is saved with its files; the answers are encrypted and an SSN sent anyway is dropped', async () => {
