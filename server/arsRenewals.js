@@ -3,16 +3,14 @@ import { db } from './db.js';
 import { claude } from './ai.js';
 import { billAs } from './billing.js';
 import { needsModule } from './modules.js';
-import { isMaster } from './access.js';
 import { askSaifsys, actSaifsys, saifsysConfigured, saifsysActionsConfigured, dubaiDate } from './saifsys/client.js';
 
 // ARS renewals: the ARS Short-Term Tenant Renewal & Move-Out workflow (spec v2, 4 Dec 2026), built
 // like Lease renewals. saifsys's ARS stays ending within 30 days (api/jarvis/v1 module ars, action
 // renewals: each with its guest, money and own contract clauses) and every stay's case here:
 //
-//   Ask        Reem writes "renewing or moving out?" from the stay's own contract; a person reads
-//              it and sends it. Emails to guests are off until ARS_RENEWALS_EMAIL=on (and, on a PC,
-//              LOCAL_SENDING=on): until then the email is kept on the case, marked not sent.
+//   Ask        the question and its reminders are sent by the Gmail renewal agent in saifsys (Renewals by
+//              Gmail); Reem only opens the case (/start) and keeps what happens on it.
 //   Reply      the guest's answer, pasted in (the inbox is read later); Reem reads it: renewing (to
 //              which date) or moving out.
 //   Renewing   saifsys prices the extension (ars_renewal quote); the guest pays; a person confirms
@@ -36,106 +34,18 @@ const FINISHED = ['renewed', 'vacated', 'closed']; // a case that has done its j
 
 // ---------- settings (the saifsys screen ARS → Settings → Renewal agent) ----------
 
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DEFAULTS = {
   management: [],                        // [{ name, email }]: told about no payment, moving out, overstays, weekly summary
   access_person: { name: '', email: '' }, // gets the to-do to change the access code once a payment is confirmed
   scan_time: '09:00',                    // Dubai time, every day
   start_days: START_AT,                  // days before check-out the stay is asked
-  reminders: [2, 2],                     // days between the ask and each reminder; after the last, management
-  then_management: true,
-  weekly_day: 'Sunday',                  // or 'Off'
-  weekly_time: '09:00',
-  send_to_guests: false,                 // off = drafts only
   overstay_rate: 300,                    // AED a day for staying past check-out (the guest's own contract decides)
   overstay_compensation: 500,            // AED a day compensation claimed on top
   skip_units: [],                        // unit numbers the agent never asks or reminds
-  quiet_days: [],                        // weekdays with no reminders to guests, e.g. ['Friday']
-  quiet_dates: [],                       // holidays (YYYY-MM-DD) with no reminders to guests
 };
-const LABELS = {
-  management: 'Management emails', access_person: 'Access-code person', scan_time: 'Daily scan time', start_days: 'Days before check-out',
-  reminders: 'Reminder schedule', then_management: 'Then tell management', weekly_day: 'Weekly summary day', weekly_time: 'Weekly summary time',
-  send_to_guests: 'Send emails to guests',
-  overstay_rate: 'Overstay charge (AED a day)', overstay_compensation: 'Overstay compensation (AED a day)',
-  skip_units: 'Units to skip', quiet_days: 'Quiet days', quiet_dates: 'Holidays',
-};
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
 export async function settings() {
   const row = await db.prepare('SELECT data FROM ars_renewal_settings WHERE id = 1').get();
   return { ...DEFAULTS, ...(row?.data || {}) };
-}
-
-/** Checks what the screen sent and gives back clean settings, or a sentence saying what is wrong. */
-export function cleanSettings(input) {
-  const i = input && typeof input === 'object' ? input : {};
-  const person = (p, what) => {
-    const name = String(p?.name ?? '').trim().slice(0, 80);
-    const email = String(p?.email ?? '').trim().toLowerCase().slice(0, 160);
-    if (email && !EMAIL.test(email)) throw bad(`${what}: "${email}" is not an email address.`);
-    if (name && !email) throw bad(`${what}: ${name} needs an email.`);
-    return { name, email };
-  };
-  const management = (Array.isArray(i.management) ? i.management : []).map((p) => person(p, 'Management')).filter((p) => p.email);
-  if (management.length > 10) throw bad('Up to 10 management emails.');
-  const whole = (v, lo, hi, what) => {
-    const n = Number(v);
-    if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${what} must be a whole number from ${lo} to ${hi}.`);
-    return n;
-  };
-  const reminders = (Array.isArray(i.reminders) ? i.reminders : []).filter((v) => String(v).trim() !== '')
-    .map((v, k) => whole(v, 1, 14, `Reminder ${k + 1}`));
-  if (reminders.length > 5) throw bad('Up to 5 reminders.');
-  const time = (v, what) => {
-    const t = String(v ?? '').trim();
-    if (!TIME.test(t)) throw bad(`${what} must be a time like 09:00.`);
-    return t;
-  };
-  const weekly = String(i.weekly_day ?? '');
-  if (weekly !== 'Off' && !WEEKDAYS.includes(weekly)) throw bad('Choose the weekly summary day.');
-  const list = (v) => (Array.isArray(v) ? v : []).map((x) => String(x ?? '').trim()).filter(Boolean);
-  const skipUnits = [...new Set(list(i.skip_units).map((u) => u.slice(0, 40)))];
-  if (skipUnits.length > 200) throw bad('Up to 200 units to skip.');
-  const quietDays = list(i.quiet_days);
-  const wrongDay = quietDays.find((d) => !WEEKDAYS.includes(d));
-  if (wrongDay) throw bad(`"${wrongDay}" is not a weekday.`);
-  const quietDates = [...new Set(list(i.quiet_dates))].sort();
-  const wrongDate = quietDates.find((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`)));
-  if (wrongDate) throw bad(`Holiday "${wrongDate}" is not a date.`);
-  if (quietDates.length > 60) throw bad('Up to 60 holidays.');
-  return {
-    overstay_rate: whole(i.overstay_rate, 0, 100000, 'Overstay charge'),
-    overstay_compensation: whole(i.overstay_compensation, 0, 100000, 'Overstay compensation'),
-    skip_units: skipUnits,
-    quiet_days: WEEKDAYS.filter((d) => quietDays.includes(d)),
-    quiet_dates: quietDates,
-    management,
-    access_person: person(i.access_person, 'Access-code person'),
-    scan_time: time(i.scan_time, 'Daily scan time'),
-    start_days: whole(i.start_days, 1, 30, 'Days before check-out'),
-    reminders,
-    then_management: !!i.then_management,
-    weekly_day: weekly,
-    weekly_time: time(i.weekly_time, 'Weekly summary time'),
-    send_to_guests: !!i.send_to_guests,
-  };
-}
-
-const showValue = (k, v) => {
-  if (k === 'management') return v.length ? v.map((p) => (p.name ? `${p.name} <${p.email}>` : p.email)).join(', ') : 'none';
-  if (k === 'access_person') return v.email ? (v.name ? `${v.name} <${v.email}>` : v.email) : 'none';
-  if (k === 'reminders') return v.length ? v.map((d) => `${d}d`).join(', ') : 'none';
-  if (Array.isArray(v)) return v.length ? v.join(', ') : 'none';
-  if (typeof v === 'boolean') return v ? 'on' : 'off';
-  return String(v);
-};
-
-/** "Daily scan time 09:00 → 08:30" for each setting that changed. */
-export function settingsChanges(before, after) {
-  return Object.keys(LABELS).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
-    .map((k) => `${LABELS[k]}: ${showValue(k, before[k])} → ${showValue(k, after[k])}`);
 }
 
 /** Why an email is only kept on the case, not sent. Sending through the Tenant care inbox comes with going live. */
@@ -338,59 +248,12 @@ arsRenewalRoutes.get('/', wrap(async (req, res) => {
 }));
 
 // The agent's settings. Anyone with the module reads them; only the master changes them.
-const getSettings = wrap(async (req, res) => {
-  const row = await db.prepare(`SELECT s.updated_at, s.last_scan, s.last_summary, u.name AS updated_by_name
-    FROM ars_renewal_settings s LEFT JOIN users u ON u.id = s.updated_by WHERE s.id = 1`).get();
-  res.json({ settings: await settings(), weekdays: WEEKDAYS, saved: row || null, sending: sendingOn(), canEdit: isMaster(req.user) });
-});
-
-const putSettings = wrap(async (req, res) => {
-  if (!isMaster(req.user)) throw bad('Only the master can change the renewal agent settings.', 403);
-  const before = await settings();
-  const after = cleanSettings(req.body?.settings);
-  const changes = settingsChanges(before, after);
-  if (!changes.length) return res.json({ settings: after, changes });
-  await db.prepare(`INSERT INTO ars_renewal_settings (id, data, updated_by, updated_at) VALUES (1, ?, ?, ?)
-    ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`)
-    .run(JSON.stringify(after), req.user.id, now());
-  await event(null, 'step', 'Settings changed', changes.join('\n'), req.user.id);
-  res.json({ settings: after, changes });
-});
-
-// History: everything the agent and the staff did, newest first. Filters: unit, from, to (YYYY-MM-DD, Dubai).
-const getHistory = wrap(async (req, res) => {
-  const unit = String(req.query.unit || '').trim();
-  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
-  const from = day(req.query.from);
-  const to = day(req.query.to);
-  const where = [];
-  const args = [];
-  if (unit) { where.push("r.stay->>'unit' = ?"); args.push(unit); }
-  if (from) { where.push("to_char(to_timestamp(e.created_at) AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') >= ?"); args.push(from); }
-  if (to) { where.push("to_char(to_timestamp(e.created_at) AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') <= ?"); args.push(to); }
-  const rows = await db.prepare(`SELECT e.id, e.renewal_id, e.kind, e.title, e.body, e.created_at, u.name AS by_name,
-      r.stay->>'unit' AS unit, r.stay->>'guest' AS guest, r.stage
-    FROM ars_renewal_events e
-    LEFT JOIN ars_renewals r ON r.id = e.renewal_id
-    LEFT JOIN users u ON u.id = e.by_user
-    ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-    ORDER BY e.id DESC LIMIT 500`).all(...args);
-  const units = (await db.prepare("SELECT DISTINCT stay->>'unit' AS unit FROM ars_renewals WHERE stay->>'unit' IS NOT NULL ORDER BY 1").all()).map((r) => r.unit);
-  res.json({ events: rows, units });
-});
-
-arsRenewalRoutes.get('/settings', getSettings);
-arsRenewalRoutes.put('/settings', putSettings);
-arsRenewalRoutes.get('/history', getHistory);
 
 // The door saifsys's Renewal Agent screen comes in by (/api/from-saifsys/ars-renewals): settings and history only,
 // the same code as above. Nothing else of this page (pricing, extending, moving out, the scan, writing emails) is
 // reachable through it.
 export const arsRenewalSaifsysRoutes = Router();
 arsRenewalSaifsysRoutes.use(needsModule('ars_renewals'));
-arsRenewalSaifsysRoutes.get('/settings', getSettings);
-arsRenewalSaifsysRoutes.put('/settings', putSettings);
-arsRenewalSaifsysRoutes.get('/history', getHistory);
 arsRenewalSaifsysRoutes.post('/start', startCase(true));
 arsRenewalSaifsysRoutes.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
@@ -643,102 +506,5 @@ arsRenewalRoutes.post('/vacancies/:id/taken', wrap(async (req, res) => {
 // It only reads saifsys and writes to the history here: it never changes saifsys, never renews or closes a
 // stay, and sends nothing (every email is kept on the case, marked NOT SENT, until sending is built).
 
-const dubaiClock = (at) => {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', weekday: 'long', hourCycle: 'h23',
-  }).formatToParts(at).map((x) => [x.type, x.value]));
-  return { date: dubaiDate(at), time: `${p.hour}:${p.minute}`, weekday: p.weekday };
-};
 // Whether the agent already sent this (a line it sent out, never a staff note with the same words).
 /** "AED 300 + AED 500 a day = AED 1,600 for 2 days", from the settings. The guest's own contract decides what applies. */
-function overstayCharge(s, days) {
-  const a = (n) => `AED ${n.toLocaleString('en-US')}`;
-  const perDay = s.overstay_rate + s.overstay_compensation;
-  return `${a(s.overstay_rate)} + ${a(s.overstay_compensation)} a day = ${a(perDay * days)} for ${days} day${days === 1 ? '' : 's'} (check the guest's own contract)`;
-}
-
-/** Who has no case yet and is due to be asked (the Gmail agent in saifsys asks); logged on the scan. */
-export async function dailyScan(s, today) {
-  const list = await stays();
-  const cases = await db.prepare('SELECT * FROM ars_renewals').all();
-  // A stay is already asked when a case has its end date, or follows it after an extension while still under way.
-  // A renewed (or finished) case does not cover the new end date: the guest is asked again before it.
-  const known = new Set(cases.flatMap((c) => [`${c.booking_id}:${c.check_out}`,
-    ...(FINISHED.includes(c.stage) ? [] : [`${c.booking_id}:${c.new_check_out}`])]));
-  const skipped = (unit) => s.skip_units.includes(String(unit ?? '').trim());
-  const open = (x) => !known.has(`${x.booking_id}:${x.check_out}`) && !skipped(x.unit);
-  const toAsk = list.filter((x) => x.days_left >= 0 && x.days_left <= s.start_days && open(x));
-  const over = list.filter((x) => x.days_left < 0 && open(x));
-  const line = (x) => `- Unit ${x.unit}, ${x.guest}, ends ${x.check_out} (${x.days_left >= 0 ? `${x.days_left} days left`
-    : `${-x.days_left} days over; ${overstayCharge(s, -x.days_left)}`})`;
-  await event(null, 'step', `Daily scan: ${toAsk.length} to ask${over.length ? `, ${over.length} overstaying with no renewal` : ''}`,
-    [toAsk.length ? `To ask (${s.start_days} days or less left):\n${toAsk.map(line).join('\n')}` : 'Nobody new to ask.',
-      over.length ? `Overstaying, nobody asked:\n${over.map(line).join('\n')}` : '',
-      s.skip_units.length ? `Skipped units: ${s.skip_units.join(', ')}` : ''].filter(Boolean).join('\n\n'), null);
-
-  return { toAsk: toAsk.length, over: over.length };
-}
-
-/** The weekly summary for management. */
-export async function weeklySummary(s, today) {
-  const since = now() - 7 * 86400;
-  const cases = await db.prepare('SELECT stage, updated_at, stay FROM ars_renewals').all();
-  const count = (stage, recent) => cases.filter((c) => c.stage === stage && (!recent || Number(c.updated_at) >= since)).length;
-  const ending = saifsysConfigured() ? (await stays()).filter((x) => x.days_left >= 0 && x.days_left <= 7).length : 0;
-  await tellManagement(s, null, `weekly summary ${today}`, [
-    `ARS renewals, week to ${today}:`,
-    `- Ending in the next 7 days: ${ending}`,
-    `- Waiting for an answer: ${count('asked')}`,
-    `- Renewing, waiting for payment: ${count('renewing')}`,
-    `- Renewed this week: ${count('renewed', true)}`,
-    `- Moving out: ${count('moving_out')}`,
-    `- Left this week: ${count('vacated', true)}`,
-    `- Overstaying: ${count('overstay')}`,
-  ].join('\n'), null);
-}
-
-async function markRun(col, date) {
-  await db.prepare(`INSERT INTO ars_renewal_settings (id, data, ${col}) VALUES (1, ?, ?)
-    ON CONFLICT (id) DO UPDATE SET ${col} = EXCLUDED.${col}`).run(JSON.stringify(DEFAULTS), date);
-}
-
-let busy = false;
-export async function tick(at = new Date()) {
-  if (busy || !saifsysConfigured()) return;
-  busy = true;
-  try {
-    const s = await settings();
-    const c = dubaiClock(at);
-    const row = await db.prepare('SELECT last_scan, last_summary FROM ars_renewal_settings WHERE id = 1').get();
-    if (c.time >= s.scan_time && row?.last_scan !== c.date) {
-      await dailyScan(s, c.date);
-      await markRun('last_scan', c.date);
-    }
-    if (s.weekly_day === c.weekday && c.time >= s.weekly_time && row?.last_summary !== c.date) {
-      await weeklySummary(s, c.date);
-      await markRun('last_summary', c.date);
-    }
-  } catch (e) {
-    console.error('[ars-renewals] scan:', e.message);
-  } finally {
-    busy = false;
-  }
-}
-
-// Run the daily scan now (the master, from the settings screen): same as the morning one, also marks today done.
-arsRenewalRoutes.post('/scan-now', wrap(async (req, res) => {
-  if (!isMaster(req.user)) throw bad('Only the master can run the scan.', 403);
-  if (!saifsysConfigured()) throw bad('saifsys is not connected.', 503);
-  // The same guard as the timer's scan: never two scans at once (they would both send the same reminder).
-  if (busy) throw bad('The scan is already running; try again in a minute.', 409);
-  busy = true;
-  try {
-    const r = await dailyScan(await settings(), dubaiDate());
-    await markRun('last_scan', dubaiDate());
-    res.json(r);
-  } finally {
-    busy = false;
-  }
-}));
-
-if (process.env.NODE_ENV !== 'test') setInterval(() => { tick(); }, 60 * 1000).unref();
