@@ -391,6 +391,7 @@ arsRenewalSaifsysRoutes.use(needsModule('ars_renewals'));
 arsRenewalSaifsysRoutes.get('/settings', getSettings);
 arsRenewalSaifsysRoutes.put('/settings', putSettings);
 arsRenewalSaifsysRoutes.get('/history', getHistory);
+arsRenewalSaifsysRoutes.post('/start', startCase(true));
 arsRenewalSaifsysRoutes.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
 // History tab: the ARS units to choose from (building → units), from saifsys. Read only.
@@ -441,15 +442,24 @@ arsRenewalRoutes.get('/:id', wrap(async (req, res) => {
 
 // Start: the case for a stay. The question itself ("renewing or moving out?") and its reminders are
 // sent by the Gmail renewal agent in saifsys (ARS > Settings > Renewals by Gmail); Reem only keeps the case.
-arsRenewalRoutes.post('/start', wrap(async (req, res) => {
-  const s = await stayOf(req.body?.booking_id);
-  const existing = await db.prepare('SELECT id FROM ars_renewals WHERE booking_id = ? AND check_out = ?').get(s.booking_id, s.check_out);
-  if (existing) throw bad('This stay already has a renewal: open it.', 409);
-  const r = await db.prepare('INSERT INTO ars_renewals (booking_id, check_out, stay, stage, started_by) VALUES (?, ?, ?, ?, ?) RETURNING id')
-    .run(s.booking_id, s.check_out, JSON.stringify(s), 'asked', req.user.id);
-  await event(r.id, 'out', 'Asked: renewing or moving out? (by the Gmail renewal agent in saifsys)', `To: ${s.guest_email || '(no email in saifsys)'}`, req.user.id);
-  res.json({ id: r.id });
-}));
+// From Reem's own page, a stay that already has a case says so (409). From saifsys (the Gmail page: "Tenant said yes" /
+// "Not renewing") it is not an error: the case is there, so its id comes back.
+function startCase(again) {
+  return wrap(async (req, res) => {
+    const s = await stayOf(req.body?.booking_id);
+    const existing = await db.prepare('SELECT id FROM ars_renewals WHERE booking_id = ? AND check_out = ?').get(s.booking_id, s.check_out);
+    if (existing) {
+      if (again) return res.json({ id: existing.id, existing: true });
+      throw bad('This stay already has a renewal: open it.', 409);
+    }
+    const r = await db.prepare('INSERT INTO ars_renewals (booking_id, check_out, stay, stage, started_by) VALUES (?, ?, ?, ?, ?) RETURNING id')
+      .run(s.booking_id, s.check_out, JSON.stringify(s), 'asked', req.user.id);
+    await event(r.id, 'out', 'Asked: renewing or moving out? (by the Gmail renewal agent in saifsys)', `To: ${s.guest_email || '(no email in saifsys)'}`, req.user.id);
+    res.json({ id: r.id });
+  });
+}
+
+arsRenewalRoutes.post('/start', startCase(false));
 
 // The guest's reply, pasted in: kept, and read by Reem.
 arsRenewalRoutes.post('/:id/reply', wrap(async (req, res) => {

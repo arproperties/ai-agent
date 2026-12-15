@@ -42,7 +42,7 @@ await new Promise((r) => fake.listen(0, '127.0.0.1', r));
 process.env.SAIFSYS_URL = `http://127.0.0.1:${fake.address().port}`;
 process.env.SAIFSYS_API_KEY = 'read-key';
 process.env.SAIFSYS_ACTION_KEY = 'act-key';
-const { arsRenewalRoutes } = await import('../server/arsRenewals.js');
+const { arsRenewalRoutes, arsRenewalSaifsysRoutes } = await import('../server/arsRenewals.js');
 
 let server;
 let base;
@@ -52,6 +52,7 @@ test.before(async () => {
   app.use(express.json());
   app.use((req, _res, next) => { req.user = user; next(); });
   app.use('/api/ars-renewals', arsRenewalRoutes);
+  app.use('/api/from-saifsys/ars-renewals', arsRenewalSaifsysRoutes);
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}/api/ars-renewals`;
@@ -216,4 +217,20 @@ test('saifsys down: the page still opens with the kept cases and Vacancies, with
   assert.equal(back.saifsysDown, null);
   assert.equal(back.stays.filter((s) => s.booking_id === STAY.booking_id).length, 1);
   assert.ok(!back.stays[0].gone);
+});
+
+test('the Gmail page in saifsys opens the case; opening it again gives the same case, not an error', async () => {
+  const door = (body) => fetch(`${base.replace('/api/ars-renewals', '/api/from-saifsys/ars-renewals')}/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const a = await door({ booking_id: STAY.booking_id });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.ok(a.body.id && !a.body.existing);
+  const b = await door({ booking_id: STAY.booking_id });
+  assert.equal(b.status, 200);
+  assert.equal(b.body.id, a.body.id);
+  assert.equal(b.body.existing, true);
+  assert.equal((await db.prepare('SELECT COUNT(*)::int AS n FROM ars_renewals').get()).n, 1);
+  // Reem's own page still says so when the stay already has a case.
+  assert.equal((await post('/start', { booking_id: STAY.booking_id })).status, 409);
+  // A stay saifsys does not list: a clear 404, no case.
+  assert.equal((await door({ booking_id: 999 })).status, 404);
 });
