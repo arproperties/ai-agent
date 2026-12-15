@@ -234,3 +234,11 @@ test('the Gmail page in saifsys opens the case; opening it again gives the same 
   // A stay saifsys does not list: a clear 404, no case.
   assert.equal((await door({ booking_id: 999 })).status, 404);
 });
+
+test('reading a reply for saifsys keeps and sends nothing: no reply is a clear 400, no case or event is made', async () => {
+  const r = await fetch(`${base.replace('/api/ars-renewals', '/api/from-saifsys/ars-renewals')}/read-reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: '   ', unit: '218' }) });
+  assert.equal(r.status, 400);
+  assert.equal((await db.prepare('SELECT COUNT(*)::int AS n FROM ars_renewals').get()).n, 0);
+  assert.equal((await db.prepare('SELECT COUNT(*)::int AS n FROM ars_renewal_events').get()).n, 0);
+  assert.equal(asked.length, 0);
+});
