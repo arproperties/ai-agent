@@ -10,7 +10,8 @@ export const can = (key) => held.has(key);
 // Which module each section of the Leasing page belongs to. Its three ways in are one module.
 const TAB = { overview: 'overview', bookings: 'leasing', '3d': 'leasing', calendar: 'leasing', tenants: 'tenants', prospects: 'prospects', applications: 'applications',
   workorders: 'workorders', reports: 'reports', alerts: 'alerts', documents: 'documents' };
+// Text messages is open to whoever holds it, or holds Bulk texts alone (they see the Bulk tab only).
 
 /** The module the open screen belongs to, or null when it is one everybody has. */
-export const moduleOf = (panel, leasingTab) => (panel === 'leasing' ? TAB[leasingTab] || 'overview'
+export const moduleOf = (panel, leasingTab) => (panel === 'leasing' ? (leasingTab === 'sms' ? (can('sms') || !can('smsbulk') ? 'sms' : 'smsbulk') : TAB[leasingTab] || 'overview')
   : panel === 'properties' || panel === 'sources' ? panel : panel === 'activitylog' ? 'activity' : panel === 'accounts' ? 'accounts' : null);

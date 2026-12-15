@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, BellRing, ClipboardCheck, ClipboardList, Compass, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
+import { BarChart3, BellRing, ClipboardCheck, MessageSquareText, ClipboardList, Compass, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
 import Icon from './Icon';
@@ -45,6 +45,15 @@ export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodo
   // How many leasing alerts of each kind are open (overdue, due today, a contract missing…), counted again when Leasing is opened or left.
   const [alerts, setAlerts] = useState({ count: 0, rules: {} });
   useEffect(() => { api.get('/leasing/alerts/count').then(setAlerts).catch(() => {}); }, [leasingOpen, leasingTab]);
+  // Text replies not read yet, for the Text messages badge; looked at again every minute.
+  const [texts, setTexts] = useState(0);
+  useEffect(() => {
+    if (!can('sms')) return undefined;
+    const look = () => api.get('/leasing/sms/unread').then((r) => setTexts(r.unread)).catch(() => {});
+    look();
+    const t = setInterval(look, 60000);
+    return () => clearInterval(t);
+  }, [leasingOpen, leasingTab]);
 
   // The main places. What is inside each is chosen on its own page.
   const places = [
@@ -57,6 +66,8 @@ export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodo
     { module: 'prospects', Ico: UserPlus, color: 'amber', label: 'Prospects', hint: 'People interested in a unit', here: leasingOpen && leasingTab === 'prospects', onClick: () => onLeasing('prospects') },
     { module: 'applications', Ico: ClipboardCheck, color: 'teal', label: 'Applications', hint: 'Rental applications and background checks', here: leasingOpen && leasingTab === 'applications', onClick: () => onLeasing('applications') },
     { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: 'Work orders', hint: 'Repairs: what is open, and who has it', here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
+    { module: can('sms') ? 'sms' : 'smsbulk', Ico: MessageSquareText, color: 'from-green-400 to-emerald-600 shadow-emerald-500/30', label: 'Text messages', hint: texts ? `${texts} new repl${texts === 1 ? 'y' : 'ies'}` : 'Texts to tenants, and their replies',
+      here: leasingOpen && leasingTab === 'sms', onClick: () => onLeasing('sms'), badge: texts },
     { module: 'reports', Ico: BarChart3, color: 'violet', label: 'Reports', hint: 'Daily, rent roll, overdue, collections', here: leasingOpen && leasingTab === 'reports', onClick: () => onLeasing('reports') },
     { module: 'alerts', Ico: BellRing, color: 'from-orange-400 to-red-500 shadow-red-500/30', label: 'Alerts', hint: alerts.count ? `${alerts.count} need${alerts.count === 1 ? 's' : ''} attention` : 'Nothing needs attention',
       here: leasingOpen && leasingTab === 'alerts', onClick: () => onLeasing('alerts'), badge: alerts.count },

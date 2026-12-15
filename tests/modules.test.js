@@ -12,7 +12,7 @@ import { RENEWAL_TOOLS } from '../server/renewals.js';
 
 test.after(() => closeDb());
 
-const ALL = ['tour', 'overview', 'chats', 'leasing', 'tenants', 'prospects', 'applications', 'workorders', 'reports', 'alerts', 'documents', 'properties', 'sources', 'activity', 'accounts'];
+const ALL = ['tour', 'overview', 'chats', 'leasing', 'tenants', 'prospects', 'applications', 'workorders', 'sms', 'smsbulk', 'reports', 'alerts', 'documents', 'properties', 'sources', 'activity', 'accounts'];
 
 async function people() {
   await reset();

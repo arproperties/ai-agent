@@ -59,6 +59,27 @@ export function todayHere(date = new Date()) {
   const p = parts(date, { year: 'numeric', month: '2-digit', day: '2-digit' });
   return `${p.year}-${p.month}-${p.day}`;
 }
+/** A date and a time on the clock where the business is ("2027-02-03", "14:30") as unix ms. Null when either is not real. */
+export function msHere(date, time) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !/^\d{1,2}:\d{2}$/.test(String(time))) return null;
+  const [h, m] = time.split(':').map(Number);
+  if (h > 23 || m > 59) return null;
+  const guess = Date.parse(`${date}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`);
+  if (!Number.isFinite(guess)) return null;
+  // The clock there at that guess, and how far it is from what was asked; twice, for a day the clocks change.
+  let at = guess;
+  for (let i = 0; i < 2; i++) {
+    const p = parts(new Date(at), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const shown = Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`);
+    at += guess - shown;
+  }
+  return at;
+}
+/** A moment as the date and the time on the clock there: { date: "2027-02-03", time: "14:30" }. */
+export function clockHere(ms) {
+  const p = parts(new Date(Number(ms)), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
 /** The hour of the day there, 0–23. */
 export const hourHere = (date = new Date()) => Number(parts(date, { hour: '2-digit' }).hour);
 /** The date there of a moment stored as unix seconds. */

@@ -1825,12 +1825,20 @@ leasingRoutes.post('/bookings/:id/deposit/pass', wrap(async (req, res) => res.js
 leasingRoutes.delete('/bookings/:id/deposit/pass', wrap(async (req, res) => res.json(await takeBackDeposit(req.params.id, req.user.id))));
 leasingRoutes.get('/bookings/:id/payments', wrap(async (req, res) => res.json(await bookingPayments(req.params.id))));
 leasingRoutes.get('/bookings/:id/payments/plan', wrap(async (req, res) => { const { open, ...plan } = await paymentPlan(req.params.id, req.query); res.json(plan); }));
-leasingRoutes.post('/bookings/:id/payments', upload.single('file'), wrap(async (req, res) => res.json(await payBooking(req.params.id, req.body, req.user.id, undefined, req.file))));
+leasingRoutes.post('/bookings/:id/payments', upload.single('file'), wrap(async (req, res) => {
+  const made = await payBooking(req.params.id, req.body, req.user.id, undefined, req.file);
+  await import('./smsAuto.js').then((m) => m.onPayment(made)); // the tenant's "payment received" text, when it is switched on
+  res.json(made);
+}));
 leasingRoutes.get('/bookings/:id/ledger', wrap(async (req, res) => res.json(await ledger(req.params.id))));
 leasingRoutes.post('/bookings/:id/charges', wrap(async (req, res) => res.json(await addCharge(req.params.id, req.body, req.user.id))));
 leasingRoutes.delete('/charges/:id', wrap(async (req, res) => res.json(await removeCharge(req.params.id, req.user.id))));
 leasingRoutes.post('/slips/read', upload.single('file'), wrap(async (req, res) => res.json(await readSlip(req.file))));
-leasingRoutes.post('/installments/:id/payments', upload.single('file'), wrap(async (req, res) => res.json(await recordPayment(req.params.id, req.body, req.user.id, undefined, req.file))));
+leasingRoutes.post('/installments/:id/payments', upload.single('file'), wrap(async (req, res) => {
+  const made = await recordPayment(req.params.id, req.body, req.user.id, undefined, req.file);
+  await import('./smsAuto.js').then((m) => m.onPayment(made));
+  res.json(made);
+}));
 leasingRoutes.post('/payments/:id/file', upload.single('file'), wrap(async (req, res) => res.json(await attachPaymentFile(req.params.id, req.file, req.user.id))));
 leasingRoutes.get('/payments/:id/file', wrap(async (req, res) => sendDoc(req, res, await getPayment(req.params.id))));
 leasingRoutes.delete('/payments/:id', wrap(async (req, res) => res.json(await removePayment(req.params.id, req.user.id))));

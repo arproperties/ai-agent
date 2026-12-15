@@ -19,6 +19,9 @@ const NAME = Object.fromEntries(STATUSES);
 const TONE = { new: 'bg-p3/15 text-p3', viewing: 'bg-p1/15 text-p1', applied: 'bg-warn/15 text-warn', lost: 'bg-white/5 text-mute', leased: 'bg-ok/15 text-ok' };
 const FILTERS = [['', 'All'], ...STATUSES.slice(0, 3), ['leased', 'Leased'], ['lost', 'Lost']];
 const stage = (p) => (p.leased ? 'leased' : p.status);
+// "14:30" as it is said: 2:30 PM.
+const time12 = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` : ''; };
+const viewingText = (p) => (p.viewing_date ? `${fmt(p.viewing_date)} at ${time12(p.viewing_time)}` : '');
 
 function Label({ text, need, children, wide }) {
   return (
@@ -30,7 +33,7 @@ function Label({ text, need, children, wide }) {
 }
 
 function ProspectForm({ start, places, sources, onDone, onCancel }) {
-  const [v, setV] = useState({ full_name: '', phone: '', email: '', building_id: '', unit_id: '', move_in_date: '', source: '', status: 'new', lost_reason: '', follow_up: '', notes: '', ...start });
+  const [v, setV] = useState({ full_name: '', phone: '', email: '', building_id: '', unit_id: '', move_in_date: '', source: '', status: 'new', lost_reason: '', follow_up: '', notes: '', viewing_date: '', viewing_time: '10:00', ...start });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (f) => (e) => setV({ ...v, [f]: e.target.value });
@@ -38,7 +41,8 @@ function ProspectForm({ start, places, sources, onDone, onCancel }) {
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
-    const body = { ...v, lost_reason: v.status === 'lost' ? v.lost_reason : '' };
+    const { viewing_at, viewing_text, ...rest } = v;
+    const body = { ...rest, lost_reason: v.status === 'lost' ? v.lost_reason : '' };
     try { await (start ? api.put(`/leasing/prospects/${start.id}`, body) : api.post('/leasing/prospects', body)); onDone(); } catch (err) { setError(err.message); setBusy(false); }
   };
   return (
@@ -61,6 +65,9 @@ function ProspectForm({ start, places, sources, onDone, onCancel }) {
         </Label>
         <Label text="Status"><Select value={v.status} onChange={set('status')} className={FIELD} options={STATUSES} /></Label>
         <Label text="Follow up on"><DateField value={v.follow_up || ''} onChange={set('follow_up')} className={FIELD} /></Label>
+        {/* A viewing booked: they get a text when it is booked or moved, and reminders before it, when those texts are on (Text messages → Automatic). */}
+        <Label text="Viewing on"><DateField value={v.viewing_date || ''} onChange={set('viewing_date')} className={FIELD} /></Label>
+        <Label text="Viewing time"><input type="time" value={v.viewing_time || ''} onChange={set('viewing_time')} disabled={!v.viewing_date} className={FIELD} /></Label>
         {v.status === 'lost' && <Label text="Why lost" need wide><input value={v.lost_reason || ''} onChange={set('lost_reason')} required className={FIELD} /></Label>}
         <Label text="Notes" wide><textarea value={v.notes || ''} onChange={set('notes')} rows={2} className={`${FIELD} resize-none`} /></Label>
       </div>
@@ -137,7 +144,7 @@ export default function Prospects({ canLease, onLease }) {
                     </div>
                     {p.due && <p className="mx-4 mt-2 flex items-center gap-1.5 text-xs text-warn"><BellRing size={13} /> Follow up {p.overdue ? `overdue (${fmt(p.follow_up)})` : 'today'}</p>}
                     <dl className="mx-4 my-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
-                      {[['Phone', usPhone(p.phone)], ['Email', p.email], ['Move-in wanted', p.move_in_date && fmt(p.move_in_date)], ['Source', p.source],
+                      {[['Phone', usPhone(p.phone)], ['Email', p.email], ...(p.viewing_date ? [['Viewing', viewingText(p)]] : []), ['Move-in wanted', p.move_in_date && fmt(p.move_in_date)], ['Source', p.source],
                         ...(p.due || !p.follow_up ? [] : [['Follow up', fmt(p.follow_up)]]), ...(p.leased ? [['Lease', p.lease_ref]] : []),
                         ...(p.status === 'lost' && !p.leased ? [['Why lost', p.lost_reason]] : [])].map(([l, x]) => (
                         <div key={l} className="flex gap-4 py-2"><dt className="shrink-0 text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${x ? '' : 'text-mute/50'}`}>{x || '—'}</dd></div>

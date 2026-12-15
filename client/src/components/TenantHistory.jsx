@@ -9,6 +9,7 @@ import Page from './Page';
 import DateField from './DateField';
 import { WO_STATUS } from './WorkOrders';
 import { ArchiveSheet, archiveLine } from './Archive';
+import { TenantTexts } from './Texts';
 
 // One tenant's history: rent that came in late, complaints made about them and maintenance
 // done for them, in one list with the figures on top. Late rent is worked out by the server
@@ -245,6 +246,7 @@ export default function TenantHistory({ tenant, onBack, onPay, onWorkOrder }) {
             <Tile icon={MessageSquareWarning} tint={KIND.complaint[2]} label="Complaints" value={s.complaints} sub={s.complaints ? `${s.complaints_open} open` : 'None'} />
             <Tile icon={Wrench} tint={KIND.maintenance[2]} label="Maintenance" value={s.maintenance} sub={s.maintenance ? `${s.maintenance_open} open` : 'None'} />
           </div>
+          {(can('sms') || can('tenants')) && <TenantTexts tenant={tenant} />}
           <div className="flex flex-wrap gap-1">
             {FILTERS.map(([k, l]) => <button key={k} onClick={() => setShow(k)} aria-pressed={show === k} className={CHIP(show === k)}>{l} <span className="tabular-nums opacity-70">{count(k)}</span></button>)}
           </div>

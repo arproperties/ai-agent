@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { db } from './db.js';
 import { bad, isDate, bookingRef, todayHere } from './leasing.js';
 import { usPhone } from './usFormat.js';
+import { msHere, clockHere } from './leasingRegion.js';
 
 // Prospects: people interested in a unit, before they are tenants (Rent Manager's Prospects).
 // A prospect is a name and a way to reach them, what they want and when, and how far along
@@ -16,7 +17,7 @@ const text = (v, max = 300) => String(v ?? '').trim().slice(0, max) || null;
 const day = (col) => `to_char(${col}, 'YYYY-MM-DD')`;
 
 const SELECT = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source,
-    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.booking_id, p.created_by, p.created_at,
+    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.booking_id, p.created_by, p.created_at,
     bl.name AS building, bl.company_id, u.unit_no, b.status AS lease_status, ${day('b.start_date')} AS lease_start
   FROM lease_prospects p
   LEFT JOIN prop_buildings bl ON bl.id = p.building_id
@@ -24,6 +25,8 @@ const SELECT = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.uni
   LEFT JOIN lease_bookings b ON b.id = p.booking_id`;
 const shape = ({ lease_status, lease_start, ...p }, today) => {
   const leased = !!p.booking_id && lease_status !== 'cancelled';
+  // The viewing as the clock there shows it, for the form and the card.
+  if (p.viewing_at) { const c = clockHere(p.viewing_at); p.viewing_date = c.date; p.viewing_time = c.time; }
   const due = !leased && p.status !== 'lost' && !!p.follow_up && p.follow_up <= today;
   // overdue: the follow-up day is past, by the business's day (the browser's may differ).
   return { ...p, leased, lease_ref: leased ? bookingRef({ id: p.booking_id, start_date: lease_start }) : null, due, overdue: due && p.follow_up < today };
@@ -46,6 +49,18 @@ async function fields(body = {}, was = null) {
     const v = String(body[f] ?? '').trim();
     if (v && !isDate(v)) throw bad(`${name} is not a date.`);
     out[f] = v || null;
+  }
+  // The viewing booked: its date and its time on the clock where the business is (or unix ms); no date takes it off.
+  if ('viewing_at' in body || 'viewing_date' in body) {
+    const v = body.viewing_at;
+    const date = String(body.viewing_date ?? '').trim();
+    if ('viewing_date' in body ? !date : v == null || v === '') out.viewing_at = null;
+    else {
+      const ms = 'viewing_date' in body ? msHere(date, String(body.viewing_time ?? '').trim()) : Number(v);
+      if (!Number.isFinite(ms) || !ms) throw bad('Give the viewing a date and a time.');
+      out.viewing_at = ms;
+      if (!('status' in body) && (!was || was.status === 'new')) out.status = 'viewing';
+    }
   }
   if ('status' in body) {
     if (!KEYS.includes(body.status)) throw bad(`Unknown status: ${body.status}`);
@@ -116,6 +131,17 @@ export const prospectRoutes = Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 prospectRoutes.get('/prospects', wrap(async (req, res) => res.json(await listProspects(req.query))));
-prospectRoutes.post('/prospects', wrap(async (req, res) => res.json(await addProspect(req.body, req.user.id))));
-prospectRoutes.put('/prospects/:id', wrap(async (req, res) => res.json(await updateProspect(req.params.id, req.body))));
+// A viewing booked, moved or taken off is texted to them, when that text is switched on (server/smsAuto.js).
+const smsAuto = () => import('./smsAuto.js');
+prospectRoutes.post('/prospects', wrap(async (req, res) => {
+  const p = await addProspect(req.body, req.user.id);
+  await smsAuto().then((m) => m.onViewing(null, p));
+  res.json(p);
+}));
+prospectRoutes.put('/prospects/:id', wrap(async (req, res) => {
+  const before = await getProspect(req.params.id);
+  const p = await updateProspect(req.params.id, req.body);
+  await smsAuto().then((m) => m.onViewing(before, p));
+  res.json(p);
+}));
 prospectRoutes.delete('/prospects/:id', wrap(async (req, res) => res.json(await removeProspect(req.params.id))));

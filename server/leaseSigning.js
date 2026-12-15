@@ -254,7 +254,15 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 // Staff, under /api/leasing (signed in, Leasing module, Edit to send or cancel).
 export const signingRoutes = Router();
 signingRoutes.get('/bookings/:id/signing', wrap(async (req, res) => res.json(await signingOf(req.params.id))));
-signingRoutes.post('/bookings/:id/signing', wrap(async (req, res) => res.json(await sendForSigning(req.params.id, req.user.id))));
+// The automatic texts (server/smsAuto.js) follow what was done here; loaded when used, so neither waits on the other.
+const smsAuto = () => import('./smsAuto.js');
+signingRoutes.post('/bookings/:id/signing', wrap(async (req, res) => {
+  const s = await sendForSigning(req.params.id, req.user.id);
+  await smsAuto().then((m) => m.onSigningSent(req.params.id));
+  res.json(s);
+}));
+// The link by text, from a person's press (whether or not the automatic one is switched on).
+signingRoutes.post('/bookings/:id/signing/text', wrap(async (req, res) => res.json(await (await smsAuto()).textSigningLink(req.params.id, { manual: true, by: req.user.id }))));
 signingRoutes.post('/bookings/:id/signing/cancel', wrap(async (req, res) => res.json(await cancelSigning(req.params.id, req.user.id))));
 
 // The tenant, under /api/sign: no sign-in, the link's key is the only way in.
@@ -280,5 +288,7 @@ signRoutes.get('/:token/pdf', wrap(async (req, res) => {
 }));
 signRoutes.post('/:token', wrap(async (req, res) => {
   if (tooMany(req.ip)) throw bad('Too many tries from here. Please wait a few minutes and try again.', 429);
-  res.json(await signLease(req.params.token, req.body, { ip: req.ip, device: req.get('user-agent') }));
+  const done = await signLease(req.params.token, req.body, { ip: req.ip, device: req.get('user-agent') });
+  await smsAuto().then((m) => m.onLeaseSigned(req.params.token));
+  res.json(done);
 }));

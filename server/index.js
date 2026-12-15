@@ -35,6 +35,8 @@ import { workOrderRoutes, moveMaintenanceNotes } from './workOrders.js';
 import { archiveRoutes } from './leaseArchive.js';
 import { prospectRoutes } from './prospects.js';
 import { applyRoutes, applicationRoutes } from './applications.js';
+import { smsRoutes, webhookRoute, linkRoutes, startSms } from './sms.js';
+import { startSmsAuto } from './smsAuto.js';
 import { signRoutes, signingRoutes } from './leaseSigning.js';
 import { reportRoutes } from './leasingReports.js';
 import { alertRoutes, startLeasingAlerts } from './leasingAlerts.js';
@@ -63,6 +65,8 @@ const app = express();
 app.set('trust proxy', 1); // correct req.ip / req.secure behind a hosting proxy
 export const MAX_UPLOAD_MB = 25;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 10 } });
+// Telnyx's events about texts (delivered, failed, a reply): the body exactly as sent, to check its signature (server/sms.js).
+app.post('/api/sms/webhook', express.raw({ type: '*/*', limit: '1mb' }), webhookRoute);
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/auth', authRoutes);
@@ -70,7 +74,8 @@ app.use('/api/outlook', outlookCallback); // Microsoft sign-in returns here; che
 app.use('/api/errors', errorRoutes); // browsers report crashes here, signed in or not
 app.use('/api/qbwc', qbwcRoutes); // QuickBooks' Web Connector; signs in with its own user name and password (server/quickbooks.js)
 app.use('/api/apply', applyRoutes); // the public rental application form, while staff have it open (server/applications.js)
-app.use('/api/sign', signRoutes); // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
+app.use('/api/sign', signRoutes);
+app.use('/api/r', linkRoutes); // a private link a text carries, like a payment's receipt (server/sms.js) // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
 app.use('/api', requireUser); // everything below needs a signed-in user
 app.use('/api', actorContext); // every change from here on is this person's, in the activity log
 app.use('/api', moduleGate); // the leasing and property screens are modules, ticked per person (server/modules.js)
@@ -104,7 +109,8 @@ app.use('/api/leasing', historyRoutes); // a tenant's history: late rent, compla
 app.use('/api/leasing', workOrderRoutes); // repairs to a unit, linked to its lease and tenant, each with its history
 app.use('/api/leasing', archiveRoutes); // old Rent Manager leases kept as history, apart from live money
 app.use('/api/leasing', prospectRoutes); // people interested in a unit, before they are tenants
-app.use('/api/leasing', signingRoutes); // sending a lease to its tenant to sign online, and where that stands
+app.use('/api/leasing', signingRoutes);
+app.use('/api/leasing', smsRoutes); // text messages: the inbox, sending to one or many, scheduled, automatic texts (server/sms.js) // sending a lease to its tenant to sign online, and where that stands
 app.use('/api/leasing', applicationRoutes); // rental applications sent in, their background checks and decisions
 app.use('/api/leasing/tenants/import', tenantImportRoutes); // the tenant list from Rent Manager, read by Claude and previewed before saving
 app.use('/api/leasing/bookings/import', leaseImportRoutes); // the leases from Rent Manager's Rent Roll, the same way
@@ -433,6 +439,9 @@ app.listen(PORT, '0.0.0.0', () => {
   startReminders();
   // Rent due, overdue, leases ending: the same kind of buzz, on its own ten-minute timer.
   startLeasingAlerts();
+  // Texts: sends what is waiting every half minute, and puts the automatic ones in line every five (server/sms.js, smsAuto.js).
+  startSms();
+  startSmsAuto();
   startRenewals();
   // Maintenance once typed into a tenant's history is a work order now; this moves what is left of it.
   moveMaintenanceNotes().then((n) => n && console.log(`[work-orders] moved ${n} maintenance note${n === 1 ? '' : 's'} from the tenants' histories`)).catch((e) => console.error('[work-orders]', e.message));

@@ -15,6 +15,8 @@ export const MODULES = [
   { key: 'prospects', label: 'Prospects' }, // people interested in a unit, before they are tenants (server/prospects.js)
   { key: 'applications', label: 'Applications' }, // rental applications from the public page (server/applications.js)
   { key: 'workorders', label: 'Work orders' },
+  { key: 'sms', label: 'Text messages' }, // texts to tenants and prospects, and their replies (server/sms.js)
+  { key: 'smsbulk', label: 'Bulk texts' }, // sending one text to many at once: a tick of its own (staff, 2026-12-15)
   { key: 'reports', label: 'Reports' },
   { key: 'alerts', label: 'Alerts' },
   { key: 'documents', label: 'Documents' },
@@ -92,7 +94,12 @@ const RULES = [
   [/^\/leasing\/overview$/, ['overview', 'leasing'], MASTER], // the 3D view is drawn from it too
   [/^\/leasing\/work-orders(\/|$)/, ['workorders', 'leasing'], ['workorders']], // the 3D view marks open repairs
   [/^\/leasing\/prospects(\/|$)/, ['prospects'], ['prospects']], // Make lease is the lease form's own route
-  [/^\/leasing\/applications(\/|$)/, ['applications'], ['applications']], // private answers and background checks: its holders alone
+  [/^\/leasing\/applications(\/|$)/, ['applications'], ['applications']],
+  [/^\/leasing\/sms\/bulk(\/|$)/, ['smsbulk'], ['smsbulk']], // texting many at once
+  [/^\/leasing\/sms\/tenant\//, ['sms', 'tenants'], MASTER], // a tenant's texts, on their profile
+  [/^\/leasing\/sms\/(people|overview)$/, ['sms', 'smsbulk'], MASTER], // who can be picked, and the screen's header
+  [/^\/leasing\/sms\/(send|templates)$/, ['sms', 'leasing', 'tenants', 'smsbulk'], ['sms', 'leasing', 'tenants']], // a text to one person goes from a lease or a tenant too
+  [/^\/leasing\/sms(\/|$)/, ['sms'], ['sms']], // the settings inside are the master's, checked in the router // private answers and background checks: its holders alone
   // an id is whatever sits between the slashes: Express decodes it and the routes read it as a number
   [/^\/leasing\/(tenants\/[^/]+\/(history|log)|log)(\/|$)/, ['tenants'], ['tenants']],
   [/^\/leasing\/tenants(\/|$)/, ['tenants', 'leasing', 'reports'], ['tenants', 'leasing']],

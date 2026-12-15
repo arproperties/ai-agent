@@ -348,9 +348,19 @@ workOrderRoutes.get('/work-orders/units', wrap(async (req, res) => res.json(awai
 workOrderRoutes.get('/work-orders/link', wrap(async (req, res) => res.json(await workOrderLink(req.query.unit_id, req.query.on))));
 workOrderRoutes.get('/work-orders/files/:id/file', wrap(async (req, res) => sendDoc(req, res, await getWorkOrderFile(req.params.id))));
 workOrderRoutes.delete('/work-orders/files/:id', wrap(async (req, res) => res.json(await removeWorkOrderFile(req.params.id, req.user.id))));
-workOrderRoutes.post('/work-orders', wrap(async (req, res) => res.json(await createWorkOrder(req.body, req.user.id))));
+const smsAuto = () => import('./smsAuto.js'); // the tenant's texts: received, scheduled, moved, done, cancelled
+workOrderRoutes.post('/work-orders', wrap(async (req, res) => {
+  const made = await createWorkOrder(req.body, req.user.id);
+  await smsAuto().then((m) => m.onWorkOrder(null, made));
+  res.json(made);
+}));
 workOrderRoutes.get('/work-orders/:id', wrap(async (req, res) => res.json({ ...(await getWorkOrder(req.params.id)), master: isMaster(req) })));
-workOrderRoutes.put('/work-orders/:id', wrap(async (req, res) => res.json(await updateWorkOrder(req.params.id, req.body, req.user.id))));
+workOrderRoutes.put('/work-orders/:id', wrap(async (req, res) => {
+  const before = await getWorkOrder(req.params.id);
+  const after = await updateWorkOrder(req.params.id, req.body, req.user.id);
+  await smsAuto().then((m) => m.onWorkOrder(before, after));
+  res.json(after);
+}));
 workOrderRoutes.delete('/work-orders/:id', wrap(async (req, res) => res.json(await removeWorkOrder(req.params.id))));
 workOrderRoutes.post('/work-orders/:id/notes', wrap(async (req, res) => res.json(await addWorkOrderNote(req.params.id, req.body?.note, req.user.id))));
 workOrderRoutes.post('/work-orders/:id/files', upload.array('files', MAX_FILES), wrap(async (req, res) => res.json(await addWorkOrderFiles(req.params.id, req.files, req.user.id))));

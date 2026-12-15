@@ -1487,6 +1487,78 @@ await db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_lease_signings_booking ON lease_signings(booking_id);
 `);
+// Text messages (server/sms.js). sms_messages: every text, out and in, one row each. Times are
+// unix milliseconds. direction: out | in. status of one going out: scheduled (waits for send_at) →
+// queued → sent → delivered, or failed, or cancelled; one coming in is received. test: written while
+// sending was off, so nothing really went. kind: manual | bulk | auto | reply; event and event_key
+// say which automatic text it was, event_key once only. phone: the other side, as +15551234567.
+// sms_batches: one bulk send, its words and who it was for. sms_templates: wording staff keep for
+// texts typed by hand. sms_optouts: numbers that may not be texted (STOP, or put there by staff).
+// sms_links: short private links a text carries (a payment's receipt). A prospect's viewing_at is
+// the booked viewing, unix milliseconds.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS sms_batches (
+    id SERIAL PRIMARY KEY,
+    body       TEXT NOT NULL,
+    audience   TEXT NOT NULL,
+    label      TEXT,
+    count      INTEGER NOT NULL DEFAULT 0,
+    send_at    BIGINT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS sms_messages (
+    id SERIAL PRIMARY KEY,
+    direction  TEXT NOT NULL,
+    phone      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    test       BOOLEAN NOT NULL DEFAULT false,
+    kind       TEXT NOT NULL DEFAULT 'manual',
+    event      TEXT,
+    event_key  TEXT UNIQUE,
+    batch_id   INTEGER REFERENCES sms_batches(id) ON DELETE SET NULL,
+    name       TEXT,
+    tenant_id  INTEGER REFERENCES lease_tenants(id) ON DELETE SET NULL,
+    booking_id INTEGER REFERENCES lease_bookings(id) ON DELETE SET NULL,
+    prospect_id INTEGER REFERENCES lease_prospects(id) ON DELETE SET NULL,
+    application_id INTEGER REFERENCES lease_applications(id) ON DELETE SET NULL,
+    provider_id TEXT,
+    error      TEXT,
+    send_at    BIGINT,
+    sent_at    BIGINT,
+    delivered_at BIGINT,
+    read_at    BIGINT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
+  );
+  CREATE INDEX IF NOT EXISTS idx_sms_messages_phone ON sms_messages(phone, created_at);
+  CREATE INDEX IF NOT EXISTS idx_sms_messages_tenant ON sms_messages(tenant_id);
+  CREATE INDEX IF NOT EXISTS idx_sms_messages_waiting ON sms_messages(status, send_at);
+  CREATE INDEX IF NOT EXISTS idx_sms_messages_provider ON sms_messages(provider_id);
+  CREATE TABLE IF NOT EXISTS sms_templates (
+    id SERIAL PRIMARY KEY,
+    name       TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS sms_optouts (
+    phone      TEXT PRIMARY KEY,
+    source     TEXT NOT NULL,
+    note       TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS sms_links (
+    token      TEXT PRIMARY KEY,
+    kind       TEXT NOT NULL,
+    ref_id     INTEGER NOT NULL,
+    expires_at BIGINT NOT NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS viewing_at BIGINT;
+`);
 // Who the energy (electricity and water) bill of a booked unit goes to. false: the company's
 // account, the one whose number is kept on the unit. true: the tenant has opened an account
 // of their own, so the unit's number is not shown while they are in it.

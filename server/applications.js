@@ -301,7 +301,9 @@ applyRoutes.post('/', wrap(async (req, res, next) => {
 }), wrap(async (req, res) => {
   let body;
   try { body = JSON.parse(req.body?.application); } catch { throw bad('Please reload the page and try again.'); }
-  res.json(await submit(body || {}, Object.values(req.files || {}).flat(), { ip: req.ip }));
+  const done = await submit(body || {}, Object.values(req.files || {}).flat(), { ip: req.ip });
+  await import('./smsAuto.js').then((m) => m.onApplication(done.reference)); // "we received it", when that text is switched on
+  res.json(done);
 }));
 
 export const applicationRoutes = Router();
@@ -325,7 +327,11 @@ r.get('/applications/:id/report', wrap(async (req, res) => {
   res.type('application/pdf').send(pdf);
 }));
 r.put('/applications/:id', wrap(async (req, res) => res.json(await saveOffice(req.params.id, req.body))));
-r.post('/applications/:id/decision', wrap(async (req, res) => res.json(await decide(req.params.id, req.body, req.user.id))));
+r.post('/applications/:id/decision', wrap(async (req, res) => {
+  const a = await decide(req.params.id, req.body, req.user.id);
+  await import('./smsAuto.js').then((m) => m.onDecision(a)); // approved or denied, when that text is switched on
+  res.json(a);
+}));
 r.post('/applications/:id/screening', wrap(async (req, res) => res.json(await startScreening(req.params.id))));
 r.post('/applications/:id/screening/refresh', wrap(async (req, res) => res.json(await refreshScreening(req.params.id))));
 r.delete('/applications/:id', wrap(async (req, res) => res.json(await removeApplication(req.params.id))));
