@@ -633,7 +633,6 @@ arsRenewalRoutes.post('/vacancies/:id/taken', wrap(async (req, res) => {
 // It only reads saifsys and writes to the history here: it never changes saifsys, never renews or closes a
 // stay, and sends nothing (every email is kept on the case, marked NOT SENT, until sending is built).
 
-const dayNo = (d) => Math.round(Date.parse(`${d}T00:00:00Z`) / 86400000);
 const dubaiClock = (at) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', weekday: 'long', hourCycle: 'h23',
@@ -641,7 +640,6 @@ const dubaiClock = (at) => {
   return { date: dubaiDate(at), time: `${p.hour}:${p.minute}`, weekday: p.weekday };
 };
 // Whether the agent already sent this (a line it sent out, never a staff note with the same words).
-const said = (events, start) => events.some((e) => e.kind === 'out' && e.title.startsWith(start));
 /** "AED 300 + AED 500 a day = AED 1,600 for 2 days", from the settings. The guest's own contract decides what applies. */
 function overstayCharge(s, days) {
   const a = (n) => `AED ${n.toLocaleString('en-US')}`;
@@ -649,7 +647,7 @@ function overstayCharge(s, days) {
   return `${a(s.overstay_rate)} + ${a(s.overstay_compensation)} a day = ${a(perDay * days)} for ${days} day${days === 1 ? '' : 's'} (check the guest's own contract)`;
 }
 
-/** Who to ask today, reminders that are due, and what management must hear. */
+/** Who has no case yet and is due to be asked (the Gmail agent in saifsys asks); logged on the scan. */
 export async function dailyScan(s, today) {
   const list = await stays();
   const cases = await db.prepare('SELECT * FROM ars_renewals').all();
@@ -668,19 +666,6 @@ export async function dailyScan(s, today) {
       over.length ? `Overstaying, nobody asked:\n${over.map(line).join('\n')}` : '',
       s.skip_units.length ? `Skipped units: ${s.skip_units.join(', ')}` : ''].filter(Boolean).join('\n\n'), null);
 
-  for (const c of cases) {
-    const st = c.stay;
-    if (skipped(st.unit)) continue;
-    const events = await db.prepare('SELECT kind, title FROM ars_renewal_events WHERE renewal_id = ? ORDER BY id').all(c.id);
-    if (c.stage === 'renewing' && dayNo(today) >= dayNo(c.check_out) && !said(events, 'Management: no payment')) {
-      await tellManagement(s, c.id, `no payment from unit ${st.unit}`,
-        `Guest ${st.guest} (unit ${st.unit}) wants to renew to ${c.new_check_out}, but no payment has been confirmed and the stay ends ${c.check_out}. The stay is NOT renewed.`, null);
-    }
-    if (c.stage === 'moving_out' && c.move_out_date && dayNo(today) > dayNo(c.move_out_date) && !said(events, 'Management: not confirmed gone')) {
-      await tellManagement(s, c.id, `not confirmed gone, unit ${st.unit}`,
-        `Guest ${st.guest} was to leave unit ${st.unit} on ${c.move_out_date}, but nobody has marked them gone. Check, then mark them gone or mark an overstay.`, null);
-    }
-  }
   return { toAsk: toAsk.length, over: over.length };
 }
 
