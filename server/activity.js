@@ -26,6 +26,8 @@ export const LABELS = {
   lease_sources: { name: 'Tenant source', about: (r) => r.name },
   lease_prospects: { name: 'Prospect', about: (r) => [r.full_name, r.status].filter(Boolean).join(', '),
     fields: { follow_up: 'Follow up on', move_in_date: 'Move-in wanted', lost_reason: 'Why lost', booking_id: 'Lease' } },
+  lease_signings: { name: 'Lease signing', about: (r) => [r.tenant_name, r.status].filter(Boolean).join(', '),
+    fields: { signed_name: 'Signed as', signed_at: 'Signed at', signed_ip: 'Signed from', signed_doc_id: 'Signed copy', viewed_at: 'Opened at', expires_at: 'Link works until' } },
   lease_applications: { name: 'Rental application', about: (r) => [r.full_name, r.status].filter(Boolean).join(', '),
     fields: { answers_enc: 'Answers', office: 'Office notes', prospect_id: 'Prospect', screening_order: 'Background check', screening_checks: 'Check results' } },
   lease_application_files: { name: 'Application file', about: (r) => r.file_name },

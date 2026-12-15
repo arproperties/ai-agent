@@ -4,6 +4,7 @@ import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDateOf } from '../lib/usFormat';
 import Select from './Select';
+import LeaseSigning from './LeaseSigning';
 
 // What is kept with one booking: the signed contract, the tenant's ID and passport, payment
 // slips, and notes with no file. Named freely; the usual names are offered as you type. Each can
@@ -20,7 +21,8 @@ const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p
 export const REQUIRED = [['driver_license', 'Driver License'], ['proof_of_employment', 'Proof of Employment']];
 const USUAL = [...REQUIRED.map(([, name]) => name), 'Signed contract', 'Ejari', 'ID', 'Passport', 'Visa', 'Trade License', 'Payment slip'];
 
-const when = usDateOf;
+// created_at is unix seconds (the schema's NOW), so it is made milliseconds first.
+const when = (secs) => usDateOf(Number(secs) < 1e12 ? Number(secs) * 1000 : secs);
 
 export default function BookingDocs({ booking }) {
   const [docs, setDocs] = useState(null);
@@ -80,6 +82,7 @@ export default function BookingDocs({ booking }) {
           </button>
         </div>
       )}
+      <LeaseSigning booking={booking} onSigned={load} />
       {missing.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">
           <span>Missing: {missing.join(' and ')}.</span>

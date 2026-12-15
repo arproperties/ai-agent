@@ -1457,6 +1457,36 @@ await db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_lease_application_files ON lease_application_files(application_id);
 `);
+// A lease sent to its tenant to sign on their phone (server/leaseSigning.js). token: the private
+// link's key. file_path: the contract exactly as sent, kept so what was signed is what was read;
+// fingerprint its SHA-256, pages which pages of the staff's package it holds. On signing: what they
+// typed, when, from where, and the signed copy (signed_doc_id, signed_fingerprint). status: sent,
+// signed or cancelled. One open link per lease: sending again cancels the last.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS lease_signings (
+    id SERIAL PRIMARY KEY,
+    booking_id   INTEGER NOT NULL REFERENCES lease_bookings(id) ON DELETE CASCADE,
+    token        TEXT NOT NULL UNIQUE,
+    status       TEXT NOT NULL DEFAULT 'sent',
+    tenant_name  TEXT NOT NULL,
+    owner_name   TEXT NOT NULL,
+    pages        TEXT NOT NULL,
+    file_path    TEXT NOT NULL,
+    fingerprint  TEXT NOT NULL,
+    expires_at   BIGINT NOT NULL,
+    viewed_at    BIGINT,
+    signed_name  TEXT,
+    initials     TEXT,
+    signed_at    BIGINT,
+    signed_ip    TEXT,
+    signed_device TEXT,
+    signed_doc_id INTEGER REFERENCES lease_documents(id) ON DELETE SET NULL,
+    signed_fingerprint TEXT,
+    created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at   BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS idx_lease_signings_booking ON lease_signings(booking_id);
+`);
 // Who the energy (electricity and water) bill of a booked unit goes to. false: the company's
 // account, the one whose number is kept on the unit. true: the tenant has opened an account
 // of their own, so the unit's number is not shown while they are in it.

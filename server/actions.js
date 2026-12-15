@@ -65,6 +65,7 @@ export const COVERED = /^\/(leasing|properties|accounts)(\/|$)/;
 // POST is an add until it is given a line (tests/actions.test.js keeps the list honest).
 const OVERRIDES = [
   [/^\/leasing\/bookings\/[^/]+\/(contract|confirm|end|cancel|deposit|deposit\/pass)$/, 'edit'], // the state of a lease that is there
+  [/^\/leasing\/bookings\/[^/]+\/signing(\/cancel)?$/, 'edit'], // sending a lease to be signed online, or stopping its link
   [/^\/leasing\/applications\/[^/]+\/(decision|screening)$/, 'edit'], // deciding one, or sending its background check
   [/^\/leasing\/applications\/[^/]+\/screening\/refresh$/, null], // looking again at what Checkr says
   [/^\/leasing\/payments\/[^/]+\/file$/, 'edit'], // the slip of a payment already recorded

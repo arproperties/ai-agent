@@ -13,13 +13,16 @@ startTheme();
 // The public rental application (/apply) is its own page: no sign-in, and none of the app.
 const ApplyPage = lazy(() => import('./components/ApplyPage'));
 const applying = /^\/apply\/?$/i.test(window.location.pathname);
+// A tenant signing their lease (/sign/<key>), the same way: its own page, no sign-in.
+const SignPage = lazy(() => import('./components/SignPage'));
+const signing = /^\/sign\/[\w-]+\/?$/.test(window.location.pathname);
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     {/* Outside <Crash>, and beside <App/> rather than inside it: the login screen
         returns early from App, and the background should be there for it too. */}
     <Crash>
-      {applying ? <Suspense fallback={null}><ApplyPage /></Suspense> : <App />}
+      {applying ? <Suspense fallback={null}><ApplyPage /></Suspense> : signing ? <Suspense fallback={null}><SignPage /></Suspense> : <App />}
     </Crash>
   </StrictMode>
 );
