@@ -74,7 +74,7 @@ const post = async (path, body = {}) => {
   return { status: r.status, body: await r.json() };
 };
 const openCase = async () => {
-  const r = await post('/ask', { booking_id: STAY.booking_id, subject: 'Your stay', body: 'Renewing or moving out?' });
+  const r = await post('/start', { booking_id: STAY.booking_id });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return r.body.id;
 };
@@ -142,7 +142,7 @@ test('end date changed in saifsys, then moving out: the case follows the stay, w
   assert.equal(mine[0].renewal?.id, id);
   assert.ok(!mine[0].gone);
   // and it cannot be asked again
-  assert.equal((await post('/ask', { booking_id: STAY.booking_id, subject: 's', body: 'b' })).status, 409);
+  assert.equal((await post('/start', { booking_id: STAY.booking_id })).status, 409);
 });
 
 test('only a case still under way can be closed; a renewed one keeps its outcome', async () => {

@@ -88,7 +88,6 @@ export default function ArsRenewalsPage({ onBack }) {
           {!data.saifsys && <Problem text="saifsys is not connected, so there are no stays to show." />}
           {data.saifsysDown && <p className="flex items-start gap-1.5 text-sm text-warn"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> saifsys did not answer ({data.saifsysDown}), so this shows what Reem has kept and no new stays. Steps that need saifsys (pricing, payment, moving out) will not work until it is back. Refresh later.</p>}
           {!data.saifsysActions && <Problem text="saifsys is not connected for actions, so renewals cannot be priced or saved." />}
-          {!data.sending && <p className="rounded-xl bg-warn/10 px-3.5 py-2 text-sm text-warn">Emails to guests are off on this copy: Reem writes them and keeps them on the stay, marked not sent.</p>}
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
             {tabs.map(([k, label, list]) => (
               <button key={k} onClick={() => setTab(k)}
@@ -267,44 +266,26 @@ function Vacancies({ list, onChange }) {
   );
 }
 
-// ---------- ask: Reem writes, a person sends ----------
+// ---------- start: the question and reminders are sent by the Gmail renewal agent in saifsys ----------
 
 function AskSheet({ stay, onClose, onDone }) {
-  const [draft, setDraft] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api.post('/ars-renewals/draft', { booking_id: stay.booking_id })
-      .then((d) => { if (d.error) throw new Error(d.error); setDraft(d); }).catch((e) => setError(e.message));
-  }, [stay.booking_id]);
-  const send = (channel = 'email') => {
-    // WhatsApp opens first, straight from the tap (a browser blocks it after a wait); then the ask is recorded.
-    if (channel === 'whatsapp') openWhatsApp(stay.guest_phone, draft.body);
-    setBusy(channel); setError('');
-    api.post('/ars-renewals/ask', { booking_id: stay.booking_id, subject: draft.subject, body: draft.body, channel })
+  const start = () => {
+    setBusy(true); setError('');
+    api.post('/ars-renewals/start', { booking_id: stay.booking_id })
       .then((r) => { if (r.error) throw new Error(r.error); onDone(r.id); }).catch((e) => { setError(e.message); setBusy(false); });
   };
-  const wa = waNumber(stay.guest_phone);
   return (
     <Sheet title={`Unit ${stay.unit} · ${stay.guest}`} icon={<Mail size={18} className="text-mute" />} wide="text" onClose={onClose}>
       <div className="space-y-3">
         <StayFacts s={stay} />
-        {!draft && !error && <p className="flex items-center gap-2 text-sm text-mute"><Loader2 size={14} className="animate-spin" /> Reem is writing from this guest's contract…</p>}
+        <p className="text-sm text-mute">The question and the reminders go out from saifsys (ARS → Settings → Renewals by Gmail). Start the case here to read the guest's answer, price the renewal or record the move-out.</p>
         <Problem text={error} />
-        {draft && (
-          <>
-            {draft.notice && <p className="flex items-start gap-1.5 rounded-xl bg-white/5 px-3 py-2 text-sm"><Sparkles size={14} className="mt-0.5 shrink-0 text-p1" /> {draft.notice}</p>}
-            <p className="text-sm text-mute">Email: {draft.to || 'no email in saifsys'} · WhatsApp: {wa ? `+${wa}` : 'no phone in saifsys'}</p>
-            <Field value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
-            <Area rows={12} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
-            <div className="flex flex-wrap justify-end gap-2">
-              <Btn onClick={onClose}>Cancel</Btn>
-              <Btn busy={busy === 'whatsapp'} disabled={!wa || !!busy} onClick={() => send('whatsapp')}><MessageCircle size={14} /> Send on WhatsApp</Btn>
-              <Btn primary busy={busy === 'email'} disabled={!!busy} onClick={() => send('email')}><Send size={14} /> Ask by email</Btn>
-            </div>
-            {wa && <p className="text-xs text-mute">Send on WhatsApp opens WhatsApp with the number and this text; press Send there. Reem keeps a record that it was asked on WhatsApp.</p>}
-          </>
-        )}
+        <div className="flex justify-end gap-2">
+          <Btn onClick={onClose}>Cancel</Btn>
+          <Btn primary busy={busy} disabled={busy} onClick={start}>Start the case</Btn>
+        </div>
       </div>
     </Sheet>
   );
@@ -327,12 +308,11 @@ function WhatsAppBox({ s, r, onSent }) {
   const wa = waNumber(s.guest_phone);
   const q = r.quote;
   const texts = {
-    reminder: `Dear ${s.guest},\n\nA reminder that your stay in unit ${s.unit} ends on ${day(s.check_out)}. Please let us know whether you will renew or move out.\n\nARS Vacation Homes`,
     ...(q ? { payment: `Dear ${s.guest},\n\nTo renew your stay in unit ${s.unit} to ${day(q.to)} (${q.nights} nights), please pay ${aed(q.amount)} in advance and send us the proof of payment. The new access code is given once the payment is confirmed.\n\nARS Vacation Homes` } : {}),
     left: `Dear ${s.guest},\n\nToday is your check-out from unit ${s.unit}. Please confirm once you have left (a photo of the empty unit or a short message is enough).\n\nARS Vacation Homes`,
   };
-  const labels = { reminder: 'Reminder', payment: 'Payment request', left: 'Confirm you have left' };
-  const [what, setWhat] = useState(q && r.stage === 'renewing' ? 'payment' : r.stage === 'moving_out' ? 'left' : 'reminder');
+  const labels = { payment: 'Payment request', left: 'Confirm you have left' };
+  const [what, setWhat] = useState(q && r.stage === 'renewing' ? 'payment' : 'left');
   const [text, setText] = useState(texts[what]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

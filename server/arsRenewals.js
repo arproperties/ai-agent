@@ -252,39 +252,7 @@ export async function closeVacancies(c, userId, why = 'the guest renewed') {
 }
 
 /** The stay's contract in words, for Reem: its terms and every clause. */
-function contractText(s) {
-  const c = s.contract;
-  if (!c) return 'No rental contract in saifsys for this stay: go by the booking only, and do not quote any clause.';
-  return [
-    `Rental contract #${c.contract_id} (${c.status}), ${c.start_date} to ${c.end_date}, rent AED ${c.rent ?? '?'}, terms of payment: ${c.terms_of_payment || '-'}.`,
-    `Clauses (${c.clauses_are}):`,
-    ...c.clauses.map((x) => `- ${x.title ? `${x.title}: ` : ''}${x.text}`),
-  ].join('\n');
-}
-
-const stayText = (s) => [
-  `Guest: ${s.guest}. Unit ${s.unit}${s.building ? `, ${s.building}` : ''}. Booking ${s.booking_number}.`,
-  `Stay: ${s.check_in} to ${s.check_out} (${s.nights} nights), ${s.days_left >= 0 ? `${s.days_left} days left` : `ended ${-s.days_left} days ago`}.`,
-  `Nightly rate AED ${s.nightly_rate}. Total AED ${s.total}, paid AED ${s.paid}, balance due AED ${s.balance_due}.`,
-].join('\n');
-
 // ---------- Reem's writing ----------
-
-const ASK_FORMAT = {
-  type: 'json_schema',
-  schema: {
-    type: 'object', additionalProperties: false, required: ['subject', 'body', 'notice'],
-    properties: { subject: { type: 'string' }, body: { type: 'string' }, notice: { type: 'string' } },
-  },
-};
-const ASK_PROMPT = 'You write for ARS Vacation Homes (Ain Al Reem). A short-term guest\'s stay ends soon. Write one short, '
-  + 'polite, professional email in English asking whether they will renew (stay longer) or move out on the end date. '
-  + 'Use the guest\'s own contract below: if it says how many days before the end the guest must give written notice to '
-  + 'renew, say so with the date; if it says renewal starts only once the new term is paid in advance and the access code '
-  + 'is given only after payment, say that briefly. Never invent terms, amounts or penalties that are not in the contract. '
-  + 'Ask them to reply to this email. Sign off "ARS Vacation Homes". No placeholders. '
-  + 'notice: one line for the staff with the notice period the contract gives (e.g. "10 days before the end, per Clause Five") '
-  + 'or "No notice period in the contract".';
 
 const READ_FORMAT = {
   type: 'json_schema',
@@ -471,33 +439,16 @@ arsRenewalRoutes.get('/:id', wrap(async (req, res) => {
   res.json({ renewal: c, stay: stay || c.stay, live: !!stay, events, sending: sendingOn() });
 }));
 
-// Reem's draft of the first email, for a stay with no case yet (or to write it again).
-arsRenewalRoutes.post('/draft', wrap(async (req, res) => {
+// Start: the case for a stay. The question itself ("renewing or moving out?") and its reminders are
+// sent by the Gmail renewal agent in saifsys (ARS > Settings > Renewals by Gmail); Reem only keeps the case.
+arsRenewalRoutes.post('/start', wrap(async (req, res) => {
   const s = await stayOf(req.body?.booking_id);
-  const d = await write(req, ASK_PROMPT, `${stayText(s)}\n\n${contractText(s)}`, ASK_FORMAT, `ARS renewal ask · ${s.unit}`);
-  res.json({ subject: String(d.subject || '').trim(), body: String(d.body || '').trim(), notice: String(d.notice || '').trim(), to: s.guest_email || null });
-}));
-
-// Ask: the case starts with the email the person approved.
-arsRenewalRoutes.post('/ask', wrap(async (req, res) => {
-  const s = await stayOf(req.body?.booking_id);
-  const subject = String(req.body?.subject || '').trim();
-  const body = String(req.body?.body || '').trim();
-  if (!subject || !body) throw bad('The email needs a subject and a text.');
   const existing = await db.prepare('SELECT id FROM ars_renewals WHERE booking_id = ? AND check_out = ?').get(s.booking_id, s.check_out);
   if (existing) throw bad('This stay already has a renewal: open it.', 409);
   const r = await db.prepare('INSERT INTO ars_renewals (booking_id, check_out, stay, stage, started_by) VALUES (?, ?, ?, ?, ?) RETURNING id')
     .run(s.booking_id, s.check_out, JSON.stringify(s), 'asked', req.user.id);
-  if (req.body?.channel === 'whatsapp') {
-    // Staff send it themselves: the page opened WhatsApp with the number and this text; Reem only keeps the record.
-    await event(r.id, 'out', 'Asked on WhatsApp: renewing or moving out? (sent by staff from WhatsApp)',
-      `To: ${s.guest_phone || '(no phone in saifsys)'}\n\n${body}`, req.user.id);
-    return res.json({ id: r.id, sent: false, whatsapp: true });
-  }
-  const sent = false; // this version never emails guests: sending through the Tenant care inbox comes with going live
-  await event(r.id, 'out', sent ? `Asked ${s.guest_email}: renewing or moving out?` : 'Asked: renewing or moving out? (NOT SENT: email to guests is off on this copy)',
-    `Subject: ${subject}\nTo: ${s.guest_email || '(no email in saifsys)'}\n\n${body}`, req.user.id);
-  res.json({ id: r.id, sent });
+  await event(r.id, 'out', 'Asked: renewing or moving out? (by the Gmail renewal agent in saifsys)', `To: ${s.guest_email || '(no email in saifsys)'}`, req.user.id);
+  res.json({ id: r.id });
 }));
 
 // The guest's reply, pasted in: kept, and read by Reem.
@@ -710,10 +661,9 @@ export async function dailyScan(s, today) {
   const open = (x) => !known.has(`${x.booking_id}:${x.check_out}`) && !skipped(x.unit);
   const toAsk = list.filter((x) => x.days_left >= 0 && x.days_left <= s.start_days && open(x));
   const over = list.filter((x) => x.days_left < 0 && open(x));
-  const quiet = s.quiet_dates.includes(today) || s.quiet_days.includes(WEEKDAYS[(new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7]);
   const line = (x) => `- Unit ${x.unit}, ${x.guest}, ends ${x.check_out} (${x.days_left >= 0 ? `${x.days_left} days left`
     : `${-x.days_left} days over; ${overstayCharge(s, -x.days_left)}`})`;
-  await event(null, 'step', `Daily scan: ${toAsk.length} to ask${over.length ? `, ${over.length} overstaying with no renewal` : ''}${quiet ? ' (quiet day: no reminders)' : ''}`,
+  await event(null, 'step', `Daily scan: ${toAsk.length} to ask${over.length ? `, ${over.length} overstaying with no renewal` : ''}`,
     [toAsk.length ? `To ask (${s.start_days} days or less left):\n${toAsk.map(line).join('\n')}` : 'Nobody new to ask.',
       over.length ? `Overstaying, nobody asked:\n${over.map(line).join('\n')}` : '',
       s.skip_units.length ? `Skipped units: ${s.skip_units.join(', ')}` : ''].filter(Boolean).join('\n\n'), null);
@@ -722,27 +672,6 @@ export async function dailyScan(s, today) {
     const st = c.stay;
     if (skipped(st.unit)) continue;
     const events = await db.prepare('SELECT kind, title FROM ars_renewal_events WHERE renewal_id = ? ORDER BY id').all(c.id);
-    // A quiet day: no reminder to the guest; it goes on the next day that is not quiet.
-    if (c.stage === 'asked' && !events.some((e) => e.kind === 'in') && !quiet) {
-      const asked = dayNo(dubaiDate(Number(c.created_at) * 1000));
-      // Only the agent's own reminders count ("Reminder 1: ..." sent out); a staff note that starts with
-      // "Reminder" is a note, never one of them.
-      const done = events.filter((e) => e.kind === 'out' && /^Reminder \d+:/.test(e.title)).length;
-      const dueOn = asked + s.reminders.slice(0, done + 1).reduce((a, b) => a + b, 0);
-      if (done < s.reminders.length && dayNo(today) >= dueOn) {
-        // A unique index (see the tables) keeps "Reminder N" once per case, even if two scans ever overlap.
-        try {
-          await event(c.id, 'out', `Reminder ${done + 1}: renewing or moving out? (${notSent(s, true)})`,
-            `To: ${st.guest_email || '(no email in saifsys)'}\n\nDear ${st.guest},\n\nA reminder that your stay in unit ${st.unit} ends on ${st.check_out}. `
-            + 'Please reply to let us know whether you will renew or move out.\n\nARS Vacation Homes', null);
-        } catch (e) {
-          if (e.code !== '23505') throw e; // already there: the other scan wrote it
-        }
-      } else if (done >= s.reminders.length && s.then_management && !said(events, 'Management: no reply') && dayNo(today) >= dueOn) {
-        await tellManagement(s, c.id, `no reply from unit ${st.unit}`,
-          `Guest ${st.guest} (unit ${st.unit}, ends ${st.check_out}) has not answered the renewal question after ${done} reminder(s).`, null);
-      }
-    }
     if (c.stage === 'renewing' && dayNo(today) >= dayNo(c.check_out) && !said(events, 'Management: no payment')) {
       await tellManagement(s, c.id, `no payment from unit ${st.unit}`,
         `Guest ${st.guest} (unit ${st.unit}) wants to renew to ${c.new_check_out}, but no payment has been confirmed and the stay ends ${c.check_out}. The stay is NOT renewed.`, null);
