@@ -24,6 +24,7 @@ import { clearDropboxWork } from './dropbox.js';
 import { messengerRoutes } from './messenger.js';
 import { todoRoutes } from './todos.js';
 import { whatsappRoutes } from './whatsapp.js';
+import { waWebhookRoutes, waInboxRoutes } from './waInbox.js';
 import { needsYouRoutes } from './needsYou.js';
 import { routineRoutes } from './routines.js';
 import { teamReminderRoutes, bringOldRemindersIntoTodos } from './teamReminders.js';
@@ -145,6 +146,7 @@ const upload = {
 // people only, so nobody outside can send big bodies; the usual parser then skips it.
 app.use('/api/diary', requireUser, express.json({ limit: '6mb' }));
 app.use('/api/sketches', requireUser, express.json({ limit: '6mb' })); // the same for a drawing's strokes
+app.use('/api/whatsapp-webhook', waWebhookRoutes); // Meta posts the ARS number's messages here; checked by its signature, before the JSON parser (waInbox.js)
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/auth', authRoutes);
@@ -170,6 +172,7 @@ app.use('/api/email', emailRoutes);
 app.use('/api/imports', needsModule('shelf'), importRoutes);
 app.use('/api/messenger', messengerRoutes); // people-to-people chat, separate from the AI chats
 app.use('/api/todos', needsModule('todos'), todoRoutes);
+app.use('/api/wa-inbox', requireMaster, waInboxRoutes); // the messages guests sent to the ARS WhatsApp number (master only)
 app.use('/api/whatsapp', whatsappRoutes); // each person's saved WhatsApp numbers: the Settings screen's list
 app.use('/api/needs-you', needsYouRoutes); // what Reem has got ready that waits on this person's tap, across their chats
 app.use('/api/team-reminders', teamReminderRoutes); // reminders sent to other people, proposed in chat
