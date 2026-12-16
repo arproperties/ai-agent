@@ -196,15 +196,19 @@ const Who = ({ u }) => (
   </div>
 );
 
-/** What needs somebody today, in one line: how many and of which kinds. It opens the Alerts page. */
+/** What needs somebody today, in one line: how many and of which kinds. It opens the Alerts page.
+ *  What is only coming up (level info) is told apart, so the number is the one the menu shows. */
 function AlertBanner({ alerts, onOpen }) {
-  const kinds = ALERT_KINDS.slice(1).map(([k, , , , full]) => [full.toLowerCase(), alerts.filter((a) => a.rule === k).length]).filter(([, n]) => n);
+  const now = alerts.filter((a) => a.level !== 'info');
+  const soon = alerts.length - now.length;
+  const kinds = ALERT_KINDS.slice(1).map(([k, , , , full]) => [full.toLowerCase(), now.filter((a) => a.rule === k).length]).filter(([, n]) => n);
+  if (soon && now.length) kinds.push(['coming up soon', soon]);
   if (!alerts.length) return null;
   return (
     <button type="button" onClick={() => onOpen('')} className="rise flex w-full items-center gap-3 rounded-2xl border border-bad/30 bg-bad/10 px-4 py-3 text-left transition hover:bg-bad/15">
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-orange-400 to-red-500 text-white shadow-lg shadow-red-500/30"><BellRing size={18} /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{alerts.length} alert{alerts.length === 1 ? '' : 's'} need{alerts.length === 1 ? 's' : ''} attention</span>
+        <span className="block text-sm font-medium">{now.length ? `${now.length} alert${now.length === 1 ? '' : 's'} need${now.length === 1 ? 's' : ''} attention` : `${soon} coming up soon`}</span>
         <span className="block truncate text-xs text-mute">{kinds.map(([l, n]) => `${n} ${l}`).join(' · ')}</span>
       </span>
       <ChevronRight size={18} className="shrink-0 text-mute" />
@@ -253,6 +257,9 @@ export default function LeasingOverview({ onPay, onAlerts }) {
   const ranked = [...d.buildings].sort((a, b) => b.vacant - a.vacant);
   const listed = allBuildings ? ranked : ranked.slice(0, 5);
   const monthly = d.monthly.map((m) => ({ ...m, ...barNames(m) }));
+  // Alerts waits a few days before it asks for a contract, so the tile says how many are there already.
+  const asked = (alerts || []).filter((a) => a.rule === 'contract').length;
+  const contractNote = asked && asked < d.missingContracts ? `${asked} in Alerts, ${d.missingContracts - asked} confirmed recently` : 'confirmed, no contract on file';
 
   return (
     <div className="space-y-4">
@@ -328,7 +335,7 @@ export default function LeasingOverview({ onPay, onAlerts }) {
         <Tile icon={Building2} label="Occupancy" value={pct(d.occupancy)} trend={t.occupancy}
           change={Number(occChange.toFixed(1))} goodUp sub={`${Math.abs(occChange).toFixed(1)} pts`} />
         <Tile icon={CalendarClock} label="Leases ending in 60 days" value={d.ending.length} sub="to renew or let again" />
-        <Tile icon={Paperclip} label="Missing contracts" value={d.missingContracts} sub="confirmed, no contract on file" className="col-span-2 lg:col-span-1" />
+        <Tile icon={Paperclip} label="Missing contracts" value={d.missingContracts} sub={contractNote} className="col-span-2 lg:col-span-1" />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
