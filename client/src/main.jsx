@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import Crash from './components/Crash';
+import UpdateBar from './components/UpdateBar';
 import { watchForErrors } from './lib/report';
 import { startTheme } from './lib/theme';
 import './index.css';
@@ -30,6 +31,7 @@ else createRoot(document.getElementById('root')).render(
         returns early from App, and the background should be there for it too. */}
     <Crash>
       {applying ? <Suspense fallback={null}><ApplyPage /></Suspense> : portal ? <Suspense fallback={null}><PortalApp /></Suspense> : signing ? <Suspense fallback={null}><SignPage /></Suspense> : <App />}
+      <UpdateBar />
     </Crash>
   </StrictMode>
 );
