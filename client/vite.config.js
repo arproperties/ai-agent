@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import openDist from './openDist.js';
 
 export default defineConfig({
   plugins: [
@@ -38,6 +39,7 @@ export default defineConfig({
       // So notifications can be tried on localhost during development, not only once live.
       devOptions: { enabled: true, type: 'module', suppressWarnings: true },
     }),
+    openDist(), // last: lets the web server read what was built
   ],
   server: {
     // Drawings are drawn by server/drawingCore.js, shared with the server: let the dev server read it.
