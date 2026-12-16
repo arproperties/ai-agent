@@ -174,7 +174,7 @@ function shape({ office, agreed, answers_enc, screening_order, screening_report,
   const income = r.income && incomeResult(r.income, compared(office ? JSON.parse(office) : {}, JSON.parse(decrypt(answers_enc)), times));
   return { ...a, reference: refOf(a.id), office: office ? JSON.parse(office) : {}, agreed: agreed ? JSON.parse(agreed) : {},
     leased: !!booking_id && lease_status !== 'cancelled',
-    screening: screening_order ? { status: screening_status, live: screening_live, at: screening_at, report: !!screening_report, score: r.score, income: income || null,
+    screening: screening_order ? { status: screening_status, live: screening_live, replace: practiceOnly({ screening_order, screening_live }), at: screening_at, report: !!screening_report, score: r.score, income: income || null,
       checks: CHECKS.map(([key, label]) => ({ key, label, status: r.checks[key] ?? null })) } : null };
 }
 
@@ -246,21 +246,28 @@ export async function decide(id, { decision, ...office } = {}, by) {
 }
 
 /** Ask Checkr to screen the applicant: only ever from a person's press, since Checkr then emails them. */
+// A practice check was never a check: once the real key is in, the real one may be sent in its place.
+const practiceOnly = (a) => !!a.screening_order && a.screening_live === false && checkrMode() === 'live';
 export async function startScreening(id) {
   const a = await rowOf(id);
-  if (a.screening_order && a.screening_status !== 'canceled') throw bad('The background check was already sent.');
+  const again = practiceOnly(a);
+  if (a.screening_order && a.screening_status !== 'canceled' && !again) throw bad('The background check was already sent.');
   const b = await db.prepare('SELECT name, address, city, emirate AS state, zip FROM prop_buildings WHERE id = ?').get(a.building_id || 0);
   const missing = [['address', 'street address'], ['city', 'city'], ['state', 'state'], ['zip', 'ZIP code']].filter(([k]) => !b?.[k]).map(([, n]) => n);
   if (missing.length) throw bad(`Checkr needs the building's ${missing.join(', ')}. Add it in Properties first.`);
   const answers = JSON.parse(decrypt(a.answers_enc));
   // The key is kept before Checkr is asked, and only one is ever kept: two presses, or a lost answer, are the same order.
-  await db.prepare(`UPDATE lease_applications SET screening_key = CASE WHEN screening_status = 'canceled' THEN ? ELSE coalesce(screening_key, ?) END, screening_status = NULL, screening_order = NULL WHERE id = ? AND (screening_order IS NULL OR screening_status = 'canceled')`)
+  // So screening_live is emptied with the order: a second press finds no practice check, and keeps the new key.
+  const old = again ? "(screening_status = 'canceled' OR (screening_order IS NOT NULL AND screening_live = FALSE))" : "screening_status = 'canceled'";
+  await db.prepare(`UPDATE lease_applications SET screening_key = CASE WHEN ${old} THEN ? ELSE coalesce(screening_key, ?) END, screening_status = NULL, screening_order = NULL, screening_live = NULL, screening_checks = NULL, screening_report = NULL
+    WHERE id = ? AND (screening_order IS NULL OR ${old})`)
     .run(...Array(2).fill(randomUUID()), a.id);
   const { screening_key } = await rowOf(a.id);
+  const live = checkrMode() === 'live'; // which key places it decides whether it is real, not what the answer says
   const order = await placeOrder({ first_name: answers.first_name, last_name: answers.last_name, email: a.email, phone: a.phone,
     property: { name: b.name, street: b.address, city: b.city, state: b.state, zipcode: b.zip } }, screening_key);
   await db.prepare('UPDATE lease_applications SET screening_order = ?, screening_status = ?, screening_live = ?, screening_at = ?, screening_checks = NULL, screening_report = NULL WHERE id = ?')
-    .run(order.id, order.status, !!order.live_mode, Date.now(), a.id);
+    .run(order.id, order.status, live, Date.now(), a.id);
   // It is sent now, whatever happens to this first look at the results.
   return refreshScreening(a.id).catch(() => getApplication(a.id));
 }
