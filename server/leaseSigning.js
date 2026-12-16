@@ -237,7 +237,7 @@ export async function signLease(token, body = {}, { ip, device } = {}) {
     WHERE id = ? AND status = 'sent'`).run(name, initials, signedAt, ip || null, clean(device, 300) || null, sha(bytes), s.id);
   if (!changes) throw bad('This lease is already signed.', 409);
   const file = saveFile({ buffer: bytes, originalname: `Signed Lease Contract - Unit ${plain(b.unit_no).replace(/[\\/:*?"<>|]/g, '-')} - ${bookingRef(b)}.pdf`, mimetype: 'application/pdf' }, DOC_DIR);
-  const row = { booking_id: b.id, title: 'Signed Lease Contract', category: 'lease', generated: false,
+  const row = { booking_id: b.id, title: 'Signed Lease Contract', category: 'lease', generated: false, tenant_visible: true, // the tenant finds it in their portal
     notes: `Signed online by ${name} on ${usDate(todayHere(new Date(signedAt * 1000)))}; owner's signature added for ${s.owner_name}.`, ...file };
   const cols = Object.keys(row);
   const { id } = await db.prepare(`INSERT INTO lease_documents (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) RETURNING id`).run(...cols.map((c) => row[c]));

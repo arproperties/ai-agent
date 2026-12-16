@@ -38,6 +38,7 @@ import { applyRoutes, applicationRoutes } from './applications.js';
 import { smsRoutes, webhookRoute, linkRoutes, startSms } from './sms.js';
 import { startSmsAuto } from './smsAuto.js';
 import { signRoutes, signingRoutes } from './leaseSigning.js';
+import { portalRoutes, portalStaffRoutes } from './portal.js';
 import { reportRoutes } from './leasingReports.js';
 import { alertRoutes, startLeasingAlerts } from './leasingAlerts.js';
 import { renewalRoutes, startRenewals } from './renewals.js';
@@ -75,6 +76,7 @@ app.use('/api/errors', errorRoutes); // browsers report crashes here, signed in 
 app.use('/api/qbwc', qbwcRoutes); // QuickBooks' Web Connector; signs in with its own user name and password (server/quickbooks.js)
 app.use('/api/apply', applyRoutes); // the public rental application form, while staff have it open (server/applications.js)
 app.use('/api/sign', signRoutes);
+app.use('/api/portal', portalRoutes); // the tenant portal: tenants' own accounts and sign-in, apart from staff (server/portal.js)
 app.use('/api/r', linkRoutes); // a private link a text carries, like a payment's receipt (server/sms.js) // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
 app.use('/api', requireUser); // everything below needs a signed-in user
 app.use('/api', actorContext); // every change from here on is this person's, in the activity log
@@ -109,6 +111,7 @@ app.use('/api/leasing', historyRoutes); // a tenant's history: late rent, compla
 app.use('/api/leasing', workOrderRoutes); // repairs to a unit, linked to its lease and tenant, each with its history
 app.use('/api/leasing', archiveRoutes); // old Rent Manager leases kept as history, apart from live money
 app.use('/api/leasing', prospectRoutes); // people interested in a unit, before they are tenants
+app.use('/api/leasing', portalStaffRoutes); // the tenant portal's office side: accounts, requests, notices (server/portal.js)
 app.use('/api/leasing', signingRoutes);
 app.use('/api/leasing', smsRoutes); // text messages: the inbox, sending to one or many, scheduled, automatic texts (server/sms.js) // sending a lease to its tenant to sign online, and where that stands
 app.use('/api/leasing', applicationRoutes); // rental applications sent in, their background checks and decisions

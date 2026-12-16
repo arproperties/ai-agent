@@ -16,13 +16,16 @@ const applying = /^\/apply\/?$/i.test(window.location.pathname);
 // A tenant signing their lease (/sign/<key>), the same way: its own page, no sign-in.
 const SignPage = lazy(() => import('./components/SignPage'));
 const signing = /^\/sign\/[\w-]+\/?$/.test(window.location.pathname);
+// The tenant portal (/portal…): tenants' own accounts, signed in apart from staff (server/portal.js).
+const PortalApp = lazy(() => import('./components/portal/PortalApp'));
+const portal = /^\/portal(\/|$)/.test(window.location.pathname);
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     {/* Outside <Crash>, and beside <App/> rather than inside it: the login screen
         returns early from App, and the background should be there for it too. */}
     <Crash>
-      {applying ? <Suspense fallback={null}><ApplyPage /></Suspense> : signing ? <Suspense fallback={null}><SignPage /></Suspense> : <App />}
+      {applying ? <Suspense fallback={null}><ApplyPage /></Suspense> : portal ? <Suspense fallback={null}><PortalApp /></Suspense> : signing ? <Suspense fallback={null}><SignPage /></Suspense> : <App />}
     </Crash>
   </StrictMode>
 );

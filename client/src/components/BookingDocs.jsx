@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Paperclip, Plus, Trash2, FileText } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Paperclip, Plus, Trash2, FileText } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDateOf } from '../lib/usFormat';
@@ -53,6 +53,10 @@ export default function BookingDocs({ booking }) {
       await load();
     } catch (err) { setError(err.message); }
     setBusy(false);
+  };
+  // Shown in the tenant's portal or not (server/portal.js). A signed lease is shown by itself.
+  const share = async (d) => {
+    try { await api.post(`/leasing/docs/${d.id}/share`, { visible: !d.tenant_visible }); load(); } catch (e) { setError(e.message); }
   };
   const remove = async (d) => {
     if (!confirm(`Delete ${d.title}?`)) return;
@@ -111,12 +115,18 @@ export default function BookingDocs({ booking }) {
                       {d.category && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-normal text-txt/80">{categoryName(d.category)}</span>}
                       {d.from_ref && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-normal text-txt/80">From {d.from_ref}</span>}
                       {d.generated && <span className="ml-2 rounded-full bg-p1/15 px-2 py-0.5 text-[11px] font-normal text-p1">Made by the system · unsigned</span>}
+                      {d.tenant_visible && <span className="ml-2 rounded-full bg-ok/15 px-2 py-0.5 text-[11px] font-normal text-ok">In the tenant's portal</span>}
                       <span className="ml-2 text-xs font-normal text-mute">{when(d.created_at)}</span></p>
                     {d.notes && <p className="mt-0.5 whitespace-pre-wrap text-sm text-txt/80">{d.notes}</p>}
                     {d.has_file
                       ? <a href={`/api/leasing/docs/${d.id}/file`} target="_blank" rel="noreferrer" className="mt-1 flex items-center gap-1.5 text-sm text-p3 hover:underline"><Paperclip size={14} /> <span className="truncate">{d.file_name}</span></a>
                       : <p className="mt-1 text-xs text-mute">No file attached</p>}
                   </div>
+                  {canDo('edit') && d.has_file && (
+                    <button onClick={() => share(d)} aria-label={d.tenant_visible ? `Hide ${d.title} from the tenant` : `Show ${d.title} to the tenant`}
+                      title={d.tenant_visible ? 'Take it out of the tenant portal' : 'Show it in the tenant portal'}
+                      className={`grid size-8 shrink-0 place-items-center rounded-full hover:bg-white/10 ${d.tenant_visible ? 'text-ok' : 'text-mute hover:text-txt'}`}>{d.tenant_visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
+                  )}
                   {canDo('delete') && !d.from_ref && <button onClick={() => remove(d)} aria-label={`Delete ${d.title}`} className="grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-bad"><Trash2 size={15} /></button>}
                 </div>
               ))}

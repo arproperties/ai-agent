@@ -71,6 +71,9 @@ const OVERRIDES = [
   [/^\/leasing\/sms\/bulk\/preview$/, null], // who a bulk text would go to: nothing changes // sending a lease to be signed online, or stopping its link
   [/^\/leasing\/applications\/[^/]+\/(decision|screening)$/, 'edit'], // deciding one, or sending its background check
   [/^\/leasing\/applications\/[^/]+\/screening\/refresh$/, null], // looking again at what Checkr says
+  [/^\/leasing\/portal\/accounts\/[^/]+\/access$/, 'edit'], // a tenant's portal access turned off or on
+  [/^\/leasing\/portal\/requests\/[^/]+\/(status|notice)$/, 'edit'], // a tenant's request closed or opened, or their notice written on the lease
+  [/^\/leasing\/docs\/[^/]+\/share$/, 'edit'], // a lease document shown in the tenant portal, or not
   [/^\/leasing\/payments\/[^/]+\/file$/, 'edit'], // the slip of a payment already recorded
   [/^\/leasing\/alerts\/reminder\/[^/]+$/, 'edit'], // sending a reminder about a lease
   [/^\/properties\/(companies|buildings|units)\/[^/]+\/photo$/, 'edit'], // the one picture of a place, replaced

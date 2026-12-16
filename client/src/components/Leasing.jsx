@@ -28,6 +28,7 @@ import Inspections from './Inspections';
 import WorkOrders from './WorkOrders';
 import Prospects from './Prospects';
 import Applications from './Applications';
+import TenantPortal from './TenantPortal';
 import Texts from './Texts';
 import Archive, { ArchiveSheet, archiveLine } from './Archive';
 import { leasePreset } from '../lib/prospects';
@@ -1558,6 +1559,7 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
   if (tab === 'tenants') return <Page title="Tenants" onBack={onBack}><Tenants onHistory={(t) => setForm({ historyOf: t })} /></Page>;
   if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} /></Page>;
   if (tab === 'sms') return <Page title="Text messages" onBack={onBack}><Texts key={key} /></Page>;
+  if (tab === 'portal') return <Page title="Tenant portal" onBack={onBack}><TenantPortal key={key} /></Page>;
   if (tab === 'applications') return <Page title="Applications" onBack={onBack}><Applications key={key} onProspects={can('prospects') ? () => setTab('prospects') : undefined} /></Page>;
   if (tab === 'reports') return <Page title="Reports" onBack={onBack}><LeasingReports key={key} name={report} onName={onReport} onPay={pay} /></Page>;
   if (tab === 'alerts') return <Page title="Alerts" onBack={onBack}><LeasingAlerts key={key} rule={alert} onRule={onAlert} onOpen={openAlert} canOpen={(a) => can(alertModule(a))} /></Page>;

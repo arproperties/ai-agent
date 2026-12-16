@@ -228,6 +228,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
   const [finishing, setFinishing] = useState(false);
   const [done, setDone] = useState({ resolution: '', done_on: today() });
   const [note, setNote] = useState('');
+  const [toTenant, setToTenant] = useState(''); // a message the tenant reads in their portal
   const load = () => api.get(`/leasing/work-orders/${id}`).then(setW).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [id]);
   const act = async (fn) => { setError(''); try { await fn(); setFinishing(false); await load(); } catch (e) { setError(e.message); } };
@@ -307,6 +308,17 @@ function WorkOrderView({ id, onBack, onEdit }) {
           )}
         </div>
 
+        {w.tenant_id && w.status !== 'cancelled' && (
+          <div className={CARD}>
+            <p className="text-sm font-medium">Message to {w.tenant}</p>
+            <p className="text-xs text-mute">They read it in their tenant portal, under this repair. Notes below stay in the office.</p>
+            <form onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post(`/leasing/work-orders/${w.id}/tenant-message`, { message: toTenant }); setToTenant(''); }); }} className="mt-2 flex gap-2">
+              <input value={toTenant} onChange={(e) => setToTenant(e.target.value)} maxLength={1000} placeholder="The plumber comes Friday morning…" className={`${FIELD} min-w-0 flex-1 py-2 text-sm`} />
+              <button disabled={!toTenant.trim()} className={OUTLINE}><MessageSquarePlus size={15} /> Send</button>
+            </form>
+          </div>
+        )}
+
         <div className={CARD}>
           <p className="text-sm font-medium">History</p>
           <form onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post(`/leasing/work-orders/${w.id}/notes`, { note }); setNote(''); }); }} className="mt-2 flex gap-2">
@@ -316,9 +328,11 @@ function WorkOrderView({ id, onBack, onEdit }) {
           <ol className="mt-3 space-y-3 border-l border-stroke pl-4">
             {w.events.map((e) => (
               <li key={e.id} className="relative">
-                <span className="absolute -left-[21px] top-1.5 size-2 rounded-full bg-p1" />
-                <p className="text-sm">{e.detail}</p>
-                <p className="text-xs text-mute">{when(e.created_at)}{e.who && ` · ${e.who}`}</p>
+                <span className={`absolute -left-[21px] top-1.5 size-2 rounded-full ${e.kind === 'tenant_message' ? 'bg-warn' : e.kind === 'office_message' ? 'bg-ok' : 'bg-p1'}`} />
+                {e.kind === 'tenant_message' && <p className="text-[11px] font-medium uppercase tracking-wide text-warn">The tenant wrote</p>}
+                {e.kind === 'office_message' && <p className="text-[11px] font-medium uppercase tracking-wide text-ok">Sent to the tenant</p>}
+                <p className="whitespace-pre-wrap text-sm">{e.detail}</p>
+                <p className="text-xs text-mute">{when(e.created_at)}{e.who ? ` · ${e.who}` : e.kind === 'tenant_message' ? ` · ${w.tenant}` : ''}</p>
               </li>
             ))}
           </ol>

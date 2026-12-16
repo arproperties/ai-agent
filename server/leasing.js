@@ -644,7 +644,7 @@ export async function removeBooking(id) {
 // ---------- booking documents ----------
 
 const DOC_DIR = `${DATA_DIR}/leasing`;
-const DOC_COLS = `id, booking_id, title, category, notes, file_name, file_mime, uploaded_by, created_at, generated, (file_path IS NOT NULL) AS has_file`;
+const DOC_COLS = `id, booking_id, title, category, notes, file_name, file_mime, uploaded_by, created_at, generated, tenant_visible, (file_path IS NOT NULL) AS has_file`;
 // How Rent Manager files a lease's notes and files (its History / Notes tab). Left empty: no category.
 export const DOC_CATEGORIES = [['lease', 'Lease'], ['application', 'Application'], ['notice', 'Notice'], ['move_in', 'Move-in form'], ['other', 'Other']];
 

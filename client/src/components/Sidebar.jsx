@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, BellRing, ClipboardCheck, MessageSquareText, ClipboardList, Compass, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
+import { BarChart3, BellRing, ClipboardCheck, MessageSquareText, ClipboardList, Compass, DoorOpen, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
 import Icon from './Icon';
@@ -55,6 +55,16 @@ export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodo
     return () => clearInterval(t);
   }, [leasingOpen, leasingTab]);
 
+  // What tenants wrote from their portal that nobody in the office has read yet.
+  const [portal, setPortal] = useState(0);
+  useEffect(() => {
+    if (!can('portal')) return undefined;
+    const look = () => api.get('/leasing/portal/summary').then((r) => setPortal(r.waiting)).catch(() => {});
+    look();
+    const t = setInterval(look, 60000);
+    return () => clearInterval(t);
+  }, [leasingOpen, leasingTab]);
+
   // The main places. What is inside each is chosen on its own page.
   const places = [
     { module: 'tour', Ico: Compass, color: 'from-fuchsia-400 to-violet-600 shadow-fuchsia-500/30', label: '3D Navigation', hint: 'Walk the whole app in 3D', here: tourOpen, onClick: onTour },
@@ -68,6 +78,8 @@ export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodo
     { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: 'Work orders', hint: 'Repairs: what is open, and who has it', here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
     { module: can('sms') ? 'sms' : 'smsbulk', Ico: MessageSquareText, color: 'from-green-400 to-emerald-600 shadow-emerald-500/30', label: 'Text messages', hint: texts ? `${texts} new repl${texts === 1 ? 'y' : 'ies'}` : 'Texts to tenants, and their replies',
       here: leasingOpen && leasingTab === 'sms', onClick: () => onLeasing('sms'), badge: texts },
+    { module: 'portal', Ico: DoorOpen, color: 'from-sky-400 to-indigo-600 shadow-indigo-500/30', label: 'Tenant portal', hint: portal ? `${portal} new from tenants` : 'Tenant accounts, their requests, notices',
+      here: leasingOpen && leasingTab === 'portal', onClick: () => onLeasing('portal'), badge: portal },
     { module: 'reports', Ico: BarChart3, color: 'violet', label: 'Reports', hint: 'Daily, rent roll, overdue, collections', here: leasingOpen && leasingTab === 'reports', onClick: () => onLeasing('reports') },
     { module: 'alerts', Ico: BellRing, color: 'from-orange-400 to-red-500 shadow-red-500/30', label: 'Alerts', hint: alerts.count ? `${alerts.count} need${alerts.count === 1 ? 's' : ''} attention` : 'Nothing needs attention',
       here: leasingOpen && leasingTab === 'alerts', onClick: () => onLeasing('alerts'), badge: alerts.count },

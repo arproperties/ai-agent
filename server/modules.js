@@ -16,7 +16,8 @@ export const MODULES = [
   { key: 'applications', label: 'Applications' }, // rental applications from the public page (server/applications.js)
   { key: 'workorders', label: 'Work orders' },
   { key: 'sms', label: 'Text messages' }, // texts to tenants and prospects, and their replies (server/sms.js)
-  { key: 'smsbulk', label: 'Bulk texts' }, // sending one text to many at once: a tick of its own (staff, 2026-12-15)
+  { key: 'smsbulk', label: 'Bulk texts' },
+  { key: 'portal', label: 'Tenant portal' }, // tenants' portal accounts, their requests, and notices to them (server/portal.js) // sending one text to many at once: a tick of its own (staff, 2026-12-15)
   { key: 'reports', label: 'Reports' },
   { key: 'alerts', label: 'Alerts' },
   { key: 'documents', label: 'Documents' },
@@ -95,6 +96,7 @@ const RULES = [
   [/^\/leasing\/work-orders(\/|$)/, ['workorders', 'leasing'], ['workorders']], // the 3D view marks open repairs
   [/^\/leasing\/prospects(\/|$)/, ['prospects'], ['prospects']], // Make lease is the lease form's own route
   [/^\/leasing\/applications(\/|$)/, ['applications'], ['applications']],
+  [/^\/leasing\/portal(\/|$)/, ['portal'], ['portal']],
   [/^\/leasing\/sms\/bulk(\/|$)/, ['smsbulk'], ['smsbulk']], // texting many at once
   [/^\/leasing\/sms\/tenant\//, ['sms', 'tenants'], MASTER], // a tenant's texts, on their profile
   [/^\/leasing\/sms\/(people|overview)$/, ['sms', 'smsbulk'], MASTER], // who can be picked, and the screen's header

@@ -2107,3 +2107,82 @@ await db.exec(`
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
   );
 `);
+
+// The tenant portal (server/portal.js): tenants sign in to their own account, apart from staff.
+//   portal_accounts: one per tenant. Staff invite them; the invite link (invite_hash, its SHA-256)
+//     lets them choose a password, and then they sign in with their email. status: invited | active | disabled.
+//   portal_sessions: a signed-in tenant's browser, by the SHA-256 of its cookie, like staff sessions.
+//   portal_announcements: a notice from the office, to every tenant, a building's, or one lease's.
+//   portal_requests: what a tenant asks the office (a question, a renewal, their notice to vacate),
+//     with portal_request_messages the conversation about it, tenant and office in turn.
+//   portal_insurance: the renters insurance a tenant says they hold, with the policy if they attach it.
+//   lease_documents.tenant_visible: the tenant sees it in their portal (the signed lease, a notice).
+//   lease_work_orders.from_portal: the tenant raised it themselves from the portal.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS portal_accounts (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL UNIQUE REFERENCES lease_tenants(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    password_hash TEXT,
+    status TEXT NOT NULL DEFAULT 'invited',
+    invite_hash TEXT,
+    invite_expires BIGINT,
+    texts_ok BOOLEAN NOT NULL DEFAULT true,
+    last_login_at BIGINT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_email ON portal_accounts(lower(email));
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_invite ON portal_accounts(invite_hash);
+  CREATE TABLE IF NOT EXISTS portal_sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES portal_accounts(id) ON DELETE CASCADE,
+    expires_at BIGINT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS portal_announcements (
+    id SERIAL PRIMARY KEY,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    building_id INTEGER REFERENCES prop_buildings(id) ON DELETE CASCADE,
+    booking_id INTEGER REFERENCES lease_bookings(id) ON DELETE CASCADE,
+    until DATE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS portal_requests (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL REFERENCES lease_tenants(id) ON DELETE CASCADE,
+    booking_id INTEGER REFERENCES lease_bookings(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    move_out_date DATE,
+    status TEXT NOT NULL DEFAULT 'open',
+    staff_unread BOOLEAN NOT NULL DEFAULT true,
+    tenant_unread BOOLEAN NOT NULL DEFAULT false,
+    created_at BIGINT DEFAULT ${NOW},
+    updated_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_requests_tenant ON portal_requests(tenant_id);
+  CREATE TABLE IF NOT EXISTS portal_request_messages (
+    id SERIAL PRIMARY KEY,
+    request_id INTEGER NOT NULL REFERENCES portal_requests(id) ON DELETE CASCADE,
+    from_tenant BOOLEAN NOT NULL,
+    body TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_request_messages ON portal_request_messages(request_id);
+  CREATE TABLE IF NOT EXISTS portal_insurance (
+    tenant_id INTEGER PRIMARY KEY REFERENCES lease_tenants(id) ON DELETE CASCADE,
+    provider TEXT,
+    policy_no TEXT,
+    liability NUMERIC,
+    expires_on DATE,
+    file_path TEXT,
+    file_name TEXT,
+    file_mime TEXT,
+    updated_at BIGINT DEFAULT ${NOW}
+  );
+  ALTER TABLE lease_documents ADD COLUMN IF NOT EXISTS tenant_visible BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS from_portal BOOLEAN NOT NULL DEFAULT false;
+`);
