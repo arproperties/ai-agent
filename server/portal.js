@@ -474,12 +474,12 @@ export async function officeMessage(workOrderId, text, by, today = todayHere()) 
 }
 
 /** A push to the building's staff and the masters who hold the module, about something a tenant did. */
-async function tellOffice(buildingId, title, body, url, module, always = true) {
+export async function tellOffice(buildingId, title, body, url, module, always = true, also = []) {
   if (!always) return;
   try {
     const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ? UNION SELECT id FROM users WHERE role = 'master'`).all(buildingId || 0);
     const may = await holders(module);
-    const to = people.map((p) => p.id).filter((id) => may.has(id));
+    const to = [...new Set([...people.map((p) => p.id), ...also])].filter((id) => may.has(id));
     if (!to.length) return;
     const { sendPush } = await import('./push.js');
     await sendPush(to, { title, body, url, tag: `portal-${module}-${buildingId}` });

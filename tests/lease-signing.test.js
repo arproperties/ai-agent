@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { reset, closeDb, db } from './helpers/db.js';
 import { create } from '../server/properties.js';
-import { createBooking, bookingDocs, getBooking } from '../server/leasing.js';
+import { createBooking, bookingDocs, getBooking, listBookings, signatureOf } from '../server/leasing.js';
 import { saveDefaults } from '../server/leaseTerms.js';
 import { sendForSigning, signingOf, signingPage, signingPdf, signLease, cancelSigning, initialsOf } from '../server/leaseSigning.js';
 import { actionFor } from '../server/actions.js';
@@ -84,4 +84,51 @@ test('sending and cancelling are an Edit; the owner initials come from the owner
   assert.equal(actionFor('POST', '/leasing/bookings/5/signing'), 'edit');
   assert.equal(actionFor('POST', '/leasing/bookings/5/signing/cancel'), 'edit');
   assert.equal(initialsOf('GSL Owner LLC'), 'GOL');
+});
+
+test('the list says who signed: never sent, sent, opened, run out, signed online', async () => {
+  const bk = await lease();
+  const now = async () => (await listBookings())[0].signature;
+  assert.deepEqual(await now(), { state: 'none' });
+  await sendForSigning(bk.id);
+  const { on, ...sent } = await now();
+  assert.match(on, /^\d{4}-\d\d-\d\d$/);
+  assert.deepEqual(sent, { state: 'sent', opened: false });
+  await signingPage(await tokenOf(bk.id));
+  assert.equal((await now()).opened, true);
+  await db.prepare('UPDATE lease_signings SET expires_at = 1 WHERE booking_id = ?').run(bk.id);
+  assert.equal((await now()).state, 'expired');
+  await cancelSigning(bk.id);
+  assert.deepEqual(await now(), { state: 'none' }, 'a cancelled link is as if never sent');
+  await sendForSigning(bk.id);
+  await signLease(await tokenOf(bk.id), { name: 'Jane Example', initials: 'JE', agree: true });
+  const done = await now();
+  assert.deepEqual([done.state, done.online], ['signed', true]);
+  assert.equal((await getBooking(bk.id)).signing, undefined, 'the raw rows are not sent to the screen');
+});
+
+test('a lease signed on paper counts by the name of its copy, and only its own copy', async () => {
+  const bk = await lease();
+  const state = async () => (await listBookings()).find((b) => b.id === bk.id).signature.state;
+  const file = async (title, { category = 'lease', generated = false } = {}) => { await db.prepare('DELETE FROM lease_documents WHERE booking_id = ?').run(bk.id);
+    await db.prepare('INSERT INTO lease_documents (booking_id, title, category, generated) VALUES (?, ?, ?, ?)').run(bk.id, title, category, generated); return state(); };
+  assert.equal(await file('Signed lease contract - package pages'), 'signed');
+  assert.equal(await file('LEASE RENEWAL (signed)'), 'signed');
+  assert.equal(await file('Signed contract', { category: null }), 'signed');
+  for (const t of ['Lease renewal 2026', 'Lease, unsigned', 'Lease contract - not signed', 'Lease not yet signed', 'Lease to be signed', 'Lease partly signed']) assert.equal(await file(t), 'check', t);
+  assert.equal(await file('Signed notice to end the lease', { category: 'notice' }), 'none');
+  assert.equal(await file('Signed pool rules'), 'none');
+  assert.equal(await file('Signed lease', { generated: true }), 'none', 'one the app made is not a signed copy');
+});
+
+test('sent again to be signed, the paper or the date from before does not count', () => {
+  const day = 86400;
+  const at = 1797400000;
+  const link = { status: 'sent', sent: at, opened: null, until: at + 14 * day };
+  const of = (x) => signatureOf({ signing: link, signed_copy_at: null, lease_copy: false, lease_sign_date: null, ...x }, '2026-12-20', at + day);
+  assert.equal(of({ signed_copy_at: at - day }).state, 'sent');
+  assert.equal(of({ signed_copy_at: at + 60 }).state, 'signed');
+  assert.equal(of({ lease_sign_date: '2026-01-01' }).state, 'sent');
+  assert.equal(of({ lease_sign_date: '2026-12-19' }).state, 'signed');
+  assert.equal(of({ signing: null, lease_sign_date: '2027-05-01' }).state, 'none', 'a day still to come is a plan');
 });

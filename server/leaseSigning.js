@@ -244,6 +244,9 @@ export async function signLease(token, body = {}, { ip, device } = {}) {
   await db.prepare('UPDATE lease_signings SET signed_doc_id = ? WHERE id = ?').run(id, s.id);
   await db.prepare('UPDATE lease_bookings SET lease_sign_date = ? WHERE id = ? AND lease_sign_date IS NULL').run(todayHere(new Date(signedAt * 1000)), b.id);
   await logEvent(b.id, 'signed', `Lease signed online by ${name}`, null);
+  // The office's phones: the building's staff, the masters, and whoever sent the link. Never waited for, and never a reason to fail.
+  import('./portal.js').then((m) => m.tellOffice(b.building_id, `Unit ${b.unit_no}: lease signed`, `${s.tenant_name} signed the lease online. The signed copy is in its documents.`, '/?leasing=bookings', 'leasing', true, [s.created_by]))
+    .catch((e) => console.error('[signing] push:', e.message));
   return signingPage(token);
 }
 

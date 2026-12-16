@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Loader2, PenLine } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CheckCircle2, Download, Loader2, PenLine, ZoomIn, ZoomOut } from 'lucide-react';
 import { api } from '../lib/api';
 
 // A tenant signing their lease (/sign/<key>): no sign-in, the key in the link staff sent is the way in.
@@ -11,18 +11,24 @@ const CARD = 'rounded-2xl border border-stroke bg-surface p-4 sm:p-6';
 const SCRIPT = { fontFamily: 'LeaseSignature, cursive' };
 const day = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : '');
 
-function Pages({ url, onRead }) {
+function Pages({ url, total, onRead }) {
   const box = useRef(null);
   const [state, setState] = useState('loading');
+  const [drawn, setDrawn] = useState(0); // pages shown so far
+  const [here, setHere] = useState(1); // the page in the middle of the screen
+  const [big, setBig] = useState(false); // twice the width, read by moving sideways: a letter page is small print on a phone
   useEffect(() => {
     let stop = false;
+    // Whichever page crosses the middle of the screen is the one being read.
+    const middle = new IntersectionObserver((seen) => seen.forEach((e) => e.isIntersecting && setHere(Number(e.target.dataset.page))), { rootMargin: '-50% 0px -50% 0px' });
     (async () => {
       try {
         const pdfjs = await import('pdfjs-dist');
         pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
         const doc = await pdfjs.getDocument(url).promise;
         const width = Math.min(box.current.clientWidth, 900);
-        const ratio = window.devicePixelRatio || 1;
+        // On a phone, sharp enough to stay readable when made bigger.
+        const ratio = Math.max(window.devicePixelRatio || 1, width < 600 ? 2.5 : 1);
         for (let n = 1; n <= doc.numPages && !stop; n++) {
           const page = await doc.getPage(n);
           const view = page.getViewport({ scale: (width / page.getViewport({ scale: 1 }).width) * ratio });
@@ -31,30 +37,55 @@ function Pages({ url, onRead }) {
           canvas.style.width = '100%';
           canvas.className = 'rounded-lg bg-white shadow';
           canvas.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`);
+          canvas.dataset.page = n;
           await page.render({ canvasContext: canvas.getContext('2d'), viewport: view }).promise;
-          if (!stop) box.current.appendChild(canvas);
+          if (!stop) { box.current.appendChild(canvas); middle.observe(canvas); setDrawn(n); }
         }
         if (!stop) setState('ready');
       } catch {
         if (!stop) setState('failed');
       }
     })();
-    return () => { stop = true; };
+    return () => { stop = true; middle.disconnect(); };
   }, [url]);
 
   // Reaching the end of the last page is what lets them sign.
   const end = useRef(null);
   useEffect(() => {
     if (state !== 'ready') return undefined;
-    const seen = new IntersectionObserver(([e]) => e.isIntersecting && onRead());
+    const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) { onRead(); setHere(total); } });
     seen.observe(end.current);
     return () => seen.disconnect();
   }, [state]);
 
+  // Bigger or smaller, they stay on the line they were reading: the same part of the same page, in the middle.
+  const keep = useRef(null);
+  const resize = () => {
+    const page = box.current.querySelector(`[data-page="${here}"]`);
+    if (page) { const r = page.getBoundingClientRect(); keep.current = { page, part: (window.innerHeight / 2 - r.top) / r.height }; }
+    setBig(!big);
+  };
+  useLayoutEffect(() => {
+    const k = keep.current;
+    if (!k) return;
+    keep.current = null;
+    const r = k.page.getBoundingClientRect();
+    k.page.closest('[data-scroller]')?.scrollBy({ top: r.top + r.height * k.part - window.innerHeight / 2, behavior: 'instant' });
+  }, [big]);
+
   return (
     <div>
-      <div ref={box} className="space-y-3" />
-      {state === 'loading' && <div className="flex items-center justify-center gap-2 py-10 text-sm text-mute"><Loader2 size={16} className="animate-spin" /> Loading the lease…</div>}
+      {drawn > 0 && (
+        <div className="sticky top-2 z-10 mb-3 rounded-2xl border border-stroke bg-surface px-4 py-2 shadow-lg">
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <span className="tabular-nums">Page {here} of {total}</span>
+            <button type="button" onClick={resize} className="flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs">{big ? <ZoomOut size={14} /> : <ZoomIn size={14} />} {big ? 'Smaller text' : 'Bigger text'}</button>
+          </div>
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-stroke"><div className="h-full rounded-full bg-p1 transition-[width]" style={{ width: `${Math.min(100, (here / total) * 100)}%` }} /></div>
+        </div>
+      )}
+      <div className="overflow-x-auto"><div ref={box} className="space-y-3" style={{ width: big ? '200%' : '100%' }} /></div>
+      {state === 'loading' && <div className="flex items-center justify-center gap-2 py-10 text-sm text-mute"><Loader2 size={16} className="animate-spin" /> {drawn ? `Getting page ${Math.min(drawn + 1, total)} of ${total}…` : 'Loading the lease…'}</div>}
       {state === 'failed' && (
         <p className={`${CARD} text-sm`}>The pages could not be shown here. <a href={url} target="_blank" rel="noreferrer" className="text-p1 underline" onClick={onRead}>Open the lease as a PDF</a> and read it there, then come back to sign.</p>
       )}
@@ -98,7 +129,7 @@ export default function SignPage() {
   };
 
   return (
-    <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
+    <div data-scroller className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-3xl px-3 pb-16 pt-8 sm:px-4">
         <h1 className="text-2xl font-semibold">Your lease</h1>
         {lease && !lease.error && <p className="mt-1 text-sm text-mute">{lease.owner} · Unit {lease.unit_no}, {lease.building} · {day(lease.start_date)} to {day(lease.end_date)}</p>}
@@ -119,7 +150,7 @@ export default function SignPage() {
                   <p className="mt-2 text-mute">You may take your time, or ask a lawyer to look at it first. <a href={pdf} target="_blank" rel="noreferrer" className="text-p1 underline">Open it as a PDF</a></p>
                 </div>
 
-                <div className="mt-4"><Pages url={pdf} onRead={() => setRead(true)} /></div>
+                <div className="mt-4"><Pages url={pdf} total={lease.pages} onRead={() => setRead(true)} /></div>
 
                 <form noValidate onSubmit={sign} className={`${CARD} mt-6 space-y-5`}>
                   <h2 className="flex items-center gap-2 text-lg font-medium"><PenLine size={18} /> Sign your lease</h2>

@@ -47,6 +47,28 @@ const STAGE = {
   active: ['Active', 'bg-ok/15 text-ok'], upcoming: ['Upcoming', 'bg-p3/15 text-p3'], draft: ['Draft', 'bg-white/10 text-txt/80'],
   ended: ['Ended', 'bg-white/5 text-mute'], cancelled: ['Cancelled', 'bg-bad/15 text-bad'],
 };
+// Whether the tenant has signed (server/leasing.js signatureOf): the word, its color, and a line under it.
+const SIGNED = {
+  signed: ['Signed', 'bg-ok/15 text-ok', (s) => [s.on && fmt(s.on), s.online ? 'online' : s.copy ? 'paper copy' : ''].filter(Boolean).join(' · ')],
+  sent: ['Waiting to sign', 'bg-warn/15 text-warn', (s) => `Sent ${fmt(s.on)} · ${s.opened ? 'opened' : 'not opened yet'}`],
+  expired: ['Link ran out', 'bg-bad/15 text-bad', (s) => `Sent ${fmt(s.on)} · not signed`],
+  check: ['Check the copy', 'bg-warn/15 text-warn', () => 'Lease on file, not marked signed'],
+  none: ['Not signed', 'bg-bad/15 text-bad', () => 'No signed copy here'],
+};
+const unsigned = (b) => b.signature.state !== 'signed' && ['active', 'upcoming', 'draft'].includes(b.stage);
+
+/** Signed or not, as a word and a line under it; pressing it opens the lease's documents, where it is sent to be signed. */
+function Signed({ b, onDocs, right }) {
+  const [label, tone, more] = SIGNED[b.signature.state];
+  // A lease that is over, or was cancelled, is not chased: no signature is only a dash.
+  if (b.signature.state !== 'signed' && !unsigned(b)) return <span className="text-mute">–</span>;
+  return (
+    <button type="button" onClick={onDocs} title="Open the documents" className={`block ${right ? 'text-right' : 'text-left'}`}>
+      <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs ${tone}`}>{label}</span>
+      <span className="mt-0.5 block text-xs text-mute">{more(b.signature)}</span>
+    </button>
+  );
+}
 const STEPS = ['Where and when', 'Tenant', 'Rent and charges', 'Contract & notes']; // the booking form, a step at a time
 const FREQ = [['monthly', 'Monthly'], ['quarterly', 'Every 3 months'], ['every_6_months', 'Every 6 months'], ['yearly', 'Yearly'], ['upfront', 'All upfront']];
 // Rent Manager's ticks on a lease, as server/leasing.js TICKS has them, with what each does here.
@@ -953,6 +975,7 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
       <td className="px-3 py-2.5"><p>{fmt(b.start_date)} → {fmt(b.end_date)}</p><p className="text-xs text-mute">{stay}</p></td>
       <td className="px-3 py-2.5">{rent}</td>
       <td className="px-3 py-2.5"><span className={`rounded-full px-2.5 py-0.5 text-xs ${tone}`}>{label}</span></td>
+      <td className="px-3 py-2.5"><Signed b={b} onDocs={onDocs} /></td>
       <td className="px-2 py-1.5">
         <div className="flex justify-end">
           {actions.map(([Ico, name, run, hint, danger]) => (
@@ -986,6 +1009,10 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
         <div className="flex justify-between gap-4 py-2">
           <span className="text-mute">Rent</span>
           <span className="text-right">{rent}</span>
+        </div>
+        <div className="flex justify-between gap-4 py-2">
+          <span className="text-mute">Signed</span>
+          <Signed b={b} onDocs={onDocs} right />
         </div>
         {(b.source || b.referred_by_name) && (
           <div className="flex justify-between gap-4 py-2">
@@ -1040,11 +1067,12 @@ function Bookings({ fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const dated = rows && rows.filter((b) => (!to || b.start_date <= to) && (!from || b.end_date >= from));
-  const staged = dated && (stage ? dated.filter((b) => b.stage === stage) : dated);
+  // "Not signed" stands beside the stages: every lease still running, coming or in draft that nobody has signed.
+  const staged = dated && (stage === 'unsigned' ? dated.filter(unsigned) : stage ? dated.filter((b) => b.stage === stage) : dated);
   // Unit numbers compare as numbers ("101" before "1001"); one unit's leases show the latest first.
   const byUnit = (a, b) => (a.building || '').localeCompare(b.building || '') || String(a.unit_no).localeCompare(String(b.unit_no), undefined, { numeric: true }) || (b.start_date || '').localeCompare(a.start_date || '');
   const shown = staged && (sort === 'added' ? [...staged].sort((a, b) => b.id - a.id) : sort === 'unit' ? [...staged].sort(byUnit) : staged);
-  const count = (k) => dated?.filter((b) => b.stage === k).length || 0;
+  const count = (k) => dated?.filter((b) => (k === 'unsigned' ? unsigned(b) : b.stage === k)).length || 0;
   const paged = usePaged(shown, [q, stage, from, to, sort].join('|')); // cards or table, a page at a time
   return (
     <div className="space-y-4">
@@ -1058,7 +1086,7 @@ function Bookings({ fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork }) {
       {importing && <LeaseImport onClose={() => setImporting(false)} onDone={load} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {[...['active', 'upcoming', 'draft', 'ended', 'cancelled'].map((k) => [k, STAGE[k][0], count(k)]), ['', 'All', dated?.length || 0]].map(([k, l, n]) => (
+          {[...['active', 'upcoming', 'draft', 'ended', 'cancelled'].map((k) => [k, STAGE[k][0], count(k)]), ['unsigned', 'Not signed', count('unsigned')], ['', 'All', dated?.length || 0]].map(([k, l, n]) => (
             <button key={k} onClick={() => setStage(k)} className={`rounded-full px-3 py-1 ${stage === k ? 'bg-p1/20 text-p1' : 'text-mute hover:bg-white/5 hover:text-txt'}`}>{l} <span className="opacity-60">{n}</span></button>
           ))}
         </div>
@@ -1076,7 +1104,7 @@ function Bookings({ fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork }) {
               <div className="overflow-x-auto rounded-2xl border border-stroke">
                 <table className="w-full whitespace-nowrap text-sm">
                   <thead>
-                    <tr className={HEAD}>{['Tenant', 'Unit', 'Dates', 'Rent', 'Status', ''].map((h) => <th key={h} className={TH}>{h}</th>)}</tr>
+                    <tr className={HEAD}>{['Tenant', 'Unit', 'Dates', 'Rent', 'Status', 'Signed', ''].map((h) => <th key={h} className={TH}>{h}</th>)}</tr>
                   </thead>
                   <tbody className="divide-y divide-stroke/60">
                     {paged.rows.map((b) => <BookingCard key={b.id} list b={b} fresh={b.id === fresh} onEdit={() => onEdit(b)} onDocs={() => onDocs(b)} onPay={() => onPay(b)} onEnd={() => onEnd(b)} onInspect={(start) => onInspect(b, start)} onWork={() => onWork(b)} onRenewed={onEdit} onChanged={load} />)}
