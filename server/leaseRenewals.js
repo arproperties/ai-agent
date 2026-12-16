@@ -2340,7 +2340,7 @@ const out = (r) => r && {
 };
 
 const daysLeft = (end) => daysBetween(today(), end);
-const card = (l, r, hold = null, rera = null) => ({
+const card = (l, r, hold = null, rera = null, ready = null) => ({
   lease_id: l.lease_id, building: l.building, unit: l.unit, unit_type: l.unit_type, bedrooms: l.bedrooms, tenant: l.tenant, email: l.email || null,
   premises_number: l.premises_number || null, ejari: l.ejari || null, start_date: l.start_date, end_date: l.end_date,
   annual_rent: l.annual_rent, cheques: l.cheques, days_left: daysLeft(l.end_date), saifsys_renewal: l.saifsys_renewal || null,
@@ -2350,7 +2350,26 @@ const card = (l, r, hold = null, rera = null) => ({
   // RERA index checked: the %, who and when.
   rera_check: rera ? { pct: Number(rera.pct), by: rera.by || null, at: Number(rera.at) } : null,
   renewal: out(r),
+  // The answer Reem has ready for the tenant's last email (or the person's own kept draft), so
+  // the card shows it and Reply opens it straight from the list (the user, 2026-12-16).
+  ready_reply: ready,
 });
+
+/**
+ * The start of the reply waiting on each renewal whose tenant waits for us: the person's kept
+ * draft first, else what Reem suggested for the tenant's last email. Figures are left out, as
+ * in the email itself. One query for the whole list.
+ */
+async function readyReplies(rows) {
+  const ids = rows.filter((r) => r.waiting === 'reply' || (r.dispute && r.last_in_at && !(r.last_out_at > r.last_in_at))).map((r) => r.id);
+  if (!ids.length) return new Map();
+  const got = await db.prepare(`SELECT r.id, d.text AS kept, (SELECT e.reading->>'suggestedReply' FROM lease_renewal_events e
+      WHERE e.renewal_id = r.id AND e.kind = 'in' ORDER BY e.id DESC LIMIT 1) AS suggested
+    FROM lease_renewals r LEFT JOIN lease_renewal_drafts d ON d.renewal_id = r.id WHERE r.id = ANY(?::int[])`).all(ids);
+  const short = (t) => String(t).replace(/\s+/g, ' ').trim().slice(0, 240);
+  return new Map(got.filter((x) => x.kept || x.suggested)
+    .map((x) => [x.id, x.kept ? { text: short(x.kept.replace(/^Dear[^\n]*\n+/, '')), mine: true } : { text: short(noFigures(x.suggested)), mine: false }]));
+}
 
 // ---------- emailing the team ----------
 //
@@ -2600,8 +2619,9 @@ leaseRenewalRoutes.get('/', wrap(async (req, res) => {
     FROM lease_renewal_holds h LEFT JOIN users u ON u.id = h.user_id WHERE h.released_at IS NULL`).all()).map((h) => [`${h.lease_id}:${h.end_date}`, h]));
   const checks = new Map((await db.prepare(`SELECT c.lease_id, c.end_date, c.pct, c.checked_at AS at, u.name AS by
     FROM lease_renewal_rera_checks c LEFT JOIN users u ON u.id = c.user_id`).all()).map((c) => [`${c.lease_id}:${c.end_date}`, c]));
-  const list = leases.map((l) => { const k = `${l.lease_id}:${l.end_date}`; const r = byLease.get(k); byLease.delete(k); return card(l, r, holds.get(k), checks.get(k)); });
-  for (const r of byLease.values()) { const k = `${r.lease_id}:${r.end_date}`; list.push(card(r.lease, r, holds.get(k), checks.get(k))); } // renewed or ended since: still shown a while
+  const ready = await readyReplies(rows);
+  const list = leases.map((l) => { const k = `${l.lease_id}:${l.end_date}`; const r = byLease.get(k); byLease.delete(k); return card(l, r, holds.get(k), checks.get(k), r && ready.get(r.id)); });
+  for (const r of byLease.values()) { const k = `${r.lease_id}:${r.end_date}`; list.push(card(r.lease, r, holds.get(k), checks.get(k), ready.get(r.id))); } // renewed or ended since: still shown a while
   const s = await settings();
   const acc = await inbox();
   res.json({
