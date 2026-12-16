@@ -33,6 +33,7 @@ export function watchForUpdates(onReady, win = window, now = Date.now) {
     ready = true;
     move();
   });
+  on(sw, 'message', (e) => { if (e.data?.type === 'moves-itself') e.ports[0]?.postMessage(true); }); // src/sw.js reloads the pages that do not answer
   on(doc, 'visibilitychange', () => {
     if (doc.visibilityState !== 'visible') return;
     since = now();
