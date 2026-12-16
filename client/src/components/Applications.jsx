@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CircleCheck, CircleAlert, Clock, Copy, FileText, Loader2, RefreshCw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
 import { SECTIONS, FILE_KINDS, shown } from '../../../server/applicationForm.js';
-import { screeningResult, missingResults } from '../../../server/screeningResult.js';
+import { INCOME_TIMES, screeningResult, missingResults } from '../../../server/screeningResult.js';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate, usPhone } from '../lib/usFormat';
@@ -18,7 +18,9 @@ const CARD = 'rounded-2xl border border-stroke p-4';
 const STATUS = { new: ['To review', 'bg-p3/15 text-p3'], approved: ['Approved', 'bg-ok/15 text-ok'], conditions: ['Approved with conditions', 'bg-warn/15 text-warn'], denied: ['Denied', 'bg-bad/15 text-bad'] };
 const ORDER = { waiting_for_applicant: 'Waiting for the applicant to pay and fill in their part', pending: 'Checkr is working on it', completed: 'Finished', canceled: 'Canceled' };
 const CHECK = { clear: ['Clear', CircleCheck, 'text-ok'], consider: ['Consider', CircleAlert, 'text-bad'], null: ['Waiting', Clock, 'text-mute'], missing: ['No result', CircleAlert, 'text-warn'] };
-const RESULT = { canceled: 'canceled', waiting: 'waiting', review: 'consider', missing: 'results missing', clear: 'all clear' };
+const RESULT = { canceled: 'canceled', waiting: 'waiting', review: 'consider', missing: 'results missing', income: 'clear, look at the income', clear: 'all clear' };
+const INCOME = { good: [CircleCheck, 'bg-ok/15 text-ok'], warn: [CircleAlert, 'bg-warn/15 text-warn'], bad: [CircleAlert, 'bg-bad/15 text-bad'] }; // server/screeningResult.js incomeResult
+const TONE = { review: 'font-medium text-bad', income: 'font-medium text-warn' };
 // Takes milliseconds. An application's created_at is kept in seconds, so it is given here times 1000.
 const when = (ms) => new Date(Number(ms)).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -65,7 +67,7 @@ function Settings({ onClose }) {
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const save = async (open) => {
     setBusy(true); setError('');
-    try { setV(await api.put('/leasing/applications/settings', { owner: v.owner, application_fee: v.application_fee, application_deposit: v.application_deposit, returned_fee: v.returned_fee, criteria: v.criteria, open })); } catch (e) { setError(e.message); }
+    try { setV(await api.put('/leasing/applications/settings', { owner: v.owner, application_fee: v.application_fee, application_deposit: v.application_deposit, returned_fee: v.returned_fee, income_times: v.income_times, criteria: v.criteria, open })); } catch (e) { setError(e.message); }
     setBusy(false);
   };
   return (
@@ -87,6 +89,7 @@ function Settings({ onClose }) {
             <div className="grid gap-3 sm:grid-cols-3">
               {[['application_fee', 'Application fee ($)'], ['application_deposit', 'Application deposit ($)'], ['returned_fee', 'Returned payment charge ($)']].map(([k, l]) => <Field key={k} label={l}><input inputMode="decimal" value={v[k] ?? ''} onChange={set(k)} className={FIELD} /></Field>)}
             </div>
+            <Field label={`Show income in green from how many times the rent (only staff see this; ${INCOME_TIMES} if left empty)`}><input inputMode="decimal" value={v.income_times ?? ''} onChange={set('income_times')} className={FIELD} /></Field>
             <Field label="Approval rules (tenant selection criteria)"><textarea rows={16} value={v.criteria} onChange={set('criteria')} className={FIELD} /></Field>
             {canDo('edit') && <button disabled={busy} onClick={() => save(v.open)} className={PRIMARY}>Save</button>}
           </div>
@@ -98,9 +101,22 @@ function Settings({ onClose }) {
   );
 }
 
+/** The income line of the check: its color, then what it stands on. */
+function Income({ name, income }) {
+  const [Ico, tone] = INCOME[income.level];
+  return (
+    <li className="py-2">
+      <div className="flex items-center gap-2"><span className="flex-1">{name}</span><span className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${tone}`}><Ico size={15} /> {income.label}</span></div>
+      {income.notes.length > 0 && <p className="mt-1 text-xs text-mute">{income.notes.join(' · ')}</p>}
+    </li>
+  );
+}
+
 function Screening({ app, act, busy }) {
   const s = app.screening;
   const gone = s ? missingResults(s) : [];
+  // Sending one is adding, not editing: a property manager may send it without being able to change anything.
+  const may = canDo('add');
   const send = () => confirm(`Send a background check to ${app.full_name}?\n\nCheckr will email ${app.email}. The applicant pays Checkr and enters their Social Security number on Checkr's page.`)
     && act(() => api.post(`/leasing/applications/${app.id}/screening`));
   return (
@@ -113,20 +129,20 @@ function Screening({ app, act, busy }) {
       {gone.length > 0 && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">{gone.length} of {s.checks.length} results came back empty. This is not an &ldquo;all clear&rdquo;: ask Checkr about the missing ones before you decide.</p>}
       {s && s.status !== 'canceled' && (
         <ul className="divide-y divide-stroke/60 text-sm">
-          {s.checks.map((c) => { const [label, Ico, tone] = gone.includes(c) ? CHECK.missing : CHECK[c.status] || CHECK.null; return (
+          {s.checks.map((c) => { const [label, Ico, tone] = gone.includes(c) ? CHECK.missing : CHECK[c.status] || CHECK.null; if (c.key === 'income_verification' && s.income) return <Income key={c.key} name={c.label} income={s.income} />; return (
             <li key={c.key} className="flex items-center gap-2 py-2"><span className="flex-1">{c.label}{c.key === 'credit_report' && s.score ? <span className="text-mute"> · score {s.score}</span> : null}</span><span className={`flex items-center gap-1.5 ${tone}`}><Ico size={15} /> {label}</span></li>
           ); })}
         </ul>
       )}
       {s?.report && <a href={`/api/leasing/applications/${app.id}/report`} target="_blank" rel="noreferrer" className={PLAIN}><FileText size={15} /> Open the full report</a>}
-      {(!s || s.status === 'canceled') && (canDo('edit') ? <button disabled={busy} onClick={send} className={`${PRIMARY} w-full`}>Send background check</button> : <p className="text-sm text-mute">Not sent yet.</p>)}
-      <p className="text-xs text-mute">&ldquo;Consider&rdquo; means read the report. It is not a denial. &ldquo;Clear&rdquo; on income does not mean it is enough for the rent: read the amounts in the report. You decide.</p>
+      {(!s || s.status === 'canceled') && (may ? <button disabled={busy} onClick={send} className={`${PRIMARY} w-full`}>Send background check</button> : <p className="text-sm text-mute">Not sent yet. Your account needs Add to send it: ask the master.</p>)}
+      <p className="text-xs text-mute">&ldquo;Consider&rdquo; means read the report. It is not a denial. The color on income only helps you look: green is enough and steady, yellow is look closer, red is not enough or not confirmed. You decide.</p>
     </div>
   );
 }
 
 const TICKS = [['got_id', 'Photo ID'], ['got_income', 'Income documents'], ['got_landlord', 'Landlord references'], ['got_employer', 'Employer verified'], ['got_guarantor', 'Guarantor or voucher paperwork']];
-const BOXES = [['fee_received', 'Application fee received ($)', 'money'], ['deposit_received', 'Application deposit received ($)', 'money'], ['payment_method', 'Payment method'], ['move_in_money', 'Security deposit and other move-in money ($)', 'money'],
+const BOXES = [['rent', 'Monthly rent for this apartment ($)', 'money'], ['fee_received', 'Application fee received ($)', 'money'], ['deposit_received', 'Application deposit received ($)', 'money'], ['payment_method', 'Payment method'], ['move_in_money', 'Security deposit and other move-in money ($)', 'money'],
   ['income_vs_rent', 'Monthly income compared with rent'], ['sign_by', 'Lease must be signed by', 'date'], ['notified_on', 'Applicant notified on', 'date'], ['notified_by', 'Notified how, and by whom'],
   ['adverse_sent_on', 'Adverse action notice sent on', 'date'], ['conditions', 'Conditions (extra deposit, guarantor…)'], ['comments', 'Comments']];
 
@@ -269,7 +285,7 @@ export default function Applications({ onProspects }) {
                   <button key={a.id} onClick={() => setOpen(a.id)} className={`${CARD} text-left hover:border-p1/50`}>
                     <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{a.full_name}</p><p className="truncate text-xs text-mute">{[a.reference, a.building].filter(Boolean).join(' · ')}</p></div><Badge status={a.status} /></div>
                     <dl className="mt-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
-                      {[['Received', when(a.created_at * 1000)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(a.screening), a.screening && screeningResult(a.screening) === 'review' ? 'font-medium text-bad' : '']].map(([l, x, tone = '']) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${tone}`}>{x}</dd></div>)}
+                      {[['Received', when(a.created_at * 1000)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(a.screening), a.screening ? TONE[screeningResult(a.screening)] : '']].map(([l, x, tone = '']) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${tone}`}>{x}</dd></div>)}
                     </dl>
                   </button>
                 ))}

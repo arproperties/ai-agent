@@ -5,6 +5,7 @@ import { rmSync } from 'node:fs';
 import { db, tx } from './db.js';
 import { DATA_DIR } from './config.js';
 import { encrypt, decrypt } from './secrets.js';
+import { INCOME_TIMES, incomeResult } from './screeningResult.js';
 import { bad, isDate } from './leasing.js';
 import { saveFile, sendDoc } from './properties.js';
 import { addProspect } from './prospects.js';
@@ -46,7 +47,7 @@ const CRITERIA = `To be approved, we look at each of these:
 
 An application may be denied if any of these is not met, or if information is false or missing. A person reviews every application.`;
 
-const SETTINGS = { open: false, application_fee: null, application_deposit: null, returned_fee: null, criteria: CRITERIA };
+const SETTINGS = { open: false, application_fee: null, application_deposit: null, returned_fee: null, criteria: CRITERIA, income_times: INCOME_TIMES };
 
 export async function getSettings() {
   const row = await db.prepare("SELECT value FROM lease_settings WHERE key = 'application'").get();
@@ -62,6 +63,12 @@ export async function saveSettings(body = {}) {
     const n = body[k] === '' || body[k] == null ? null : Number(body[k]);
     if (n != null && (!Number.isFinite(n) || n < 0)) throw bad(`${name} must be a number.`);
     next[k] = n;
+  }
+  // How many times the rent an income must be to show green. Only staff see it; it decides nothing.
+  if ('income_times' in body) {
+    const n = body.income_times === '' || body.income_times == null ? INCOME_TIMES : Number(body.income_times);
+    if (!Number.isFinite(n) || n < 1 || n > 10) throw bad('The income compared with the rent must be from 1 to 10 times.');
+    next.income_times = n;
   }
   if ('criteria' in body) next.criteria = text(body.criteria, 8000) || '';
   if ('open' in body) next.open = !!body.open;
@@ -152,33 +159,38 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
 
 export const DECISIONS = ['approved', 'conditions', 'denied'];
 const SELECT = `SELECT a.id, a.full_name, a.phone, a.email, a.building_id, bl.name AS building, ${day('a.move_in_date')} AS move_in_date, a.status, a.office, a.agreed, a.signature, a.signed_ip, a.created_at,
-    a.prospect_id, a.decided_at, d.name AS decided_by_name, a.screening_order, a.screening_report, a.screening_status, a.screening_live, a.screening_checks, a.screening_at,
+    a.prospect_id, a.decided_at, d.name AS decided_by_name, a.screening_order, a.screening_report, a.screening_status, a.screening_live, a.screening_checks, a.screening_at, a.answers_enc,
     p.booking_id, b.status AS lease_status
   FROM lease_applications a LEFT JOIN prop_buildings bl ON bl.id = a.building_id LEFT JOIN users d ON d.id = a.decided_by
   LEFT JOIN lease_prospects p ON p.id = a.prospect_id LEFT JOIN lease_bookings b ON b.id = p.booking_id`;
 
-function shape({ office, agreed, screening_order, screening_report, screening_status, screening_live, screening_checks, screening_at, booking_id, lease_status, ...a }) {
+// The answers the income is compared with: the rent staff typed, else the one the applicant was quoted.
+const compared = (office, answers, times) => ({ rent: office.rent || Number(answers.rent_quoted) || null, times, voucher: answers.voucher === 'yes', together: answers.has_co === 'yes' });
+
+function shape({ office, agreed, answers_enc, screening_order, screening_report, screening_status, screening_live, screening_checks, screening_at, booking_id, lease_status, ...a }, times) {
   const r = screening_checks ? JSON.parse(screening_checks) : { checks: {}, score: null };
+  const income = r.income && incomeResult(r.income, compared(office ? JSON.parse(office) : {}, JSON.parse(decrypt(answers_enc)), times));
   return { ...a, reference: refOf(a.id), office: office ? JSON.parse(office) : {}, agreed: agreed ? JSON.parse(agreed) : {},
     leased: !!booking_id && lease_status !== 'cancelled',
-    screening: screening_order ? { status: screening_status, live: screening_live, at: screening_at, report: !!screening_report, score: r.score,
+    screening: screening_order ? { status: screening_status, live: screening_live, at: screening_at, report: !!screening_report, score: r.score, income: income || null,
       checks: CHECKS.map(([key, label]) => ({ key, label, status: r.checks[key] ?? null })) } : null };
 }
 
 export async function listApplications() {
-  return (await db.prepare(`${SELECT} ORDER BY a.id DESC`).all()).map((row) => { const { agreed, signed_ip, ...a } = shape(row); return a; });
+  const { income_times } = await getSettings();
+  return (await db.prepare(`${SELECT} ORDER BY a.id DESC`).all()).map((row) => { const { agreed, signed_ip, ...a } = shape(row, income_times); return a; });
 }
 
 export async function getApplication(id) {
   const row = await db.prepare(`${SELECT} WHERE a.id = ?`).get(Number(id) || 0);
   if (!row) throw bad('Application not found', 404);
-  const { answers_enc } = await db.prepare('SELECT answers_enc FROM lease_applications WHERE id = ?').get(row.id);
-  return { ...shape(row), answers: JSON.parse(decrypt(answers_enc)),
+  const { income_times } = await getSettings();
+  return { ...shape(row, income_times), answers: JSON.parse(decrypt(row.answers_enc)),
     files: await db.prepare('SELECT id, kind, file_name, file_mime FROM lease_application_files WHERE application_id = ? ORDER BY id').all(row.id) };
 }
 
 // The form's "For office use only" box. Money here is a note of what was taken; it is not a payment in the accounts.
-const OFFICE = { fee_received: 'money', deposit_received: 'money', payment_method: 'text', move_in_money: 'money', conditions: 'text', sign_by: 'date',
+const OFFICE = { rent: 'money', fee_received: 'money', deposit_received: 'money', payment_method: 'text', move_in_money: 'money', conditions: 'text', sign_by: 'date',
   notified_on: 'date', notified_by: 'text', adverse_sent_on: 'date', income_vs_rent: 'text', comments: 'text',
   got_id: 'tick', got_income: 'tick', got_landlord: 'tick', got_employer: 'tick', got_guarantor: 'tick' };
 
@@ -258,7 +270,7 @@ export async function refreshScreening(id) {
     const order = await getOrder(a.screening_order, a.screening_live);
     const report = await getReport(a.screening_order, a.screening_live);
     await db.prepare('UPDATE lease_applications SET screening_status = ?, screening_report = ?, screening_checks = ? WHERE id = ? AND screening_order = ?')
-      .run(order.status, report?.id ?? null, report ? JSON.stringify({ checks: report.checks, score: report.score }) : null, a.id, a.screening_order);
+      .run(order.status, report?.id ?? null, report ? JSON.stringify({ checks: report.checks, score: report.score, income: report.income }) : null, a.id, a.screening_order);
   }
   return getApplication(a.id);
 }

@@ -116,6 +116,11 @@ const LEASE_CHAIN = (id) => `WITH RECURSIVE chain(lease_id, parent, back) AS (
     SELECT l.id, l.renewed_from, 0 FROM lease_bookings l WHERE l.id = ${id}
     UNION ALL SELECT l.id, l.renewed_from, c.back + 1 FROM lease_bookings l JOIN chain c ON l.id = c.parent WHERE c.back < 100)`;
 
+// A copy of this very lease among its documents (not one the app made, not an earlier lease's), and
+// whether its name says it was signed ("Signed lease contract", but not "Lease, unsigned").
+const LEASE_COPY = `d.booking_id = b.id AND NOT d.generated AND COALESCE(d.category, 'lease') = 'lease' AND d.title ~* '(lease|contract|renewal)'`;
+const SAYS_SIGNED = `d.title ~* '\\m(signed|executed)\\M' AND d.title !~* '\\m(not|never|partly|partially|to be|needs to be|yet to be)( yet)* (signed|executed)\\M'`;
+
 const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amount, b.rent_amount_2, b.rent_lines, b.rent_period, b.payment_frequency,
     b.security_deposit, b.status, b.contract_no, b.source, b.referred_by, rt.full_name AS referred_by_name, b.tenant_energy_account, b.cancel_reason, b.notes, b.created_at,
     b.fees, b.discounts, b.discount_type, b.discount_value, b.discount_note, b.tax_percent, b.renewed_from, b.deposit_refunded, b.deposit_note, to_char(b.deposit_settled_on, 'YYYY-MM-DD') AS deposit_settled_on,
@@ -126,6 +131,10 @@ const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amou
     to_char(b.lease_sign_date, 'YYYY-MM-DD') AS lease_sign_date, to_char(b.move_in_date, 'YYYY-MM-DD') AS move_in_date,
     to_char(b.notice_date, 'YYYY-MM-DD') AS notice_date, to_char(b.expected_move_out, 'YYYY-MM-DD') AS expected_move_out,
     to_char(b.deposit_due, 'YYYY-MM-DD') AS deposit_due,
+    (SELECT json_build_object('status', s.status, 'sent', s.created_at, 'opened', s.viewed_at, 'until', s.expires_at, 'at', s.signed_at)
+      FROM lease_signings s WHERE s.booking_id = b.id AND s.status <> 'cancelled' ORDER BY s.id DESC LIMIT 1) AS signing,
+    (SELECT max(d.created_at) FROM lease_documents d WHERE ${LEASE_COPY} AND ${SAYS_SIGNED}) AS signed_copy_at,
+    EXISTS (SELECT 1 FROM lease_documents d WHERE ${LEASE_COPY}) AS lease_copy,
     b.no_late_fees, b.no_checks, b.no_partial_payments, b.no_payments, b.no_twa, b.no_emails, b.contract_terms,
     EXISTS (SELECT 1 FROM prop_inspections i WHERE i.booking_id = b.id AND i.kind = 'move_out' AND i.complete) AS moved_out,
     to_char(b.start_date, 'YYYY-MM-DD') AS start_date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date,
@@ -146,9 +155,28 @@ export function bookingStage(b, today = todayHere()) {
   return today < b.start_date ? 'upcoming' : today > b.end_date ? 'ended' : 'active';
 }
 
+/**
+ * Whether the tenant has signed this lease, for the Signed column of the list. `state`:
+ *   signed   online, or on paper: a signed copy among its documents, or its sign date typed in
+ *   sent     the link is with the tenant (`opened`: they have looked at it), `expired` once it ran out
+ *   check    a copy of the lease is there, and nothing says it is signed
+ *   none     nothing at all
+ * The latest link counts. Paper settles it only when it came after the link: a lease sent to be
+ * signed again is not signed because the one before was.
+ */
+export function signatureOf({ signing: s, signed_copy_at, lease_copy, lease_sign_date }, today = todayHere(), at = Math.floor(Date.now() / 1000)) {
+  const on = (secs) => todayHere(new Date(Number(secs) * 1000));
+  if (s?.status === 'signed') return { state: 'signed', on: on(s.at), online: true };
+  const dated = lease_sign_date && lease_sign_date <= today && (!s || lease_sign_date > on(s.sent)) ? lease_sign_date : null;
+  const copy = !!signed_copy_at && (!s || Number(signed_copy_at) > Number(s.sent));
+  if (dated || copy) return { state: 'signed', on: dated, online: false, copy };
+  if (s) return { state: Number(s.until) < at ? 'expired' : 'sent', on: on(s.sent), opened: !!s.opened };
+  return { state: lease_copy ? 'check' : 'none' };
+}
+
 const num = (v) => (v == null ? null : Number(v));
-const shape = (b, today) => b && { ...b, fees: JSON.parse(b.fees || '[]'), discounts: JSON.parse(b.discounts || '[]'), discount_value: num(b.discount_value), tax_percent: num(b.tax_percent), part_month_amount: num(b.part_month_amount),
-  shown_rent: num(b.shown_rent), rent_amount_2: num(b.rent_amount_2), rent_lines: b.rent_lines ? JSON.parse(b.rent_lines) : null, contract_terms: b.contract_terms ? JSON.parse(b.contract_terms) : null, ref: bookingRef(b), stage: bookingStage(b, today) };
+const shape = ({ signing, signed_copy_at, lease_copy, ...b }, today) => ({ ...b, signature: signatureOf({ signing, signed_copy_at, lease_copy, lease_sign_date: b.lease_sign_date }, today), fees: JSON.parse(b.fees || '[]'), discounts: JSON.parse(b.discounts || '[]'), discount_value: num(b.discount_value), tax_percent: num(b.tax_percent), part_month_amount: num(b.part_month_amount),
+  shown_rent: num(b.shown_rent), rent_amount_2: num(b.rent_amount_2), rent_lines: b.rent_lines ? JSON.parse(b.rent_lines) : null, contract_terms: b.contract_terms ? JSON.parse(b.contract_terms) : null, ref: bookingRef(b), stage: bookingStage(b, today) });
 
 /** A lease is a year or more (end on or after the day before the same date next year). */
 export function suggestType(start, end) {

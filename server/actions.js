@@ -69,7 +69,8 @@ const OVERRIDES = [
   [/^\/leasing\/bookings\/[^/]+\/signing\/text$/, 'add'], // the signing link sent by text: a text is added
   [/^\/leasing\/sms\/(messages|bulk)\/[^/]+\/cancel$/, 'edit'], // a text not sent yet, or a whole bulk send, stopped
   [/^\/leasing\/sms\/bulk\/preview$/, null], // who a bulk text would go to: nothing changes // sending a lease to be signed online, or stopping its link
-  [/^\/leasing\/applications\/[^/]+\/(decision|screening)$/, 'edit'], // deciding one, or sending its background check
+  [/^\/leasing\/applications\/[^/]+\/decision$/, 'edit'],
+  [/^\/leasing\/applications\/[^/]+\/screening$/, 'add'], // sending the background check: a property manager does it without being able to change anything (2026-12-16)
   [/^\/leasing\/applications\/[^/]+\/screening\/refresh$/, null], // looking again at what Checkr says
   [/^\/leasing\/portal\/accounts\/[^/]+\/access$/, 'edit'], // a tenant's portal access turned off or on
   [/^\/leasing\/portal\/requests\/[^/]+\/(status|notice)$/, 'edit'], // a tenant's request closed or opened, or their notice written on the lease

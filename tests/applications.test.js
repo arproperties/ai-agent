@@ -35,7 +35,7 @@ const fake = await listen(checkr);
 process.env.CHECKR_TENANT_URL = `http://127.0.0.1:${fake.address().port}`;
 
 const { moduleGate } = await import('../server/modules.js');
-const { actionGate } = await import('../server/actions.js');
+const { actionGate, setAppActions } = await import('../server/actions.js');
 const { create } = await import('../server/properties.js');
 const { saveDefaults, getDefaults } = await import('../server/leaseTerms.js');
 const { listProspects } = await import('../server/prospects.js');
@@ -227,8 +227,13 @@ test('only holders of Applications read one, and only Edit decides', async () =>
   assert.equal(await call('GET', `/${id}`), 200);
   assert.equal(await call('GET', `/files/1`), 200);
   await giveActions(sara, 'add');
-  for (const [m, p, body] of [['POST', `/${id}/decision`, { decision: 'approved' }], ['POST', `/${id}/screening`], ['PUT', '/settings', {}], ['DELETE', `/${id}`]]) assert.equal(await call(m, p, body), 403, `${m} ${p}`);
+  for (const [m, p, body] of [['POST', `/${id}/decision`, { decision: 'approved' }], ['PUT', `/${id}`, { comments: 'x' }], ['PUT', '/settings', {}], ['DELETE', `/${id}`]]) assert.equal(await call(m, p, body), 403, `${m} ${p}`);
   assert.equal(asked.length, 0);
+  // A property manager: Add alone sends the background check, and still changes and deletes nothing (2026-12-16).
+  assert.equal(await call('POST', `/${id}/screening`), 200);
+  assert.equal(asked.length, 1);
+  await setAppActions(sara, []);
+  assert.equal(await call('POST', `/${id}/screening`), 403, 'someone who may only look cannot send one');
 });
 
 test('deleting one removes its files from the disk', async () => {
@@ -287,4 +292,28 @@ test("the Checkr key: only the master, only one Checkr accepts, and never shown"
     const gone = await ask('DELETE', '/checkr');
     assert.deepEqual([gone.body.checkr, gone.body.checkr_key, existsSync(file)], ['test', false, false]);
   } finally { removeCheckrKey(); user = null; }
+});
+
+test('income is kept from the report and compared with the rent staff typed, by the rule in Settings', async () => {
+  const b = await ready();
+  const id = await one(b);
+  await startScreening(id);
+  orderStatus = 'completed';
+  const clear = { status: 'clear' };
+  report = { id: 'rp_2', created_at: '2026-12-16T10:00:00Z', criminal_history: clear, credit_report: clear, eviction_history: clear, sex_offender_registry: clear, global_watchlist: clear,
+    income_verification: { status: 'clear', summary: { average_monthly_net_cents: 300000, average_monthly_estimated_gross_cents: 400000 }, accounts: [], income_streams: [], consider_reasons: [] } };
+  let a = await refreshScreening(id);
+  assert.equal(a.screening.income.label, 'Type the rent to compare');
+  assert.equal((await listApplications())[0].screening.income.level, 'warn', 'the list says it too');
+  assert.equal((await listApplications())[0].answers_enc, undefined, 'the answers stay out of the list');
+  const office = (body) => fetch(`${base}/leasing/applications${body.path || `/${id}`}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status);
+  user = { id: await makeUser('Boss'), role: 'master' };
+  assert.equal(await office({ rent: '1000' }), 200);
+  a = await refreshScreening(id);
+  assert.deepEqual([a.screening.income.level, a.screening.income.notes[1]], ['good', '4 times the rent of $1,000']);
+  assert.equal(await office({ path: '/settings', income_times: 5 }), 200);
+  assert.equal((await refreshScreening(id)).screening.income.label, 'Under 5 times the rent');
+  assert.equal(await office({ path: '/settings', income_times: 0 }), 400);
+  assert.equal(await office({ path: '/settings', income_times: '' }), 200);
+  assert.equal((await refreshScreening(id)).screening.income.level, 'good', 'left empty, it is 3 again');
 });

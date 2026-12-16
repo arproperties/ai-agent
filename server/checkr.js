@@ -82,12 +82,40 @@ export async function placeOrder({ first_name, last_name, email, phone, property
 
 export const getOrder = async (id, live) => json(await call(`/orders/${encodeURIComponent(id)}`, { live }));
 
-/** The report so far as { id, checks: { criminal_history: 'clear' | 'consider' | null, … }, score }, or null before there is one. */
+// What the report says about income, in whole dollars, or null when it says nothing. Only the figures
+// the office compares: who pays them and which bank they use stay in Checkr's own report.
+//   gross, net  the monthly average before and after tax (Checkr estimates gross from a bank account)
+//   low         the lowest full month, when there are at least three to go by
+//   bank        what is in their accounts now
+//   bounced     payments that bounced in the last 12 months
+//   reasons     why Checkr says "consider"
+const dollars = (cents) => (cents == null ? null : Math.round(cents / 100));
+const added = (list) => { const n = list.filter((x) => x != null); return n.length ? n.reduce((a, b) => a + b, 0) : null; };
+export function readIncome(report) {
+  const v = report?.income_verification;
+  if (!v?.status) return null;
+  // A stream also stands under its account: read here only, or everything would count twice.
+  const months = new Map();
+  for (const s of v.income_streams || []) for (const m of s.net_income_by_month || []) months.set(m.month, (months.get(m.month) || 0) + (m.net_cents || 0));
+  // The month the report was made in is not over, so it says nothing about a low one.
+  const made = String(report.created_at || '').slice(0, 7);
+  const full = [...months].filter(([m]) => !made || m < made).map(([, cents]) => cents);
+  const accounts = v.accounts || [];
+  return {
+    gross: dollars(v.summary?.average_monthly_estimated_gross_cents), net: dollars(v.summary?.average_monthly_net_cents),
+    low: full.length >= 3 ? dollars(Math.min(...full)) : null,
+    bank: dollars(added(accounts.map((a) => a.current_balance_cents))),
+    bounced: added(accounts.map((a) => a.insufficient_funds_count_last_12_months)) || 0,
+    reasons: (v.consider_reasons || []).map((c) => c.category),
+  };
+}
+
+/** The report so far as { id, checks: { criminal_history: 'clear' | 'consider' | null, … }, score, income }, or null before there is one. */
 export async function getReport(orderId, live) {
   const res = await call(`/orders/${encodeURIComponent(orderId)}/report`, { live });
   if (res.status === 404) return null;
   const r = await json(res);
-  return { id: r.id, checks: Object.fromEntries(CHECKS.map(([k]) => [k, r[k]?.status ?? null])), score: r.credit_report?.credit_score ?? null };
+  return { id: r.id, checks: Object.fromEntries(CHECKS.map(([k]) => [k, r[k]?.status ?? null])), score: r.credit_report?.credit_score ?? null, income: readIncome(r) };
 }
 
 /** Checkr's report as a PDF, passed on and never kept here. */

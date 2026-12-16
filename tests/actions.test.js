@@ -99,6 +99,8 @@ test('a POST that changes something already there is an edit, and a read by Rile
   assert.equal(actionFor('POST', '/leasing/bookings/3/confirm'), 'edit');
   assert.equal(actionFor('POST', '/leasing/bookings/3/cancel'), 'edit');
   assert.equal(actionFor('POST', '/leasing/alerts/reminder/3'), 'edit');
+  assert.equal(actionFor('POST', '/leasing/applications/3/decision'), 'edit');
+  assert.equal(actionFor('POST', '/leasing/applications/3/screening'), 'add', 'a property manager sends a background check without Edit');
   assert.equal(actionFor('POST', '/properties/buildings/3/photo'), 'edit');
   assert.equal(actionFor('POST', '/leasing/bookings/3/payments'), 'add');
   assert.equal(actionFor('POST', '/leasing/slips/read'), null);

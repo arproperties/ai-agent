@@ -46,7 +46,8 @@ const outlookReturn = params.get('outlook') && { status: params.get('outlook'), 
 const notifiedChat = Number(params.get('chat')) || null;
 const notifiedTodos = params.get('todos') === '1';
 const notifiedDuties = params.get('responsibilities') === '1'; // the master gave them a new responsibility
-const notifiedLeasing = ['alerts', 'workorders', 'sms', 'portal'].includes(params.get('leasing')) ? params.get('leasing') : null; // a leasing alert (rent due, overdue, a lease ending), or an urgent work order
+const NOTIFIED = ['alerts', 'workorders', 'sms', 'portal', 'bookings']; // the Leasing screens a notice can open
+const notifiedLeasing = NOTIFIED.includes(params.get('leasing')) ? params.get('leasing') : null; // a leasing alert (rent due, overdue, a lease ending), an urgent work order, or a lease just signed
 const notifiedReminders = params.get('reminders') === '1'; // a reminder from someone else: it waits on the first screen of a new chat
 if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing) window.history.replaceState(null, '', '/');
 
@@ -123,7 +124,7 @@ export default function App() {
       const where = new URL(e.data.url, window.location.origin).searchParams;
       if (where.get('todos') === '1') { setPanel('todos'); loadDue(); return; }
       if (where.get('responsibilities') === '1') { setPanel('duties'); return; }
-      if (['alerts', 'workorders', 'sms'].includes(where.get('leasing'))) { setLeasingTab(where.get('leasing')); setPanel('leasing'); return; }
+      if (NOTIFIED.includes(where.get('leasing'))) { setLeasingTab(where.get('leasing')); setPanel('leasing'); return; }
       // A reminder from someone else waits on the first screen of a new chat.
       if (where.get('reminders') === '1') { setChat({ key: Date.now(), id: null }); setPanel(null); loadDue(); return; }
       const id = Number(where.get('chat')) || null;
