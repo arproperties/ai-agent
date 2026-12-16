@@ -38,7 +38,8 @@ export const SECTIONS = [
     f('first_name', 'First name (as on your photo ID)', 'text', need), f('last_name', 'Last name (as on your photo ID)', 'text', need),
     f('middle_name', 'Middle name'), f('other_names', 'Other names you have used'),
     f('birth_date', 'Date of birth', 'date', { need: true, adult: true }), f('id_type', 'Photo ID type and number', 'text', need), f('id_issuer', 'Issuing state or country', 'text', need),
-    f('phone', 'Cell phone', 'phone', need), f('other_phone', 'Other phone', 'phone'), f('email', 'Email address (used for lease notices)', 'email', need),
+    f('phone', 'Cell phone (optional)', 'phone'), // phone companies refuse a form that makes it a must, as if texts were
+    f('other_phone', 'Other phone', 'phone'), f('email', 'Email address (used for lease notices)', 'email', need),
     f('mailing_address', 'Mailing address for refunds and notices, if different from your current home', 'text', { wide: true }),
     yesno('us_citizen', 'U.S. citizen?'),
     f('reach_by', 'Best way to reach you', 'choice', { options: [['call', 'Call'], ['text', 'Text'], ['email', 'Email']] }), f('reach_time', 'Best time to reach you'),
@@ -141,9 +142,9 @@ export const CONSENTS = [
 ];
 
 // The one box that is optional: agreeing to texts. It starts empty, and the words are kept with the
-// application when it is ticked (agreed.texts). client/public/privacy.html describes it, and so does
-// the campaign the phone companies approve, so change all three together.
-export const TEXT_CONSENT = 'I agree to receive text messages from The Gates at Sour Lake about my application, viewing, lease, rent, payments, repairs, move-in and move-out, and building notices. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Agreeing is not a condition of renting.';
+// application when it is ticked (agreed.texts). client/public/privacy.html and terms.html describe it, and so
+// does the campaign the phone companies approve, so change them all together.
+export const TEXT_CONSENT = 'I agree to receive text messages from The Gates at Sour Lake (Houston Commercial Investments LLC) about my application, viewing, lease, rent, payments, repairs, move-in and move-out, and building notices. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Agreeing is not a condition of renting.';
 
 /** Whether an applicant ticked it. `agreed` is the application's own, as kept (text) or as read. */
 export function agreedToTexts(agreed) {

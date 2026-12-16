@@ -267,7 +267,7 @@ test('a tenant’s history shows their work orders as maintenance, and counts th
     [ac.ref, '2026-10-20', 'open', null, null, bk.ref, '101'],
   ]);
   assert.deepEqual([h.summary.maintenance, h.summary.maintenance_open], [2, 1], 'a cancelled one is not counted');
-  assert.deepEqual(h.current, { unit_id: u1.id, unit_no: '101', building: 'Tower' });
+  assert.deepEqual(h.current, { unit_id: u1.id, unit_no: '101', building_id: u1.building_id, building: 'Tower' });
   assert.equal((await tenantHistory(sara, '2026-12-01')).current, null, 'after the lease, they have no unit');
 });
 

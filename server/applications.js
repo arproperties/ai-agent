@@ -120,6 +120,7 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
   const building = await db.prepare('SELECT id FROM prop_buildings WHERE id = ?').get(Number(answers.building_id) || 0);
   if (!building) throw bad('Please pick the property.');
   if (CONSENTS.some(([k]) => consents?.[k] !== true)) throw bad('Please tick each agreement before signing.');
+  if (consents?.texts === true && !answers.phone) throw bad('To get text messages, add your cell phone. Or untick the box about texts.');
   const signed = text(signature, 150);
   if (!signed) throw bad('Please sign with your full name.');
 
