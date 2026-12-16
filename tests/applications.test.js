@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { reset, closeDb, makeUser, giveActions, giveModules, db } from './helpers/db.js';
 
 process.env.EMAIL_KEY ||= randomBytes(32).toString('base64');
@@ -15,6 +15,14 @@ let report = null;
 let orderStatus = 'waiting_for_applicant';
 const checkr = express();
 checkr.use(express.json());
+const keys = []; // the key each request came with
+checkr.use((req, res, next) => {
+  const key = (req.get('Authorization') || '').replace('Bearer ', '');
+  keys.push(key);
+  if (key.includes('wrong')) return res.status(401).json({ error: { message: 'no' } });
+  if (req.path === '/orders/key-check') return key.includes('busy') ? res.status(503).json({}) : res.status(404).json({});
+  next();
+});
 checkr.post('/orders', (req, res) => {
   asked.push({ key: req.get('Idempotency-Key'), order: req.body.order });
   if (failNext) { failNext = false; return res.status(422).json({ error: { message: 'bad address' } }); }
@@ -32,6 +40,11 @@ const { create } = await import('../server/properties.js');
 const { saveDefaults, getDefaults } = await import('../server/leaseTerms.js');
 const { listProspects } = await import('../server/prospects.js');
 const { applyRoutes, applicationRoutes, saveSettings, getApplication, listApplications, decide, startScreening, refreshScreening, removeApplication, limit, fileKind } = await import('../server/applications.js');
+const { TEXT_CONSENT } = await import('../server/applicationForm.js');
+const { checkrMode, removeCheckrKey, getOrder } = await import('../server/checkr.js');
+const { DATA_DIR } = await import('../server/config.js');
+const { saveSmsSettings, audienceOf } = await import('../server/sms.js');
+const { onApplication, onDecision } = await import('../server/smsAuto.js');
 
 let user = null;
 const app = express();
@@ -107,11 +120,32 @@ test('an application is saved with its files; the answers are encrypted and an S
   await removeApplication(a.id);
 });
 
+test('the box about texts is optional: ticked, its words are kept; not ticked, nobody is texted by itself or in bulk', async () => {
+  const b = await ready();
+  await saveSmsSettings({ sender: 'The Gates', events: Object.fromEntries(['application_received', 'application_denied'].map((k) => [k, { on: true }])) });
+  const texts = async () => (await db.prepare('SELECT application_id, event FROM sms_messages ORDER BY id').all()).map((m) => [m.application_id, m.event]);
+  const no = await one(b);
+  assert.equal((await getApplication(no)).agreed.texts, null);
+  const r = await send({ answers: { ...good(b), phone: '409-555-0199' }, consents: { ...ALL, texts: true } });
+  assert.equal(r.status, 200, r.body.error);
+  const yes = (await listApplications())[0].id;
+  assert.equal((await getApplication(yes)).agreed.texts, TEXT_CONSENT);
+  await onApplication('APP-00001');
+  await onApplication('APP-00002');
+  assert.deepEqual(await texts(), [[yes, 'application_received']], 'only the one who ticked it');
+  assert.deepEqual((await audienceOf({ type: 'applicants' })).map((p) => [p.application_id, p.skip]), [[yes, null], [no, 'Has not agreed to texts']]);
+  // One sent in before the box was there was never asked, so it counts as no.
+  await db.prepare("UPDATE lease_applications SET agreed = '{\"owner\":\"GSL Homes LLC\"}' WHERE id = ?").run(yes);
+  assert.equal((await audienceOf({ type: 'applicants' }))[0].skip, 'Has not agreed to texts');
+  await onDecision({ ...(await getApplication(no)), status: 'denied' });
+  assert.equal((await texts()).length, 1);
+});
+
 test('refuses missing answers, agreements, signature or files, and a file that is not what it says', async () => {
   const b = await ready();
   const answers = good(b);
   for (const [what, said] of [
-    [{ answers: { ...answers, birth_date: '' } }, /Date of birth/], [{ answers: { ...answers, has_co: 'yes' } }, /Co-applicants/],
+    [{ answers: { ...answers, birth_date: '' } }, /Date of birth/], [{ answers: { ...answers, birth_date: '2020-01-01' } }, /18 or older/], [{ answers: { ...answers, has_co: 'yes' } }, /Co-applicants/],
     [{ answers, consents: { criteria: true } }, /agreement/], [{ answers, signature: ' ' }, /sign/], [{ answers, files: [['photo_id', PDF, 'id.pdf']] }, /Proof of income/],
     [{ answers, files: [['photo_id', Buffer.from('<html>'), 'id.pdf'], ['income', PDF, 'p.pdf']] }, /PDF or a photo/],
   ]) { const r = await send(what); assert.equal(r.status, 400); assert.match(r.body.error, said); }
@@ -212,4 +246,45 @@ test('one address can send only so many in an hour', () => {
   assert.ok(!limit('9.9.9.9', now));
   assert.ok(limit('8.8.8.8', now));
   assert.ok(limit('9.9.9.9', now + 3600001));
+});
+
+test("the Checkr key: only the master, only one Checkr accepts, and never shown", async () => {
+  await reset();
+  removeCheckrKey();
+  const master = { id: await makeUser('Boss'), role: 'master' };
+  const staff = { id: await makeUser('Staff'), role: 'user' };
+  await giveModules(staff.id, 'applications');
+  await giveActions(staff.id, 'add', 'edit', 'delete');
+  const url = `${base}/leasing/applications/settings`;
+  const ask = async (method, path = '', body) => {
+    const res = await fetch(url + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const live = 'ckr_sk_live_abcdefgh12345678';
+  const file = `${DATA_DIR}/checkr-key`;
+  try {
+    user = staff;
+    assert.equal((await ask('PUT', '/checkr', { key: live })).status, 403);
+    assert.equal((await ask('DELETE', '/checkr')).status, 403);
+    assert.ok(!('checkr_key' in (await ask('GET')).body)); // staff are not told there is a box
+    assert.equal(checkrMode(), 'test');
+
+    user = master;
+    for (const key of ['', 'hello', 'ckr_sk_live_', 'ckr_pk_live_abcdefgh12345678', `${live} ${live}`]) assert.equal((await ask('PUT', '/checkr', { key })).status, 400);
+    assert.match((await ask('PUT', '/checkr', { key: 'ckr_sk_live_wrong12345678' })).body.error, /does not accept/);
+    assert.equal((await ask('PUT', '/checkr', { key: 'ckr_sk_live_busy12345678' })).status, 502);
+    assert.ok(!existsSync(file) && checkrMode() === 'test'); // nothing was kept
+
+    const saved = await ask('PUT', '/checkr', { key: `  ${live}\n` });
+    assert.deepEqual([saved.status, saved.body.checkr, saved.body.checkr_key], [200, 'live', true]);
+    assert.ok(!readFileSync(file, 'utf8').includes('abcdefgh')); // encrypted where it is kept
+    assert.ok(![JSON.stringify(saved.body), JSON.stringify((await ask('GET')).body), JSON.stringify(await db.prepare('SELECT * FROM lease_settings').all())].some((x) => x.includes('abcdefgh')));
+
+    // An order placed in practice is still looked up with the practice key; a real one with the live key.
+    await getOrder('ord_x', false); assert.equal(keys.at(-1), 'ckr_sk_test_stub');
+    await getOrder('ord_x', true); assert.equal(keys.at(-1), live);
+
+    const gone = await ask('DELETE', '/checkr');
+    assert.deepEqual([gone.body.checkr, gone.body.checkr_key, existsSync(file)], ['test', false, false]);
+  } finally { removeCheckrKey(); user = null; }
 });

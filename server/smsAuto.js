@@ -4,6 +4,7 @@ import { dayNo, iso, todayHere } from './leasing.js';
 import { region, cash } from './leasingRegion.js';
 import { usDate } from './usFormat.js';
 import { EVENTS } from './smsEvents.js';
+import { agreedToTexts } from './applicationForm.js';
 
 // The automatic texts (staff's list of 2026-12-15; what each says is in server/smsEvents.js).
 //
@@ -71,19 +72,20 @@ export const onLeaseSigned = (token) => quietly('lease signed', async () => {
   await autoText('lease_signed', e, l, { link: LINK(`/sign/${s.token}`), unit: l.unit_no, building: l.building }, `lease_signed:${s.id}`);
 });
 
-const APP = `SELECT a.id, a.full_name AS name, a.phone, a.status, bl.name AS building FROM lease_applications a LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.id = ?`;
+// Applicants are texted by themselves only when they ticked the box about texts.
+const APP = `SELECT a.id, a.full_name AS name, a.phone, a.status, a.agreed, bl.name AS building FROM lease_applications a LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.id = ?`;
 
 export const onApplication = (reference) => quietly('application received', async () => {
   const e = await ON('application_received');
   const id = Number(String(reference).replace(/\D/g, ''));
   const a = e && id && await db.prepare(APP).get(id);
-  if (!a) return;
+  if (!a || !agreedToTexts(a.agreed)) return;
   await autoText('application_received', e, { phone: a.phone, name: a.name, application_id: a.id }, { reference, building: a.building || 'our property' }, `application_received:${a.id}`);
 });
 
 export const onDecision = (app) => quietly('application decision', async () => {
   const key = { approved: 'application_approved', conditions: 'application_approved', denied: 'application_denied' }[app?.status];
-  const e = key && await ON(key);
+  const e = key && agreedToTexts(app.agreed) && await ON(key);
   if (!e) return;
   await autoText(key, e, { phone: app.phone, name: app.full_name, application_id: app.id }, { reference: app.reference, building: app.building || 'our property' },
     `${key}:${app.id}:${app.decided_at || Date.now()}`);

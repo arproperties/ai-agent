@@ -3,6 +3,7 @@ import multer from 'multer';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
+import { stillUsed } from './stillUsed.js';
 import { requireMaster } from './auth.js';
 import { DATA_DIR } from './config.js';
 import { todayHere } from './leasingRegion.js';
@@ -126,7 +127,7 @@ export async function remove(kind, id) {
     const r = await db.prepare(`DELETE FROM ${KINDS[kind].table} WHERE id = ?`).run(Number(id));
     if (!r.changes) throw bad('Not found', 404);
   } catch (e) {
-    if (e.code === '23503') throw bad({ company: 'Remove its buildings first.', building: 'Remove its units first.', unit: 'This unit has leases or work orders, so it is kept.' }[kind], 409);
+    if (stillUsed(e)) throw bad({ company: 'Remove its buildings first.', building: 'Remove its units first.', unit: 'This unit has leases or work orders, so it is kept.' }[kind], 409);
     throw e;
   }
   for (const f of files) rmSync(f, { force: true });

@@ -632,6 +632,7 @@ export function Account({ onOut }) {
           <input type="checkbox" checked={v.texts_ok} onChange={(e) => setV({ ...v, texts_ok: e.target.checked })} className="mt-0.5 size-4 accent-p1" />
           <span>Send me text messages: payment reminders, repair updates and notices. Message and data rates may apply. You can also reply STOP to any text.</span>
         </label>
+        <p className="text-sm"><a href="/privacy.html#texts" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy policy and text message terms</a></p>
         <Note k="profile" />
         <button disabled={busy === 'profile'} className={PRIMARY}>Save</button>
       </form>

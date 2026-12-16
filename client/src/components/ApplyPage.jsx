@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, FileText, Loader2, Paperclip, Plus, Trash2 } from 'lucide-react';
-import { SECTIONS, FILE_KINDS, FILES_NOTE, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TERMS, asked, readSection } from '../../../server/applicationForm.js';
+import { SECTIONS, FILE_KINDS, FILES_NOTE, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, TERMS, asked, readSection } from '../../../server/applicationForm.js';
 import { api } from '../lib/api';
 import Select from './Select';
 import DateField from './DateField';
@@ -225,6 +225,13 @@ export default function ApplyPage() {
                           </label>
                         </div>
                       ))}
+                      <div className="rounded-xl border border-stroke p-4">
+                        <p className="text-sm font-medium">Text messages (optional)</p>
+                        <label className="mt-2 flex cursor-pointer items-start gap-2.5 text-sm">
+                          <input type="checkbox" checked={!!consents.texts} onChange={(e) => setConsents({ ...consents, texts: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{TEXT_CONSENT}</span>
+                        </label>
+                        <p className="mt-2 text-sm"><a href="/privacy.html#texts" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy policy and text message terms</a></p>
+                      </div>
                       <label className="block">
                         <span className="mb-1.5 block text-sm">Sign by typing your full legal name<span className="text-bad"> *</span></span>
                         <input value={signature} onChange={(e) => setSignature(e.target.value)} maxLength={150} autoComplete="off" className={`${BOX} text-lg italic`} />
@@ -242,6 +249,7 @@ export default function ApplyPage() {
                 </form>
               </>
             )}
+        <p className="mt-6 text-center text-xs text-mute"><a href="/privacy.html" target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>
       </div>
     </div>
   );

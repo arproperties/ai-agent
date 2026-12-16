@@ -10,8 +10,10 @@ import { saveFile, sendDoc } from './properties.js';
 import { addProspect } from './prospects.js';
 import { getDefaults, saveDefaults } from './leaseTerms.js';
 import { usPhone } from './usFormat.js';
-import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, readSection } from './applicationForm.js';
-import { CHECKS, checkrMode, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
+import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, readSection } from './applicationForm.js';
+import { CHECKS, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
+import { requireMaster } from './auth.js';
+import { isMaster } from './access.js';
 
 // Rental applications: filled in by the applicant on a public page (/apply), read and decided by
 // staff. Three rules run through it:
@@ -121,8 +123,9 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
   }
   for (const [k, label] of FILE_KINDS) if (!files.some((f) => f.fieldname === k)) throw bad(`Please attach: ${label}.`);
 
-  // The fees and rules as they were when it was signed are kept with it.
-  const agreed = { owner: s.owner, criteria: s.criteria, application_fee: s.application_fee, application_deposit: s.application_deposit, returned_fee: s.returned_fee };
+  // The fees and rules as they were when it was signed are kept with it, and the words about texts if they agreed to them.
+  const agreed = { owner: s.owner, criteria: s.criteria, application_fee: s.application_fee, application_deposit: s.application_deposit, returned_fee: s.returned_fee,
+    texts: consents.texts === true ? TEXT_CONSENT : null };
   const saved = [];
   try {
     return await tx(async () => {
@@ -193,7 +196,7 @@ function readOffice(body = {}, was = {}) {
   return out;
 }
 
-const COLS = `id, full_name, phone, email, building_id, ${day('move_in_date')} AS move_in_date, answers_enc, office, prospect_id, screening_key, screening_order, screening_status, screening_report`;
+const COLS = `id, full_name, phone, email, building_id, ${day('move_in_date')} AS move_in_date, answers_enc, office, prospect_id, screening_key, screening_order, screening_status, screening_live, screening_report`;
 async function rowOf(id, lock = '') {
   const a = await db.prepare(`SELECT ${COLS} FROM lease_applications WHERE id = ? ${lock}`).get(Number(id) || 0);
   if (!a) throw bad('Application not found', 404);
@@ -252,8 +255,8 @@ export async function startScreening(id) {
 export async function refreshScreening(id) {
   const a = await rowOf(id);
   if (a.screening_order) {
-    const order = await getOrder(a.screening_order);
-    const report = await getReport(a.screening_order);
+    const order = await getOrder(a.screening_order, a.screening_live);
+    const report = await getReport(a.screening_order, a.screening_live);
     await db.prepare('UPDATE lease_applications SET screening_status = ?, screening_report = ?, screening_checks = ? WHERE id = ? AND screening_order = ?')
       .run(order.status, report?.id ?? null, report ? JSON.stringify({ checks: report.checks, score: report.score }) : null, a.id, a.screening_order);
   }
@@ -306,12 +309,19 @@ applyRoutes.post('/', wrap(async (req, res, next) => {
   res.json(done);
 }));
 
+// Who turned real checks on or off, and when, for the activity log: what happened, never the key.
+const noteKey = (what) => db.prepare(`INSERT INTO lease_settings (key, value) VALUES ('checkr', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`)
+  .run(JSON.stringify({ key: what, checks: checkrMode() || 'not set up', at: new Date().toISOString() }));
+
 export const applicationRoutes = Router();
 const r = applicationRoutes;
-const settings = async (s) => ({ ...(await s), checkr: checkrMode() });
+// `checkr`: live, test or null. `checkr_key`: only for the master, whether one was pasted here; never the key itself.
+const settings = async (s, user) => ({ ...(await s), checkr: checkrMode(), ...(isMaster(user) ? { checkr_key: checkrPasted() } : {}) });
 r.get('/applications', wrap(async (req, res) => res.json(await listApplications())));
-r.get('/applications/settings', wrap(async (req, res) => res.json(await settings(getSettings()))));
-r.put('/applications/settings', wrap(async (req, res) => res.json(await settings(saveSettings(req.body)))));
+r.get('/applications/settings', wrap(async (req, res) => res.json(await settings(getSettings(), req.user))));
+r.put('/applications/settings', wrap(async (req, res) => res.json(await settings(saveSettings(req.body), req.user))));
+r.put('/applications/settings/checkr', requireMaster, wrap(async (req, res) => { await saveCheckrKey(req.body?.key); await noteKey('set'); res.json(await settings(getSettings(), req.user)); }));
+r.delete('/applications/settings/checkr', requireMaster, wrap(async (req, res) => { removeCheckrKey(); await noteKey('removed'); res.json(await settings(getSettings(), req.user)); }));
 r.get('/applications/files/:id', wrap(async (req, res) => {
   const f = await db.prepare('SELECT file_path, file_name, file_mime FROM lease_application_files WHERE id = ?').get(Number(req.params.id) || 0);
   if (!f) throw bad('Not found', 404);
@@ -321,7 +331,7 @@ r.get('/applications/:id', wrap(async (req, res) => res.json(await getApplicatio
 r.get('/applications/:id/report', wrap(async (req, res) => {
   const a = await rowOf(req.params.id);
   if (!a.screening_report) throw bad('The report is not ready yet.', 404);
-  const pdf = await reportPdf(a.screening_report);
+  const pdf = await reportPdf(a.screening_report, a.screening_live);
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Content-Disposition', `inline; filename="background-check-${refOf(a.id)}.pdf"`);
   res.type('application/pdf').send(pdf);

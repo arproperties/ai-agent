@@ -20,7 +20,10 @@ const signing = /^\/sign\/[\w-]+\/?$/.test(window.location.pathname);
 const PortalApp = lazy(() => import('./components/portal/PortalApp'));
 const portal = /^\/portal(\/|$)/.test(window.location.pathname);
 
-createRoot(document.getElementById('root')).render(
+// The privacy policy is a plain page of its own (public/privacy.html): /privacy goes to it.
+const reading = /^\/privacy\/?$/i.test(window.location.pathname);
+if (reading) window.location.replace(`/privacy.html${window.location.hash}`);
+else createRoot(document.getElementById('root')).render(
   <StrictMode>
     {/* Outside <Crash>, and beside <App/> rather than inside it: the login screen
         returns early from App, and the background should be there for it too. */}
