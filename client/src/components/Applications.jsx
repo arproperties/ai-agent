@@ -17,6 +17,7 @@ const CARD = 'rounded-2xl border border-stroke p-4';
 const STATUS = { new: ['To review', 'bg-p3/15 text-p3'], approved: ['Approved', 'bg-ok/15 text-ok'], conditions: ['Approved with conditions', 'bg-warn/15 text-warn'], denied: ['Denied', 'bg-bad/15 text-bad'] };
 const ORDER = { waiting_for_applicant: 'Waiting for the applicant to pay and fill in their part', pending: 'Checkr is working on it', completed: 'Finished', canceled: 'Canceled' };
 const CHECK = { clear: ['Clear', CircleCheck, 'text-ok'], consider: ['Needs review', CircleAlert, 'text-warn'], null: ['Waiting', Clock, 'text-mute'] };
+// Takes milliseconds. An application's created_at is kept in seconds, so it is given here times 1000.
 const when = (ms) => new Date(Number(ms)).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
 const Badge = ({ status }) => <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${STATUS[status][1]}`}>{STATUS[status][0]}</span>;
@@ -177,7 +178,7 @@ function Detail({ id, onClose, onProspects }) {
               <div className={`${CARD} space-y-1 text-sm`}>
                 <h3 className="font-medium">Signature</h3>
                 <p className="text-lg italic">{app.signature}</p>
-                <p className="text-xs text-mute">Signed online {when(app.created_at)}{app.signed_ip ? ` from ${app.signed_ip}` : ''}. Agreed to the terms, the screening authorization and the approval rules.</p>
+                <p className="text-xs text-mute">Signed online {when(app.created_at * 1000)}{app.signed_ip ? ` from ${app.signed_ip}` : ''}. Agreed to the terms, the screening authorization and the approval rules.</p>
                 <p className="text-xs text-mute">Fees shown: application ${app.agreed.application_fee}, deposit ${app.agreed.application_deposit}, returned payment ${app.agreed.returned_fee}.</p>
               </div>
             </div>
@@ -227,7 +228,7 @@ export default function Applications({ onProspects }) {
                   <button key={a.id} onClick={() => setOpen(a.id)} className={`${CARD} text-left hover:border-p1/50`}>
                     <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{a.full_name}</p><p className="truncate text-xs text-mute">{[a.reference, a.building].filter(Boolean).join(' · ')}</p></div><Badge status={a.status} /></div>
                     <dl className="mt-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
-                      {[['Received', when(a.created_at)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(a.screening)]].map(([l, x]) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className="min-w-0 flex-1 truncate text-right">{x}</dd></div>)}
+                      {[['Received', when(a.created_at * 1000)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(a.screening)]].map(([l, x]) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className="min-w-0 flex-1 truncate text-right">{x}</dd></div>)}
                     </dl>
                   </button>
                 ))}
