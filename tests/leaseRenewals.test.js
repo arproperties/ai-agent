@@ -385,6 +385,30 @@ test('the Dispute label by hand: settled takes it off and does not hand back to 
   assert.ok(t.includes('step: Marked as a dispute by staff'));
 });
 
+test('the list shows the reply Reem has ready on the card, and the person\'s own draft before it', async () => {
+  const boss = await setup();
+  stub({ replies: [{ intent: 'unclear', summary: 'Asks about the chiller', dispute: false, suggestedReply: 'Thank you.\n- Rent: AED 39,600 a year\nWe will check the chiller fee.' }] });
+  const r = await start(boss);
+  const list = () => new Promise((done) => {
+    const res = { code: 200, status(c) { this.code = c; return this; }, json(body) { done(body); } };
+    R.leaseRenewalRoutes({ method: 'GET', url: '/', user: boss, headers: {}, query: {} }, res, (err) => done({ error: err?.message }));
+  });
+  const cardOf = async () => (await list()).leases.find((l) => l.lease_id === LEASE.lease_id);
+  assert.equal((await cardOf()).ready_reply, null, 'nothing ready while we wait for the tenant');
+
+  const noticeId = (await db.prepare(`SELECT message_id FROM lease_renewal_events WHERE kind = 'out'`).get()).message_id;
+  assert.equal(await arrives({ inReplyTo: noticeId, text: 'Why is the chiller more?' }), true);
+  await R.readInbound();
+  assert.equal((await R.getRenewal(r.id)).waiting, 'reply');
+  const ready = (await cardOf()).ready_reply;
+  assert.equal(ready.mine, false);
+  assert.match(ready.text, /We will check the chiller fee/);
+  assert.doesNotMatch(ready.text, /AED/, 'figures are left out, as in the email');
+
+  await R.keepDraft(boss, r.id, 'Dear Mohamed,\n\nMy own words.');
+  assert.deepEqual((await cardOf()).ready_reply, { text: 'My own words.', mine: true });
+});
+
 test('a tenant "asking for" the rent we offered is shown as agreeing, not haggling', async () => {
   const boss = await setup();
   stub({ replies: [{ intent: 'counter', amount: 42000, summary: 'Fine, but Ejari by transfer', dispute: false }] });

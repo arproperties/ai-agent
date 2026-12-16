@@ -146,6 +146,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
   const [ended, setEnded] = useState(null); // an expired lease: its emails with the tenant
   const [holding, setHolding] = useState(null); // a lease to put on hold, or one on hold to see why
   const [notice, setNotice] = useState(null); // { lease, mode: 'write' | 'sent' }: Legal's notice of non-renewal
+  const [quick, setQuick] = useState(null); // an email opened straight from a card (Reply, Send offer, …)
   const [settingsOpen, setSettingsOpen] = useState(false); // the master's settings, in a sheet so they don't sit under the list
   // The Expired tab: every lease that ended unrenewed, or only those ending between two dates.
   const [expired, setExpired] = useState(null);
@@ -251,7 +252,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
           {tab === 'expired' && <Problem text={expiredError} />}
           {shown.length === 0 ? <p className="pt-12 text-center text-sm text-mute">Nothing here.</p> : (
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {shown.map((l) => <LeaseCard key={`${l.lease_id}:${l.end_date}`} l={l} onHold={() => setHolding(l)} onOpen={() => (l.renewal ? setOpen(l.renewal.id) : l.hold ? setHolding(l) : l.expired ? setEnded(l) : inSaifsys(l) ? setHistory(l) : setStarting(l))} />)}
+              {shown.map((l) => <LeaseCard key={`${l.lease_id}:${l.end_date}`} l={l} onHold={() => setHolding(l)} onQuick={setQuick} onOpen={() => (l.renewal ? setOpen(l.renewal.id) : l.hold ? setHolding(l) : l.expired ? setEnded(l) : inSaifsys(l) ? setHistory(l) : setStarting(l))} />)}
             </ul>
           )}
         </div>
@@ -261,6 +262,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
           <Settings s={data.settings} agents={data.agents} inbox={data.inbox} onSaved={() => { load(); setSettingsOpen(false); }} />
         </Sheet>
       )}
+      {quick && <Compose ask={quick} onClose={() => setQuick(null)} onSent={() => { setQuick(null); load(); }} />}
       {ended && <ExpiredSheet lease={ended} onClose={() => setEnded(null)} onSaifsys={() => { setHistory(ended); setEnded(null); }} />}
       {history && <SaifsysSheet lease={history} onClose={() => setHistory(null)} onTaken={(r) => { setHistory(null); load(); if (r?.id) setOpen(r.id); }} />}
       {starting && <StartSheet lease={starting} onClose={() => setStarting(null)} onDone={(r) => { setStarting(null); load(); if (r?.id) setOpen(r.id); }}
@@ -272,13 +274,31 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
   );
 }
 
-function LeaseCard({ l, onOpen, onHold }) {
+/**
+ * The one email a Needs you card can open straight from the list, so the staff need not open the
+ * renewal for the easy ones (the user, 2026-12-16). Each opens the same email window as inside
+ * the renewal: the person still reads it and taps Send. Steps with figures (Agree, Counter, the
+ * RERA index rent) or that change saifsys stay inside the renewal.
+ */
+function quickStep(l) {
+  const r = l.renewal;
+  if (!r || !needsYou(l)) return null;
+  if (r.status === 'draft') return r.draft?.ask ? { label: 'Send offer', icon: Send, ask: r.draft.ask } : null;
+  if (r.disputeReminder) return { label: 'Send reminder', icon: BellRing, ask: { id: r.id, action: 'remind' } };
+  if (r.waiting === 'reply' || l.ready_reply) return { label: 'Reply', icon: Reply, ask: { id: r.id, action: 'reply' } };
+  if (r.waiting === 'no_answer') return { label: 'Write to them', icon: Mail, ask: { id: r.id, action: 'reply' } };
+  return null;
+}
+
+function LeaseCard({ l, onOpen, onHold, onQuick }) {
   const r = l.renewal;
   const live = r && !DONE.includes(r.status);
   const fresh = !r && !l.expired && !l.saifsys_renewal && !l.saifsys_rejected;
   // Hold sits on the card itself, so staff see it without opening anything (the user, 2026-11-28).
   // Only before the offer goes: not started, a draft, or scheduled.
   const canHold = !l.hold && (fresh || ['draft', 'scheduled'].includes(r?.status));
+  const quick = quickStep(l);
+  const QuickIcon = quick?.icon;
   return (
     <li className="relative">
       <button onClick={onOpen}
@@ -300,22 +320,38 @@ function LeaseCard({ l, onOpen, onHold }) {
         {waitLine(l) && <p className={`flex items-center gap-1.5 text-xs font-medium ${waitLine(l)[1]}`}><Clock size={13} className="shrink-0" /> {waitLine(l)[0]}</p>}
         {r?.dispute && live && <p className="flex items-start gap-1.5 text-xs text-bad"><Scale size={13} className="mt-0.5 shrink-0" /> {r.dispute}</p>}
         {l.hold && <HoldLine hold={l.hold} />}
+        {quick && l.ready_reply && (
+          <p className="line-clamp-3 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-mute">
+            <Sparkles size={12} className="mr-1 inline text-p1" />
+            <span className="text-txt/80">{l.ready_reply.mine ? 'Your draft: ' : 'Reem\'s reply: '}</span>{l.ready_reply.text}
+          </p>
+        )}
         {!r && (l.premises_number || l.ejari) && (
           <p className="truncate text-xs text-mute">{[l.premises_number && `Premises ${l.premises_number}`, l.ejari && `Ejari ${l.ejari}`].filter(Boolean).join(' · ')}</p>
         )}
         {/* The bottom row keeps room for the Hold button, which sits over it (a button cannot be inside the card's button). */}
-        {(canHold || (fresh && !l.hold)) && (
-          <p className={`flex items-center gap-1 pr-24 text-xs ${fresh && l.rera_check ? 'text-ok' : 'text-p1'} ${canHold ? 'min-h-8' : ''}`}>
+        {(canHold || quick || (fresh && !l.hold)) && (
+          <p className={`flex items-center gap-1 text-xs ${quick && canHold ? 'pr-56' : 'pr-36'} ${fresh && l.rera_check ? 'text-ok' : 'text-p1'} ${canHold || quick ? 'min-h-8' : ''}`}>
             {fresh ? (l.rera_check ? <><Check size={13} className="shrink-0" /> RERA checked · {l.rera_check.pct}%</> : l.days_left <= 120 ? 'Check the RERA index to start' : 'Tap to start the renewal') : ''}
           </p>
         )}
         {inSaifsys(l) && <p className="text-xs text-p1">Tap to see what the staff did in saifsys</p>}
       </button>
-      {canHold && (
-        <button onClick={onHold} title="Don't start this renewal, and say why"
-          className="absolute bottom-4 right-4 flex items-center gap-1.5 rounded-full border border-warn/50 bg-warn/10 px-3 py-1.5 text-xs font-medium text-warn transition hover:bg-warn/20">
-          <CirclePause size={13} /> Hold
-        </button>
+      {(canHold || quick) && (
+        <div className="absolute bottom-4 right-4 flex items-center gap-2">
+          {canHold && (
+            <button onClick={onHold} title="Don't start this renewal, and say why"
+              className="flex items-center gap-1.5 rounded-full border border-warn/50 bg-warn/10 px-3 py-1.5 text-xs font-medium text-warn transition hover:bg-warn/20">
+              <CirclePause size={13} /> Hold
+            </button>
+          )}
+          {quick && (
+            <button onClick={() => onQuick(quick.ask)} title="Opens the email, ready to read and send"
+              className="flex items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-3.5 py-1.5 text-xs font-medium text-white shadow-lg shadow-p1/25 transition active:scale-[0.98]">
+              <QuickIcon size={13} /> {quick.label}
+            </button>
+          )}
+        </div>
       )}
     </li>
   );
