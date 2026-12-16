@@ -2332,6 +2332,25 @@ await db.exec(`
   );
 `);
 
+// What guests wrote to the ARS WhatsApp number (server/waInbox.js): Meta's webhook posts each
+// message, the master reads them on the WhatsApp inbox screen. wa_id is Meta's own message id,
+// so a post Meta repeats is kept once. phone: digits with the country code. at: unix seconds.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS wa_messages (
+    id SERIAL PRIMARY KEY,
+    wa_id     TEXT NOT NULL UNIQUE,
+    direction TEXT NOT NULL DEFAULT 'in',
+    phone     TEXT NOT NULL,
+    name      TEXT NOT NULL DEFAULT '',
+    kind      TEXT NOT NULL DEFAULT 'text',
+    body      TEXT NOT NULL DEFAULT '',
+    status    TEXT NOT NULL DEFAULT 'received',
+    at        BIGINT NOT NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS wa_messages_phone_at ON wa_messages (phone, at);
+`);
+
 // Rules the master taught an agent by correcting it in a chat (server/lessons.js; the
 // screen calls them Rules). The agent follows them in every chat, with anyone.
 //   lesson_proposals: a rule Reem wrote from the correction, waiting on a "Learn this?"
