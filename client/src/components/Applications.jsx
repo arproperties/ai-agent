@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CircleCheck, CircleAlert, Clock, Copy, FileText, Loader2, RefreshCw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
 import { SECTIONS, FILE_KINDS, shown } from '../../../server/applicationForm.js';
+import { screeningResult, missingResults } from '../../../server/screeningResult.js';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate, usPhone } from '../lib/usFormat';
@@ -16,12 +17,45 @@ const PLAIN = 'flex items-center justify-center gap-1.5 rounded-full border bord
 const CARD = 'rounded-2xl border border-stroke p-4';
 const STATUS = { new: ['To review', 'bg-p3/15 text-p3'], approved: ['Approved', 'bg-ok/15 text-ok'], conditions: ['Approved with conditions', 'bg-warn/15 text-warn'], denied: ['Denied', 'bg-bad/15 text-bad'] };
 const ORDER = { waiting_for_applicant: 'Waiting for the applicant to pay and fill in their part', pending: 'Checkr is working on it', completed: 'Finished', canceled: 'Canceled' };
-const CHECK = { clear: ['Clear', CircleCheck, 'text-ok'], consider: ['Needs review', CircleAlert, 'text-warn'], null: ['Waiting', Clock, 'text-mute'] };
+const CHECK = { clear: ['Clear', CircleCheck, 'text-ok'], consider: ['Consider', CircleAlert, 'text-bad'], null: ['Waiting', Clock, 'text-mute'], missing: ['No result', CircleAlert, 'text-warn'] };
+const RESULT = { canceled: 'canceled', waiting: 'waiting', review: 'consider', missing: 'results missing', clear: 'all clear' };
 // Takes milliseconds. An application's created_at is kept in seconds, so it is given here times 1000.
 const when = (ms) => new Date(Number(ms)).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
 const Badge = ({ status }) => <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${STATUS[status][1]}`}>{STATUS[status][0]}</span>;
 const Field = ({ label, wide, children }) => <label className={`block ${wide ? 'sm:col-span-2' : ''}`}><span className="mb-1 block text-xs text-txt/80">{label}</span>{children}</label>;
+
+// The master pastes Checkr's key here themselves, so it never goes through a chat (server/checkr.js).
+function CheckrKey({ v, onSaved }) {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (fn) => {
+    setBusy(true); setError('');
+    try { onSaved(await fn()); setKey(''); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const save = (e) => {
+    e.preventDefault();
+    const live = key.trim().startsWith('ckr_sk_live_');
+    if (live && !confirm('Turn on real background checks?\n\nFrom now on, Send background check contacts the real person. They pay Checkr, and a real report comes back.')) return;
+    run(() => api.put('/leasing/applications/settings/checkr', { key }));
+  };
+  const remove = () => confirm('Remove the key from JNRPro?\n\nNew background checks go back to how the server is set up. The key keeps working at Checkr until you turn it off there.')
+    && run(() => api.del('/leasing/applications/settings/checkr'));
+  return (
+    <form onSubmit={save} className={`${CARD} space-y-3`}>
+      <h3 className="font-medium">Checkr key</h3>
+      <p className="text-sm text-mute">Create a live key on Checkr&rsquo;s website and paste it here yourself. Do not send it in a chat. It is kept encrypted and is never shown again.</p>
+      {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" aria-label="Checkr key" placeholder={v.checkr_key ? 'A key is saved. Paste a new one to replace it.' : 'ckr_sk_live_…'} maxLength={240} className={`${FIELD} min-w-0 flex-1 basis-64`} />
+        <button disabled={busy || !key.trim()} className={PRIMARY}>{busy ? 'Checking…' : 'Save key'}</button>
+        {v.checkr_key && <button type="button" disabled={busy} onClick={remove} className={PLAIN}>Remove</button>}
+      </div>
+    </form>
+  );
+}
 
 function Settings({ onClose }) {
   const [v, setV] = useState(null);
@@ -56,6 +90,7 @@ function Settings({ onClose }) {
             <Field label="Approval rules (tenant selection criteria)"><textarea rows={16} value={v.criteria} onChange={set('criteria')} className={FIELD} /></Field>
             {canDo('edit') && <button disabled={busy} onClick={() => save(v.open)} className={PRIMARY}>Save</button>}
           </div>
+          {'checkr_key' in v && <CheckrKey v={v} onSaved={(s) => setV({ ...v, checkr: s.checkr, checkr_key: s.checkr_key })} />}
           <p className="text-xs text-mute">Background checks: {v.checkr === 'live' ? 'on, with the real Checkr account.' : v.checkr === 'test' ? 'practice mode. Results are made up and no one is contacted.' : 'not set up (the Checkr key is missing).'}</p>
         </>
       )}
@@ -65,6 +100,7 @@ function Settings({ onClose }) {
 
 function Screening({ app, act, busy }) {
   const s = app.screening;
+  const gone = s ? missingResults(s) : [];
   const send = () => confirm(`Send a background check to ${app.full_name}?\n\nCheckr will email ${app.email}. The applicant pays Checkr and enters their Social Security number on Checkr's page.`)
     && act(() => api.post(`/leasing/applications/${app.id}/screening`));
   return (
@@ -74,16 +110,17 @@ function Screening({ app, act, busy }) {
       </div>
       {s && !s.live && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">Practice check: these results are made up. Do not decide from them.</p>}
       {s && <p className="text-sm text-mute">{ORDER[s.status] || s.status} · sent {when(s.at)}</p>}
+      {gone.length > 0 && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">{gone.length} of {s.checks.length} results came back empty. This is not an &ldquo;all clear&rdquo;: ask Checkr about the missing ones before you decide.</p>}
       {s && s.status !== 'canceled' && (
         <ul className="divide-y divide-stroke/60 text-sm">
-          {s.checks.map((c) => { const [label, Ico, tone] = CHECK[c.status] || CHECK.null; return (
+          {s.checks.map((c) => { const [label, Ico, tone] = gone.includes(c) ? CHECK.missing : CHECK[c.status] || CHECK.null; return (
             <li key={c.key} className="flex items-center gap-2 py-2"><span className="flex-1">{c.label}{c.key === 'credit_report' && s.score ? <span className="text-mute"> · score {s.score}</span> : null}</span><span className={`flex items-center gap-1.5 ${tone}`}><Ico size={15} /> {label}</span></li>
           ); })}
         </ul>
       )}
       {s?.report && <a href={`/api/leasing/applications/${app.id}/report`} target="_blank" rel="noreferrer" className={PLAIN}><FileText size={15} /> Open the full report</a>}
       {(!s || s.status === 'canceled') && (canDo('edit') ? <button disabled={busy} onClick={send} className={`${PRIMARY} w-full`}>Send background check</button> : <p className="text-sm text-mute">Not sent yet.</p>)}
-      <p className="text-xs text-mute">&ldquo;Needs review&rdquo; means read the report. It is not a denial. &ldquo;Clear&rdquo; on income does not mean it is enough for the rent: read the amounts in the report. You decide.</p>
+      <p className="text-xs text-mute">&ldquo;Consider&rdquo; means read the report. It is not a denial. &ldquo;Clear&rdquo; on income does not mean it is enough for the rent: read the amounts in the report. You decide.</p>
     </div>
   );
 }
@@ -106,7 +143,7 @@ function Office({ app, act, busy, onProspects }) {
     <div className={`${CARD} space-y-4`}>
       <div className="flex items-center gap-2"><h3 className="flex-1 font-medium">Office use</h3><Badge status={app.status} /></div>
       {app.decided_at && <p className="text-xs text-mute">Decided {when(app.decided_at)}{app.decided_by_name ? ` by ${app.decided_by_name}` : ''}</p>}
-      {owesNotice && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">If the background report played any part in this decision, the law requires an adverse action notice to the applicant. Checkr does not send it. Send it, then fill in the date below.</p>}
+      {owesNotice && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">If the background report played any part in this decision, the law requires an adverse action notice to the applicant. Checkr does not send it. Send it, then fill in the date below. The notice must name the company that made the report: Checkr, Inc., 2261 Market Street, Ste 85488, San Francisco, CA 94114, hello-tenant@checkr.com.</p>}
       <fieldset disabled={!may} className="space-y-4">
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">{TICKS.map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={!!v[k]} onChange={(e) => setV({ ...v, [k]: e.target.checked })} className="size-4 accent-p1" />{l}</label>)}</div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -182,6 +219,7 @@ function Detail({ id, onClose, onProspects }) {
                 <h3 className="font-medium">Signature</h3>
                 <p className="text-lg italic">{app.signature}</p>
                 <p className="text-xs text-mute">Signed online {when(app.created_at * 1000)}{app.signed_ip ? ` from ${app.signed_ip}` : ''}. Agreed to the terms, the screening authorization and the approval rules.</p>
+                <p className="text-xs text-mute">{'texts' in app.agreed ? (app.agreed.texts ? 'Agreed to get texts.' : 'Did not agree to get texts.') : 'Was not asked about texts.'}</p>
                 <p className="text-xs text-mute">Fees shown: application ${app.agreed.application_fee}, deposit ${app.agreed.application_deposit}, returned payment ${app.agreed.returned_fee}.</p>
               </div>
             </div>
@@ -207,7 +245,7 @@ export default function Applications({ onProspects }) {
   if (open === 'settings') return <Settings onClose={() => setOpen(null)} />;
   if (open) return <Detail id={open} onClose={() => setOpen(null)} onProspects={onProspects} />;
   const copy = async () => { try { await navigator.clipboard.writeText(`${window.location.origin}/apply`); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setError(`The link is ${window.location.origin}/apply`); } };
-  const check = (s) => (!s ? 'Not sent' : `${s.live ? '' : 'Practice: '}${s.status === 'completed' ? (s.checks.some((c) => c.status === 'consider') ? 'needs review' : 'all clear') : s.status === 'canceled' ? 'canceled' : 'waiting'}`);
+  const check = (s) => (!s ? 'Not sent' : `${s.live ? '' : 'Practice: '}${RESULT[screeningResult(s)]}`);
 
   return (
     <div className="space-y-4">
@@ -231,7 +269,7 @@ export default function Applications({ onProspects }) {
                   <button key={a.id} onClick={() => setOpen(a.id)} className={`${CARD} text-left hover:border-p1/50`}>
                     <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{a.full_name}</p><p className="truncate text-xs text-mute">{[a.reference, a.building].filter(Boolean).join(' · ')}</p></div><Badge status={a.status} /></div>
                     <dl className="mt-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
-                      {[['Received', when(a.created_at * 1000)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(a.screening)]].map(([l, x]) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className="min-w-0 flex-1 truncate text-right">{x}</dd></div>)}
+                      {[['Received', when(a.created_at * 1000)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(a.screening), a.screening && screeningResult(a.screening) === 'review' ? 'font-medium text-bad' : '']].map(([l, x, tone = '']) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${tone}`}>{x}</dd></div>)}
                     </dl>
                   </button>
                 ))}

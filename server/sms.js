@@ -5,6 +5,7 @@ import { requireMaster } from './auth.js';
 import { region, todayHere, hourHere, cash, msHere } from './leasingRegion.js';
 import { holders } from './modules.js';
 import { EVENTS } from './smsEvents.js';
+import { agreedToTexts } from './applicationForm.js';
 
 // Text messages (SMS), through Telnyx. Staff asked on 2026-12-15 for: texts to one person and to
 // many at once, automatic texts (server/smsAuto.js), texts set for later, tenants replying into
@@ -405,8 +406,9 @@ export async function audienceOf(a = {}, today = todayHere()) {
     }
     case 'applicants': {
       const st = (Array.isArray(a.statuses) && a.statuses.length ? a.statuses : ['new', 'approved', 'conditions']).map(String);
-      rows = await db.prepare(`SELECT a.id AS application_id, a.full_name AS name, a.phone, bl.name AS building FROM lease_applications a
-        LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.status = ANY(?::text[]) ORDER BY a.id DESC`).all(st);
+      rows = (await db.prepare(`SELECT a.id AS application_id, a.full_name AS name, a.phone, a.agreed, bl.name AS building FROM lease_applications a
+        LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.status = ANY(?::text[]) ORDER BY a.id DESC`).all(st))
+        .map(({ agreed, ...r }) => (agreedToTexts(agreed) ? r : { ...r, not_agreed: true }));
       break;
     }
     case 'prospects':
@@ -420,9 +422,9 @@ export async function audienceOf(a = {}, today = todayHere()) {
   const stopped = new Set(out.map((o) => o.phone));
   const seen = new Set();
   const people = [];
-  for (const r of rows) {
+  for (const { not_agreed, ...r } of rows) {
     const phone = e164(r.phone);
-    const skip = !phone ? 'No phone number' : stopped.has(phone) ? 'Opted out' : seen.has(phone) ? 'Same number as someone above' : null;
+    const skip = !phone ? 'No phone number' : stopped.has(phone) ? 'Opted out' : not_agreed ? 'Has not agreed to texts' : seen.has(phone) ? 'Same number as someone above' : null;
     if (phone) seen.add(phone);
     people.push({ ...r, phone: phone || r.phone || null, skip });
   }

@@ -3,6 +3,7 @@ import multer from 'multer';
 import { rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { db, tx } from './db.js';
+import { stillUsed } from './stillUsed.js';
 import { DATA_DIR } from './config.js';
 import { saveFile, sendDoc, upload, HELD } from './properties.js';
 import { todayHere, cash } from './leasingRegion.js';
@@ -99,7 +100,7 @@ export async function removeTenant(id) {
     const r = await db.prepare('DELETE FROM lease_tenants WHERE id = ?').run(Number(id));
     if (!r.changes) throw bad('Tenant not found', 404);
   } catch (e) {
-    if (e.code === '23503') throw bad('This tenant has leases. Cancel or delete those first.', 409);
+    if (stillUsed(e)) throw bad('This tenant has leases, so they cannot be deleted. A draft lease can be deleted first; any other lease keeps its tenant.', 409);
     throw e;
   }
   return { ok: true };

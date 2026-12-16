@@ -12,6 +12,7 @@ const HOME = [['rent', 'Rent'], ['own', 'Own'], ['other', 'Other']];
 // A field: [key, question, kind, more]. Kinds: text, area, email, phone, date, month, money, count,
 // choice (one of `options`), ticks (any of `options`), building. `need`: must be answered.
 // `when`: [key, value], asked only while that answer is given. `wide`: the full width.
+// `adult`: a birth date, of someone 18 or older.
 // A section's `list` is a table the applicant adds rows to.
 const f = (key, label, kind = 'text', more = {}) => ({ key, label, kind, ...more });
 const yesno = (key, label, more = {}) => f(key, label, 'choice', { options: YESNO, need: true, wide: true, ...more });
@@ -36,7 +37,7 @@ export const SECTIONS = [
   { key: 'about', title: 'About you', fields: [
     f('first_name', 'First name (as on your photo ID)', 'text', need), f('last_name', 'Last name (as on your photo ID)', 'text', need),
     f('middle_name', 'Middle name'), f('other_names', 'Other names you have used'),
-    f('birth_date', 'Date of birth', 'date', need), f('id_type', 'Photo ID type and number', 'text', need), f('id_issuer', 'Issuing state or country', 'text', need),
+    f('birth_date', 'Date of birth', 'date', { need: true, adult: true }), f('id_type', 'Photo ID type and number', 'text', need), f('id_issuer', 'Issuing state or country', 'text', need),
     f('phone', 'Cell phone', 'phone', need), f('other_phone', 'Other phone', 'phone'), f('email', 'Email address (used for lease notices)', 'email', need),
     f('mailing_address', 'Mailing address for refunds and notices, if different from your current home', 'text', { wide: true }),
     yesno('us_citizen', 'U.S. citizen?'),
@@ -139,6 +140,16 @@ export const CONSENTS = [
     'By signing, I declare that everything in this application is true and complete, that I have read and agree to the Application Terms, and that I am applying only after looking into every fact that matters to me in deciding to rent.'],
 ];
 
+// The one box that is optional: agreeing to texts. It starts empty, and the words are kept with the
+// application when it is ticked (agreed.texts). client/public/privacy.html describes it, and so does
+// the campaign the phone companies approve, so change all three together.
+export const TEXT_CONSENT = 'I agree to receive text messages from The Gates at Sour Lake about my application, viewing, lease, rent, payments, repairs, move-in and move-out, and building notices. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Agreeing is not a condition of renting.';
+
+/** Whether an applicant ticked it. `agreed` is the application's own, as kept (text) or as read. */
+export function agreedToTexts(agreed) {
+  try { return !!(typeof agreed === 'string' ? JSON.parse(agreed) : agreed)?.texts; } catch { return false; }
+}
+
 /** Whether a field (or a list) is asked, given the answers so far. */
 export const asked = (x, a) => !x.when || a[x.when[0]] === x.when[1];
 
@@ -152,6 +163,9 @@ export function shown(field, value, buildings = []) {
   return String(value);
 }
 
+/** The day it was this many years ago, as 2008-12-16: born later than that is younger. */
+const yearsAgo = (years, now = new Date()) => `${now.getFullYear() - years}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
 /** What is wrong with one answer, or '' when it is fine. */
 export function problem(field, value) {
   const v = Array.isArray(value) ? value : String(value ?? '').trim();
@@ -159,7 +173,10 @@ export function problem(field, value) {
   const bad = `${field.label}: please check this.`;
   if (field.kind === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? '' : bad;
   if (field.kind === 'phone') return v.replace(/\D/g, '').length >= 10 ? '' : bad;
-  if (field.kind === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? '' : bad;
+  if (field.kind === 'date') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) return bad;
+    return field.adult && v > yearsAgo(18) ? `${field.label}: you must be 18 or older to apply.` : '';
+  }
   if (field.kind === 'money') return /^\d{1,7}(\.\d{1,2})?$/.test(v) ? '' : `${field.label}: numbers only.`;
   if (field.kind === 'count') return /^\d{1,4}$/.test(v) ? '' : `${field.label}: a whole number.`;
   if (field.kind === 'choice') return field.options.some(([k]) => k === v) ? '' : bad;

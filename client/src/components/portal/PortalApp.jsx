@@ -29,6 +29,7 @@ function Frame({ children }) {
         <p className="text-center text-sm font-semibold tracking-[0.2em] text-p1">JNRPRO</p>
         <h1 className="mt-1 text-center text-2xl font-semibold">Tenant portal</h1>
         {children}
+        <p className="mt-6 text-center text-xs text-mute"><a href="/privacy.html" target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>
       </div>
     </div>
   );

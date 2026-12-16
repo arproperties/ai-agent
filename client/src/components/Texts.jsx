@@ -237,7 +237,7 @@ function Bulk({ people, onSent }) {
           {type === 'floors' && building && (floorList.length ? <Ticks items={floorList.map((f) => [f, f ? `Floor ${f}` : 'No floor given'])} picked={floors} onChange={setFloors} /> : <p className="text-xs text-mute">This building has no units.</p>)}
           {type === 'units' && building && <Ticks items={unitsOf.map((u) => [String(u.id), `Unit ${u.unit_no}`])} picked={ids} onChange={setIds} />}
           {type === 'tenants' && <Ticks items={people.tenants.filter((t) => t.current).map((t) => [String(t.id), `${t.name} · ${t.unit_no}`])} picked={ids} onChange={setIds} />}
-          {type === 'applicants' && <p className="text-xs text-mute">Applications still open or approved. Denied ones are left out.</p>}
+          {type === 'applicants' && <p className="text-xs text-mute">Applications still open or approved, from people who ticked the box about texts. Denied ones are left out.</p>}
           {type === 'prospects' && <p className="text-xs text-mute">Prospects not leased and not lost.</p>}
           {type === 'owing' && <p className="text-xs text-mute">Current tenants with rent or charges past due. Use {'{balance}'} in the text for what each one owes.</p>}
           <button type="button" onClick={look} className={PLAIN}><Users size={15} /> See who gets it</button>
