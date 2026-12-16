@@ -97,6 +97,9 @@ function Office({ app, act, busy, onProspects }) {
   const [v, setV] = useState(app.office);
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const may = canDo('edit');
+  // A practice check must not decide about anyone: say so once more as the decision is pressed.
+  const practice = app.screening && !app.screening.live && app.screening.status !== 'canceled'
+    ? `The background check on ${app.full_name} was only practice. Its results are made up, so do not count them.\n\n` : '';
   const decide = (decision, ask) => (!ask || confirm(ask)) && act(() => api.post(`/leasing/applications/${app.id}/decision`, { ...v, decision }));
   const owesNotice = (app.status === 'denied' || app.status === 'conditions') && app.screening && !app.office.adverse_sent_on;
   return (
@@ -116,14 +119,14 @@ function Office({ app, act, busy, onProspects }) {
           <button disabled={busy} onClick={() => act(() => api.put(`/leasing/applications/${app.id}`, v))} className={PLAIN}>Save notes</button>
           {app.status === 'new' ? (
             <>
-              <button disabled={busy} onClick={() => decide('approved', `Approve ${app.full_name}? They are added to Prospects so you can make the lease.`)} className={PRIMARY}>Approve</button>
-              <button disabled={busy} onClick={() => decide('conditions')} className={PLAIN}>Approve with conditions</button>
-              <button disabled={busy} onClick={() => decide('denied', `Deny ${app.full_name}?`)} className={`${PLAIN} text-bad`}>Deny</button>
+              <button disabled={busy} onClick={() => decide('approved', `${practice}Approve ${app.full_name}? They are added to Prospects so you can make the lease.`)} className={PRIMARY}>Approve</button>
+              <button disabled={busy} onClick={() => decide('conditions', practice && `${practice}Approve ${app.full_name} with conditions?`)} className={PLAIN}>Approve with conditions</button>
+              <button disabled={busy} onClick={() => decide('denied', `${practice}Deny ${app.full_name}?`)} className={`${PLAIN} text-bad`}>Deny</button>
             </>
           ) : !app.leased && <button disabled={busy} onClick={() => decide('new', 'Take the decision back and review again?')} className={PLAIN}>Change decision</button>}
         </div>
       )}
-      <p className="text-xs text-mute">The applicant is not told automatically. Contact them yourself.</p>
+      <p className="text-xs text-mute">The applicant gets a text only if that automatic text is switched on in Text messages. Otherwise, contact them yourself.</p>
       {app.prospect_id && (app.leased ? <p className="text-sm text-ok">A lease has been made.</p> : onProspects && <button onClick={onProspects} className={PLAIN}>Go to Prospects to make the lease</button>)}
     </div>
   );
