@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { create, listUnits, HELD } from './properties.js';
+import { create, listCompanies, listUnits, HELD } from './properties.js';
 import { availability, todayHere, listServices, addService, listSources, addSource, addTenant, createBooking, updateBooking, getBooking, listBookings, bookingPayments, total, REQUIRED_DOCS } from './leasing.js';
 import { unitInspections, confirmInspected, addInspection, updateInspection, KINDS, USUAL_AREAS } from './inspections.js';
 import { report } from './leasingReports.js';
@@ -8,6 +8,7 @@ import { tenantHistory } from './leasingHistory.js';
 import { cash, region } from './leasingRegion.js';
 import { createWorkOrder, updateWorkOrder, addWorkOrderNote, getWorkOrder, listWorkOrders, STATUS as WORK_STATUS } from './workOrders.js';
 import { RENEWAL_TOOLS, RENEWAL_STATUS, renewalTools } from './renewals.js';
+import { myLimit, myTenants, onlyMine, sees } from './buildingAccess.js';
 
 // Riley's hands in leasing. She reads any report, a tenant's account and which units are
 // free, and she sets things up from the conversation: a company, its buildings and units, a
@@ -273,9 +274,18 @@ export const LEASING_TOOLS = [
   },
 ];
 
+/** Only the companies, buildings and tenants of the properties the person works with; null when that is all of them. */
+function theirs(table, as) {
+  if (table === 'lease_tenants') return myTenants(as);
+  if (table === 'prop_buildings') return onlyMine(`${as}.id`);
+  const mine = onlyMine('b.id');
+  return mine && { sql: `EXISTS (SELECT 1 FROM prop_buildings b WHERE b.company_id = ${as}.id AND ${mine.sql})`, args: mine.args };
+}
+
 /** The one row whose name contains `q`; says which ones there are when it is none or several. */
 async function find(table, what, q) {
-  const rows = await db.prepare(`SELECT id, ${what === 'tenant' ? 'full_name' : 'name'} AS name FROM ${table} ORDER BY 2`).all();
+  const mine = theirs(table, 'x');
+  const rows = await db.prepare(`SELECT id, ${what === 'tenant' ? 'full_name' : 'name'} AS name FROM ${table} x ${mine ? `WHERE ${mine.sql}` : ''} ORDER BY 2`).all(...(mine?.args || []));
   const hits = rows.filter((r) => r.name.toLowerCase().includes(String(q).trim().toLowerCase()));
   const exact = hits.filter((r) => r.name.toLowerCase() === String(q).trim().toLowerCase());
   if (exact.length === 1 || hits.length === 1) return exact[0] || hits[0];
@@ -357,7 +367,7 @@ async function heldUnits({ building_id, company_id }, today = todayHere()) {
     WHERE b.status = 'confirmed' AND b.end_date < ?::date AND NOT u.blocked AND ${HELD}
       AND NOT EXISTS (SELECT 1 FROM lease_bookings n WHERE n.unit_id = b.unit_id AND n.status = 'confirmed' AND ?::date BETWEEN n.start_date AND n.end_date)
     ORDER BY bl.name, u.unit_no`).all(today, today);
-  return rows.filter((r) => (!building_id || r.building_id === building_id) && (!company_id || r.company_id === company_id));
+  return rows.filter((r) => sees(myLimit(), r.building_id) && (!building_id || r.building_id === building_id) && (!company_id || r.company_id === company_id));
 }
 
 const KIND = { make_ready: 'Make-ready', move_in: 'Move-in inspection', move_out: 'Move-out inspection' };
@@ -442,18 +452,20 @@ const reads = {
   leasing_list: async (input) => {
     const none = (what) => `No ${what} yet.`;
     if (input.what === 'companies') {
-      const rows = await db.prepare('SELECT c.name, (SELECT count(*)::int FROM prop_buildings b WHERE b.company_id = c.id) AS n FROM prop_companies c ORDER BY c.name').all();
+      const rows = (await listCompanies()).map((c) => ({ name: c.name, n: c.buildings }));
       return rows.length ? rows.map((c) => `- ${c.name} (${c.n} building${c.n === 1 ? '' : 's'})`).join('\n') : none('companies');
     }
     if (input.what === 'buildings') {
       const only = input.company ? (await find('prop_companies', 'company', input.company)).id : null;
+      const mine = theirs('prop_buildings', 'b');
       const rows = (await db.prepare(`SELECT b.name, b.company_id, c.name AS company, (SELECT count(*)::int FROM prop_units u WHERE u.building_id = b.id) AS n
-        FROM prop_buildings b JOIN prop_companies c ON c.id = b.company_id ORDER BY c.name, b.name`).all()).filter((b) => !only || b.company_id === only);
+        FROM prop_buildings b JOIN prop_companies c ON c.id = b.company_id ${mine ? `WHERE ${mine.sql}` : ''} ORDER BY c.name, b.name`).all(...(mine?.args || []))).filter((b) => !only || b.company_id === only);
       return rows.length ? rows.map((b) => `- ${b.name}, ${b.company} (${b.n} unit${b.n === 1 ? '' : 's'})`).join('\n') : none('buildings');
     }
     if (input.what === 'tenants') {
       const like = `%${String(input.search || '').trim().toLowerCase()}%`;
-      const rows = await db.prepare("SELECT full_name, phone, email FROM lease_tenants WHERE lower(concat_ws(' ', full_name, phone, email)) LIKE ? ORDER BY full_name LIMIT 50").all(like);
+      const mine = theirs('lease_tenants', 't');
+      const rows = await db.prepare(`SELECT full_name, phone, email FROM lease_tenants t WHERE lower(concat_ws(' ', full_name, phone, email)) LIKE ?${mine ? ` AND ${mine.sql}` : ''} ORDER BY full_name LIMIT 50`).all(like, ...(mine?.args || []));
       return rows.length ? rows.map((t) => `- ${[t.full_name, t.phone, t.email].filter(Boolean).join(' · ')}`).join('\n') : input.search ? `No tenant matches "${input.search}".` : none('tenants');
     }
     if (input.what === 'bookings') {
@@ -485,15 +497,19 @@ const reads = {
 };
 
 /** What sets things up. Each does what the same person could do on the screens, through the same code. */
+// A company or building somebody limited to their own properties makes would be one they cannot see.
+const allProperties = () => { if (myLimit()) throw new Error('This person works with their own properties only. Tell them to ask the master to add it.'); };
 // `actions` is what the person may change (server/actions.js); a tool that adds can still
 // meet something already there, and changing that is an edit.
 const writes = (user, actions) => {
   return {
     leasing_add_company: async (input) => {
+      allProperties();
       const c = await create('company', input, null, user.id);
       return `Company added: ${c.name}.`;
     },
     leasing_add_building: async (input) => {
+      allProperties();
       const c = await find('prop_companies', 'company', input.company);
       const b = await create('building', input, c.id);
       return `Building added: ${b.name}, under ${c.name}. It has no units yet.`;

@@ -10,6 +10,7 @@ import { todayHere, cash } from './leasingRegion.js';
 import { usPhone } from './usFormat.js';
 import { readSlip } from './slipReader.js';
 import { userActions } from './actions.js';
+import { myLimit, myTenants, mustBeMine, onlyMine, sees } from './buildingAccess.js';
 import { fixedName, lookalike } from './chargeNames.js';
 import { cleanTerms, getDefaults, saveDefaults, DEFAULT_FIELDS, termsOf } from './leaseTerms.js';
 
@@ -67,11 +68,12 @@ function tenantFields(body = {}, { partial = false } = {}) {
 /** Tenants, newest first, with how many bookings each has; `q` matches name, phone, email, ID, passport, notes, or the Rent Manager account no. and name (so LEGACY or HUD finds those tenants). */
 export function listTenants(q = '') {
   const like = `%${String(q).trim().toLowerCase()}%`;
+  const mine = myTenants('t');
   // A whole imported tenant list is a few hundred, so the cap sits well above that; the page shows them a page at a time.
   return db.prepare(`SELECT ${TENANT_COLS}, (SELECT count(*)::int FROM lease_bookings b WHERE b.tenant_id = t.id AND b.status <> 'cancelled') AS bookings
     FROM lease_tenants t
-    WHERE lower(concat_ws(' ', full_name, phone, email, emirates_id_no, passport_no, ssn, housing_authority, housing_detail, notes, old_account, old_name)) LIKE ?
-    ORDER BY id DESC LIMIT 5000`).all(like);
+    WHERE lower(concat_ws(' ', full_name, phone, email, emirates_id_no, passport_no, ssn, housing_authority, housing_detail, notes, old_account, old_name)) LIKE ?${mine ? ` AND ${mine.sql}` : ''}
+    ORDER BY id DESC LIMIT 5000`).all(like, ...(mine?.args || []));
 }
 
 const getTenant = async (id) => {
@@ -187,7 +189,7 @@ export function suggestType(start, end) {
 
 export async function getBooking(id) {
   const b = await db.prepare(`${BOOKING_SELECT} WHERE b.id = ?`).get(Number(id));
-  if (!b) throw bad('Lease not found', 404);
+  if (!b || !sees(myLimit(), b.building_id)) throw bad('Lease not found', 404);
   return shape(b);
 }
 
@@ -195,6 +197,8 @@ export async function getBooking(id) {
 export async function listBookings({ stage, company_id, building_id, unit_id, tenant_id, q } = {}, today = todayHere()) {
   const where = [];
   const args = [];
+  const mine = onlyMine('bl.id');
+  if (mine) { where.push(mine.sql); args.push(...mine.args); }
   for (const [col, v] of [['c.id', company_id], ['bl.id', building_id], ['u.id', unit_id], ['t.id', tenant_id]]) {
     if (v) { where.push(`${col} = ?`); args.push(Number(v)); }
   }
@@ -455,6 +459,8 @@ async function makeBooking(body = {}, by, extra = {}, made_as = null) {
   mustLeaveRent(row);
   mustProrateMonthly(row);
   if (!body.unit_id) throw bad('Choose a unit.');
+  // The lease form comes with files, so the ids in it are read only here.
+  for (const [kind, id] of [['unit', body.unit_id], ['tenant', body.tenant_id], ['prospect', body.prospect_id], ['tenant', row.referred_by]]) await mustBeMine(kind, id);
   // A lease Rent Manager already had: the tenant lives there, so no move-in and no follow-on link, as for an import.
   if (isTrue(body.from_rent_manager)) { extra = { ...extra, import_batch: 'rent-manager-by-hand' }; made_as ||= 'Entered from Rent Manager: tenant already living there, no move-in inspection'; }
   const confirm = body.status === 'confirmed';
@@ -500,6 +506,9 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
     const old = await getBooking(id);
     if (old.status === 'cancelled') throw bad('A cancelled lease cannot be changed.', 409);
     const row = bookingFields(body, { partial: true });
+    await mustBeMine('unit', body.unit_id, 'Unit not found');
+    await mustBeMine('tenant', body.tenant_id, 'Tenant not found');
+    if (row.referred_by !== old.referred_by) await mustBeMine('tenant', row.referred_by, 'Tenant not found');
     if (body.unit_id) row.unit_id = Number(body.unit_id);
     if (body.tenant_id) row.tenant_id = (await getTenant(body.tenant_id)).id;
     if ('referred_by' in row || row.tenant_id) await mustRefer('referred_by' in row ? row.referred_by : old.referred_by, row.tenant_id || old.tenant_id);
@@ -1462,7 +1471,7 @@ const taken = (e) => (e.code === '23505' ? bad('This building already has a serv
 
 /** The saved services, by name. `amount` is the usual price (null: none yet); one that `repeats` is charged every month. */
 export const listServices = async (buildingId) => (await db.prepare('SELECT id, name, amount, repeats, building_id FROM lease_services ORDER BY lower(name)').all())
-  .filter((s) => !buildingId || s.building_id == null || s.building_id === Number(buildingId)).map(serviceRow);
+  .filter((s) => s.building_id == null || (sees(myLimit(), s.building_id) && (!buildingId || s.building_id === Number(buildingId)))).map(serviceRow);
 
 const getService = async (id) => {
   const s = await db.prepare('SELECT id, name, amount, repeats, building_id FROM lease_services WHERE id = ?').get(Number(id) || 0);
@@ -1578,8 +1587,8 @@ export async function renewBooking(id, by) {
 export async function snapshot({ company_id, building_id } = {}, today = todayHere()) {
   await backfillSchedules();
   await applyLateFees(today);
-  const every = await db.prepare(`SELECT bl.id, bl.name, bl.area, bl.city, bl.emirate, c.id AS company_id, c.name AS company
-    FROM prop_buildings bl JOIN prop_companies c ON c.id = bl.company_id ORDER BY c.name, bl.name`).all();
+  const every = (await db.prepare(`SELECT bl.id, bl.name, bl.area, bl.city, bl.emirate, c.id AS company_id, c.name AS company
+    FROM prop_buildings bl JOIN prop_companies c ON c.id = bl.company_id ORDER BY c.name, bl.name`).all()).filter((b) => sees(myLimit(), b.id)); // all the rest follows from these
   const list = every.filter((b) => (!company_id || b.company_id === Number(company_id)) && (!building_id || b.id === Number(building_id)));
   const buildingOf = new Map(list.map((b) => [b.id, b]));
   const units = (await db.prepare(`SELECT id, building_id, unit_no, floor, type, blocked FROM prop_units

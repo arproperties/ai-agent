@@ -6,6 +6,7 @@ import { DATA_DIR } from './config.js';
 import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, bookingRef, todayHere } from './leasing.js';
 import { holders } from './modules.js';
+import { allLimits, myLimit, onlyMine, mustBeMine, sees } from './buildingAccess.js';
 
 // Work orders: a repair to a unit, from the report to the fix. It belongs to the unit, and
 // carries the lease and tenant the unit had on the day it was reported, which the server
@@ -49,7 +50,7 @@ const linkOf = (lease) => ({ booking_id: lease?.booking_id ?? null, tenant_id: l
 
 export async function getWorkOrder(id, today = todayHere()) {
   const w = await db.prepare(`${SELECT} WHERE w.id = ?`).get(Number(id) || 0);
-  if (!w) throw bad('That work order was not found.', 404);
+  if (!w || !sees(myLimit(), w.building_id)) throw bad('That work order was not found.', 404);
   const files = await db.prepare('SELECT id, file_name, file_mime FROM lease_work_order_files WHERE work_order_id = ? ORDER BY id').all(w.id);
   const events = await db.prepare(`SELECT e.id, e.kind, e.detail, e.created_at, p.name AS who
     FROM lease_work_order_events e LEFT JOIN users p ON p.id = e.user_id WHERE e.work_order_id = ? ORDER BY e.id`).all(w.id);
@@ -95,7 +96,8 @@ async function tellUrgent(w, by, push) {
   const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ?
     UNION SELECT id FROM users WHERE role = 'master'`).all(w.building_id);
   const may = await holders('workorders'); // it opens Work orders, so it goes only to people who have it
-  const to = people.map((p) => p.id).filter((id) => id !== by && may.has(id));
+  const limits = await allLimits(); // and never to somebody who works with other properties
+  const to = people.map((p) => p.id).filter((id) => id !== by && may.has(id) && sees(limits.get(id), w.building_id));
   if (!to.length) return;
   const send = push || (await import('./push.js')).sendPush;
   await send(to, { title: `Urgent: ${w.category || 'work order'} · Unit ${w.unit_no}, ${w.building}`, body: `${w.ref}: ${w.detail.slice(0, 140)}`, url: '/?leasing=workorders', tag: `work-order-${w.id}` });
@@ -105,6 +107,7 @@ async function tellUrgent(w, by, push) {
 export async function createWorkOrder(body = {}, by, today = todayHere(), { push } = {}) {
   const unit = await db.prepare('SELECT id FROM prop_units WHERE id = ?').get(Number(body.unit_id) || 0);
   if (!unit) throw bad('Choose the unit.');
+  await mustBeMine('unit', unit.id, 'Choose the unit.');
   const f = fields(body, today);
   const lease = await leaseOn(unit.id, f.reported_on);
   const row = { ...f, ...linkOf(lease), unit_id: unit.id, status: f.assigned_to ? 'assigned' : 'open', created_by: by ?? null };
@@ -128,6 +131,8 @@ export async function listWorkOrders({ status, building_id, unit_id, booking_id,
   const add = (sql, ...v) => { where.push(sql); args.push(...v); };
   if (status === 'active') add("w.status NOT IN ('closed', 'cancelled')");
   else if (STATUS[status]) add('w.status = ?', status);
+  const mine = onlyMine('bl.id');
+  if (mine) add(mine.sql, ...mine.args);
   if (Number(building_id)) add('bl.id = ?', Number(building_id));
   if (Number(unit_id)) add('w.unit_id = ?', Number(unit_id));
   if (Number(booking_id)) add('w.booking_id = ?', Number(booking_id));
@@ -285,8 +290,11 @@ export async function removeWorkOrderFile(id, by) {
 // ---------- what the form asks ----------
 
 /** Every unit, for the form's picker. */
-export const workOrderUnits = () => db.prepare(`SELECT u.id, u.unit_no, bl.id AS building_id, bl.name AS building
-  FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id ORDER BY lower(bl.name), u.unit_no`).all();
+export const workOrderUnits = async () => {
+  const mine = onlyMine('bl.id');
+  return db.prepare(`SELECT u.id, u.unit_no, bl.id AS building_id, bl.name AS building
+    FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id ${mine ? `WHERE ${mine.sql}` : ''} ORDER BY lower(bl.name), u.unit_no`).all(...(mine?.args || []));
+};
 
 /** Whose a unit is on a day (today when none is given), so the form can say who the work order will be for. */
 export async function workOrderLink(unitId, on, today = todayHere()) {

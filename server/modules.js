@@ -1,5 +1,6 @@
 import { db, tx } from './db.js';
 import { isMaster } from './access.js';
+import { limitOf, WHOLE_MODULES } from './buildingAccess.js';
 
 // The app's modules: one for each place in the left menu (client Sidebar.jsx `places`),
 // in the menu's order. The master has them all. Everyone else has Chats, and whatever is
@@ -32,8 +33,14 @@ const bad = (message, status) => Object.assign(new Error(message), { status });
 
 // ---------- who has which module ----------
 
-/** The module keys this user holds, in the menu's order. */
+/** The module keys this user holds, in the menu's order. One limited to some properties never has those that show them all. */
 export async function userModules(user) {
+  const keys = await ticked(user);
+  return (await limitOf(user)) ? keys.filter((k) => !WHOLE_MODULES.includes(k)) : keys;
+}
+
+/** What is ticked for them, whether or not it is on. */
+async function ticked(user) {
   if (isMaster(user)) return KEYS;
   const rows = await db.prepare('SELECT module FROM module_access WHERE user_id = ?').all(user.id);
   const have = new Set(rows.map((r) => r.module));
@@ -44,10 +51,12 @@ export async function userModules(user) {
 export async function listModuleAccess(userId) {
   const target = await db.prepare('SELECT id, role FROM users WHERE id = ?').get(Number(userId) || 0);
   if (!target) throw bad('User not found', 404);
-  const have = new Set(await userModules(target));
+  const have = new Set(await ticked(target));
+  const limited = !!(await limitOf(target));
   return {
     master: isMaster(target),
-    modules: MODULES.map((m) => ({ key: m.key, label: m.label, on: have.has(m.key), locked: !!m.always })),
+    // closed: off while they are limited to some properties; the tick is kept for when they are not.
+    modules: MODULES.map((m) => ({ key: m.key, label: m.label, on: have.has(m.key), locked: !!m.always, ...(limited && WHOLE_MODULES.includes(m.key) ? { closed: true } : {}) })),
   };
 }
 
@@ -72,7 +81,8 @@ export async function setModuleAccess(userId, wanted) {
 export async function holders(key) {
   const rows = await db.prepare(`SELECT id FROM users WHERE role = 'master' AND NOT disabled
     UNION SELECT m.user_id AS id FROM module_access m JOIN users u ON u.id = m.user_id
-      WHERE m.module = ? AND NOT u.disabled`).all(key);
+      WHERE m.module = ? AND NOT u.disabled
+        AND NOT (?::boolean AND EXISTS (SELECT 1 FROM building_limits l WHERE l.user_id = u.id))`).all(key, WHOLE_MODULES.includes(key));
   return new Set(rows.map((r) => r.id));
 }
 

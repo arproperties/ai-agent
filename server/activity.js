@@ -57,6 +57,7 @@ export const LABELS = {
   users: { name: 'Person', about: (r) => r.name },
   module_access: { name: 'Module access', about: (r) => r.module },
   action_access: { name: 'Action access', about: (r) => r.action },
+  building_limits: { name: 'Property access', about: (r) => `${(r.building_ids || []).length} propert${(r.building_ids || []).length === 1 ? 'y' : 'ies'}`, fields: { building_ids: 'Properties', whole: 'Records with no property' } },
   qb_connection: { name: 'QuickBooks connection', about: (r) => (r.enabled ? 'on' : 'off'),
     fields: { enabled: 'On', company_file: 'Company file' } },
   qb_settings: { name: 'QuickBooks setting', about: (r) => r.key },

@@ -7,6 +7,7 @@ import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, bookingRef, dayNo, money, todayHere, applyLateFees } from './leasing.js';
 import { listWorkOrders, LIVE } from './workOrders.js';
 import { listArchive } from './leaseArchive.js';
+import { mustBeMine, myLimit, sees } from './buildingAccess.js';
 
 // A tenant's history: what kind of tenant they have been. Three things in one list, newest
 // first: rent that came in late, complaints made about them, and maintenance done for them.
@@ -23,13 +24,13 @@ const text = (v, max = 300) => String(v ?? '').trim().slice(0, max) || null;
 
 const LOG_SELECT = `SELECT l.id, l.tenant_id, l.booking_id, l.kind AS type, l.category, l.detail, l.reported_by, l.resolution,
     to_char(l.happened_on, 'YYYY-MM-DD') AS date, to_char(l.resolved_on, 'YYYY-MM-DD') AS resolved_on, w.name AS logged_by,
-    to_char(b.start_date, 'YYYY-MM-DD') AS start_date, u.unit_no, bl.name AS building
+    to_char(b.start_date, 'YYYY-MM-DD') AS start_date, u.unit_no, bl.id AS building_id, bl.name AS building
   FROM lease_tenant_log l
   LEFT JOIN users w ON w.id = l.created_by
   LEFT JOIN lease_bookings b ON b.id = l.booking_id
   LEFT JOIN prop_units u ON u.id = b.unit_id
   LEFT JOIN prop_buildings bl ON bl.id = u.building_id`;
-const shape = ({ start_date, ...l }, files = []) => ({ ...l, ref: l.booking_id ? bookingRef({ id: l.booking_id, start_date }) : null,
+const shape = ({ start_date, building_id, ...l }, files = []) => ({ ...l, ref: l.booking_id ? bookingRef({ id: l.booking_id, start_date }) : null,
   files: files.filter((f) => f.log_id === l.id).map(({ log_id, ...f }) => f) });
 const FILE_DIR = `${DATA_DIR}/leasing`;
 const FILE_COLS = 'f.id, f.log_id, f.file_name, f.file_mime';
@@ -43,6 +44,7 @@ const getLog = async (id) => {
 const mustBeTenant = async (id) => {
   const t = await db.prepare('SELECT id, full_name, phone, email FROM lease_tenants WHERE id = ?').get(Number(id));
   if (!t) throw bad('Tenant not found', 404);
+  await mustBeMine('tenant', t.id, 'Tenant not found');
   return t;
 };
 
@@ -132,14 +134,14 @@ export async function removeLogFile(id) {
  */
 async function lateRent(tenantId, today) {
   await applyLateFees(today);
-  const rents = await db.prepare(`SELECT i.id, i.booking_id, i.amount, to_char(i.due_date, 'YYYY-MM-DD') AS due_date, to_char(b.start_date, 'YYYY-MM-DD') AS start_date,
-      u.unit_no, bl.name AS building,
+  const rents = (await db.prepare(`SELECT i.id, i.booking_id, i.amount, to_char(i.due_date, 'YYYY-MM-DD') AS due_date, to_char(b.start_date, 'YYYY-MM-DD') AS start_date,
+      u.unit_no, bl.id AS building_id, bl.name AS building,
       (SELECT f.amount FROM lease_installments f WHERE f.booking_id = i.booking_id AND f.kind = 'late' AND f.label = to_char(i.due_date, 'YYYY-MM-DD') LIMIT 1) AS fee
     FROM lease_installments i
     JOIN lease_bookings b ON b.id = i.booking_id
     JOIN prop_units u ON u.id = b.unit_id
     JOIN prop_buildings bl ON bl.id = u.building_id
-    WHERE b.tenant_id = ? AND b.status <> 'draft' AND i.kind = 'rent' AND i.amount > 0 AND i.due_date < ?::date`).all(tenantId, today);
+    WHERE b.tenant_id = ? AND b.status <> 'draft' AND i.kind = 'rent' AND i.amount > 0 AND i.due_date < ?::date`).all(tenantId, today)).filter((r) => sees(myLimit(), r.building_id));
   const pays = await db.prepare(`SELECT p.installment_id, p.amount, to_char(p.received_on, 'YYYY-MM-DD') AS received_on
     FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id JOIN lease_bookings b ON b.id = i.booking_id
     WHERE b.tenant_id = ? AND i.kind = 'rent' ORDER BY p.received_on, p.id`).all(tenantId);
@@ -172,7 +174,7 @@ const asMaintenance = (w) => ({ type: 'maintenance', id: w.id, wo: w.ref, status
   resolved_on: LIVE.includes(w.status) ? null : w.done_on, resolution: w.resolution, logged_by: w.raised_by, files: [] });
 
 /** The unit a tenant has today, where a new work order of theirs would go. */
-const unitToday = async (tenantId, today) => (await db.prepare(`SELECT b.unit_id, u.unit_no, bl.name AS building
+const unitToday = async (tenantId, today) => (await db.prepare(`SELECT b.unit_id, u.unit_no, bl.id AS building_id, bl.name AS building
   FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id
   WHERE b.tenant_id = ? AND b.status = 'confirmed' AND ?::date BETWEEN b.start_date AND b.end_date
   ORDER BY b.start_date DESC LIMIT 1`).get(tenantId, today)) || null;
@@ -182,7 +184,8 @@ export async function tenantHistory(tenantId, today = todayHere()) {
   const tenant = await mustBeTenant(tenantId);
   const late = await lateRent(tenant.id, today);
   const files = await db.prepare(`SELECT ${FILE_COLS} FROM lease_tenant_log_files f JOIN lease_tenant_log l ON l.id = f.log_id WHERE l.tenant_id = ? ORDER BY f.id`).all(tenant.id);
-  const log = (await db.prepare(`${LOG_SELECT} WHERE l.tenant_id = ?`).all(tenant.id)).map((l) => shape(l, files));
+  // A note with no lease is about the tenant, wherever they live.
+  const log = (await db.prepare(`${LOG_SELECT} WHERE l.tenant_id = ?`).all(tenant.id)).filter((l) => l.building_id == null || sees(myLimit(), l.building_id)).map((l) => shape(l, files));
   // A cancelled work order was never maintenance done for them, so it is left out.
   const orders = (await listWorkOrders({ tenant_id: tenant.id }, today)).filter((w) => w.status !== 'cancelled').map(asMaintenance);
   const all = [...log, ...orders];
@@ -191,7 +194,7 @@ export async function tenantHistory(tenantId, today = todayHere()) {
   const ORDER = { maintenance: 0, complaint: 1, late: 2 };
   return {
     tenant,
-    current: await unitToday(tenant.id, today),
+    current: await unitToday(tenant.id, today).then((c) => (c && sees(myLimit(), c.building_id) ? c : null)),
     archive: await listArchive({ tenant_id: tenant.id }), // old Rent Manager leases, history only
     summary: {
       late: late.length, late_unpaid: late.filter((l) => !l.paid_on).length,

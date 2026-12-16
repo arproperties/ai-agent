@@ -56,6 +56,7 @@ import { drawingRoutes } from './drawing.js';
 import { moduleGate } from './modules.js';
 import { actionGate } from './actions.js';
 import { attachActivityTriggers, actorContext } from './activityCapture.js';
+import { buildingContext, buildingGate } from './buildingAccess.js';
 import { activityRoutes } from './activity.js';
 import { qbwcRoutes, quickbooksRoutes } from './quickbooks.js';
 import { expenseRoutes, startRepeats } from './expenses.js';
@@ -80,8 +81,10 @@ app.use('/api/portal', portalRoutes); // the tenant portal: tenants' own account
 app.use('/api/r', linkRoutes); // a private link a text carries, like a payment's receipt (server/sms.js) // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
 app.use('/api', requireUser); // everything below needs a signed-in user
 app.use('/api', actorContext); // every change from here on is this person's, in the activity log
+app.use('/api', buildingContext); // whose properties they work with: every list below shows only those (server/buildingAccess.js)
 app.use('/api', moduleGate); // the leasing and property screens are modules, ticked per person (server/modules.js)
 app.use('/api', actionGate); // and what they may add, edit or delete in them, ticked per person too (server/actions.js)
+app.use('/api', buildingGate); // and a record of another property is not found
 app.use('/api/outlook', outlookRoutes);
 app.use('/api/imap', imapRoutes);
 app.use('/api/email', emailRoutes);

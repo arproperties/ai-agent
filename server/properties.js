@@ -9,6 +9,7 @@ import { DATA_DIR } from './config.js';
 import { todayHere } from './leasingRegion.js';
 import { usPhone, usEin, einProblem, emailProblem, zipProblem } from './usFormat.js';
 import { cleanDetails, readDocument } from './documentReader.js';
+import { onlyMine } from './buildingAccess.js';
 
 // Properties: the companies of the group, their buildings, and each building's units.
 // Everyone signed in can read them; only the master adds, changes or removes. A company
@@ -136,14 +137,22 @@ export async function remove(kind, id) {
 }
 
 /** Companies with how many buildings and units each has. */
-export const listCompanies = () => db.prepare(`
-  SELECT c.*, ${photoAt('company', 'c')}, (SELECT count(*)::int FROM prop_buildings b WHERE b.company_id = c.id) AS buildings,
-    (SELECT count(*)::int FROM prop_units u JOIN prop_buildings b ON b.id = u.building_id WHERE b.company_id = c.id) AS units
-  FROM prop_companies c ORDER BY c.name`).all();
+export const listCompanies = async () => {
+  const mine = onlyMine('b.id'); // somebody limited to some buildings: the companies of those, counting only those
+  const and = mine ? ` AND ${mine.sql}` : '';
+  const rows = await db.prepare(`
+    SELECT c.*, ${photoAt('company', 'c')}, (SELECT count(*)::int FROM prop_buildings b WHERE b.company_id = c.id${and}) AS buildings,
+      (SELECT count(*)::int FROM prop_units u JOIN prop_buildings b ON b.id = u.building_id WHERE b.company_id = c.id${and}) AS units
+    FROM prop_companies c ORDER BY c.name`).all(...(mine ? [...mine.args, ...mine.args] : []));
+  return mine ? rows.filter((c) => c.buildings) : rows;
+};
 
-export const listBuildings = (companyId) => db.prepare(`
-  SELECT b.*, ${photoAt('building', 'b')}, (SELECT count(*)::int FROM prop_units u WHERE u.building_id = b.id) AS units
-  FROM prop_buildings b WHERE b.company_id = ? ORDER BY b.name`).all(Number(companyId));
+export const listBuildings = async (companyId) => {
+  const mine = onlyMine('b.id');
+  return db.prepare(`
+    SELECT b.*, ${photoAt('building', 'b')}, (SELECT count(*)::int FROM prop_units u WHERE u.building_id = b.id) AS units
+    FROM prop_buildings b WHERE b.company_id = ?${mine ? ` AND ${mine.sql}` : ''} ORDER BY b.name`).all(Number(companyId), ...(mine?.args || []));
+};
 
 // Units in floor then number order, the way they read on a building's board (2, 10, 101…).
 // A lease `b` whose tenant was inspected in (or stayed on by renewing) and has not been inspected
@@ -357,12 +366,15 @@ export async function register({ company_id, building_id, status } = {}, today =
 }
 
 /** Every company, building and unit by name: what a document can be filed under. */
-export const places = async () => ({
-  companies: await db.prepare('SELECT id, name FROM prop_companies ORDER BY name').all(),
-  buildings: await db.prepare('SELECT id, name, company_id FROM prop_buildings ORDER BY name').all(),
-  units: await db.prepare(`SELECT id, unit_no, building_id FROM prop_units
-    ORDER BY NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(),
-});
+export const places = async () => {
+  const [b, u] = [onlyMine('id'), onlyMine('building_id')];
+  return {
+    companies: (await listCompanies()).map(({ id, name }) => ({ id, name })),
+    buildings: await db.prepare(`SELECT id, name, company_id FROM prop_buildings ${b ? `WHERE ${b.sql}` : ''} ORDER BY name`).all(...(b?.args || [])),
+    units: await db.prepare(`SELECT id, unit_no, building_id FROM prop_units ${u ? `WHERE ${u.sql}` : ''}
+      ORDER BY NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(...(u?.args || [])),
+  };
+};
 
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(day(v));
 function docFields(body = {}) {

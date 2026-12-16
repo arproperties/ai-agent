@@ -9,6 +9,7 @@ import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, bookingRef, listBookings, getBooking, bookingPayments, ledger, logEvent, monthlyRent, METHODS, todayHere, money } from './leasing.js';
 import { createWorkOrder, getWorkOrder, listWorkOrders, updateWorkOrder, addWorkOrderFiles, getWorkOrderFile, STATUS as WO_STATUS, LIVE } from './workOrders.js';
 import { holders } from './modules.js';
+import { allLimits, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
@@ -479,7 +480,8 @@ export async function tellOffice(buildingId, title, body, url, module, always = 
   try {
     const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ? UNION SELECT id FROM users WHERE role = 'master'`).all(buildingId || 0);
     const may = await holders(module);
-    const to = [...new Set([...people.map((p) => p.id), ...also])].filter((id) => may.has(id));
+    const limits = await allLimits(); // somebody who works with other properties is not told
+    const to = [...new Set([...people.map((p) => p.id), ...also])].filter((id) => may.has(id) && sees(limits.get(id), buildingId ?? null));
     if (!to.length) return;
     const { sendPush } = await import('./push.js');
     await sendPush(to, { title, body, url, tag: `portal-${module}-${buildingId}` });

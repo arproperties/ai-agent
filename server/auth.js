@@ -5,6 +5,7 @@ import { db, tx } from './db.js';
 import { sendPasswordReset } from './mailer.js';
 import { userModules } from './modules.js';
 import { userActions } from './actions.js';
+import { limitOf } from './buildingAccess.js';
 
 const scryptAsync = promisify(scrypt);
 const SESSION_DAYS = 60;
@@ -48,8 +49,9 @@ const fail = (key) => {
 };
 
 // `modules` is what the menu is drawn from (server/modules.js), `actions` which buttons it
-// offers (server/actions.js); the server checks each request again.
-const publicUser = async (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, modules: await userModules(u), actions: await userActions(u) });
+// offers (server/actions.js), `limited` whether they work with some properties only
+// (server/buildingAccess.js); the server checks each request again.
+const publicUser = async (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, modules: await userModules(u), actions: await userActions(u), limited: !!(await limitOf(u)) });
 
 export async function currentUser(req) {
   const token = readCookie(req, COOKIE);

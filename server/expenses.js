@@ -7,6 +7,7 @@ import { saveFile, sendDoc, upload } from './properties.js';
 import { todayHere } from './leasingRegion.js';
 import { fileBlock } from './documentReader.js';
 import { syncStates } from './qbSync.js';
+import { myLimit, onlyMine, mustBeMine, sees } from './buildingAccess.js';
 
 // Accounts: money going out, recorded here and sent to QuickBooks (server/qbSync.js) as the
 // bookkeeper enters it there: a check (or a credit card charge) from the account it was paid
@@ -35,13 +36,14 @@ const accountRow = (id) => db.prepare("SELECT list_id, full_name, type, active F
 /** What the expense form picks from: QuickBooks' vendors and accounts, and the app's buildings and units. */
 export async function choices() {
   const accounts = await list('Account');
+  const [b, u] = [onlyMine('id'), onlyMine('u.building_id')];
   return {
     ready: accounts.length > 0,
     vendors: (await list('Vendor')).map((v) => ({ id: v.list_id, name: v.full_name })),
     pay_from: accounts.filter((a) => PAY_FROM.has(a.type)).map((a) => ({ id: a.list_id, name: a.full_name, card: a.type === 'CreditCard' })),
     accounts: accounts.filter((a) => !NOT_AN_EXPENSE.has(a.type)).map((a) => ({ id: a.list_id, name: a.full_name, type: a.type })),
-    buildings: await db.prepare('SELECT id, name FROM prop_buildings ORDER BY lower(name)').all(),
-    units: await db.prepare('SELECT u.id, u.unit_no, u.building_id FROM prop_units u ORDER BY u.building_id, u.unit_no').all(),
+    buildings: await db.prepare(`SELECT id, name FROM prop_buildings ${b ? `WHERE ${b.sql}` : ''} ORDER BY lower(name)`).all(...(b?.args || [])),
+    units: await db.prepare(`SELECT u.id, u.unit_no, u.building_id FROM prop_units u ${u ? `WHERE ${u.sql}` : ''} ORDER BY u.building_id, u.unit_no`).all(...(u?.args || [])),
   };
 }
 
@@ -89,6 +91,9 @@ async function fields(body = {}, today) {
     if (!u) throw bad('Unit not found.', 404);
     building_id = u.building_id;
   }
+  // A form with a receipt is read only here, so what it names is checked here.
+  await mustBeMine('building', building_id, 'Property not found.');
+  await mustBeMine('workorder', body.work_order_id, 'That work order was not found.');
   return {
     row: { paid_on, vendor_name, vendor_list_id, pay_from: from.list_id, ref_no, memo: text(body.memo, 500), building_id, unit_id, work_order_id: Number(body.work_order_id) || null },
     lines: out,
@@ -115,6 +120,8 @@ async function withLines(rows) {
 export async function listExpenses({ from, to, q, building_id } = {}) {
   const where = [];
   const args = [];
+  const mine = onlyMine('e.building_id', 'e.created_by');
+  if (mine) { where.push(mine.sql); args.push(...mine.args); }
   if (isDate(from)) { where.push('e.paid_on >= ?'); args.push(from); }
   if (isDate(to)) { where.push('e.paid_on <= ?'); args.push(to); }
   if (Number(building_id)) { where.push('e.building_id = ?'); args.push(Number(building_id)); }
@@ -272,7 +279,7 @@ async function repeatFields(body = {}, today) {
 export async function listRepeats() {
   return (await db.prepare(`SELECT r.*, a.full_name AS account, pf.full_name AS pay_from_name, b.name AS building FROM expense_repeats r
     LEFT JOIN qb_lists a ON a.kind = 'Account' AND a.list_id = r.account_list_id LEFT JOIN qb_lists pf ON pf.kind = 'Account' AND pf.list_id = r.pay_from
-    LEFT JOIN prop_buildings b ON b.id = r.building_id ORDER BY r.active DESC, r.day, lower(r.vendor_name)`).all())
+    LEFT JOIN prop_buildings b ON b.id = r.building_id ORDER BY r.active DESC, r.day, lower(r.vendor_name)`).all()).filter((r) => sees(myLimit(), r.building_id, r.created_by))
     .map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 

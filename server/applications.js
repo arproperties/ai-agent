@@ -15,6 +15,7 @@ import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CON
 import { CHECKS, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
 import { requireMaster } from './auth.js';
 import { isMaster } from './access.js';
+import { myLimit, sees } from './buildingAccess.js';
 
 // Rental applications: filled in by the applicant on a public page (/apply), read and decided by
 // staff. Three rules run through it:
@@ -178,7 +179,7 @@ function shape({ office, agreed, answers_enc, screening_order, screening_report,
 
 export async function listApplications() {
   const { income_times } = await getSettings();
-  return (await db.prepare(`${SELECT} ORDER BY a.id DESC`).all()).map((row) => { const { agreed, signed_ip, ...a } = shape(row, income_times); return a; });
+  return (await db.prepare(`${SELECT} ORDER BY a.id DESC`).all()).filter((a) => sees(myLimit(), a.building_id)).map((row) => { const { agreed, signed_ip, ...a } = shape(row, income_times); return a; });
 }
 
 export async function getApplication(id) {

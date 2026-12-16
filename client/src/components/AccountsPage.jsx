@@ -734,7 +734,7 @@ export default function AccountsPage({ me, onBack }) {
   const [c, setC] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { api.get('/accounts/choices').then(setC).catch((e) => setError(e.message)); }, [tab]);
-  const TABS = [['expenses', 'Expenses'], ['monthly', 'Monthly bills'], ['zego', 'Zego'], master && ['quickbooks', 'QuickBooks']].filter(Boolean);
+  const TABS = [['expenses', 'Expenses'], ['monthly', 'Monthly bills'], !me?.limited && ['zego', 'Zego'], master && ['quickbooks', 'QuickBooks']].filter(Boolean);
   return (
     <Page title="Accounts" onBack={onBack}>
       <div className="space-y-4">
