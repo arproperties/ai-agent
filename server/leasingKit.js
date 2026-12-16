@@ -9,7 +9,7 @@ import { cash, region } from './leasingRegion.js';
 import { createWorkOrder, updateWorkOrder, addWorkOrderNote, getWorkOrder, listWorkOrders, STATUS as WORK_STATUS } from './workOrders.js';
 import { RENEWAL_TOOLS, RENEWAL_STATUS, renewalTools } from './renewals.js';
 import { myLimit, myTenants, onlyMine, sees } from './buildingAccess.js';
-import { fillsWorkOrder } from './actions.js';
+import { fillsWorkOrder, movesWorkOrderOn } from './actions.js';
 
 // Riley's hands in leasing. She reads any report, a tenant's account and which units are
 // free, and she sets things up from the conversation: a company, its buildings and units, a
@@ -670,10 +670,10 @@ const writes = (user, actions) => {
       for (const f of ['status', 'resolution', 'cancel_reason', 'reopen', 'assigned_to', 'scheduled_on', 'priority']) if (input[f] != null) body[f] = input[f];
       const note = String(input.note ?? '').trim();
       if (!Object.keys(body).length && !note) throw new Error('Say what to change.');
-      // With Add alone, as on the screen: who does it and the day, where there was none yet.
+      // With Add alone, as on the screen: moving it on to done and closed, and who does it and the day, where there was none yet.
       if (actions && !actions.includes('edit') && Object.keys(body).length) {
         if (body.status === 'assigned' && body.assigned_to) delete body.status; // it follows from the name
-        if (!(await fillsWorkOrder(id, body))) throw new Error('This person may fill in who does the repair and the day they come while those are empty, and nothing else. Tell them to ask the master.');
+        if (!movesWorkOrderOn(body) && !(await fillsWorkOrder(id, body))) throw new Error('This person may start, finish and close a work order, and fill in who does the repair and the day they come while those are empty, one change at a time and nothing else. Tell them to ask the master.');
       }
       // With reopen the note is the reason it was reopened; otherwise it is a line of its own.
       if (Object.keys(body).length) await updateWorkOrder(id, body.reopen ? { ...body, note } : body, user.id);

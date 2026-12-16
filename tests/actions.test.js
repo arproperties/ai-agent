@@ -194,7 +194,7 @@ test('with add but no edit, a work order is assigned later, once, and nothing el
   const u = await create('unit', { unit_no: '101' }, bl.id);
   const at = async (by = d.id) => `/leasing/work-orders/${(await createWorkOrder({ unit_id: u.id, detail: 'AC is dead' }, by)).id}`;
   const w = await at();
-  for (const body of [{}, { detail: 'x' }, { status: 'done', resolution: 'x' }, { assigned_to: '' }, { assigned_to: 'Joe', priority: 'low' }, { assigned_to: 'Joe', status: 'cancelled', cancel_reason: 'x' }, { reopen: true }]) {
+  for (const body of [{}, { detail: 'x' }, { status: 'done', resolution: 'x', detail: 'x' }, { status: 'cancelled', cancel_reason: 'x' }, { assigned_to: '' }, { assigned_to: 'Joe', priority: 'low' }, { assigned_to: 'Joe', status: 'cancelled', cancel_reason: 'x' }, { reopen: true }]) {
     assert.equal(await hit('PUT', w, body), 403, JSON.stringify(body));
   }
   const named = await call('PUT', w, { assigned_to: 'Joe' });
@@ -208,6 +208,22 @@ test('with add but no edit, a work order is assigned later, once, and nothing el
   assert.equal(await hit('PUT', '/leasing/work-orders/99999', { assigned_to: 'Joe' }), 403);
 });
 
+test('with add but no edit, a work order is started, done and closed, but not cancelled or reopened', async () => {
+  const { d } = await diana('add');
+  const c = await create('company', { name: 'ACE' });
+  const bl = await create('building', { name: 'Tower' }, c.id);
+  const u = await create('unit', { unit_no: '101' }, bl.id);
+  const w = `/leasing/work-orders/${(await createWorkOrder({ unit_id: u.id, detail: 'AC is dead' }, d.id)).id}`;
+  assert.equal((await call('PUT', w, { status: 'in_progress' })).body.status, 'in_progress');
+  assert.equal(await hit('PUT', w, { status: 'done' }), 400, 'what was done is still asked');
+  const done = await call('PUT', w, { status: 'done', resolution: 'New fuse', done_on: '2026-12-01' });
+  assert.deepEqual([done.status, done.body.status, done.body.resolution], [200, 'done', 'New fuse']);
+  assert.equal((await call('PUT', w, { status: 'closed' })).body.status, 'closed');
+  assert.equal(await hit('PUT', w, { reopen: true }), 403);
+  await diana('delete');
+  assert.equal(await hit('PUT', w, { status: 'closed' }), 403, 'without add, not at all');
+});
+
 test('Riley assigns a work order for somebody with add, and changes nothing else for them', async () => {
   const { d } = await diana('add');
   const c = await create('company', { name: 'ACE' });
@@ -215,11 +231,13 @@ test('Riley assigns a work order for somebody with add, and changes nothing else
   const u = await create('unit', { unit_no: '101' }, bl.id);
   const w = await createWorkOrder({ unit_id: u.id, detail: 'AC is dead' }, d.id);
   const ask = (actions, input) => leasingKit(d, { actions }).run({ id: 'x', name: 'leasing_update_work_order', input: { work_order: w.ref, ...input } });
-  assert.ok((await ask(['add'], { status: 'done', resolution: 'x' })).is_error);
+  assert.ok((await ask(['add'], { status: 'cancelled', cancel_reason: 'x' })).is_error);
   const named = await ask(['add'], { assigned_to: 'Joe', status: 'assigned' });
   assert.ok(!named.is_error, named.content);
   assert.ok((await ask(['add'], { assigned_to: 'Sam' })).is_error);
   assert.ok(!(await ask(['add'], { note: 'He comes Friday' })).is_error, 'a note is added');
+  assert.ok(!(await ask(['add'], { status: 'done', resolution: 'New fuse' })).is_error, 'and seen through');
+  assert.ok((await ask(['add'], { reopen: true })).is_error);
   assert.ok((await ask(['delete'], { scheduled_on: '2026-12-20' })).is_error);
   assert.ok(!(await ask(['edit'], { assigned_to: 'Sam' })).is_error);
 });
