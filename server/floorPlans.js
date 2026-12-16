@@ -3,6 +3,7 @@ import { db, tx } from './db.js';
 import { bad } from './leasing.js';
 import { create, upload } from './properties.js';
 import { startReading, reading } from './floorPlanReader.js';
+import { myLimit, sees } from './buildingAccess.js';
 
 // Floor plans: where each unit really is on its floor, read off the building's drawings, so
 // the 3D View can draw the building as it is built and not as a row of equal boxes.
@@ -73,7 +74,7 @@ export async function savePlan(buildingId, body = {}) {
 /** Every building that has a plan: the plan, and each unit's rectangle by the unit's id. */
 export async function plans() {
   const out = {};
-  for (const b of await db.prepare('SELECT id, plan FROM prop_buildings WHERE plan IS NOT NULL').all()) out[b.id] = { ...JSON.parse(b.plan), units: {} };
+  for (const b of await db.prepare('SELECT id, plan FROM prop_buildings WHERE plan IS NOT NULL').all()) if (sees(myLimit(), b.id)) out[b.id] = { ...JSON.parse(b.plan), units: {} };
   for (const u of await db.prepare('SELECT id, building_id, plan FROM prop_units WHERE plan IS NOT NULL').all()) if (out[u.building_id]) out[u.building_id].units[u.id] = JSON.parse(u.plan);
   return out;
 }

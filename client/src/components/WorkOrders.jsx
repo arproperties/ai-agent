@@ -226,18 +226,21 @@ function WorkOrderView({ id, onBack, onEdit }) {
   const [w, setW] = useState(null);
   const [error, setError] = useState('');
   const [finishing, setFinishing] = useState(false);
+  const [assign, setAssign] = useState(null); // who does it and the day, being filled in
   const [done, setDone] = useState({ resolution: '', done_on: today() });
   const [note, setNote] = useState('');
   const [toTenant, setToTenant] = useState(''); // a message the tenant reads in their portal
   const load = () => api.get(`/leasing/work-orders/${id}`).then(setW).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [id]);
-  const act = async (fn) => { setError(''); try { await fn(); setFinishing(false); await load(); } catch (e) { setError(e.message); } };
+  const act = async (fn) => { setError(''); try { await fn(); setFinishing(false); setAssign(null); await load(); } catch (e) { setError(e.message); } };
   const put = (body) => act(() => api.put(`/leasing/work-orders/${id}`, body));
 
   if (!w) return <Page title="Work order" onBack={onBack}>{error ? <p className="text-sm text-bad">{error}</p> : <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />}</Page>;
 
   const live = LIVE.includes(w.status);
   const frozen = ['closed', 'cancelled'].includes(w.status); // its files are kept as they are
+  // Who does it and the day can be filled in by whoever may add one; changing them is an edit (server/actions.js).
+  const toFill = live && (canDo('add') || canDo('edit')) && (!w.assigned_to || !w.scheduled_on);
   const attach = (e) => { const files = [...e.target.files]; e.target.value = ''; act(() => sendFiles(w.id, files, () => {})); };
   const facts = [
     ['Unit', `Unit ${w.unit_no} · ${w.building}`],
@@ -263,7 +266,18 @@ function WorkOrderView({ id, onBack, onEdit }) {
             ))}
           </dl>
           {error && <p className="mt-3 text-sm text-bad">{error}</p>}
-          {finishing ? (
+          {assign ? (
+            <form onSubmit={(e) => { e.preventDefault(); put(Object.fromEntries(Object.entries(assign).filter(([, x]) => String(x).trim()))); }} className="mt-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {!w.assigned_to && <Label text="Who fixes it"><input autoFocus value={assign.assigned_to || ''} onChange={(e) => setAssign({ ...assign, assigned_to: e.target.value })} maxLength={120} placeholder="The technician or the vendor" className={FIELD} /></Label>}
+                {!w.scheduled_on && <Label text="The day they come"><DateField value={assign.scheduled_on || ''} onChange={(e) => setAssign({ ...assign, scheduled_on: e.target.value })} className={FIELD} /></Label>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button disabled={!String(assign.assigned_to || '').trim() && !assign.scheduled_on} className={PRIMARY}><Check size={15} /> Save</button>
+                <button type="button" onClick={() => setAssign(null)} className="rounded-full px-3 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
+              </div>
+            </form>
+          ) : finishing ? (
             <form onSubmit={(e) => { e.preventDefault(); put({ status: 'done', ...done }); }} className="mt-4 space-y-2">
               <textarea autoFocus required value={done.resolution} onChange={(e) => setDone({ ...done, resolution: e.target.value })} rows={3} maxLength={2000} placeholder="What was done" className={`${FIELD} resize-none text-sm`} />
               <div className="flex flex-wrap items-center gap-2">
@@ -274,11 +288,12 @@ function WorkOrderView({ id, onBack, onEdit }) {
             </form>
           ) : (
             <div className="mt-4 flex flex-wrap gap-2">
-              {['open', 'assigned'].includes(w.status) && <button onClick={() => put({ status: 'in_progress' })} className={OUTLINE}><Play size={15} /> Start work</button>}
-              {live && <button onClick={() => setFinishing(true)} className={PRIMARY}><Check size={15} /> Mark done</button>}
-              {w.status === 'done' && <button onClick={() => put({ status: 'closed' })} className={PRIMARY}><CheckCheck size={15} /> Close</button>}
-              {!live && <button onClick={() => { const why = prompt('Why is it reopened? (optional)'); if (why !== null) put({ reopen: true, note: why }); }} className={OUTLINE}><RotateCcw size={15} /> Reopen</button>}
-              {live && <button onClick={() => { const why = prompt('Why is this work order cancelled?'); if (why) put({ status: 'cancelled', cancel_reason: why }); }} className={`${GHOST} hover:text-bad`}><Ban size={14} /> Cancel work order</button>}
+              {toFill && <button onClick={() => setAssign({})} className={w.assigned_to ? OUTLINE : PRIMARY}><UserRound size={15} /> {w.assigned_to ? 'Set the day' : 'Assign someone'}</button>}
+              {canDo('edit') && ['open', 'assigned'].includes(w.status) && <button onClick={() => put({ status: 'in_progress' })} className={OUTLINE}><Play size={15} /> Start work</button>}
+              {canDo('edit') && live && <button onClick={() => setFinishing(true)} className={PRIMARY}><Check size={15} /> Mark done</button>}
+              {canDo('edit') && w.status === 'done' && <button onClick={() => put({ status: 'closed' })} className={PRIMARY}><CheckCheck size={15} /> Close</button>}
+              {canDo('edit') && !live && <button onClick={() => { const why = prompt('Why is it reopened? (optional)'); if (why !== null) put({ reopen: true, note: why }); }} className={OUTLINE}><RotateCcw size={15} /> Reopen</button>}
+              {canDo('edit') && live && <button onClick={() => { const why = prompt('Why is this work order cancelled?'); if (why) put({ status: 'cancelled', cancel_reason: why }); }} className={`${GHOST} hover:text-bad`}><Ban size={14} /> Cancel work order</button>}
               {canDo('delete') && w.status === 'open' && !w.assigned_to && (
                 <button onClick={async () => { if (!confirm(`Delete ${w.ref}? It was raised by mistake.`)) return; try { await api.del(`/leasing/work-orders/${w.id}`); onBack(); } catch (e) { setError(e.message); } }} className={`${GHOST} hover:text-bad`}><Trash2 size={14} /> Delete</button>
               )}

@@ -214,7 +214,7 @@ function PersonDetail({ person, agents, me, onBack, onChanged }) {
   // a screen for it here.
   // "AI chats" and "Team chat" sit next to each other, so neither may be called just
   // "Chats": the whole point of the pair is which side of the app a message came from.
-  const TABS = [['agents', 'Agents'], ['modules', 'Modules'], ['actions', 'Actions'], ['duties', 'Responsibilities'], ['documents', 'Shelf'], ['conversations', 'AI chats'],
+  const TABS = [['agents', 'Agents'], ['modules', 'Modules'], ['actions', 'Actions'], ['properties', 'Properties'], ['duties', 'Responsibilities'], ['documents', 'Shelf'], ['conversations', 'AI chats'],
     ['messages', 'Team chat'], ['memory', 'Memory']];
 
   return (
@@ -273,6 +273,7 @@ function PersonDetail({ person, agents, me, onBack, onChanged }) {
         {tab === 'memory' && <Memories person={person} />}
         {tab === 'modules' && <AppModules key={person.id} person={person} />}
         {tab === 'actions' && <AppModules key={`a${person.id}`} person={person} kind="actions" />}
+        {tab === 'properties' && <PropertyAccess key={`p${person.id}`} person={person} />}
         {(tab === 'documents' || tab === 'conversations' || tab === 'messages') && <Browse person={person} kind={tab} />}
 
         {tab === 'agents' && (!loaded ? <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" /> : (
@@ -396,23 +397,111 @@ function AppModules({ person, kind = 'modules' }) {
       </p>
       <div className="grid items-start gap-2 @md:grid-cols-2">
         {data[kind].map((m) => {
-          const fixed = data.master || m.locked;
+          const fixed = data.master || m.locked || m.closed;
+          const on = m.on && !m.closed; // closed: it shows every property, and they are limited to some
           return (
-            <button key={m.key} onClick={() => toggle(m.key)} disabled={fixed || saving} aria-pressed={m.on}
+            <button key={m.key} onClick={() => toggle(m.key)} disabled={fixed || saving} aria-pressed={on}
               className={`flex w-full items-center gap-3 rounded-[1.25rem] border p-3 text-left transition ${
-                m.on ? 'border-p1/50 bg-gradient-to-r from-p1/20 via-p1/[0.07] to-transparent' : 'border-stroke bg-white/[0.035] hover:bg-white/[0.07]'}`}>
+                on ? 'border-p1/50 bg-gradient-to-r from-p1/20 via-p1/[0.07] to-transparent' : 'border-stroke bg-white/[0.035] hover:bg-white/[0.07]'}`}>
               <span className="min-w-0 flex-1">
-                <span className={`block truncate text-sm font-medium ${m.on ? 'text-txt' : 'text-mute'}`}>{m.label}</span>
+                <span className={`block truncate text-sm font-medium ${on ? 'text-txt' : 'text-mute'}`}>{m.label}</span>
                 {m.locked && <span className="block truncate text-xs text-mute">Everyone has this</span>}
+                {m.closed && <span className="block text-xs text-mute">Off: it shows every property</span>}
               </span>
               <span className={`grid size-[18px] shrink-0 place-items-center rounded-full ${
-                m.on ? 'bg-gradient-to-br from-p1 to-p2 text-white' : 'border border-white/15 bg-white/[0.04]'}`}>
-                {m.on && <Check size={11} strokeWidth={3.5} />}
+                on ? 'bg-gradient-to-br from-p1 to-p2 text-white' : 'border border-white/15 bg-white/[0.04]'}`}>
+                {on && <Check size={11} strokeWidth={3.5} />}
               </span>
             </button>
           );
         })}
       </div>
+      {error && <p className="text-sm text-bad">{error}</p>}
+    </>
+  );
+}
+
+/** One line to tap, with its tick: the look of the Modules cards. */
+function TickCard({ on, title, note, disabled, onClick }) {
+  return (
+    <button onClick={onClick} disabled={disabled} aria-pressed={on}
+      className={`flex w-full items-center gap-3 rounded-[1.25rem] border p-3 text-left transition ${
+        on ? 'border-p1/50 bg-gradient-to-r from-p1/20 via-p1/[0.07] to-transparent' : 'border-stroke bg-white/[0.035] hover:bg-white/[0.07]'}`}>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-medium ${on ? 'text-txt' : 'text-mute'}`}>{title}</span>
+        {note && <span className="block text-xs leading-relaxed text-mute">{note}</span>}
+      </span>
+      <span className={`grid size-[18px] shrink-0 place-items-center rounded-full ${
+        on ? 'bg-gradient-to-br from-p1 to-p2 text-white' : 'border border-white/15 bg-white/[0.04]'}`}>
+        {on && <Check size={11} strokeWidth={3.5} />}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Which properties someone sees (server/buildingAccess.js): every one, or only the buildings
+ * ticked here. It holds in every list, file, report and alert, and for Riley. Each tap saves.
+ */
+function PropertyAccess({ person }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const path = `/admin/users/${person.id}/buildings`;
+  useEffect(() => { api.get(path).then(setData).catch((e) => setError(e.message)); }, [path]);
+
+  const save = async (next) => {
+    if (saving) return;
+    setError('');
+    setSaving(true);
+    setData(next);
+    try {
+      setData(await api.put(path, { limited: next.limited, whole: next.whole, building_ids: next.buildings.filter((b) => b.on).map((b) => b.id) }));
+    } catch (e) {
+      setError(e.message);
+      await api.get(path).then(setData).catch(() => setData(data)); // what the server holds, not a guess
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!data) return error ? <p className="text-sm text-bad">{error}</p> : <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />;
+  if (data.master) return <p className="text-sm leading-relaxed text-mute">The master sees every property.</p>;
+  const companies = [...new Set(data.buildings.map((b) => b.company))];
+  const none = data.limited && !data.buildings.some((b) => b.on);
+  return (
+    <>
+      <p className="text-sm leading-relaxed text-mute">
+        Which properties {person.name} sees. It holds for leases, tenants, work orders, accounting, reports and alerts, and for what Riley can look up for them.
+      </p>
+      <div className="grid items-start gap-2 @md:grid-cols-2">
+        <TickCard on={!data.limited} title="Every property" note="Also any property added later" disabled={saving}
+          onClick={() => data.limited && save({ ...data, limited: false })} />
+        <TickCard on={data.limited} title="Only the ones I choose" note="A property added later stays hidden until you tick it" disabled={saving}
+          onClick={() => !data.limited && save({ ...data, limited: true, whole: true })} />
+      </div>
+      {data.limited && (
+        <>
+          {none && <p className="rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs leading-relaxed text-warn">No building is ticked, so {person.name} sees no property at all.</p>}
+          {companies.map((company) => (
+            <div key={company} className="space-y-1.5">
+              <span className="text-[11px] font-medium tracking-[0.14em] text-mute">{company.toUpperCase()}</span>
+              <div className="grid items-start gap-2 @md:grid-cols-2">
+                {data.buildings.filter((b) => b.company === company).map((b) => (
+                  <TickCard key={b.id} on={b.on} title={b.name} disabled={saving}
+                    onClick={() => save({ ...data, buildings: data.buildings.map((x) => (x.id === b.id ? { ...x, on: !x.on } : x)) })} />
+                ))}
+              </div>
+            </div>
+          ))}
+          <TickCard on={data.whole} title="Also show records with no property chosen" disabled={saving}
+            note="Expenses, prospects and the like where nobody picked a building. Turn this off once you run more than one property."
+            onClick={() => save({ ...data, whole: !data.whole })} />
+          <p className="text-xs leading-relaxed text-mute">
+            Some screens show every property at once, so they are off for {person.name}: Text messages, Bulk texts, Tenant portal, Documents and Activity, and Zego in Accounts.
+          </p>
+        </>
+      )}
       {error && <p className="text-sm text-bad">{error}</p>}
     </>
   );

@@ -12,6 +12,24 @@ const COPY = {
   reset: ['Set a new password', 'Choose a password with at least 8 characters', 'Save and sign in'],
 };
 
+// Who this site belongs to, for anybody who opens it and is not staff: the phone companies that
+// approve our texts look here, and so do people looking for an apartment.
+function Business() {
+  const link = 'underline hover:text-txt';
+  return (
+    <footer className="mt-12 w-full max-w-md border-t border-stroke/60 pt-5 text-center text-xs leading-relaxed text-mute">
+      <p className="text-sm font-medium text-txt/85">The Gates at Sour Lake</p>
+      <p>Apartments in Sour Lake, Texas, operated by Houston Commercial Investments LLC</p>
+      <p>2440 Highway 326 South, Sour Lake, Texas 77659 · <a href="tel:+14092870000" className={link}>409-287-0000</a></p>
+      <p className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1">
+        <a href="/apply" className={link}>Apply for an apartment</a>
+        <a href="/privacy.html" className={link}>Privacy policy</a>
+        <a href="/terms.html" className={link}>Text message terms</a>
+      </p>
+    </footer>
+  );
+}
+
 export default function Auth({ onAuthed }) {
   const resetToken = new URLSearchParams(window.location.search).get('reset');
   const [mode, setMode] = useState(resetToken ? 'reset' : 'login');
@@ -46,7 +64,9 @@ export default function Auth({ onAuthed }) {
   };
 
   return (
-    <div className="relative z-10 flex h-dvh flex-col items-center justify-center overflow-y-auto px-6 pb-safe pt-safe">
+    <div className="relative z-10 flex h-dvh flex-col items-center overflow-y-auto px-6 pb-safe pt-safe">
+      {/* my-auto, not justify-center: on a short screen the top must stay within reach */}
+      <div className="my-auto flex w-full flex-col items-center py-8">
       <form onSubmit={submit} className="rise flex w-full max-w-sm flex-col items-center gap-6">
         <Orb className="w-40" state={busy ? 'thinking' : 'idle'} />
         <div className="text-center">
@@ -84,6 +104,8 @@ export default function Auth({ onAuthed }) {
           </button>
         )}
       </form>
+      <Business />
+      </div>
     </div>
   );
 }

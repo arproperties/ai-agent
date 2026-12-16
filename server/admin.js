@@ -6,6 +6,7 @@ import { recentErrors, errorCount } from './errors.js';
 import { MSG_SELECT, messageOut } from './messenger.js';
 import { listModuleAccess, setModuleAccess } from './modules.js';
 import { listAppActions, setAppActions } from './actions.js';
+import { listBuildingAccess, setBuildingAccess } from './buildingAccess.js';
 
 // Master's oversight lives here, in its own router behind requireMaster, rather than
 // as an "OR is_master" widening of the ordinary queries. Every cross-user guard in the
@@ -358,6 +359,15 @@ adminRoutes.get('/users/:id/actions', wrap(async (req, res) => {
 
 adminRoutes.put('/users/:id/actions', wrap(async (req, res) => {
   res.json({ ok: true, actions: await setAppActions(req.params.id, req.body.actions) });
+}));
+
+// Whose properties they work with: every one, or only those ticked.
+adminRoutes.get('/users/:id/buildings', wrap(async (req, res) => {
+  res.json(await listBuildingAccess(req.params.id));
+}));
+
+adminRoutes.put('/users/:id/buildings', wrap(async (req, res) => {
+  res.json(await setBuildingAccess(req.params.id, req.body));
 }));
 
 // Disabling keeps the data and revokes every session. Deleting a user cascades away

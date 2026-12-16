@@ -7,6 +7,7 @@ import { saveFile, sendDoc, upload } from './properties.js';
 import { todayHere } from './leasingRegion.js';
 import { fileBlock } from './documentReader.js';
 import { syncStates } from './qbSync.js';
+import { myLimit, onlyMine, mustBeMine, sees } from './buildingAccess.js';
 
 // Accounts: money going out, recorded here and sent to QuickBooks (server/qbSync.js) as the
 // bookkeeper enters it there: a check (or a credit card charge) from the account it was paid
@@ -16,6 +17,9 @@ import { syncStates } from './qbSync.js';
 //
 // A receipt or bill can be read by the AI (readReceipt): it fills the vendor, the date, the
 // amounts and the accounts, and a person checks them before saving.
+//
+// An expense can be saved before its price is known ("I'll add the price later"): it has no lines
+// yet, shows as Price to come, and does not go to QuickBooks until the price is added.
 //
 // A bill paid every month (insurance, a loan, a utility) is a repeat: on its day each month it
 // becomes an expense by itself (runRepeats), and so goes to QuickBooks like any other.
@@ -35,20 +39,25 @@ const accountRow = (id) => db.prepare("SELECT list_id, full_name, type, active F
 /** What the expense form picks from: QuickBooks' vendors and accounts, and the app's buildings and units. */
 export async function choices() {
   const accounts = await list('Account');
+  const [b, u] = [onlyMine('id'), onlyMine('u.building_id')];
   return {
     ready: accounts.length > 0,
     vendors: (await list('Vendor')).map((v) => ({ id: v.list_id, name: v.full_name })),
     pay_from: accounts.filter((a) => PAY_FROM.has(a.type)).map((a) => ({ id: a.list_id, name: a.full_name, card: a.type === 'CreditCard' })),
     accounts: accounts.filter((a) => !NOT_AN_EXPENSE.has(a.type)).map((a) => ({ id: a.list_id, name: a.full_name, type: a.type })),
-    buildings: await db.prepare('SELECT id, name FROM prop_buildings ORDER BY lower(name)').all(),
-    units: await db.prepare('SELECT u.id, u.unit_no, u.building_id FROM prop_units u ORDER BY u.building_id, u.unit_no').all(),
+    buildings: await db.prepare(`SELECT id, name FROM prop_buildings ${b ? `WHERE ${b.sql}` : ''} ORDER BY lower(name)`).all(...(b?.args || [])),
+    units: await db.prepare(`SELECT u.id, u.unit_no, u.building_id FROM prop_units u ${u ? `WHERE ${u.sql}` : ''} ORDER BY u.building_id, u.unit_no`).all(...(u?.args || [])),
   };
 }
 
 // ---------- expenses ----------
 
-/** The fields of an expense, checked; `lines` as a list or as the JSON of one (a form with a file sends text). */
-async function fields(body = {}, today) {
+/**
+ * The fields of an expense, checked; `lines` as a list or as the JSON of one (a form with a file sends text).
+ * With `mayWait`, a body that says price_later is kept without a price: the accounts chosen wait in later_lines.
+ */
+async function fields(body = {}, today, { mayWait = false } = {}) {
+  const waits = mayWait && (body.price_later === true || body.price_later === 'true');
   const paid_on = String(body.paid_on ?? '').trim();
   if (!isDate(paid_on)) throw bad('Choose the date it was paid.');
   if (paid_on > today) throw bad('The date paid cannot be in the future.');
@@ -71,12 +80,16 @@ async function fields(body = {}, today) {
 
   let lines = body.lines;
   if (typeof lines === 'string') { try { lines = JSON.parse(lines); } catch { lines = null; } }
-  if (!Array.isArray(lines) || !lines.length) throw bad('Add what it was for: an account and an amount.');
+  if (waits && !Array.isArray(lines)) lines = [];
+  if (!waits && (!Array.isArray(lines) || !lines.length)) throw bad('Add what it was for: an account and an amount.');
   if (lines.length > MAX_LINES) throw bad(`At most ${MAX_LINES} lines.`);
   const out = [];
+  const later = [];
   for (const l of lines) {
+    if (waits && !l?.account_list_id) continue;
     const a = await accountRow(l?.account_list_id);
     if (!a || !a.active || NOT_AN_EXPENSE.has(a.type)) throw bad('Choose an expense account for every line.');
+    if (waits) { later.push({ account_list_id: a.list_id, memo: text(l.memo, 200) }); continue; }
     const amount = money(l.amount);
     if (!(amount > 0)) throw bad(`Enter an amount above zero for ${a.full_name}.`);
     out.push({ account_list_id: a.list_id, amount, memo: text(l.memo, 200) });
@@ -89,14 +102,17 @@ async function fields(body = {}, today) {
     if (!u) throw bad('Unit not found.', 404);
     building_id = u.building_id;
   }
+  // A form with a receipt is read only here, so what it names is checked here.
+  await mustBeMine('building', building_id, 'Property not found.');
+  await mustBeMine('workorder', body.work_order_id, 'That work order was not found.');
   return {
-    row: { paid_on, vendor_name, vendor_list_id, pay_from: from.list_id, ref_no, memo: text(body.memo, 500), building_id, unit_id, work_order_id: Number(body.work_order_id) || null },
+    row: { paid_on, vendor_name, vendor_list_id, pay_from: from.list_id, ref_no, memo: text(body.memo, 500), building_id, unit_id, work_order_id: Number(body.work_order_id) || null, later_lines: waits ? JSON.stringify(later) : null },
     lines: out,
   };
 }
 
 const COLS = `e.id, to_char(e.paid_on, 'YYYY-MM-DD') AS paid_on, e.vendor_name, e.vendor_list_id, e.pay_from, e.ref_no, e.memo, e.building_id, e.unit_id,
-  e.work_order_id, e.repeat_id, e.file_name, (e.file_path IS NOT NULL) AS has_file, e.created_at, b.name AS building, u.unit_no,
+  e.work_order_id, e.repeat_id, e.later_lines, e.file_name, (e.file_path IS NOT NULL) AS has_file, e.created_at, b.name AS building, u.unit_no,
   pf.full_name AS pay_from_name, w.name AS added_by`;
 const FROM = `FROM expenses e LEFT JOIN prop_buildings b ON b.id = e.building_id LEFT JOIN prop_units u ON u.id = e.unit_id
   LEFT JOIN qb_lists pf ON pf.kind = 'Account' AND pf.list_id = e.pay_from LEFT JOIN users w ON w.id = e.created_by`;
@@ -108,13 +124,17 @@ async function withLines(rows) {
   const states = await syncStates(rows.map((r) => `expense:${r.id}`));
   return rows.map((r) => {
     const mine = lines.filter((l) => l.expense_id === r.id).map(({ expense_id, ...l }) => ({ ...l, amount: Number(l.amount) }));
-    return { ...r, lines: mine, total: money(mine.reduce((t, l) => t + l.amount, 0)), quickbooks: states[`expense:${r.id}`] };
+    const price_later = !mine.length;
+    return { ...r, lines: mine, total: money(mine.reduce((t, l) => t + l.amount, 0)), price_later, later_lines: price_later ? JSON.parse(r.later_lines || '[]') : [],
+      quickbooks: price_later ? { state: 'no_price' } : states[`expense:${r.id}`] };
   });
 }
 
 export async function listExpenses({ from, to, q, building_id } = {}) {
   const where = [];
   const args = [];
+  const mine = onlyMine('e.building_id', 'e.created_by');
+  if (mine) { where.push(mine.sql); args.push(...mine.args); }
   if (isDate(from)) { where.push('e.paid_on >= ?'); args.push(from); }
   if (isDate(to)) { where.push('e.paid_on <= ?'); args.push(to); }
   if (Number(building_id)) { where.push('e.building_id = ?'); args.push(Number(building_id)); }
@@ -140,7 +160,7 @@ const writeLines = async (id, lines) => {
 };
 
 export async function createExpense(body, file, by, today = todayHere()) {
-  const { row, lines } = await fields(body, today);
+  const { row, lines } = await fields(body, today, { mayWait: true });
   const id = await tx(async () => {
     const all = { ...row, ...saveFile(file, DIR), created_by: by ?? null };
     const cols = Object.keys(all);
@@ -154,7 +174,8 @@ export async function createExpense(body, file, by, today = todayHere()) {
 export async function updateExpense(id, body, file, today = todayHere()) {
   const old = await db.prepare('SELECT id, file_path FROM expenses WHERE id = ?').get(Number(id) || 0);
   if (!old) throw bad('Not found', 404);
-  const { row, lines } = await fields(body, today);
+  const { row, lines } = await fields(body, today, { mayWait: true });
+  if (!lines.length && await db.prepare('SELECT id FROM expense_lines WHERE expense_id = ? LIMIT 1').get(old.id)) throw bad('This expense already has a price. Change the price instead.', 409);
   const f = file ? saveFile(file, DIR) : {};
   await tx(async () => {
     const all = { ...row, ...f };
@@ -272,7 +293,7 @@ async function repeatFields(body = {}, today) {
 export async function listRepeats() {
   return (await db.prepare(`SELECT r.*, a.full_name AS account, pf.full_name AS pay_from_name, b.name AS building FROM expense_repeats r
     LEFT JOIN qb_lists a ON a.kind = 'Account' AND a.list_id = r.account_list_id LEFT JOIN qb_lists pf ON pf.kind = 'Account' AND pf.list_id = r.pay_from
-    LEFT JOIN prop_buildings b ON b.id = r.building_id ORDER BY r.active DESC, r.day, lower(r.vendor_name)`).all())
+    LEFT JOIN prop_buildings b ON b.id = r.building_id ORDER BY r.active DESC, r.day, lower(r.vendor_name)`).all()).filter((r) => sees(myLimit(), r.building_id, r.created_by))
     .map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 

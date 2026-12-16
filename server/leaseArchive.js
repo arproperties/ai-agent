@@ -5,6 +5,7 @@ import { db, tx } from './db.js';
 import { DATA_DIR } from './config.js';
 import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, METHODS } from './leasing.js';
+import { onlyMine } from './buildingAccess.js';
 
 // The Rent Manager archive: old leases kept as history, typed in by staff. An archived lease,
 // its payments and its work orders are records only. They live in tables of their own that no
@@ -56,6 +57,8 @@ export async function listArchive({ unit_id, tenant_id, building_id, q } = {}) {
   const where = [];
   const args = [];
   const add = (sql, ...v) => { where.push(sql); args.push(...v); };
+  const mine = onlyMine('bl.id');
+  if (mine) add(mine.sql, ...mine.args);
   if (Number(unit_id)) add('a.unit_id = ?', Number(unit_id));
   if (Number(tenant_id)) add('a.tenant_id = ?', Number(tenant_id));
   if (Number(building_id)) add('bl.id = ?', Number(building_id));

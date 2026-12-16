@@ -9,6 +9,7 @@ import { listWorkOrders } from './workOrders.js';
 import { listProspects } from './prospects.js';
 import { openByDocument, notRenewing } from './renewals.js';
 import { userModules, holders } from './modules.js';
+import { allLimits, myLimit, sees } from './buildingAccess.js';
 
 // Leasing alerts: what needs somebody's attention today, and the buzz that says so.
 //
@@ -172,6 +173,7 @@ export async function openAlerts(s, cfg, q = {}) {
       const left = d.days_left;
       if (left == null || left > d.renew_days) continue;
       if (silent.has(d.id)) continue;
+      if (myLimit() && (d.in_building == null || !sees(myLimit(), d.in_building))) continue; // a company's own paper is every property's
       const r = under.get(d.id);
       out.push({ rule: 'document', key: `document:${d.id}`, document_id: d.id, open: 'documents', days: left,
         level: left <= 0 ? 'bad' : left <= 30 ? 'warn' : 'info',
@@ -233,6 +235,7 @@ export async function runAlerts(today = todayHere(), hour = hourHere(), { mail }
   const masters = (await db.prepare("SELECT id FROM users WHERE role = 'master'").all()).map((u) => u.id);
   const may = await holders('alerts'); // a notice opens the Alerts screen, so it goes only to people who have it
   const seesProspects = await holders('prospects'); // and a prospect's only to those who can open it from there
+  const limits = await allLimits(); // and never about a property they do not work with
   const fresh = (userId, key) => db.prepare('INSERT INTO lease_alerts_sent (user_id, key, day) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(userId, key, today).then((r) => r.changes > 0);
 
   const byUser = new Map();
@@ -243,7 +246,7 @@ export async function runAlerts(today = todayHere(), hour = hourHere(), { mail }
   // was down. After that it keeps to the rule's days.
   const told = async (userId, key) => !!(await db.prepare('SELECT 1 FROM lease_alerts_sent WHERE user_id = ? AND key = ? LIMIT 1').get(userId, key));
   for (const a of all) {
-    for (const userId of new Set([a.owner, ...a.staff, ...masters].filter((id) => id && may.has(id) && (a.rule !== 'prospect' || seesProspects.has(id))))) {
+    for (const userId of new Set([a.owner, ...a.staff, ...masters].filter((id) => id && may.has(id) && (a.rule !== 'prospect' || seesProspects.has(id)) && sees(limits.get(id), a.building_id, a.owner)))) {
       // A prospect too: a follow-up day set in the quiet hours, or already past, still buzzes once.
       const goes = a.fires || (['overdue', 'document', 'prospect'].includes(a.rule) && !(await told(userId, a.key)));
       if (goes && await fresh(userId, a.key)) give(userId, a);

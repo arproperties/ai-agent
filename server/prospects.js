@@ -3,6 +3,7 @@ import { db } from './db.js';
 import { bad, isDate, bookingRef, todayHere } from './leasing.js';
 import { usPhone } from './usFormat.js';
 import { msHere, clockHere } from './leasingRegion.js';
+import { onlyMine } from './buildingAccess.js';
 
 // Prospects: people interested in a unit, before they are tenants (Rent Manager's Prospects).
 // A prospect is a name and a way to reach them, what they want and when, and how far along
@@ -94,6 +95,8 @@ export async function listProspects({ q, status } = {}, today = todayHere()) {
   const where = [];
   const args = [];
   if (KEYS.includes(status)) { where.push('p.status = ?'); args.push(status); }
+  const mine = onlyMine('p.building_id', 'p.created_by');
+  if (mine) { where.push(mine.sql); args.push(...mine.args); }
   const words = String(q ?? '').trim().toLowerCase();
   if (words) { where.push(`lower(concat_ws(' ', p.full_name, p.phone, p.email, p.notes)) LIKE ?`); args.push(`%${words}%`); }
   const rows = (await db.prepare(`${SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY p.id DESC`).all(...args)).map((p) => shape(p, today));

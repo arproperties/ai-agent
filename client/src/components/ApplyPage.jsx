@@ -116,7 +116,7 @@ export default function ApplyPage() {
   const wrong = () => {
     if (section) return readSection(section, a).errors;
     if (step === last - 1) return FILE_KINDS.filter(([k]) => !files.some((f) => f.kind === k)).map(([, l]) => `Please attach: ${l}.`);
-    if (step === last) return [...(CONSENTS.some(([k]) => !consents[k]) ? ['Please tick each agreement.'] : []), ...(signature.trim() ? [] : ['Please type your full name to sign.'])];
+    if (step === last) return [...(CONSENTS.some(([k]) => !consents[k]) ? ['Please tick each agreement.'] : []), ...(consents.texts && !a.phone ? ['To get text messages, add your cell phone. Or untick the box about texts.'] : []), ...(signature.trim() ? [] : ['Please type your full name to sign.'])];
     return [];
   };
   const next = async () => {
@@ -230,7 +230,7 @@ export default function ApplyPage() {
                         <label className="mt-2 flex cursor-pointer items-start gap-2.5 text-sm">
                           <input type="checkbox" checked={!!consents.texts} onChange={(e) => setConsents({ ...consents, texts: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{TEXT_CONSENT}</span>
                         </label>
-                        <p className="mt-2 text-sm"><a href="/privacy.html#texts" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy policy and text message terms</a></p>
+                        <p className="mt-2 text-sm"><a href="/terms.html" target="_blank" rel="noreferrer" className="text-p3 underline">Terms and Conditions</a> · <a href="/privacy.html" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p>
                       </div>
                       <label className="block">
                         <span className="mb-1.5 block text-sm">Sign by typing your full legal name<span className="text-bad"> *</span></span>
@@ -249,7 +249,7 @@ export default function ApplyPage() {
                 </form>
               </>
             )}
-        <p className="mt-6 text-center text-xs text-mute"><a href="/privacy.html" target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>
+        <p className="mt-6 text-center text-xs text-mute"><a href="/privacy.html" target="_blank" rel="noreferrer" className="underline">Privacy policy</a> · <a href="/terms.html" target="_blank" rel="noreferrer" className="underline">Text message terms</a></p>
       </div>
     </div>
   );

@@ -755,6 +755,14 @@ await db.exec(`
     module TEXT NOT NULL,
     PRIMARY KEY (user_id, module)
   );
+
+  -- The properties a person is limited to (server/buildingAccess.js). No row: every property.
+  -- whole: they also see the records that have no property chosen.
+  CREATE TABLE IF NOT EXISTS building_limits (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    building_ids INTEGER[] NOT NULL,
+    whole BOOLEAN NOT NULL DEFAULT true
+  );
 `);
 
 // What each person may change in the modules they hold: 'add', 'edit', 'delete', one row
@@ -2049,6 +2057,8 @@ await db.exec(`
     memo TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_expense_lines ON expense_lines(expense_id);
+  -- An expense saved before its price is known has no lines yet: the accounts chosen for it wait here (JSON).
+  ALTER TABLE expenses ADD COLUMN IF NOT EXISTS later_lines TEXT;
 `);
 
 // Rent collected online through Zego, brought in from Zego's payments report (server/zego.js).

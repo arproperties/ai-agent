@@ -141,6 +141,20 @@ test('the box about texts is optional: ticked, its words are kept; not ticked, n
   assert.equal((await texts()).length, 1);
 });
 
+test('the phone is optional, and asked for only by somebody who wants texts', async () => {
+  const b = await ready();
+  const { phone, ...answers } = good(b);
+  assert.ok(phone);
+  const refused = await send({ answers, consents: { ...ALL, texts: true } });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /add your cell phone/);
+  const r = await send({ answers });
+  assert.equal(r.status, 200, r.body.error);
+  const a = (await listApplications())[0];
+  assert.ok(!a.phone);
+  assert.equal((await decide(a.id, { decision: 'approved' }, null)).status, 'approved', 'the prospect it becomes has their email');
+});
+
 test('refuses missing answers, agreements, signature or files, and a file that is not what it says', async () => {
   const b = await ready();
   const answers = good(b);

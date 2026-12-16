@@ -36,6 +36,7 @@ const QB = {
   waiting: ['Waiting to go to QuickBooks', 'bg-warn/15 text-warn', Clock],
   failed: ['QuickBooks refused it', 'bg-bad/15 text-bad', AlertTriangle],
   not_sent: ['Before the QuickBooks start date', 'bg-white/10 text-mute', Clock],
+  no_price: ['Price to come', 'bg-warn/15 text-warn', Clock],
 };
 function QbPill({ q }) {
   if (!q) return null;
@@ -53,8 +54,10 @@ const pendingId = (start) => (start?.vendor_name && !start.vendor_list_id ? { ve
 function ExpenseForm({ start, c, master, onDone, onCancel }) {
   const [v, setV] = useState(() => ({
     paid_on: today(), vendor_list_id: '', vendor_name: '', pay_from: c.pay_from[0]?.id || '', ref_no: '', memo: '', building_id: '', unit_id: '',
-    ...start, ...pendingId(start), lines: start?.lines?.length ? start.lines.map((l) => ({ account_list_id: l.account_list_id, amount: String(l.amount), memo: l.memo || '' })) : [NEW_LINE()],
+    ...start, ...pendingId(start), lines: start?.lines?.length ? start.lines.map((l) => ({ account_list_id: l.account_list_id, amount: String(l.amount), memo: l.memo || '' }))
+      : start?.later_lines?.length ? start.later_lines.map((l) => ({ account_list_id: l.account_list_id, amount: '', memo: l.memo || '' })) : [NEW_LINE()],
   }));
+  const [later, setLater] = useState(!!start?.price_later); // saved without a price, which is added when it is known
   const [vendors, setVendors] = useState(() => withPending(c.vendors, start));
   const [file, setFile] = useState(null);
   const [read, setRead] = useState(null); // what the AI read off the receipt
@@ -64,6 +67,8 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
   const set = (f) => (e) => setV({ ...v, [f]: e.target.value });
   const setLine = (n, f) => (e) => setV({ ...v, lines: v.lines.map((l, i) => (i === n ? { ...l, [f]: e.target.value } : l)) });
   const total = sum(v.lines);
+  const waits = later && !total; // a price typed in is the price
+  const maySave = start?.id ? canDo('edit') || (start.price_later && canDo('add')) : canDo('add'); // adding the price is part of adding it
 
   const pick = async (e) => {
     const f = e.target.files[0];
@@ -94,7 +99,7 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
     const form = new FormData();
     const body = {
       paid_on: v.paid_on, vendor_list_id: isNew ? '' : v.vendor_list_id, vendor_name: isNew ? v.vendor_list_id.slice(4) : v.vendor_name,
-      pay_from: v.pay_from, ref_no: v.ref_no, memo: v.memo, building_id: v.building_id || '', unit_id: v.unit_id || '',
+      pay_from: v.pay_from, ref_no: v.ref_no, memo: v.memo, building_id: v.building_id || '', unit_id: v.unit_id || '', price_later: waits ? 'true' : '',
       lines: JSON.stringify(v.lines.filter((l) => l.account_list_id || Number(l.amount)).map((l) => ({ ...l, amount: Number(l.amount) }))),
     };
     Object.entries(body).forEach(([k, x]) => form.append(k, x ?? ''));
@@ -175,6 +180,12 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
           ))}
         </ul>
         <button type="button" onClick={() => setV({ ...v, lines: [...v.lines, NEW_LINE()] })} className={`${GHOST} mt-3`}><Plus size={13} /> Split over another account</button>
+        {(!start?.id || start.price_later) && (
+          <button type="button" role="checkbox" aria-checked={waits} disabled={total > 0} onClick={() => setLater(!later)} className="mt-4 flex items-center gap-2.5 text-left text-sm disabled:opacity-50">
+            <span className={`grid size-[18px] shrink-0 place-items-center rounded-full ${waits ? 'bg-gradient-to-br from-p1 to-p2 text-white' : 'border border-white/15 bg-white/[0.04]'}`}>{waits && <Check size={11} strokeWidth={3.5} />}</span>
+            I don't have the price yet, I'll add it later
+          </button>
+        )}
       </div>
 
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -183,9 +194,11 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
           <button type="button" onClick={onCancel} className="rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
           {start?.id && canDo('delete') && <button type="button" onClick={remove} className={`${GHOST} hover:text-bad`}><Trash2 size={14} /> Delete</button>}
         </div>
-        <button disabled={busy || reading} className={PRIMARY}>{busy ? 'Saving…' : <><Check size={15} /> Save</>}</button>
+        {maySave && <button disabled={busy || reading} className={PRIMARY}>{busy ? 'Saving…' : <><Check size={15} /> Save</>}</button>}
       </div>
-      <p className="text-xs text-mute">Saved here, it goes to QuickBooks on the next round of the Web Connector (every few minutes), as a check from the account it was paid from.</p>
+      <p className="text-xs text-mute">{!maySave ? 'This expense has its price. Only somebody with Edit can change it.'
+        : waits ? 'Without a price it waits here as Price to come, and goes to QuickBooks once you add the price.'
+        : 'Saved here, it goes to QuickBooks on the next round of the Web Connector (every few minutes), as a check from the account it was paid from.'}</p>
     </form>
   );
 }
@@ -195,6 +208,7 @@ function ExpensesTab({ c, master }) {
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [form, setForm] = useState(null); // {} new, or the expense being changed
+  const [unpriced, setUnpriced] = useState(false); // only those whose price is still to come
   const load = () => api.get(`/accounts/expenses?${new URLSearchParams({ q: q.trim() })}`).then(setRows).catch((e) => setError(e.message));
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [q]);
 
@@ -202,6 +216,9 @@ function ExpensesTab({ c, master }) {
     const back = () => { setForm(null); load(); };
     return <ExpenseForm start={form.id ? form : null} c={c} master={master} onCancel={back} onDone={back} />;
   }
+  const waiting = (rows || []).filter((e) => e.price_later);
+  const shown = unpriced && waiting.length ? waiting : rows;
+  const accountName = (id) => c.accounts.find((a) => a.id === id)?.name;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -212,10 +229,13 @@ function ExpensesTab({ c, master }) {
         {canDo('add') && <button onClick={() => setForm({})} className={PRIMARY}><Plus size={16} /> New expense</button>}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
+      {waiting.length > 0 && (
+        <button onClick={() => setUnpriced(!unpriced)} aria-pressed={unpriced} className={CHIP(unpriced)}>{waiting.length} with the price to come</button>
+      )}
       {!rows ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
         : rows.length === 0 ? <p className="py-3 text-sm text-mute">No expenses yet. Add one with its receipt, and it goes to QuickBooks by itself.</p> : (
           <ul className="space-y-2">
-            {rows.map((e) => (
+            {shown.map((e) => (
               <li key={e.id}>
                 <button onClick={() => setForm(e)} className={`${CARD} flex w-full items-start gap-3 text-left hover:border-p1/50`}>
                   <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-600 text-white"><Receipt size={16} /></span>
@@ -226,10 +246,10 @@ function ExpensesTab({ c, master }) {
                       {e.repeat_id && <span className="rounded-full bg-p3/15 px-2 py-0.5 text-[11px] text-p3">Monthly bill</span>}
                     </span>
                     <span className="mt-0.5 block text-xs text-mute">{[fmt(e.paid_on), e.ref_no, e.pay_from_name, e.building && `${e.building}${e.unit_no ? ` · Unit ${e.unit_no}` : ''}`].filter(Boolean).join(' · ')}</span>
-                    <span className="mt-1 block truncate text-sm text-txt/80">{e.lines.map((l) => l.account).join(', ')}{e.memo ? ` · ${e.memo}` : ''}</span>
+                    <span className="mt-1 block truncate text-sm text-txt/80">{(e.price_later ? e.later_lines.map((l) => accountName(l.account_list_id)) : e.lines.map((l) => l.account)).filter(Boolean).join(', ') || (e.price_later ? 'No account chosen yet' : '')}{e.memo ? ` · ${e.memo}` : ''}</span>
                     {e.quickbooks?.state === 'failed' && <span className="mt-1 block text-xs text-bad">{e.quickbooks.error}</span>}
                   </span>
-                  <span className="shrink-0 text-sm font-medium tabular-nums">{money(e.total)}</span>
+                  <span className="shrink-0 text-sm font-medium tabular-nums">{e.price_later ? '—' : money(e.total)}</span>
                 </button>
               </li>
             ))}
@@ -734,7 +754,7 @@ export default function AccountsPage({ me, onBack }) {
   const [c, setC] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { api.get('/accounts/choices').then(setC).catch((e) => setError(e.message)); }, [tab]);
-  const TABS = [['expenses', 'Expenses'], ['monthly', 'Monthly bills'], ['zego', 'Zego'], master && ['quickbooks', 'QuickBooks']].filter(Boolean);
+  const TABS = [['expenses', 'Expenses'], ['monthly', 'Monthly bills'], !me?.limited && ['zego', 'Zego'], master && ['quickbooks', 'QuickBooks']].filter(Boolean);
   return (
     <Page title="Accounts" onBack={onBack}>
       <div className="space-y-4">

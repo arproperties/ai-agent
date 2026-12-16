@@ -3,6 +3,7 @@ import { db } from './db.js';
 import { snapshot, bookingRef, dayNo, total, todayHere, isDate, bad, dueName, METHODS, AGING } from './leasing.js';
 import { region, dayOf, cash } from './leasingRegion.js';
 import { usDate, usPhone } from './usFormat.js';
+import { mustBeMine } from './buildingAccess.js';
 
 // Leasing reports. Each one is the same shape, so the screen draws, exports and prints any
 // of them the same way: { title, subtitle, columns, rows, total, summary }.
@@ -144,6 +145,7 @@ function vacancy(s) {
 async function statement(s, { tenant_id }) {
   const t = await db.prepare('SELECT id, full_name, phone, email FROM lease_tenants WHERE id = ?').get(Number(tenant_id) || 0);
   if (!t) throw bad('Choose a tenant.');
+  await mustBeMine('tenant', t.id, 'Choose a tenant.');
   const mine = (p) => s.bookingOf.get(p.booking_id).tenant_id === t.id;
   const ref = (p) => bookingRef(s.bookingOf.get(p.booking_id));
   const lines = [
