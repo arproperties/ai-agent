@@ -49,6 +49,23 @@ async function run() {
   };
 }
 
+test('an expense whose price is still to come waits here, and goes once it has one', async () => {
+  const { staff } = await books();
+  await saveSettings({ start_date: '2026-10-01', bank_account: 'B1', rent_account: 'I1' });
+  const body = { paid_on: '2026-10-09', vendor_name: 'New Plumber', pay_from: 'B1' };
+  const e = await createExpense({ ...body, price_later: 'true', lines: JSON.stringify([{ account_list_id: 'E2', amount: 0, memo: 'Sink' }, { account_list_id: '', amount: 0, memo: '' }]) }, null, staff);
+  assert.deepEqual([e.price_later, e.total, e.lines, e.later_lines, e.quickbooks], [true, 0, [], [{ account_list_id: 'E2', memo: 'Sink' }], { state: 'no_price' }]);
+  assert.equal(await plan('2026-10-10'), 0, 'nor is its vendor made in QuickBooks');
+  await assert.rejects(createExpense({ ...body, price_later: true, lines: [{ account_list_id: 'AR' }] }, null, staff), /expense account/);
+  assert.equal((await createExpense({ ...body, price_later: true }, null, staff)).later_lines.length, 0, 'no account chosen either');
+  await assert.rejects(createExpense({ ...body, lines: '[]' }, null, staff), /an account and an amount/);
+  const priced = await updateExpense(e.id, { ...body, lines: [{ account_list_id: 'E2', amount: 120.5, memo: 'Sink' }] }, null);
+  assert.deepEqual([priced.price_later, priced.total, priced.later_lines, priced.quickbooks.state], [false, 120.5, [], 'waiting']);
+  assert.equal(await plan('2026-10-10'), 1);
+  await assert.rejects(updateExpense(e.id, { ...body, price_later: true }, null), /already has a price/);
+  await assert.rejects(createRepeat({ vendor_name: 'Entergy', pay_from: 'B1', account_list_id: 'E1', day: 5, price_later: true }, staff), /amount above zero/);
+});
+
 test('nothing is sent until the start date and the accounts are chosen', async () => {
   const { staff, bk } = await books();
   await payBooking(bk.id, { amount: 4500, method: 'transfer', received_on: '2026-10-08' }, staff, '2026-10-10');

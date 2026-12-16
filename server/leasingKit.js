@@ -9,6 +9,7 @@ import { cash, region } from './leasingRegion.js';
 import { createWorkOrder, updateWorkOrder, addWorkOrderNote, getWorkOrder, listWorkOrders, STATUS as WORK_STATUS } from './workOrders.js';
 import { RENEWAL_TOOLS, RENEWAL_STATUS, renewalTools } from './renewals.js';
 import { myLimit, myTenants, onlyMine, sees } from './buildingAccess.js';
+import { fillsWorkOrder } from './actions.js';
 
 // Riley's hands in leasing. She reads any report, a tenant's account and which units are
 // free, and she sets things up from the conversation: a company, its buildings and units, a
@@ -669,6 +670,11 @@ const writes = (user, actions) => {
       for (const f of ['status', 'resolution', 'cancel_reason', 'reopen', 'assigned_to', 'scheduled_on', 'priority']) if (input[f] != null) body[f] = input[f];
       const note = String(input.note ?? '').trim();
       if (!Object.keys(body).length && !note) throw new Error('Say what to change.');
+      // With Add alone, as on the screen: who does it and the day, where there was none yet.
+      if (actions && !actions.includes('edit') && Object.keys(body).length) {
+        if (body.status === 'assigned' && body.assigned_to) delete body.status; // it follows from the name
+        if (!(await fillsWorkOrder(id, body))) throw new Error('This person may fill in who does the repair and the day they come while those are empty, and nothing else. Tell them to ask the master.');
+      }
       // With reopen the note is the reason it was reopened; otherwise it is a line of its own.
       if (Object.keys(body).length) await updateWorkOrder(id, body.reopen ? { ...body, note } : body, user.id);
       if (note && !body.reopen) await addWorkOrderNote(id, note, user.id);
@@ -715,6 +721,7 @@ export const TOOL_ACTIONS = {
   leasing_add_booking: 'add', leasing_record_inspection: 'add', leasing_add_work_order: 'add',
   leasing_change_booking: 'edit', leasing_confirm_booking: 'edit', leasing_update_work_order: 'edit',
 };
+const FILLS_IN = new Set(['leasing_update_work_order']); // Add is enough to have it; what it may then do is checked in the tool
 export const LEASING_WRITES = writes(); // only its names are read: which tools change something
 const NOT_ALLOWED = (action) => `This person is not allowed to ${action} here. Tell them to ask the master.`;
 
@@ -729,7 +736,7 @@ export function leasingKit(user, { onChanged, renewals, modules, actions } = {})
   const renew = renewalTools(user, renewals); // getting a document renewed: server/renewals.js
   const may = (keys = []) => !modules || keys.some((k) => modules.includes(k));
   // Left out, every action is allowed: what callers did before there were actions.
-  const can = (name) => !change[name] || !actions || actions.includes(TOOL_ACTIONS[name]);
+  const can = (name) => !change[name] || !actions || actions.includes(TOOL_ACTIONS[name]) || (FILLS_IN.has(name) && actions.includes('add'));
   return {
     definitions: [...LEASING_TOOLS, ...RENEWAL_TOOLS].filter((d) => may(TOOL_MODULES[d.name]) && can(d.name)),
     status: (name) => STATUS[name] || RENEWAL_STATUS[name] || 'Looking at the leasing records…',

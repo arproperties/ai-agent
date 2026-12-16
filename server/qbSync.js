@@ -174,9 +174,9 @@ async function keptEntry(id, s) {
 async function expenseEntry(id) {
   const e = await db.prepare("SELECT *, to_char(paid_on, 'YYYY-MM-DD') AS paid FROM expenses WHERE id = ?").get(Number(id));
   if (!e) return null;
-  if (!e.vendor_list_id) return { needsVendor: e.vendor_name };
   const lines = (await db.prepare('SELECT account_list_id AS account, amount, memo FROM expense_lines WHERE expense_id = ? ORDER BY id').all(e.id));
-  if (!lines.length) return null;
+  if (!lines.length) return null; // its price is still to come: nothing of it goes there yet, its vendor neither
+  if (!e.vendor_list_id) return { needsVendor: e.vendor_name };
   const card = (await account(e.pay_from))?.type === 'CreditCard';
   const memo = [e.memo, `Lease app expense #${e.id}`].filter(Boolean).join(' - ').slice(0, 4000);
   return checkEntry({ payFrom: e.pay_from, payee: e.vendor_list_id, refNo: e.ref_no, date: e.paid, memo, lines, card });
@@ -303,7 +303,7 @@ export async function syncStates(keys) {
     if (q?.status === 'failed') { out[key] = { state: 'failed', error: q.error }; continue; }
     if (q) { out[key] = { state: 'waiting' }; continue; }
     const want = await entryFor(key, s);
-    out[key] = { state: !want ? (sent.has(key) ? 'waiting' : 'not_sent') : sent.get(key) === want.hash ? 'sent' : 'waiting' };
+    out[key] = { state: !want ? (sent.has(key) ? 'waiting' : 'not_sent') : !want.needsVendor && sent.get(key) === want.hash ? 'sent' : 'waiting' }; // a vendor QuickBooks does not have yet is made first
   }
   return out;
 }

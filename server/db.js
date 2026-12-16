@@ -2057,6 +2057,8 @@ await db.exec(`
     memo TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_expense_lines ON expense_lines(expense_id);
+  -- An expense saved before its price is known has no lines yet: the accounts chosen for it wait here (JSON).
+  ALTER TABLE expenses ADD COLUMN IF NOT EXISTS later_lines TEXT;
 `);
 
 // Rent collected online through Zego, brought in from Zego's payments report (server/zego.js).

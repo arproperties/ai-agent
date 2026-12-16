@@ -11,6 +11,7 @@ import { cash, region } from './leasingRegion.js';
 
 const MONEY = new Set(['amount', 'rent_amount', 'rent_amount_2','security_deposit', 'deposit', 'late_fee', 'balance', 'credit', 'total', 'price', 'cost']);
 const SKIP_FIELDS = new Set(['id', 'created_at', 'updated_at']);
+const NOT_SHOWN = new Set(['later_lines']); // the app's own note of the accounts an expense waits with; its lines are logged when the price comes
 
 export const LABELS = {
   lease_payments: { name: 'Payment', about: (r) => [r.amount != null && cash(r.amount), r.received_on && `received ${r.received_on}`, r.method].filter(Boolean).join(', '),
@@ -121,7 +122,7 @@ async function where(r, seen) {
 async function entry(row, seen) {
   const r = row.new || row.old || {};
   const cols = row.action === 'update' ? row.changed || [] : Object.keys(r).filter((c) => !SKIP_FIELDS.has(c));
-  const changes = cols.map((c) => ({ field: fieldName(row.table_name, c), from: show(c, row.old?.[c]), to: show(c, row.new?.[c]) }))
+  const changes = cols.filter((c) => !NOT_SHOWN.has(c)).map((c) => ({ field: fieldName(row.table_name, c), from: show(c, row.old?.[c]), to: show(c, row.new?.[c]) }))
     .filter((c) => c.from !== null || c.to !== null);
   const own = LABELS[row.table_name]?.about?.(r) || null;
   const place = row.table_name === 'prop_units' ? null : await where(r, seen);

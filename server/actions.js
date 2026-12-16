@@ -104,13 +104,38 @@ async function finishingDraft(req) {
   return b?.status === 'draft';
 }
 
+// Two more things are still being added after their first save: who a repair goes to and the
+// day they come, and the price of an expense. Filling in what was left empty is part of adding
+// it; changing what is already there is an edit.
+const WORK_ORDER = /^\/leasing\/work-orders\/(\d+)$/;
+const EXPENSE = /^\/accounts\/expenses\/(\d+)$/;
+const LATER = ['assigned_to', 'scheduled_on'];
+
+/** Whether these changes to a work order only fill in who does it, or the day, where it had none. */
+export async function fillsWorkOrder(id, body) {
+  const keys = Object.keys(body || {});
+  if (!keys.length || keys.some((k) => !LATER.includes(k) || !String(body[k] ?? '').trim())) return false;
+  const w = await db.prepare('SELECT assigned_to, scheduled_on FROM lease_work_orders WHERE id = ?').get(Number(id));
+  return !!w && keys.every((k) => !w[k]);
+}
+
+async function fillingIn(req) {
+  if (req.method !== 'PUT') return false;
+  const path = req.path.toLowerCase().replace(/\/$/, '');
+  const work = WORK_ORDER.exec(path);
+  if (work) return fillsWorkOrder(work[1], req.body);
+  const expense = EXPENSE.exec(path);
+  if (!expense) return false;
+  return !!(await db.prepare('SELECT e.id FROM expenses e WHERE e.id = ? AND NOT EXISTS (SELECT 1 FROM expense_lines l WHERE l.expense_id = e.id)').get(Number(expense[1])));
+}
+
 /** Refuses a change the person has not been ticked for. Mount at /api, after moduleGate. */
 export function actionGate(req, res, next) {
   const action = actionFor(req.method, req.path);
   if (!action || isMaster(req.user)) return next();
   (async () => {
     const have = await userActions(req.user);
-    if (have.includes(action) || (action === 'edit' && have.includes('add') && await finishingDraft(req))) return next();
+    if (have.includes(action) || (action === 'edit' && have.includes('add') && (await finishingDraft(req) || await fillingIn(req)))) return next();
     res.status(403).json({ error: `You are not allowed to ${action} here. Ask the master.` });
   })().catch(next);
 }

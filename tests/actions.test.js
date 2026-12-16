@@ -9,7 +9,7 @@ import { LABELS } from '../server/activity.js';
 import { leasingRoutes, createBooking } from '../server/leasing.js';
 import { historyRoutes } from '../server/leasingHistory.js';
 import { inspectionRoutes } from '../server/inspections.js';
-import { workOrderRoutes } from '../server/workOrders.js';
+import { workOrderRoutes, createWorkOrder } from '../server/workOrders.js';
 import { archiveRoutes } from '../server/leaseArchive.js';
 import { propertyRoutes } from '../server/properties.js';
 import { planRoutes } from '../server/floorPlans.js';
@@ -184,6 +184,59 @@ test('with add but no edit, nothing already there can be changed', async () => {
   assert.equal(await hit('PUT', '/leasing/bookings/1', {}), 403);
   assert.equal(await hit('POST', '/leasing/bookings/1/confirm'), 403);
   assert.notEqual(await hit('POST', '/leasing/tenants', {}), 403, 'adding is still theirs');
+});
+
+// A repair is raised first, and who does it is often known later: that is still adding it.
+test('with add but no edit, a work order is assigned later, once, and nothing else in it changes', async () => {
+  const { master, d } = await diana('add');
+  const c = await create('company', { name: 'ACE' });
+  const bl = await create('building', { name: 'Tower' }, c.id);
+  const u = await create('unit', { unit_no: '101' }, bl.id);
+  const at = async (by = d.id) => `/leasing/work-orders/${(await createWorkOrder({ unit_id: u.id, detail: 'AC is dead' }, by)).id}`;
+  const w = await at();
+  for (const body of [{}, { detail: 'x' }, { status: 'done', resolution: 'x' }, { assigned_to: '' }, { assigned_to: 'Joe', priority: 'low' }, { assigned_to: 'Joe', status: 'cancelled', cancel_reason: 'x' }, { reopen: true }]) {
+    assert.equal(await hit('PUT', w, body), 403, JSON.stringify(body));
+  }
+  const named = await call('PUT', w, { assigned_to: 'Joe' });
+  assert.deepEqual([named.status, named.body.assigned_to, named.body.status], [200, 'Joe', 'assigned']);
+  assert.equal(await hit('PUT', w, { assigned_to: 'Sam' }), 403, 'changing who does it is an edit');
+  const day = await call('PUT', w, { scheduled_on: '2026-12-20' });
+  assert.deepEqual([day.status, day.body.scheduled_on], [200, '2026-12-20']);
+  assert.equal(await hit('PUT', w, { scheduled_on: '2026-12-21' }), 403);
+  assert.equal(await hit('PUT', await at(master.id), { assigned_to: 'Joe', scheduled_on: '2026-12-20' }), 200, 'whoever raised it');
+  assert.equal(await hit('DELETE', w), 403);
+  assert.equal(await hit('PUT', '/leasing/work-orders/99999', { assigned_to: 'Joe' }), 403);
+});
+
+test('Riley assigns a work order for somebody with add, and changes nothing else for them', async () => {
+  const { d } = await diana('add');
+  const c = await create('company', { name: 'ACE' });
+  const bl = await create('building', { name: 'Tower' }, c.id);
+  const u = await create('unit', { unit_no: '101' }, bl.id);
+  const w = await createWorkOrder({ unit_id: u.id, detail: 'AC is dead' }, d.id);
+  const ask = (actions, input) => leasingKit(d, { actions }).run({ id: 'x', name: 'leasing_update_work_order', input: { work_order: w.ref, ...input } });
+  assert.ok((await ask(['add'], { status: 'done', resolution: 'x' })).is_error);
+  const named = await ask(['add'], { assigned_to: 'Joe', status: 'assigned' });
+  assert.ok(!named.is_error, named.content);
+  assert.ok((await ask(['add'], { assigned_to: 'Sam' })).is_error);
+  assert.ok(!(await ask(['add'], { note: 'He comes Friday' })).is_error, 'a note is added');
+  assert.ok((await ask(['delete'], { scheduled_on: '2026-12-20' })).is_error);
+  assert.ok(!(await ask(['edit'], { assigned_to: 'Sam' })).is_error);
+});
+
+test('with add but no edit, an expense is saved without a price and priced later, once', async () => {
+  await diana('add');
+  for (const [kind, id, name, type] of [['Account', 'B1', 'Bank', 'Bank'], ['Account', 'E1', 'Repairs', 'Expense']]) await db.prepare('INSERT INTO qb_lists (kind, list_id, name, full_name, type) VALUES (?, ?, ?, ?, ?)').run(kind, id, name, name, type);
+  const bill = { paid_on: '2026-10-09', vendor_name: 'Plumber', pay_from: 'B1' };
+  assert.equal(await hit('POST', '/accounts/expenses', bill), 400, 'forgotten is not the same as later');
+  const e = await call('POST', '/accounts/expenses', { ...bill, price_later: true, lines: [{ account_list_id: 'E1', memo: 'Sink' }] });
+  assert.equal(e.status, 200, JSON.stringify(e.body));
+  const path = `/accounts/expenses/${e.body.id}`;
+  assert.equal(await hit('PUT', path, { ...bill, memo: 'INV 7', price_later: true, lines: [{ account_list_id: 'E1', memo: 'Sink' }] }), 200, 'still being added');
+  const priced = await call('PUT', path, { ...bill, memo: 'INV 7', lines: [{ account_list_id: 'E1', amount: 90, memo: 'Sink' }] });
+  assert.deepEqual([priced.status, priced.body.total, priced.body.price_later], [200, 90, false]);
+  assert.equal(await hit('PUT', path, { ...bill, lines: [{ account_list_id: 'E1', amount: 95 }] }), 403, 'changing the price is an edit');
+  assert.equal(await hit('DELETE', path), 403);
 });
 
 // The New lease form saves a draft as soon as it can, then sends the rest as changes to it,
