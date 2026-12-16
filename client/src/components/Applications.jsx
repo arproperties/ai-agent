@@ -124,7 +124,7 @@ function Screening({ app, act, busy }) {
       <div className="flex items-center gap-2"><ShieldCheck size={17} className="text-p1" /><h3 className="flex-1 font-medium">Background check</h3>
         {s && <button disabled={busy} onClick={() => act(() => api.post(`/leasing/applications/${app.id}/screening/refresh`))} className={PLAIN}><RefreshCw size={14} className={busy ? 'animate-spin' : ''} /> Refresh</button>}
       </div>
-      {s && !s.live && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">Practice check: these results are made up. Do not decide from them.</p>}
+      {s && !s.live && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">Practice check: these results are made up. Do not decide from them.{s.replace && ' Send the real one below.'}</p>}
       {s && <p className="text-sm text-mute">{ORDER[s.status] || s.status} · sent {when(s.at)}</p>}
       {gone.length > 0 && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">{gone.length} of {s.checks.length} results came back empty. This is not an &ldquo;all clear&rdquo;: ask Checkr about the missing ones before you decide.</p>}
       {s && s.status !== 'canceled' && (
@@ -135,7 +135,7 @@ function Screening({ app, act, busy }) {
         </ul>
       )}
       {s?.report && <a href={`/api/leasing/applications/${app.id}/report`} target="_blank" rel="noreferrer" className={PLAIN}><FileText size={15} /> Open the full report</a>}
-      {(!s || s.status === 'canceled') && (may ? <button disabled={busy} onClick={send} className={`${PRIMARY} w-full`}>Send background check</button> : <p className="text-sm text-mute">Not sent yet. Your account needs Add to send it: ask the master.</p>)}
+      {(!s || s.status === 'canceled' || s.replace) && (may ? <button disabled={busy} onClick={send} className={`${PRIMARY} w-full`}>{s?.replace ? 'Send the real background check' : 'Send background check'}</button> : <p className="text-sm text-mute">Not sent yet. Your account needs Add to send it: ask the master.</p>)}
       <p className="text-xs text-mute">&ldquo;Consider&rdquo; means read the report. It is not a denial. The color on income only helps you look: green is enough and steady, yellow is look closer, red is not enough or not confirmed. You decide.</p>
     </div>
   );

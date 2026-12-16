@@ -26,7 +26,7 @@ checkr.use((req, res, next) => {
 checkr.post('/orders', (req, res) => {
   asked.push({ key: req.get('Idempotency-Key'), order: req.body.order });
   if (failNext) { failNext = false; return res.status(422).json({ error: { message: 'bad address' } }); }
-  res.status(201).json({ id: `ord_${asked.length}`, status: orderStatus, live_mode: false });
+  res.status(201).json({ id: `ord_${asked.length}`, status: orderStatus, live_mode: keys.at(-1).startsWith('ckr_sk_live_') });
 });
 checkr.get('/orders/:id', (req, res) => res.json({ id: req.params.id, status: orderStatus }));
 checkr.get('/orders/:id/report', (req, res) => (report ? res.json(report) : res.status(404).json({})));
@@ -41,7 +41,7 @@ const { saveDefaults, getDefaults } = await import('../server/leaseTerms.js');
 const { listProspects } = await import('../server/prospects.js');
 const { applyRoutes, applicationRoutes, saveSettings, getApplication, listApplications, decide, startScreening, refreshScreening, removeApplication, limit, fileKind } = await import('../server/applications.js');
 const { TEXT_CONSENT } = await import('../server/applicationForm.js');
-const { checkrMode, removeCheckrKey, getOrder } = await import('../server/checkr.js');
+const { checkrMode, saveCheckrKey, removeCheckrKey, getOrder } = await import('../server/checkr.js');
 const { DATA_DIR } = await import('../server/config.js');
 const { saveSmsSettings, audienceOf } = await import('../server/sms.js');
 const { onApplication, onDecision } = await import('../server/smsAuto.js');
@@ -206,6 +206,26 @@ test('a refused order can be sent again under the same key, a canceled one under
   await startScreening(id);
   assert.notEqual(asked[2].key, asked[1].key);
   assert.equal(asked[3].key, asked[2].key);
+});
+
+test('a practice check can be replaced by the real one once the real key is in, and the real one is sent once', async () => {
+  const b = await ready();
+  const id = await one(b);
+  await startScreening(id);
+  assert.deepEqual([(await getApplication(id)).screening.live, (await getApplication(id)).screening.replace], [false, false]);
+  await assert.rejects(startScreening(id), /already sent/, 'nothing to replace it with yet');
+  await saveCheckrKey('ckr_sk_live_abcdefgh12345678');
+  try {
+    assert.equal((await getApplication(id)).screening.replace, true);
+    failNext = true;
+    await assert.rejects(startScreening(id), /bad address/);
+    const s = (await startScreening(id)).screening;
+    assert.deepEqual([s.live, s.replace], [true, false]);
+    assert.notEqual(asked[1].key, asked[0].key);
+    assert.equal(asked[2].key, asked[1].key, 'trying again is the same order, so nobody is asked to pay twice');
+    await assert.rejects(startScreening(id), /already sent/);
+    assert.equal(asked.length, 3);
+  } finally { removeCheckrKey(); }
 });
 
 test('says what the building is missing before asking Checkr', async () => {
