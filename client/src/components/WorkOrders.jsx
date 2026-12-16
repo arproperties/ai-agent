@@ -241,6 +241,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
   const frozen = ['closed', 'cancelled'].includes(w.status); // its files are kept as they are
   // Who does it and the day can be filled in by whoever may add one; changing them is an edit (server/actions.js).
   const toFill = live && (canDo('add') || canDo('edit')) && (!w.assigned_to || !w.scheduled_on);
+  const mayMove = canDo('add') || canDo('edit'); // starting, finishing and closing one is for whoever may raise it
   const attach = (e) => { const files = [...e.target.files]; e.target.value = ''; act(() => sendFiles(w.id, files, () => {})); };
   const facts = [
     ['Unit', `Unit ${w.unit_no} · ${w.building}`],
@@ -289,9 +290,9 @@ function WorkOrderView({ id, onBack, onEdit }) {
           ) : (
             <div className="mt-4 flex flex-wrap gap-2">
               {toFill && <button onClick={() => setAssign({})} className={w.assigned_to ? OUTLINE : PRIMARY}><UserRound size={15} /> {w.assigned_to ? 'Set the day' : 'Assign someone'}</button>}
-              {canDo('edit') && ['open', 'assigned'].includes(w.status) && <button onClick={() => put({ status: 'in_progress' })} className={OUTLINE}><Play size={15} /> Start work</button>}
-              {canDo('edit') && live && <button onClick={() => setFinishing(true)} className={PRIMARY}><Check size={15} /> Mark done</button>}
-              {canDo('edit') && w.status === 'done' && <button onClick={() => put({ status: 'closed' })} className={PRIMARY}><CheckCheck size={15} /> Close</button>}
+              {mayMove && ['open', 'assigned'].includes(w.status) && <button onClick={() => put({ status: 'in_progress' })} className={OUTLINE}><Play size={15} /> Start work</button>}
+              {mayMove && live && <button onClick={() => setFinishing(true)} className={PRIMARY}><Check size={15} /> Mark done</button>}
+              {mayMove && w.status === 'done' && <button onClick={() => put({ status: 'closed' })} className={PRIMARY}><CheckCheck size={15} /> Close</button>}
               {canDo('edit') && !live && <button onClick={() => { const why = prompt('Why is it reopened? (optional)'); if (why !== null) put({ reopen: true, note: why }); }} className={OUTLINE}><RotateCcw size={15} /> Reopen</button>}
               {canDo('edit') && live && <button onClick={() => { const why = prompt('Why is this work order cancelled?'); if (why) put({ status: 'cancelled', cancel_reason: why }); }} className={`${GHOST} hover:text-bad`}><Ban size={14} /> Cancel work order</button>}
               {canDo('delete') && w.status === 'open' && !w.assigned_to && (

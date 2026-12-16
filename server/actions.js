@@ -106,10 +106,13 @@ async function finishingDraft(req) {
 
 // Two more things are still being added after their first save: who a repair goes to and the
 // day they come, and the price of an expense. Filling in what was left empty is part of adding
-// it; changing what is already there is an edit.
+// it; changing what is already there is an edit. A repair is also seen through by whoever may
+// raise one: started, marked done and closed. Cancelling or reopening it is an edit.
 const WORK_ORDER = /^\/leasing\/work-orders\/(\d+)$/;
 const EXPENSE = /^\/accounts\/expenses\/(\d+)$/;
 const LATER = ['assigned_to', 'scheduled_on'];
+const ONWARD = ['in_progress', 'done', 'closed'];
+const FINISH = ['status', 'resolution', 'done_on'];
 
 /** Whether these changes to a work order only fill in who does it, or the day, where it had none. */
 export async function fillsWorkOrder(id, body) {
@@ -119,11 +122,14 @@ export async function fillsWorkOrder(id, body) {
   return !!w && keys.every((k) => !w[k]);
 }
 
+/** Whether these changes to a work order only move it on: work started, done (and what was done), or closed. */
+export const movesWorkOrderOn = (body) => ONWARD.includes(body?.status) && Object.keys(body).every((k) => FINISH.includes(k));
+
 async function fillingIn(req) {
   if (req.method !== 'PUT') return false;
   const path = req.path.toLowerCase().replace(/\/$/, '');
   const work = WORK_ORDER.exec(path);
-  if (work) return fillsWorkOrder(work[1], req.body);
+  if (work) return movesWorkOrderOn(req.body) || fillsWorkOrder(work[1], req.body);
   const expense = EXPENSE.exec(path);
   if (!expense) return false;
   return !!(await db.prepare('SELECT e.id FROM expenses e WHERE e.id = ? AND NOT EXISTS (SELECT 1 FROM expense_lines l WHERE l.expense_id = e.id)').get(Number(expense[1])));
