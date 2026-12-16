@@ -6,8 +6,8 @@ import express from 'express';
 import { db } from '../server/db.js';
 import { waWebhookRoutes, waInboxRoutes, readWebhook, signedByMeta } from '../server/waInbox.js';
 
-process.env.WHATSAPP_VERIFY_TOKEN = 'verify-me';
-process.env.WHATSAPP_APP_SECRET = 'shh';
+
+process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
 
 const post = (messages = [], statuses = []) => ({
   entry: [{ changes: [{ value: { metadata: { phone_number_id: '1' }, contacts: [{ wa_id: '971501112222', profile: { name: 'Sara' } }], messages, statuses } }] }],
@@ -21,7 +21,10 @@ app.use('/inbox', waInboxRoutes);
 const server = app.listen(0);
 const base = () => `http://127.0.0.1:${server.address().port}`;
 test.after(() => server.close());
-test.beforeEach(() => db.exec('DELETE FROM wa_messages'));
+test.beforeEach(async () => {
+  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings');
+  await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ verifyToken: 'verify-me', appSecret: 'shh', phoneId: '' }) });
+});
 
 test('Meta\'s one-time check gets the challenge only with the right token', async () => {
   const ok = await fetch(`${base()}/hook?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=777`);
@@ -55,7 +58,7 @@ test('photos and voice notes are kept as a word, a status updates its message', 
   const parsed = readWebhook(post([{ id: 'm1', from: '9715', type: 'image', image: { caption: 'leak' }, timestamp: '5' }], [{ id: 'm1', status: 'read' }]));
   assert.equal(parsed.incoming[0].body, '[photo] leak');
   assert.deepEqual(parsed.statuses, [{ id: 'm1', status: 'read' }]);
-  assert.equal(signedByMeta(Buffer.from('a'), sign(Buffer.from('a'))), true);
+  assert.equal(await signedByMeta(Buffer.from('a'), sign(Buffer.from('a'))), true);
 });
 
 test('the inbox lists a chat per number, newest first, and one number\'s messages', async () => {
@@ -69,4 +72,17 @@ test('the inbox lists a chat per number, newest first, and one number\'s message
   assert.equal(found.chats.length, 1);
   const thread = await (await fetch(`${base()}/inbox/chats/971501112222`)).json();
   assert.deepEqual(thread.messages.map((m) => m.body), ['first', 'second']);
+});
+
+test('the Setup box keeps the secret encrypted and never sends it back', async () => {
+  const got = await (await fetch(`${base()}/inbox/settings`)).json();
+  assert.equal(got.verifyToken, 'verify-me');
+  assert.equal(got.appSecretSet, true);
+  assert.ok(!JSON.stringify(got).includes('shh'));
+  const row = await db.prepare("SELECT value FROM wa_settings WHERE name = 'app_secret'").get();
+  assert.notEqual(row.value, 'shh');
+  await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ verifyToken: 'new', appSecret: '' }) });
+  const after = await (await fetch(`${base()}/inbox/settings`)).json();
+  assert.equal(after.verifyToken, 'new');
+  assert.equal(after.appSecretSet, true); // an empty secret keeps the old one
 });

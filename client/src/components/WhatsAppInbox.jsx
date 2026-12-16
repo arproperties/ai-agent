@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2, Search, Settings2 } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
 
@@ -12,7 +12,53 @@ const shown = (phone) => {
 };
 const when = (at) => new Date(Number(at) * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70';
+
+// The three things Meta's webhook needs, typed once here instead of in the server's .env.
+// The app secret is kept encrypted and is never shown again; leave it empty to keep it.
+function Setup() {
+  const [s, setS] = useState(null);
+  const [verifyToken, setVerifyToken] = useState('');
+  const [phoneId, setPhoneId] = useState('');
+  const [appSecret, setAppSecret] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    api.get('/wa-inbox/settings').then((d) => { setS(d); setVerifyToken(d.verifyToken); setPhoneId(d.phoneId); }).catch((e) => setMsg(e.message));
+  }, []);
+  const save = async (e) => {
+    e.preventDefault();
+    setMsg('');
+    try {
+      await api.put('/wa-inbox/settings', { verifyToken, phoneId, appSecret });
+      setAppSecret('');
+      setS(await api.get('/wa-inbox/settings'));
+      setMsg('Saved.');
+    } catch (err) { setMsg(err.message); }
+  };
+  if (!s) return null;
+  const url = `${window.location.origin}${s.webhookPath}`;
+  return (
+    <form onSubmit={save} className="mb-4 max-w-xl space-y-3 rounded-2xl bg-white/5 p-4">
+      <div className="text-sm text-mute">
+        In Meta (your app → WhatsApp → Configuration) set the <b>Callback URL</b> to
+        <input readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Callback URL" className={`${FIELD} mt-1 text-txt`} />
+        and the <b>Verify token</b> to the same words as below, then subscribe to <b>messages</b>.
+      </div>
+      <input value={verifyToken} onChange={(e) => setVerifyToken(e.target.value)} placeholder="Verify token (any words you choose)" aria-label="Verify token" className={FIELD} />
+      <input value={appSecret} onChange={(e) => setAppSecret(e.target.value)} type="password" autoComplete="off"
+        placeholder={s.appSecretSet ? 'App secret is set - type a new one to replace it' : 'App secret (Meta app → Settings → Basic)'} aria-label="App secret" className={FIELD} />
+      <input value={phoneId} onChange={(e) => setPhoneId(e.target.value)} placeholder="Phone number ID (optional)" aria-label="Phone number ID" className={FIELD} />
+      <div className="flex items-center gap-3">
+        <button disabled={!verifyToken.trim()} className="rounded-xl bg-p1/80 px-4 py-2 text-sm font-medium disabled:opacity-40">Save</button>
+        {msg && <span className="text-sm text-mute">{msg}</span>}
+        <span className={`ml-auto text-xs ${s.appSecretSet && s.verifyToken ? 'text-emerald-300' : 'text-amber-300'}`}>{s.appSecretSet && s.verifyToken ? 'Ready for Meta' : 'Not ready yet'}</span>
+      </div>
+    </form>
+  );
+}
+
 export default function WhatsAppInbox({ onBack }) {
+  const [setupOpen, setSetupOpen] = useState(false);
   const [q, setQ] = useState('');
   const [chats, setChats] = useState(null);
   const [sel, setSel] = useState(null);
@@ -34,7 +80,9 @@ export default function WhatsAppInbox({ onBack }) {
   }, [sel]);
 
   return (
-    <Page title="WhatsApp inbox" onBack={onBack}>
+    <Page title="WhatsApp inbox" onBack={onBack}
+      action={<button onClick={() => setSetupOpen((v) => !v)} aria-label="Setup" className="grid size-10 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><Settings2 size={19} /></button>}>
+      {setupOpen && <Setup />}
       <div className="relative mb-3 max-w-md">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search number, name or words" aria-label="Search"

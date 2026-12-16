@@ -2351,6 +2351,16 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS wa_messages_phone_at ON wa_messages (phone, at);
 `);
 
+// The WhatsApp inbox's Setup box (server/waInbox.js): the verify token, the app secret
+// (stored encrypted) and the optional phone number id. Falls back to .env when a name is empty.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS wa_settings (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT '',
+    updated_at BIGINT DEFAULT ${NOW}
+  );
+`);
+
 // Rules the master taught an agent by correcting it in a chat (server/lessons.js; the
 // screen calls them Rules). The agent follows them in every chat, with anyone.
 //   lesson_proposals: a rule Reem wrote from the correction, waiting on a "Learn this?"
