@@ -28,6 +28,25 @@ const hasApp = files.some((f) => (f.url || f) === 'index.html');
 // must always reach the real server. This is the same rule the generated worker had.
 if (hasApp) registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: [/^\/api/] }));
 
+// A page that is open when this worker takes over still runs the version before it. Pages from
+// 2026-12-16 on move by themselves (lib/update.js) and say so when asked here. Older ones cannot,
+// so they are reloaded. Never the public pages, where somebody may be half way through a form.
+const PUBLIC = /^\/(apply|sign|portal)(\/|$)/i;
+const movesItself = (page) => new Promise((done) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => done(true);
+  setTimeout(() => done(false), 1500);
+  page.postMessage({ type: 'moves-itself' }, [port2]);
+});
+self.addEventListener('activate', (event) => event.waitUntil((async () => {
+  await self.clients.claim();
+  const pages = await self.clients.matchAll({ type: 'window' });
+  await Promise.all(pages.filter((p) => !PUBLIC.test(new URL(p.url).pathname)).map(async (p) => {
+    // Not waited for: the reload itself waits until this worker is ready.
+    if (!(await movesItself(p))) p.navigate(p.url).catch(() => {});
+  }));
+})()));
+
 // ---------- notifications (job two) ----------
 
 // One notice, already addressed and written by server/push.js.

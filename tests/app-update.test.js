@@ -1,0 +1,56 @@
+// A page that stays open moves to a new version of the app by itself, but never over somebody's work.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { watchForUpdates } from '../client/src/lib/update.js';
+
+function page({ controller = {} } = {}) {
+  const seen = { reloads: 0, asked: 0, looks: 0 };
+  const win = new EventTarget();
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const serviceWorker = Object.assign(new EventTarget(), { controller, getRegistration: async () => ({ update: async () => { seen.looks++; } }) });
+  let at = 0;
+  Object.assign(win, { document, navigator: { serviceWorker }, Event, location: { reload: () => { seen.reloads++; } }, setInterval: () => 1, clearInterval: () => {} });
+  const stop = watchForUpdates(() => { seen.asked++; }, win, () => at);
+  const say = (what, name) => what.dispatchEvent(new Event(name));
+  const show = (state) => { document.visibilityState = state; say(document, 'visibilitychange'); };
+  return { seen, win, document, stop, wait: (ms) => { at += ms; }, newVersion: () => say(serviceWorker, 'controllerchange'), does: (name) => say(document, name), leave: () => show('hidden'), comeBack: () => show('visible') };
+}
+
+test('just opened and untouched: it moves to the new version by itself', () => {
+  const p = page();
+  p.wait(5000); p.newVersion();
+  assert.deepEqual([p.seen.reloads, p.seen.asked], [1, 0]);
+});
+
+test('in the middle of something, it asks and never reloads', () => {
+  for (const busy of [(p) => p.does('input'), (p) => p.does('pointerdown'), (p) => p.does('keydown'), (p) => p.wait(60000),
+    (p) => p.win.addEventListener('beforeunload', (e) => e.preventDefault())]) {
+    const p = page();
+    busy(p); p.newVersion();
+    assert.deepEqual([p.seen.reloads, p.seen.asked], [0, 1], String(busy));
+  }
+});
+
+test('come back to after a while: it looks, and moves unless something was typed', async () => {
+  const p = page();
+  p.does('pointerdown'); p.leave(); p.wait(3600000); p.comeBack();
+  await new Promise((ok) => setTimeout(ok, 5));
+  assert.equal(p.seen.looks, 1);
+  p.newVersion();
+  assert.equal(p.seen.reloads, 1);
+
+  const typing = page();
+  typing.does('input'); typing.leave(); typing.wait(3600000); typing.comeBack(); typing.newVersion();
+  assert.deepEqual([typing.seen.reloads, typing.seen.asked], [0, 1], 'what they typed is still there');
+});
+
+test('the first visit is already the newest, and a stopped watch does nothing', () => {
+  const p = page({ controller: null });
+  p.newVersion();
+  assert.deepEqual([p.seen.reloads, p.seen.asked], [0, 0]);
+  p.newVersion();
+  assert.equal(p.seen.reloads, 1, 'the next one counts');
+  const q = page();
+  q.stop(); q.newVersion();
+  assert.deepEqual([q.seen.reloads, q.seen.asked], [0, 0]);
+});
