@@ -100,10 +100,21 @@ test('the delinquency list: who is behind, for what, since when, and the last pa
   const [r] = full.rows;
   assert.deepEqual([r.rent_due, r.agency, r.late, r.other, r.owed, r.credit, r.since, r.days, r.paid], [2500, 700, 50, 120, 3370, 30, '2026-06-01', 131, 2030]);
   assert.deepEqual(r.lines.map((l) => [l.what, l.left]), [['Broken window', 120], ['Rent', 2500], ['Rent · HUD/Agency', 700], ['Late fee (rent due 09/15/2026)', 50]]);
-  assert.deepEqual(full.total, { rent_due: 2500, agency: 700, late: 50, other: 120, owed: 3370 });
+  assert.deepEqual(full.total, { rent_due: 2500, agency: 700, late: 50, utilities: 0, court: 0, other: 120, owed: 3370 });
+  assert.equal(r.other_what, 'Broken window');
   assert.deepEqual(full.summary.map((x) => x.value), [3370, 1, 3250, 0, 0, 120]);
   assert.equal(full.total.owed, (await report('aging', {}, AT)).total.owed, 'the same money as the overdue report');
   assert.ok(full.columns.filter((c) => ['late', 'other', 'agency', 'credit'].includes(c.key)).every((c) => !c.off));
+
+  // What came over from Rent Manager only has its name to go by: it stands with its own kind, and the rest is named.
+  const brought = [['Rent - November Rent', 600], ['Prorated rent', 100], ['Rent - HUD (Legacy) portion', 300], ['Late Charge', 35], ['Late Charge adjustment - now $50', 15], ['water and trash', 52], ['Electric Utility - ENTERGY', 34],
+    ['Court Cost - COURT 12/21', 204], ['COURT COST', 100], ['Pet Rent', 10], ['pet rent - second pet', 10], ['Washer/dryer rental', 100], ['Reletting fee + October Rent', 1000]];
+  const ids = [];
+  for (const [i, [label, amount]] of brought.entries()) ids.push((await add('charge', label, `2026-08-${10 + i}`, amount)).id);
+  const [m] = (await report('delinquency', { building_id: b.id }, AT)).rows;
+  assert.deepEqual([m.rent_due, m.agency, m.late, m.utilities, m.court, m.other, m.owed], [3200, 1000, 100, 86, 304, 1240, 5930]);
+  assert.equal(m.other_what.toLowerCase(), 'broken window, pet rent, washer/dryer rental, reletting fee + october rent');
+  await db.prepare(`DELETE FROM lease_installments WHERE id IN (${ids.map(() => '?').join(', ')})`).run(...ids);
 
   // Once Sara has left, the debt is in the moved-out list, and Omar, who never paid, is in today's.
   const later = '2026-12-01';
