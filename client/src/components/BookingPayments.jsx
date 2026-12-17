@@ -18,15 +18,15 @@ const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p
 const GHOST = 'flex items-center gap-1.5 rounded-full border border-stroke/70 px-3 py-1.5 text-xs text-mute hover:bg-white/5 hover:text-txt disabled:opacity-50';
 const PRIMARY = 'flex items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-5 py-2 text-sm font-medium text-white disabled:opacity-60';
 const HEAD = 'text-[11px] font-medium uppercase tracking-widest text-mute';
-const METHODS = [['transfer', 'Bank transfer'], ['cash', 'Cash'], ['card', 'Card'], ['money_order', 'Money order'], ['online', 'Online card'], ['zego', 'Zego'], ['rent_manager', 'Paid in Rent Manager']];
-const REF = { cash: 'Receipt no.', card: 'Card slip no.', money_order: 'Money order no.', online: 'e.g. ePay VISA, auth no.', transfer: 'Transfer ref.', zego: 'Zego ref.', rent_manager: 'Rent Manager ref.' };
+export const METHODS = [['transfer', 'Bank transfer'], ['cash', 'Cash'], ['card', 'Card'], ['money_order', 'Money order'], ['online', 'Online card'], ['zego', 'Zego'], ['rent_manager', 'Paid in Rent Manager']];
+export const REF = { cash: 'Receipt no.', card: 'Card slip no.', money_order: 'Money order no.', online: 'e.g. ePay VISA, auth no.', transfer: 'Transfer ref.', zego: 'Zego ref.', rent_manager: 'Rent Manager ref.' };
 const STATUS = {
   paid: ['Paid', 'bg-ok/15 text-ok'], partly_paid: ['Part paid', 'bg-warn/15 text-warn'], overdue: ['Overdue', 'bg-bad/15 text-bad'],
   due: ['Due today', 'bg-p1/20 text-p1'], upcoming: ['Upcoming', 'bg-white/10 text-txt/80'], waived: ['Cancelled', 'bg-white/5 text-mute'],
 };
 const DEPOSIT = { unpaid: 'Not received yet', held: 'Held', refunded: 'Given back in full', partly_refunded: 'Partly given back', kept: 'Kept, nothing given back', passed_on: 'Passed on to the renewal', none: 'None on this lease' };
 const EVENT = {
-  created: 'Lease made', confirmed: 'Confirmed', changed: 'Changed', cancelled: 'Cancelled', payment: 'Payment recorded', payment_deleted: 'Payment deleted',
+  created: 'Lease made', reserved: 'Unit reserved', confirmed: 'Confirmed', changed: 'Changed', cancelled: 'Cancelled', payment: 'Payment recorded', payment_deleted: 'Payment deleted',
   document: 'Document added', document_removed: 'Document removed', renewed: 'Renewed', deposit: 'Deposit settled', reminder: 'Reminder',
   deposit_passed: 'Deposit passed on', deposit_carried: 'Deposit carried over', deposit_back: 'Deposit pass-on undone',
   charge: 'Charge added', charge_removed: 'Charge taken off',
@@ -299,7 +299,7 @@ function Remind({ row, onDone, onCancel }) {
     its line on the schedule), held, and at check-out given back, less what was kept and why.
     At a renewal it can be passed on to the new booking instead, which then holds it; the
     booking it came from keeps a line saying where it went. */
-function Deposit({ bookingId, d, onDone, children }) {
+function Deposit({ bookingId, reserved, d, onDone, children }) {
   const [open, setOpen] = useState(false);
   const [v, setV] = useState({ refunded: d.held, note: '' });
   const [error, setError] = useState('');
@@ -323,13 +323,13 @@ function Deposit({ bookingId, d, onDone, children }) {
           {d.waiting && <p className="text-xs text-mute">{aed(d.waiting.amount)} is held on {d.waiting.ref}, the lease this one renews.</p>}
           {d.passed_to ? <p className="text-xs text-mute">Passed on to {d.passed_to.ref} on {fmt(d.passed_to.on)}. It is held and given back from that lease.</p>
             : d.status === 'none' ? null
-            : d.refunded == null ? <p className="text-xs text-mute">Held for the tenant, not income. Given back at check-out.</p>
+            : d.refunded == null ? <p className="text-xs text-mute">{reserved ? 'It holds the unit. Once the lease is confirmed it stays on it as the security deposit.' : 'Held for the tenant, not income. Given back at check-out.'}</p>
             : <p className="text-xs text-mute">{aed(d.refunded)} given back of {aed(d.held)} on {fmt(d.settled_on)}{d.held > d.refunded && ` · ${aed(d.held - d.refunded)} kept`}{d.note && ` · ${d.note}`}</p>}
         </div>
         {d.waiting && <button onClick={() => pass(d.waiting.id)} className={GHOST}><ArrowRight size={13} /> Bring it over to this lease</button>}
         {d.can_pass && !open && <button onClick={() => pass(bookingId)} className={GHOST}><ArrowRight size={13} /> Pass on to {d.can_pass.ref}</button>}
         {d.passed_to && <button onClick={() => pass(bookingId, true)} className={GHOST}><Undo2 size={13} /> Undo</button>}
-        {d.held > 0 && !d.passed_to && !open && <button onClick={() => setOpen(true)} className={GHOST}><Undo2 size={13} /> {d.refunded == null ? 'Give back deposit' : 'Change'}</button>}
+        {d.held > 0 && !d.passed_to && !open && !reserved && <button onClick={() => setOpen(true)} className={GHOST}><Undo2 size={13} /> {d.refunded == null ? 'Give back deposit' : 'Change'}</button>}
       </div>
       {error && !open && <p className="px-4 pb-3 text-sm text-bad">{error}</p>}
       {open && (
@@ -509,12 +509,12 @@ export default function BookingPayments({ booking }) {
               ))}
             </div>
           )}
-          {dues.length === 0 ? <p className="px-4 py-4 text-sm text-mute">No rent or charges are due on this lease.</p>
+          {dues.length === 0 ? <p className="px-4 py-4 text-sm text-mute">{booking.stage === 'reserved' ? 'No rent yet: it starts once the lease is confirmed.' : 'No rent or charges are due on this lease.'}</p>
             : <div className="divide-y divide-stroke/60">{listed.map(line)}</div>}
         </div>
       )}
 
-      {(deposit.status !== 'none' || held.length > 0 || deposit.waiting) && <Deposit key={`${deposit.held}-${deposit.refunded}-${deposit.status}`} bookingId={booking.id} d={deposit} onDone={load}>{held.map(line)}</Deposit>}
+      {(deposit.status !== 'none' || held.length > 0 || deposit.waiting) && <Deposit key={`${deposit.held}-${deposit.refunded}-${deposit.status}`} bookingId={booking.id} reserved={booking.stage === 'reserved'} d={deposit} onDone={load}>{held.map(line)}</Deposit>}
 
       {history.length > 0 && (
         <div className="rounded-2xl border border-stroke p-4">

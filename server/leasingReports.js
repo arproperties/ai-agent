@@ -19,6 +19,8 @@ import { listWorkOrders, STATUS as WORK } from './workOrders.js';
 //   details: optional { label, columns }: every row then has `lines`, the figures behind it, shown under it.
 // All of them read snapshot() in leasing.js, so a report and the overview never disagree.
 
+/** What a unit is, in a word: an empty one somebody paid a deposit for is reserved. */
+const stateOf = (u) => (u.status === 'vacant' && u.reserved ? 'Reserved' : STATUS[u.status]);
 const FREQ = { monthly: 'Monthly', quarterly: 'Every 3 months', every_6_months: 'Every 6 months', yearly: 'Yearly', upfront: 'All upfront' };
 const STATUS = { occupied: 'Occupied', ending: 'Ending soon', overdue: 'Overdue', vacant: 'Vacant', blocked: 'Blocked' };
 const METHOD = Object.fromEntries(METHODS);
@@ -54,7 +56,7 @@ const fig = (label, value, kind = 'money') => ({ label, value, kind });
 function rentRoll(s) {
   const rows = s.rows.map((u) => {
     const b = s.bookingOf.get(u.booking_id);
-    return { company: u.company, building: u.building, unit_no: u.unit_no, type: u.type, status: STATUS[u.status], tenant: u.tenant, phone: usPhone(b?.tenant_phone),
+    return { company: u.company, building: u.building, unit_no: u.unit_no, type: u.type, status: stateOf(u), tenant: u.tenant, phone: usPhone(b?.tenant_phone),
       rent: u.rent ?? null, frequency: b && FREQ[b.payment_frequency], start_date: b?.start_date, end_date: b?.end_date, contract_no: b?.contract_no, owed: u.owed ?? null, booking_id: u.booking_id,
       ref: b && bookingRef(b), email: b?.tenant_email, floor: u.floor, days_left: u.days_left ?? null, renewal: u.renewal, deposit: b?.security_deposit == null ? null : Number(b.security_deposit) };
   });
@@ -69,7 +71,8 @@ function rentRoll(s) {
       more('email', 'Email'), more('floor', 'Floor'), more('ref', 'Lease'), more('days_left', 'Days left', 'int'), more('renewal', 'Renewal'), more('deposit', 'Deposit', 'money')],
     rows,
     total: { rent: total(rows, (r) => r.rent || 0), owed: total(rows, (r) => r.owed || 0) },
-    summary: [fig('Units', rows.length, 'int'), fig('Let', taken, 'int'), fig('Vacant', rows.filter((r) => r.status === 'Vacant').length, 'int'),
+    summary: [fig('Units', rows.length, 'int'), fig('Let', taken, 'int'), fig('Vacant', s.rows.filter((u) => u.status === 'vacant').length, 'int'),
+      ...(rows.some((r) => r.status === 'Reserved') ? [fig('Of those, reserved', rows.filter((r) => r.status === 'Reserved').length, 'int')] : []),
       fig('Occupancy', open ? `${Math.round((taken / open) * 100)}%` : '0%', 'text'), fig('Rent roll / month', total(rows, (r) => r.rent || 0)),
       ...(gone > 0 ? [fig('Owed by tenants who left', gone)] : [])],
   };
@@ -210,7 +213,8 @@ function expiring(s, { days, ...q }) {
   // With dates: every confirmed lease that ends in them, the past ones too. Without: who is in a unit now and leaves soon.
   const ending = d.any ? s.confirmed.filter((b) => d.has(b.end_date)).map((b) => {
     const next = s.confirmed.find((n) => n.unit_id === b.unit_id && n.start_date > b.end_date);
-    return { ...s.where(b), days_left: dayNo(b.end_date) - s.T, rent: monthlyRent(b), renewal: !next ? 'Not renewed' : next.tenant_id === b.tenant_id ? 'Renewed' : 'Let again' };
+    const kept = s.reserved.some((n) => n.unit_id === b.unit_id && n.start_date > b.end_date);
+    return { ...s.where(b), days_left: dayNo(b.end_date) - s.T, rent: monthlyRent(b), renewal: !next ? (kept ? 'Reserved' : 'Not renewed') : next.tenant_id === b.tenant_id ? 'Renewed' : 'Let again' };
   }) : s.rows.filter((u) => u.days_left <= within);
   const rows = ending.sort((a, b) => a.days_left - b.days_left).map((u) => {
     const b = s.bookingOf.get(u.booking_id);
@@ -227,19 +231,19 @@ function expiring(s, { days, ...q }) {
   };
 }
 
-/** Empty units, how long each has stood empty, and the next booking if there is one. */
+/** Empty units, how long each has stood empty, and the next lease or reservation if there is one. */
 function vacancy(s) {
   const rows = s.rows.filter((u) => u.status === 'vacant').map((u) => {
-    const next = s.confirmed.find((b) => b.unit_id === u.unit_id && b.start_date > s.today);
+    const next = u.reserved || s.confirmed.find((b) => b.unit_id === u.unit_id && b.start_date > s.today);
     return { company: u.company, building: u.building, unit_no: u.unit_no, type: u.type, floor: u.floor, vacant_since: u.vacant_since, days_vacant: u.days_vacant,
-      next_from: next?.start_date, next_tenant: next?.tenant };
+      next_is: u.reserved ? 'Reserved' : next && 'Leased', next_from: next?.start_date, next_tenant: next?.tenant };
   }).sort((a, b) => (b.days_vacant ?? Infinity) - (a.days_vacant ?? Infinity));
   const known = rows.filter((r) => r.days_vacant != null);
   return {
     title: 'Vacant units',
-    columns: [...PLACE, col('type', 'Type'), col('floor', 'Floor'), col('vacant_since', 'Empty since', 'date'), col('days_vacant', 'Days empty', 'int'), col('next_from', 'Next lease', 'date'), col('next_tenant', 'Next tenant')],
+    columns: [...PLACE, col('type', 'Type'), col('floor', 'Floor'), col('vacant_since', 'Empty since', 'date'), col('days_vacant', 'Days empty', 'int'), col('next_is', 'Already taken'), col('next_from', 'Moves in', 'date'), col('next_tenant', 'Next tenant')],
     rows, total: {},
-    summary: [fig('Vacant', rows.length, 'int'), fig('Never let', rows.length - known.length, 'int'), fig('Blocked', s.rows.filter((u) => u.status === 'blocked').length, 'int'),
+    summary: [fig('Vacant', rows.length, 'int'), fig('Reserved', rows.filter((r) => r.next_is === 'Reserved').length, 'int'), fig('Never let', rows.length - known.length, 'int'), fig('Blocked', s.rows.filter((u) => u.status === 'blocked').length, 'int'),
       fig('Average days empty', known.length ? Math.round(known.reduce((t, r) => t + r.days_vacant, 0) / known.length) : 0, 'int')],
   };
 }
@@ -297,7 +301,7 @@ async function daily(s, { day, ...q }) {
     ...due.map((p) => ({ date: p.due, what: p.left ? 'Due, not paid' : 'Due, paid', ...of(s.bookingOf.get(p.booking_id)), detail: p.name, amount: p.amount })),
     ...ins.map((b) => ({ date: b.start_date, what: 'Move-in', ...of(b), detail: `until ${b.end_date}` })),
     ...outs.map((b) => ({ date: b.end_date, what: 'Move-out', ...of(b), detail: `since ${b.start_date}` })),
-    ...made.map((b) => ({ date: dayOf(b.created_at), what: b.status === 'draft' ? 'Lease drafted' : 'Lease made', ...of(b), detail: `${b.start_date} to ${b.end_date}`, amount: Number(b.rent_amount), by: b.added_by })),
+    ...made.map((b) => ({ date: dayOf(b.created_at), what: b.status === 'draft' ? (b.reserved_on ? 'Unit reserved' : 'Lease drafted') : 'Lease made', ...of(b), detail: `${b.start_date} to ${b.end_date}`, amount: Number(b.rent_amount), by: b.added_by })),
     ...cancelled.map((e) => ({ date: dayOf(e.created_at), what: 'Lease cancelled', ...of(s.bookingOf.get(e.booking_id)), detail: e.detail })),
     ...back.map(({ on: date, amount, note, ...who }) => ({ date, what: 'Deposit returned', ...who, detail: note, amount: -amount })),
   ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

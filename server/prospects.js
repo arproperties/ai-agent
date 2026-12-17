@@ -20,7 +20,7 @@ const day = (col) => `to_char(${col}, 'YYYY-MM-DD')`;
 
 const SELECT = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source,
     p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.waitlist_at, p.texts_ok, p.offers_ok, p.asked_at, p.asked_what, p.asked_how, p.booking_id, p.created_by, p.created_at,
-    bl.name AS building, bl.company_id, u.unit_no, b.status AS lease_status, ${day('b.start_date')} AS lease_start,
+    bl.name AS building, bl.company_id, u.unit_no, b.status AS lease_status, b.reserved_on, ${day('b.start_date')} AS lease_start,
     r.body AS reply, r.created_at AS reply_at
   FROM lease_prospects p
   LEFT JOIN prop_buildings bl ON bl.id = p.building_id
@@ -28,15 +28,16 @@ const SELECT = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.uni
   LEFT JOIN lease_bookings b ON b.id = p.booking_id
   LEFT JOIN LATERAL (SELECT m.body, m.created_at FROM sms_messages m WHERE m.prospect_id = p.id AND m.direction = 'in' ORDER BY m.id DESC LIMIT 1) r ON true`;
 const agreements = async () => ({ texts: await agreedNumbers('texts'), offers: await agreedNumbers('offers') });
-const shape = ({ lease_status, lease_start, ...p }, today, agreed) => {
+const shape = ({ lease_status, lease_start, reserved_on, ...p }, today, agreed) => {
   const leased = !!p.booking_id && lease_status !== 'cancelled';
   // The viewing as the clock there shows it, for the form and the card.
   if (p.viewing_at) { const c = clockHere(p.viewing_at); p.viewing_date = c.date; p.viewing_time = c.time; }
   const due = !leased && p.status !== 'lost' && !!p.follow_up && p.follow_up <= today;
   // overdue: the follow-up day is past, by the business's day (the browser's may differ).
+  // reserved: a unit is held for them on a deposit, and the lease is not confirmed yet.
   // waiting: on the waitlist (server/waitlist.js) until they are leased or lost.
   // texts_agreed, offers_agreed: a yes from this number anywhere, their own application included (server/textConsent.js).
-  return { ...p, texts_agreed: agreed.texts.has(p.phone), offers_agreed: agreed.offers.has(p.phone), leased, waiting: !!p.waitlist_at && !leased && p.status !== 'lost', lease_ref: leased ? bookingRef({ id: p.booking_id, start_date: lease_start }) : null, due, overdue: due && p.follow_up < today };
+  return { ...p, texts_agreed: agreed.texts.has(p.phone), offers_agreed: agreed.offers.has(p.phone), leased, reserved: leased && lease_status === 'draft' && !!reserved_on, waiting: !!p.waitlist_at && !leased && p.status !== 'lost', lease_ref: leased ? bookingRef({ id: p.booking_id, start_date: lease_start }) : null, due, overdue: due && p.follow_up < today };
 };
 
 export async function getProspect(id, today = todayHere()) {

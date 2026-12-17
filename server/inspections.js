@@ -179,7 +179,7 @@ async function leaseOf(unitId, today) {
   const one = async (where, order) => (await db.prepare(`SELECT id FROM lease_bookings WHERE unit_id = ? AND ${where} ORDER BY ${order} LIMIT 1`).get(unitId, today))?.id;
   const last = await one("status = 'confirmed' AND start_date <= ?", 'start_date DESC, id DESC');
   if (last && !(await getBooking(last)).moved_out) return last;
-  return (await one("status = 'confirmed' AND start_date > ?", 'start_date, id')) || (await one("status = 'draft' AND end_date >= ?", 'start_date, id')) || last;
+  return (await one("status = 'confirmed' AND start_date > ?", 'start_date, id')) || (await one("status = 'draft' AND end_date >= ?", '(reserved_on IS NULL), start_date, id')) || last;
 }
 
 /**

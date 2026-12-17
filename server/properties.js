@@ -164,14 +164,19 @@ export const HELD = `(b.renewed_from IS NOT NULL OR b.import_batch IS NOT NULL O
   AND NOT EXISTS (SELECT 1 FROM prop_inspections i WHERE i.booking_id = b.id AND i.kind = 'move_out' AND i.complete)
   AND NOT EXISTS (SELECT 1 FROM lease_bookings r WHERE r.renewed_from = b.id AND r.status <> 'cancelled')`;
 
+// A lease `b` that is a reservation (reserveUnit in server/leasing.js): still a draft, but its deposit came in, so the unit is kept for that person.
+export const RESERVED = "(b.status = 'draft' AND b.reserved_on IS NOT NULL)";
+
 // Each with today's confirmed booking, if any (today where the business is), so the card can say who is in it;
 // a lease that has ended still counts until its move-out inspection (move_out_due).
 // energy_on_tenant: that tenant has an energy account of their own, so the unit's own number (dewa_no,
 // the company's account) is not shown until the unit is vacant or on the company's account again.
 // needs_make_ready: its last tenant has moved out, or a make-ready was begun, and nothing has come since (server/inspections.js).
+// reserved_for, reserved_from: who the unit is reserved for next, and the day they move in.
 // move_in_due: today's tenant has taken the unit (not by renewing) and their move-in inspection is not done.
 export const listUnits = (buildingId, today = todayHere()) => db.prepare(`
   SELECT u.*, cur.tenant AS current_tenant, cur.end_date AS current_until, coalesce(cur.tenant_energy_account, false) AS energy_on_tenant, coalesce(cur.move_in_due, false) AS move_in_due, coalesce(cur.end_date < ?, false) AS move_out_due,
+    kept.tenant AS reserved_for, kept.start_date AS reserved_from,
     (SELECT coalesce(array_agg(p.id ORDER BY p.id), '{}') FROM prop_unit_photos p WHERE p.unit_id = u.id) AS photos,
     coalesce((SELECT (i.kind = 'move_out' AND i.complete) OR (i.kind = 'make_ready' AND NOT i.complete) FROM prop_inspections i WHERE i.unit_id = u.id ORDER BY i.inspected_on DESC, i.id DESC LIMIT 1), false) AS needs_make_ready
   FROM prop_units u
@@ -180,9 +185,11 @@ export const listUnits = (buildingId, today = todayHere()) => db.prepare(`
     JOIN lease_tenants t ON t.id = b.tenant_id
     WHERE b.unit_id = u.id AND b.status = 'confirmed' AND (?::date BETWEEN b.start_date AND b.end_date OR (b.end_date < ?::date AND ${HELD}))
     ORDER BY b.start_date DESC LIMIT 1) cur ON true
+  LEFT JOIN LATERAL (SELECT t.full_name AS tenant, to_char(b.start_date, 'YYYY-MM-DD') AS start_date FROM lease_bookings b JOIN lease_tenants t ON t.id = b.tenant_id
+    WHERE b.unit_id = u.id AND ${RESERVED} AND b.end_date >= ?::date ORDER BY b.start_date LIMIT 1) kept ON true
   WHERE building_id = ?
   ORDER BY NULLIF(regexp_replace(floor, '\\D', '', 'g'), '')::int NULLS FIRST, floor,
-    NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(today, today, today, Number(buildingId));
+    NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(today, today, today, today, Number(buildingId));
 
 // One company or building, with when its picture last changed (null when it has none).
 /** The people who look after a building: its leasing alerts go to them. */

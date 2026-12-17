@@ -215,7 +215,8 @@ export async function runSmsAuto(today = todayHere(), now = Date.now()) {
     for (const l of current) {
       const left = dayNo(l.end_date) - T;
       if (!renewal.days.includes(left)) continue;
-      const next = await db.prepare(`SELECT 1 FROM lease_bookings n JOIN lease_bookings b ON b.id = ? WHERE n.unit_id = b.unit_id AND n.status = 'confirmed' AND n.start_date > b.end_date LIMIT 1`).get(l.booking_id);
+      const next = await db.prepare(`SELECT 1 FROM lease_bookings n JOIN lease_bookings b ON b.id = ? WHERE n.unit_id = b.unit_id
+        AND (n.status = 'confirmed' OR (n.status = 'draft' AND n.reserved_on IS NOT NULL)) AND n.start_date > b.end_date LIMIT 1`).get(l.booking_id); // let again, or reserved
       if (next) continue;
       await add('renewal', l, { unit: l.unit_no, building: l.building, end_date: usDate(l.end_date), days: left }, `renewal:${l.booking_id}:${left}`);
     }

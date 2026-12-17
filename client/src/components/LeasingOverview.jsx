@@ -308,7 +308,7 @@ export default function LeasingOverview({ onPay, onAlerts }) {
               {Object.keys(UNIT).map((k) => (
                 <div key={k} className="flex items-center gap-2.5">
                   <span className={`size-3 shrink-0 rounded-[4px] ${UNIT[k][1]}`} style={UNIT[k][2]} />
-                  <dt className="flex-1 text-mute">{UNIT[k][0]}</dt><dd>{d.units[k]}</dd>
+                  <dt className="flex-1 text-mute">{UNIT[k][0]}{k === 'vacant' && d.units.reserved > 0 && <span className="text-ok"> · {d.units.reserved} reserved</span>}</dt><dd>{d.units[k]}</dd>
                 </div>
               ))}
             </dl>

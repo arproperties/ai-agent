@@ -238,7 +238,7 @@ const ROUTES = [
   ['*', '/accounts/expenses/:id(?:/file)?', 'expense'],
   ['*', '/accounts/repeats/:id', 'repeat'],
 
-  ['*', '/leasing/(?:region|overview|available|bookings|tenants|prospects|slips/read|sources|sources/[^/]+)', OPEN],
+  ['*', '/leasing/(?:region|overview|available|bookings|reservations|tenants|prospects|slips/read|sources|sources/[^/]+)', OPEN],
   ['GET', '/leasing/alerts(?:/count)?', OPEN],
   ['*', '/leasing/alerts/reminder/:id', 'installment'],
   ['GET', '/leasing/reports/[^/]+', OPEN],

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from './db.js';
-import { bad, dayNo, iso } from './leasing.js';
+import { bad, dayNo, iso, KEEPS } from './leasing.js';
 import { todayHere } from './leasingRegion.js';
 import { usDate } from './usFormat.js';
 import { HELD } from './properties.js';
@@ -32,13 +32,13 @@ export async function unitStates(today = todayHere()) {
   const mine = onlyMine('u.building_id');
   const units = await db.prepare(`SELECT u.id, u.unit_no, u.type, u.blocked, u.building_id, bl.name AS building, bl.company_id FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id
     ${mine ? `WHERE ${mine.sql}` : ''} ORDER BY bl.name, NULLIF(regexp_replace(u.unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, u.unit_no`).all(...(mine?.args || []));
-  const leases = await db.prepare(`SELECT b.unit_id, ${day('b.start_date')} AS s, ${day('b.end_date')} AS e, b.status, (${HELD}) AS held FROM lease_bookings b WHERE b.status IN ('confirmed', 'draft') ORDER BY b.start_date`).all();
+  const leases = await db.prepare(`SELECT b.unit_id, ${day('b.start_date')} AS s, ${day('b.end_date')} AS e, b.status, ${KEEPS} AS keeps, (b.status = 'confirmed' AND ${HELD}) AS held FROM lease_bookings b WHERE b.status IN ('confirmed', 'draft') ORDER BY b.start_date`).all();
   const of = new Map();
   for (const l of leases) of.set(l.unit_id, [...(of.get(l.unit_id) || []), l]);
   return units.map(({ blocked, ...u }) => {
-    const all = (of.get(u.id) || []).filter((l) => l.status === 'confirmed');
-    const draft = (of.get(u.id) || []).some((l) => l.status === 'draft');
-    const since = all.filter((l) => l.e < today).map((l) => l.e).sort().pop() || null;
+    const all = (of.get(u.id) || []).filter((l) => l.keeps); // a unit reserved for somebody is not on offer
+    const draft = (of.get(u.id) || []).some((l) => !l.keeps);
+    const since = all.filter((l) => l.status === 'confirmed' && l.e < today).map((l) => l.e).sort().pop() || null;
     const to = (state, more = {}) => ({ ...u, state, since, draft, ...more });
     if (blocked) return to('blocked');
     const open = all.filter((l) => l.e >= today);

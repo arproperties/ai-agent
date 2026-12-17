@@ -5,9 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { db, tx } from './db.js';
 import { stillUsed } from './stillUsed.js';
 import { DATA_DIR } from './config.js';
-import { saveFile, sendDoc, upload, HELD } from './properties.js';
+import { saveFile, sendDoc, upload, HELD, RESERVED } from './properties.js';
 import { todayHere, cash } from './leasingRegion.js';
-import { usPhone } from './usFormat.js';
+import { usDate, usPhone } from './usFormat.js';
 import { readSlip } from './slipReader.js';
 import { userActions } from './actions.js';
 import { agreedNumbers } from './textConsent.js';
@@ -127,6 +127,9 @@ const LEASE_CHAIN = (id) => `WITH RECURSIVE chain(lease_id, parent, back) AS (
 const LEASE_COPY = `d.booking_id = b.id AND NOT d.generated AND COALESCE(d.category, 'lease') = 'lease' AND d.title ~* '(lease|contract|renewal)'`;
 const SAYS_SIGNED = `d.title ~* '\\m(signed|executed)\\M' AND d.title !~* '\\m(not|never|partly|partially|to be|needs to be|yet to be)( yet)* (signed|executed)\\M'`;
 
+/** SQL (over lease_bookings as b): a lease that keeps its unit for its dates, so nobody else can have it: confirmed, or reserved. */
+export const KEEPS = `(b.status = 'confirmed' OR ${RESERVED})`;
+
 const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amount, b.rent_amount_2, b.rent_lines, b.rent_period, b.payment_frequency,
     b.security_deposit, b.status, b.contract_no, b.source, b.referred_by, rt.full_name AS referred_by_name, b.tenant_energy_account, b.cancel_reason, b.notes, b.created_at,
     b.fees, b.discounts, b.discount_type, b.discount_value, b.discount_note, b.tax_percent, b.renewed_from, b.deposit_refunded, b.deposit_note, to_char(b.deposit_settled_on, 'YYYY-MM-DD') AS deposit_settled_on,
@@ -136,7 +139,8 @@ const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amou
     b.import_batch, to_char(b.billed_from, 'YYYY-MM-DD') AS billed_from, b.prorate, b.part_month_amount, b.shown_rent, b.leasing_agent,
     to_char(b.lease_sign_date, 'YYYY-MM-DD') AS lease_sign_date, to_char(b.move_in_date, 'YYYY-MM-DD') AS move_in_date,
     to_char(b.notice_date, 'YYYY-MM-DD') AS notice_date, to_char(b.expected_move_out, 'YYYY-MM-DD') AS expected_move_out,
-    to_char(b.deposit_due, 'YYYY-MM-DD') AS deposit_due,
+    to_char(b.deposit_due, 'YYYY-MM-DD') AS deposit_due, to_char(b.reserved_on, 'YYYY-MM-DD') AS reserved_on,
+    CASE WHEN b.reserved_on IS NOT NULL THEN (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id WHERE i.booking_id = b.id AND i.kind = 'deposit') END AS deposit_paid,
     (SELECT json_build_object('status', s.status, 'sent', s.created_at, 'opened', s.viewed_at, 'until', s.expires_at, 'at', s.signed_at)
       FROM lease_signings s WHERE s.booking_id = b.id AND s.status <> 'cancelled' ORDER BY s.id DESC LIMIT 1) AS signing,
     (SELECT max(d.created_at) FROM lease_documents d WHERE ${LEASE_COPY} AND ${SAYS_SIGNED}) AS signed_copy_at,
@@ -155,8 +159,9 @@ const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amou
 
 export const bookingRef = (b) => `LS-${b.start_date.slice(0, 4)}-${String(b.id).padStart(4, '0')}`;
 
-/** Where a booking stands today: draft, cancelled, upcoming, active or ended. */
+/** Where a booking stands today: draft, reserved, cancelled, upcoming, active or ended. */
 export function bookingStage(b, today = todayHere()) {
+  if (b.status === 'draft' && b.reserved_on) return 'reserved';
   if (b.status !== 'confirmed') return b.status;
   return today < b.start_date ? 'upcoming' : today > b.end_date ? 'ended' : 'active';
 }
@@ -182,7 +187,7 @@ export function signatureOf({ signing: s, signed_copy_at, lease_copy, lease_sign
 
 const num = (v) => (v == null ? null : Number(v));
 const shape = ({ signing, signed_copy_at, lease_copy, ...b }, today) => ({ ...b, signature: signatureOf({ signing, signed_copy_at, lease_copy, lease_sign_date: b.lease_sign_date }, today), fees: JSON.parse(b.fees || '[]'), discounts: JSON.parse(b.discounts || '[]'), discount_value: num(b.discount_value), tax_percent: num(b.tax_percent), part_month_amount: num(b.part_month_amount),
-  shown_rent: num(b.shown_rent), rent_amount_2: num(b.rent_amount_2), rent_lines: b.rent_lines ? JSON.parse(b.rent_lines) : null, contract_terms: b.contract_terms ? JSON.parse(b.contract_terms) : null, ref: bookingRef(b), stage: bookingStage(b, today) });
+  shown_rent: num(b.shown_rent), deposit_paid: num(b.deposit_paid), rent_amount_2: num(b.rent_amount_2), rent_lines: b.rent_lines ? JSON.parse(b.rent_lines) : null, contract_terms: b.contract_terms ? JSON.parse(b.contract_terms) : null, ref: bookingRef(b), stage: bookingStage(b, today) });
 
 /** A lease is a year or more (end on or after the day before the same date next year). */
 export function suggestType(start, end) {
@@ -376,11 +381,11 @@ const mustLeaveRent = (b) => {
 };
 
 /**
- * The confirmed booking of this unit that shares a day with these dates, if any; or one that
+ * The confirmed or reserved booking of this unit that shares a day with these dates, if any; or one that
  * ended before them whose tenant has not been inspected out (the unit is not vacant until then).
  */
 const clash = (unitId, start, end, exceptId = 0, followsId = 0) => db.prepare(`${BOOKING_SELECT}
-  WHERE b.unit_id = ? AND b.status = 'confirmed' AND b.id <> ? AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.end_date < ? AND b.id <> ? AND ${HELD}))
+  WHERE b.unit_id = ? AND ${KEEPS} AND b.id <> ? AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.status = 'confirmed' AND b.end_date < ? AND b.id <> ? AND ${HELD}))
   ORDER BY b.start_date LIMIT 1`).get(Number(unitId), Number(exceptId), end, start, start, Number(followsId) || 0);
 
 /**
@@ -410,6 +415,7 @@ async function mustBeFree(unitId, start, end, exceptId, followsId) {
   if (unit.blocked) throw bad('This unit is blocked (not for rent). Unblock it on the building page first.', 409);
   const other = await clash(unitId, start, end, exceptId, followsId);
   if (other && other.end_date < start) throw bad(`Unit ${other.unit_no} is not vacant: ${other.tenant}'s move-out inspection is not done (${bookingRef(other)}). Do it first.`, 409);
+  if (other?.status === 'draft') throw bad(`Unit ${other.unit_no} is reserved for ${other.tenant} from ${usDate(other.start_date)} to ${usDate(other.end_date)} (${bookingRef(other)}).`, 409);
   if (other) throw bad(`Unit ${other.unit_no} is already leased by ${other.tenant} from ${other.start_date} to ${other.end_date} (${bookingRef(other)}).`, 409);
 }
 
@@ -488,6 +494,55 @@ async function makeBooking(body = {}, by, extra = {}, made_as = null) {
   return made;
 }
 
+// ---------- reserving a unit ----------
+//
+// A pre-lease: someone paid the security deposit and comes later, and the lease is not signed yet. It is an
+// ordinary draft lease with the day it was reserved on it, and that alone keeps the unit: no one else can be
+// leased it, or reserve it, for those dates. Only the deposit is due on it. Rent starts once it is confirmed,
+// as on any draft: after the signing and the move-in inspection. The deposit stays with the lease all along.
+
+/** The one thing due on a reservation: its deposit. Never less than what has come in. Gives back the row's id. */
+async function writeHold(b) {
+  const had = await db.prepare(`SELECT i.id, (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p WHERE p.installment_id = i.id) AS paid
+    FROM lease_installments i WHERE i.booking_id = ? AND i.kind = 'deposit'`).get(b.id);
+  const amount = money(Number(b.security_deposit) || 0);
+  const paid = Number(had?.paid || 0);
+  if (amount < paid) throw bad(`${cash(paid)} of the deposit is already paid, so it cannot be less than that.`, 409);
+  const due = b.deposit_due || b.start_date;
+  if (had) { await db.prepare('UPDATE lease_installments SET amount = ?, due_date = ? WHERE id = ?').run(amount, due, had.id); return had.id; }
+  return (await db.prepare("INSERT INTO lease_installments (booking_id, kind, label, due_date, amount) VALUES (?, 'deposit', '', ?, ?) RETURNING id").run(b.id, due, amount)).id;
+}
+
+/**
+ * Reserve a unit on a deposit: for a draft already there (`booking_id`), or for someone new to the unit, with the
+ * fields of a new lease. What came in is recorded at once (`paid_amount`, `method`, `received_on`, `reference`, the
+ * slip in `file`); it can be part of the deposit, and then the rest is due on the move-in day.
+ */
+export async function reserveUnit(body = {}, by, file = null, today = todayHere()) {
+  const got = money(Number(body.paid_amount) || 0);
+  await withinSlip(got, file);
+  return tx(async () => {
+    const was = body.booking_id ? await getBooking(body.booking_id) : null;
+    if (was?.reserved_on && was.status === 'draft') throw bad(`${was.ref} is already reserved.`, 409);
+    if (was && was.status !== 'draft') throw bad(`Only a draft can be reserved (this one is ${was.stage}).`, 409);
+    const deposit = money(Number(body.security_deposit) || 0);
+    if (!(deposit > 0)) throw bad('Enter the security deposit.');
+    if (!(got > 0)) throw bad('Enter the deposit received: it is what holds the unit.');
+    if (got > deposit) throw bad(`The deposit is ${cash(deposit)}, so no more than that can be received on it.`);
+    const on = String(body.received_on ?? '').trim() || today;
+    if (!isDate(on)) throw bad('The date received is not a date.');
+    const b = was ?? await makeBooking({ ...body, status: 'draft' }, by, {}, 'Made as a reservation');
+    if (b.start_date < today) throw bad('The move-in date has passed. Choose a day from today on.');
+    await mustBeFree(b.unit_id, b.start_date, b.end_date, b.id, b.renewed_from);
+    // Paid in full, the deposit is dated the day it came in, as when one is charged before the lease starts.
+    await db.prepare('UPDATE lease_bookings SET reserved_on = ?, security_deposit = ?, deposit_due = ? WHERE id = ?').run(today, deposit, got >= deposit ? on : b.deposit_due, b.id);
+    const now = await getBooking(b.id);
+    await logEvent(b.id, 'reserved', `Unit ${now.unit_no} kept for ${now.tenant} from ${usDate(now.start_date)} to ${usDate(now.end_date)}`, by);
+    await takePayment(await writeHold(now), { amount: got, method: body.method, received_on: on, reference: body.reference }, by, today, file);
+    return getBooking(b.id);
+  });
+}
+
 /** Change a booking's details. A confirmed one is re-checked against the unit's other bookings. */
 /** The first line an edit takes off a lease, in words, or null: a charge by its name, a rent line, the deposit. */
 function linesTakenOff(old, row) {
@@ -539,11 +594,14 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
       const follows = await followsOn(row.unit_id || old.unit_id, row.tenant_id || old.tenant_id, start, old.id);
       if (follows) row.renewed_from = follows;
     }
-    if (old.status === 'confirmed') await mustBeFree(row.unit_id || old.unit_id, start, end, old.id, row.renewed_from);
+    const kept = old.status === 'draft' && old.reserved_on;
+    if (old.status === 'confirmed' || kept) await mustBeFree(row.unit_id || old.unit_id, start, end, old.id, row.renewed_from);
+    if (kept && row.tenant_id && row.tenant_id !== old.tenant_id && old.deposit_paid > 0) throw bad(`The deposit on this reservation is ${old.tenant}'s. Cancel it and reserve the unit again for someone else.`, 409);
     // The schedule is rebuilt around the rows already paid, which only holds if they still fit it.
     const fixed = ['start_date', 'rent_period', 'payment_frequency', 'discount_type', 'prorate', 'billed_from'].some((f) => f in row && row[f] !== old[f])
       || ['rent_amount', 'rent_amount_2', 'discount_value', 'tax_percent', 'part_month_amount'].some((f) => f in row && row[f] !== num(old[f]));
-    if (fixed && await db.prepare('SELECT 1 FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id WHERE i.booking_id = ? LIMIT 1').get(old.id)) {
+    // (All that can be paid on a draft is the deposit of a reservation, which none of these touch.)
+    if (fixed && old.status === 'confirmed' && await db.prepare('SELECT 1 FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id WHERE i.booking_id = ? LIMIT 1').get(old.id)) {
       throw bad('Payments are recorded on this lease, so its start date, rent (and its Tenant / HUD split), discount, tax and payment frequency cannot change (nor how its first month is charged). Cancel it and make a new lease instead.', 409);
     }
     // A rent line changed (HUD's part from a later date): a month already due that has money against it stays as it is.
@@ -583,6 +641,7 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
     if (cols.length) await db.prepare(`UPDATE lease_bookings SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((c) => row[c]), old.id);
     const now = await getBooking(id);
     if (now.status === 'confirmed') await writeSchedule(now, { strict: true, by, today });
+    else if (kept) await writeHold(now);
     // Late fees switched off on this lease: those not paid come off (a paid one stays, as money was taken for it).
     // Switched back on, applyLateFees() works them out again the next time the schedule is looked at.
     if (now.no_late_fees && !old.no_late_fees) {
@@ -655,19 +714,22 @@ export async function confirmBooking(id, by) {
  * Cancelling stops what has not fallen due yet, and nothing else: rent, deposit or charges
  * due on or before the day it is cancelled are still owed, and stay in the alerts and the
  * reports until they are paid. Payments not yet due are taken off the schedule (one already
- * part paid owes no more than it was paid).
+ * part paid owes no more than it was paid). A reservation was never a lease: nothing on it is owed, whatever its day.
+ * The deposit it took can be settled in the same step: `refunded` is what goes back, `note` why the rest is kept.
  */
-export async function cancelBooking(id, reason, by, today = todayHere()) {
+export async function cancelBooking(id, reason, by, today = todayHere(), { refunded, note } = {}) {
   return tx(async () => {
     const b = await getBooking(id);
     if (b.status === 'cancelled') throw bad('Already cancelled.', 409);
     const why = text(reason, 500);
     if (!why) throw bad('Say why it is cancelled.');
+    const after = b.status === 'draft' ? '1900-01-01' : today;
     await db.prepare("UPDATE lease_bookings SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(why, b.id);
-    await db.prepare('DELETE FROM lease_installments i WHERE i.booking_id = ? AND i.due_date > ? AND NOT EXISTS (SELECT 1 FROM lease_payments p WHERE p.installment_id = i.id)').run(b.id, today);
+    await db.prepare('DELETE FROM lease_installments i WHERE i.booking_id = ? AND i.due_date > ? AND NOT EXISTS (SELECT 1 FROM lease_payments p WHERE p.installment_id = i.id)').run(b.id, after);
     await db.prepare(`UPDATE lease_installments SET amount = (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p WHERE p.installment_id = lease_installments.id), tax = ${TAX_OF_PAID}
-      WHERE booking_id = ? AND due_date > ?`).run(b.id, today);
+      WHERE booking_id = ? AND due_date > ?`).run(b.id, after);
     await logEvent(b.id, 'cancelled', why, by);
+    if (refunded !== undefined && refunded !== '' && b.deposit_paid > 0) await settleDeposit(b.id, { refunded, note }, by, today);
     return getBooking(id);
   });
 }
@@ -676,6 +738,9 @@ export async function cancelBooking(id, reason, by, today = todayHere()) {
 export async function removeBooking(id) {
   const b = await getBooking(id);
   if (b.status !== 'draft') throw bad('Only a draft can be deleted. Cancel a confirmed lease instead.', 409);
+  if (await db.prepare('SELECT 1 FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id WHERE i.booking_id = ? LIMIT 1').get(b.id)) {
+    throw bad('Money is recorded on this reservation, so it cannot be deleted. Cancel it instead.', 409);
+  }
   // Its documents go with it; their rows cascade, their files are removed here.
   const files = await db.prepare('SELECT file_path FROM lease_documents WHERE booking_id = ? AND file_path IS NOT NULL').all(b.id);
   await db.prepare('DELETE FROM lease_bookings WHERE id = ?').run(b.id);
@@ -739,11 +804,11 @@ export async function availability(buildingId, start, end) {
   const units = await db.prepare(`SELECT id, unit_no, floor, type, size_sqft, furnished, blocked FROM prop_units WHERE building_id = ?
     ORDER BY NULLIF(regexp_replace(floor, '\\D', '', 'g'), '')::int NULLS FIRST, floor,
       NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(Number(buildingId));
-  const taken = await db.prepare(`${BOOKING_SELECT} WHERE bl.id = ? AND b.status = 'confirmed' AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.end_date < ? AND ${HELD}))`)
+  const taken = await db.prepare(`${BOOKING_SELECT} WHERE bl.id = ? AND ${KEEPS} AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.status = 'confirmed' AND b.end_date < ? AND ${HELD}))`)
     .all(Number(buildingId), end, start, start); // a tenant not inspected out still has the unit
   return units.map((u) => {
     const t = taken.find((b) => b.unit_id === u.id);
-    return { ...u, free: !u.blocked && !t, taken_by: t ? { tenant: t.tenant, start_date: t.start_date, end_date: t.end_date, ref: bookingRef(t) } : null };
+    return { ...u, free: !u.blocked && !t, taken_by: t ? { tenant: t.tenant, start_date: t.start_date, end_date: t.end_date, ref: bookingRef(t), reserved: t.status === 'draft' } : null };
   });
 }
 
@@ -1436,6 +1501,7 @@ export const takeBackDeposit = (bookingId, by) => tx(async () => {
 
 /** At check-out: how much of the deposit went back, and why the rest was kept. */
 export async function settleDeposit(bookingId, body = {}, by, today = todayHere()) {
+  if ((await getBooking(bookingId)).stage === 'reserved') throw bad('This deposit holds the unit. Cancel the reservation to give it back.', 409);
   const d = await depositState(bookingId);
   if (d.passed_to) throw bad(`This deposit was passed on to ${d.passed_to.ref}. Give it back from that lease.`, 409);
   if (!d.held) throw bad('No deposit has been received on this lease.', 409);
@@ -1602,7 +1668,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
       NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all()).filter((u) => buildingOf.has(u.building_id));
   const unitOf = new Map(units.map((u) => [u.id, u]));
   const bookings = (await db.prepare(`SELECT b.id, b.unit_id, b.tenant_id, b.status, b.type, b.rent_amount, b.rent_period, b.payment_frequency, b.contract_no, b.discount_type, b.discount_value, b.security_deposit,
-      b.created_at, b.created_by, to_char(b.start_date, 'YYYY-MM-DD') AS start_date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date,
+      b.created_at, b.created_by, to_char(b.reserved_on, 'YYYY-MM-DD') AS reserved_on, to_char(b.start_date, 'YYYY-MM-DD') AS start_date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date,
       b.deposit_refunded, b.deposit_note, to_char(b.deposit_settled_on, 'YYYY-MM-DD') AS deposit_settled_on,
       t.full_name AS tenant, t.email AS tenant_email, t.phone AS tenant_phone, w.name AS added_by, b.no_emails,
       (b.contract_no IS NOT NULL OR EXISTS (SELECT 1 FROM lease_documents d WHERE d.booking_id = b.id AND d.title ILIKE '%contract%' AND NOT d.generated)) AS has_contract
@@ -1610,6 +1676,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
     ORDER BY b.start_date, b.id`).all()).filter((b) => unitOf.has(b.unit_id));
   const bookingOf = new Map(bookings.map((b) => [b.id, b]));
   const confirmed = bookings.filter((b) => b.status === 'confirmed');
+  const reserved = bookings.filter((b) => bookingStage(b, today) === 'reserved' && b.reserved_on <= today); // soonest move-in first
   const place = (u) => { const bl = buildingOf.get(u.building_id); return { unit_no: u.unit_no, building: bl.name, building_id: bl.id, company: bl.company }; };
   const where = (b) => ({ booking_id: b.id, tenant: b.tenant, ...place(unitOf.get(b.unit_id)) });
   const letOn = (u, d) => confirmed.find((b) => b.unit_id === u.id && b.start_date <= d && b.end_date >= d);
@@ -1645,6 +1712,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
   const late = new Map();
   for (const p of dues) {
     if (p.due >= today || !p.left) continue;
+    if (bookingOf.get(p.booking_id).status === 'draft') continue; // the rest of a reservation's deposit: not a debt, there is no lease yet
     const { id, kind, name, due, amount, paid, left, payments, ...who } = p;
     const b = bookingOf.get(p.booking_id);
     const o = late.get(p.booking_id) || late.set(p.booking_id, { ...who, tenant_id: b.tenant_id, current: living.has(b.tenant_id), active: activeLease(b),
@@ -1662,6 +1730,9 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
     const row = { unit_id: u.id, floor: u.floor, type: u.type, ...place(u) };
     const cur = letOn(u, today);
     if (u.blocked) return { ...row, status: 'blocked' };
+    // Who the unit is reserved for, if anyone: it is still empty, or somebody else's, until they move in.
+    const kept = reserved.find((b) => b.unit_id === u.id && b.end_date >= today);
+    if (kept) row.reserved = { booking_id: kept.id, tenant: kept.tenant, start_date: kept.start_date };
     if (!cur) {
       const last = confirmed.filter((b) => b.unit_id === u.id && b.end_date < today).map((b) => b.end_date).sort().pop();
       return { ...row, status: 'vacant', days_vacant: last ? T - dayNo(last) : null, vacant_since: last ? iso(dayNo(last) + 1) : null };
@@ -1673,7 +1744,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
     const debts = confirmed.filter((b) => b.unit_id === u.id && b.tenant_id === cur.tenant_id && late.has(b.id)).map((b) => late.get(b.id));
     const owes = debts.length ? { owed: total(debts, (d) => d.owed), days_overdue: Math.max(...debts.map((d) => d.days_overdue)) } : null;
     return { ...row, booking_id: cur.id, tenant: cur.tenant, rent: monthlyRent(cur), days_left,
-      renewal: !next ? 'Not renewed' : next.tenant_id === cur.tenant_id ? 'Renewed' : 'Let again',
+      renewal: !next ? (kept ? 'Reserved' : 'Not renewed') : next.tenant_id === cur.tenant_id ? 'Renewed' : 'Let again',
       ...(owes ? { status: 'overdue', owed: owes.owed, days_overdue: owes.days_overdue } : { status: days_left <= ENDING ? 'ending' : 'occupied' }) };
   });
 
@@ -1684,7 +1755,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
   const staffOf = new Map();
   for (const r of await db.prepare('SELECT building_id, user_id FROM prop_building_staff').all()) staffOf.set(r.building_id, [...(staffOf.get(r.building_id) || []), r.user_id]);
 
-  return { today, T, every, list, units, rows, bookings, bookingOf, confirmed, pays, dues, overdue, isCurrent, isActive, refunds, staffOf, where, letOn };
+  return { today, T, every, list, units, rows, bookings, bookingOf, confirmed, reserved, pays, dues, overdue, isCurrent, isActive, refunds, staffOf, where, letOn };
 }
 
 /**
@@ -1762,7 +1833,7 @@ export async function overview({ company_id, building_id, months, from, to } = {
       companies: [...new Map(every.map((b) => [b.company_id, b.company]))].map(([id, name]) => ({ id, name })),
       buildings: every.map((b) => ({ id: b.id, name: b.name, company_id: b.company_id })),
     },
-    units: { total: units.length, let: letCount, occupied: count('occupied'), ending: count('ending'), overdue: count('overdue'), vacant: count('vacant'), blocked: count('blocked') },
+    units: { total: units.length, let: letCount, occupied: count('occupied'), ending: count('ending'), overdue: count('overdue'), vacant: count('vacant'), blocked: count('blocked'), reserved: rows.filter((u) => u.status === 'vacant' && u.reserved).length },
     occupancy: lettable.length ? letCount / lettable.length : 0,
     range,
     collection: { due: total(monthly.filter((m) => m.inPeriod), (m) => m.due), collected: total(monthly.filter((m) => m.inPeriod), (m) => m.collected) },
@@ -1793,7 +1864,7 @@ export async function overview({ company_id, building_id, months, from, to } = {
     }),
     trends: { occupancy: letAt.map((n) => (lettable.length ? n / lettable.length : 0)), vacant: letAt.map((n) => lettable.length - n), overdue: ends.map(owedAt) },
     activity: [
-      ...bookings.map((b) => ({ ...where(b), kind: b.status, by: b.added_by, at: Number(b.created_at) })),
+      ...bookings.map((b) => ({ ...where(b), kind: bookingStage(b, today) === 'reserved' ? 'reserved' : b.status, by: b.added_by, at: Number(b.created_at) })),
       ...pays.map((p) => ({ ...where(bookingOf.get(p.booking_id)), kind: 'payment', amount: p.amount, by: p.added_by, at: Number(p.created_at) })),
     ].sort((a, b) => b.at - a.at).slice(0, 8),
   };
@@ -1845,6 +1916,8 @@ const withContract = async (made, by) => { await contract(made.id, by); return g
 const keepsContract = async (now, by) => { await contract(now.id, by, { onlyIfKept: true }); return now; };
 
 leasingRoutes.post('/bookings', bookingFiles, wrap(async (req, res) => res.json(await withContract(await createBookingWithDocs(asDraft(sentBooking(req)), req.files, req.user.id), req.user.id))));
+// A unit reserved on a deposit, for a draft that is there or someone new. It comes as a form: the slip can be with it.
+leasingRoutes.post('/reservations', upload.single('file'), wrap(async (req, res) => res.json(await withContract(await reserveUnit(sentBooking(req), req.user.id, req.file), req.user.id))));
 leasingRoutes.put('/bookings/:id', wrap(async (req, res) => {
   const before = await getBooking(req.params.id);
   const now = await updateBooking(req.params.id, req.body, req.user.id);
@@ -1859,7 +1932,7 @@ leasingRoutes.post('/bookings/:id/contract', wrap(async (req, res) => {
 }));
 leasingRoutes.post('/bookings/:id/confirm', wrap(async (req, res) => res.json(await confirmBooking(req.params.id, req.user.id))));
 leasingRoutes.post('/bookings/:id/end', wrap(async (req, res) => res.json(await keepsContract(await changeEnd(req.params.id, req.body?.end_date, req.user.id), req.user.id))));
-leasingRoutes.post('/bookings/:id/cancel', wrap(async (req, res) => res.json(await cancelBooking(req.params.id, req.body?.reason, req.user.id))));
+leasingRoutes.post('/bookings/:id/cancel', wrap(async (req, res) => res.json(await cancelBooking(req.params.id, req.body?.reason, req.user.id, undefined, { refunded: req.body?.refunded, note: req.body?.note }))));
 leasingRoutes.delete('/bookings/:id', wrap(async (req, res) => res.json(await removeBooking(req.params.id))));
 
 leasingRoutes.get('/bookings/:id/docs', wrap(async (req, res) => res.json(await bookingDocs(req.params.id))));
