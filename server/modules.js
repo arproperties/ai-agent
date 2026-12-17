@@ -42,6 +42,8 @@ export const MODULES = [
   // masterChooses: its 4 chat tools stay out of the boss's chat until he switches it on for himself.
   { key: 'my_agents', label: 'My agents', about: 'Their own agents that work in the background: each has a job and rules (any time, any repeat, or when something happens), keeps a notebook, and buzzes them when something needs them. Made from chat. Emails wait for their OK unless a rule says otherwise. Each agent has a monthly budget.', company: true, masterChooses: true },
   { key: 'attendance', label: 'Attendance', about: 'Who worked which day, read from the teams\' WhatsApp group, sheets and photos, and checked person by person each pay period (26th to 25th).', company: true },
+  // What the WhatsApp observer sent in (server/observer.js): every chat it collects, read only.
+  { key: 'whatsapp_observer', label: 'WhatsApp observer', about: 'Read the WhatsApp chats the observer collects: every chat, its messages, photos, voice notes and files. Read only. They see all the chats, not just their own.', company: true },
   { key: 'memory', label: 'Memory', about: 'See and remove what Reem remembers about them.', everyone: true },
   { key: 'email', label: 'Email', about: 'Connect their own mailbox and see what Reem has sent from it.', everyone: true },
   { key: 'claude_mail', label: 'Email in Claude.ai', about: 'Connect their own work mailbox (the one under Email) to their Claude.ai, so Claude can read, search and send their mail. Each person gets a private link.', company: true },

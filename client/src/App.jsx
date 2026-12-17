@@ -84,7 +84,7 @@ if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || noti
 
 // The module (server/modules.js) each screen belongs to. A screen not listed has its own rule.
 const PANEL_MODULE = { files: 'shelf', todos: 'todos', translate: 'translate', meetings: 'meetings', transcribe: 'transcribe',
-  duties: 'duties', diary: 'diary', drawing: 'drawing', checklists: 'checklists', attendance: 'attendance', reportchecks: 'report_checks', myagents: 'my_agents', tracker: 'activity_reports', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
+  duties: 'duties', diary: 'diary', drawing: 'drawing', checklists: 'checklists', attendance: 'attendance', reportchecks: 'report_checks', myagents: 'my_agents', observer: 'whatsapp_observer', tracker: 'activity_reports', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
 
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
@@ -370,7 +370,7 @@ export default function App() {
         {panel === 'addressbook' && me.role === 'master' && <AddressBookPage onBack={() => setPanel(null)} />}
         {panel === 'whatsapp' && <WhatsAppContactsPage onBack={() => setPanel(null)} />}
         {panel === 'wainbox' && me.role === 'master' && <WhatsAppInboxPage onBack={() => setPanel(null)} />}
-        {panel === 'observer' && me.role === 'master' && <WhatsAppObserverPage onBack={() => setPanel(null)} />}
+        {panel === 'observer' && <WhatsAppObserverPage onBack={() => setPanel(null)} />}
         {panel === 'needsyou' && !me.external && <NeedsYouPage onBack={() => setPanel(null)} onOpenChat={(id) => openChat(id)} />}
         {panel === 'feeds' && me.role === 'master' && <FeedsPage key={feedsView || 'menu'} start={feedsView} onBack={() => { setFeedsView(null); setPanel(null); }} />}
         {panel === 'billing' && me.role === 'master' && <BillingPage onBack={() => setPanel(null)} />}
