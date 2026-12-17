@@ -96,7 +96,8 @@ export async function inviteTenant(tenantId, body = {}, by) {
   const expires = now() + INVITE_DAYS * 86400;
   try {
     if (had) await db.prepare('UPDATE portal_accounts SET email = ?, invite_hash = ?, invite_expires = ? WHERE id = ?').run(email, sha(token), expires, had.id);
-    else await db.prepare('INSERT INTO portal_accounts (tenant_id, email, invite_hash, invite_expires, created_by) VALUES (?, ?, ?, ?, ?)').run(t.id, email, sha(token), expires, by ?? null);
+    // Texts are theirs to say yes to: the box on their Account page starts empty.
+    else await db.prepare('INSERT INTO portal_accounts (tenant_id, email, invite_hash, invite_expires, created_by, texts_ok) VALUES (?, ?, ?, ?, ?, false)').run(t.id, email, sha(token), expires, by ?? null);
   } catch (e) {
     if (e.code === '23505') throw bad('Another tenant signs in to the portal with that email.', 409);
     throw e;
@@ -662,7 +663,7 @@ export async function saveProfile(account, body = {}) {
   const email = clean(body.email, 200).toLowerCase();
   if (email && !emailOk(email)) throw bad('That email is not a full email address.');
   if (phone && phone.replace(/\D/g, '').length < 10) throw bad('Type your whole phone number, with the area code.');
-  const textsOk = body.texts_ok !== false;
+  const textsOk = body.texts_ok === undefined ? account.texts_ok : body.texts_ok === true;
   await tx(async () => {
     await db.prepare('UPDATE lease_tenants SET phone = ?, email = ? WHERE id = ?').run(phone || null, email || null, account.tenant_id);
     await db.prepare('UPDATE portal_accounts SET texts_ok = ? WHERE id = ?').run(textsOk, account.id);

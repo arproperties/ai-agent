@@ -262,6 +262,7 @@ test('their details: phone and email, texts on or off, and renters insurance', a
   await inviteTenant(ann.tenant_id, {}, staff);
   let a = await accountOf(ann.tenant_id);
   await assert.rejects(saveProfile(a, { phone: '555-1234' }), /whole phone number/);
+  assert.equal(a.texts_ok, false, 'texts are theirs to say yes to');
   const p = await saveProfile(a, { phone: '(409) 555-0199', email: 'ann.lee@example.com', texts_ok: false });
   assert.equal(p.phone, '(409) 555-0199');
   assert.equal(p.login, 'ann@example.com', 'signing in keeps its own email');
