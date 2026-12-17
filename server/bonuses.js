@@ -93,7 +93,7 @@ async function books(month, today) {
   const housing = new Set((await db.prepare('SELECT id FROM lease_tenants WHERE housing').all()).map((t) => t.id));
   const papers = new Map();
   for (const d of await db.prepare(`SELECT id, booking_id, title, created_at FROM lease_documents WHERE NOT generated AND coalesce(category, 'lease') = 'lease'
-    AND title ~* '(lease|contract|renewal)' AND title !~* '(offer|notice|violation|addendum|application)' ORDER BY id`).all()) {
+    AND title ~* '(lease|contract|renewal)' AND title !~* '(offer|notice|violation|addendum|application|original|first lease)' ORDER BY id`).all()) {
     const p = { id: d.id, ...readTitle(d.title) };
     const kept = todayHere(new Date(Number(d.created_at) * 1000));
     if (!p.on && kept >= SINCE) p.on = kept;
