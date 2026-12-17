@@ -57,6 +57,7 @@ const TABLES = [
   'tracker_settings', 'tracker_devices', 'tracker_days',
   'report_types', 'report_checks', 'report_check_seen', 'report_check_marks', 'report_monthly', 'report_agent_runs', 'briefing_prefs', 'inbox_items', 'inbox_senders',
   'staff_audit_mailboxes', 'staff_audits',
+  'my_agents', 'my_agent_rules', 'my_agent_notes', 'my_agent_runs', 'my_agent_proposals', 'my_agent_settings', 'renewal_agent_notes', 'lease_renewal_seen',
 ];
 
 /** Empty every table and restart the id sequences, so ids are predictable per test. */

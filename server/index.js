@@ -33,6 +33,8 @@ import { addressRoutes } from './addressBook.js';
 import { lessonRoutes } from './lessons.js';
 import { checklistRoutes } from './checklists.js';
 import { reportCheckRoutes, startReportChecks } from './reportChecks.js';
+import { myAgentRoutes, startMyAgents } from './myAgents.js';
+import { myAgentProposalRoutes } from './myAgentKit.js';
 import { diaryRoutes } from './diary.js';
 import { sketchRoutes } from './sketches.js';
 import { hrLinkRoutes } from './hrLinks.js';
@@ -201,6 +203,10 @@ app.use('/api/lessons', lessonRoutes); // rules the master taught agents from ch
 app.use('/api/responsibilities', responsibilityRoutes); // who looks after what; written by the master, read by each person
 app.use('/api/sketches', needsModule('drawing'), sketchRoutes); // their own saved drawings, private to them
 app.use('/api/diary', needsModule('diary'), diaryRoutes); // their own notes and pen drawings, private to them
+// Each person's own proactive agents and the chat cards that make or change them. Before
+// /api/my-agents, so "proposals" is never read as an agent's id.
+app.use('/api/my-agents/proposals', needsModule('my_agents'), myAgentProposalRoutes);
+app.use('/api/my-agents', needsModule('my_agents'), myAgentRoutes);
 app.use('/api/report-checks', needsModule('report_checks'), reportCheckRoutes); // work reports checked for what is missing; the master answers the notes
 app.use('/api/checklists', needsModule('checklists'), checklistRoutes); // the points of a job, ticked each time; the master sees everyone's progress
 app.use('/api/attendance', needsModule('attendance'), attendanceRoutes); // who worked which day, read from the teams' lists and checked each pay period
@@ -741,6 +747,8 @@ app.listen(PORT, '0.0.0.0', () => {
   // Work reports checked as they come in, and the master buzzed about gaps, late reports and at 19:00.
   // Same rule: a local copy of the live database holds the master's real phone.
   if (sending) startReportChecks();
+  // People's own agents: they read real mailboxes and renewals and buzz real phones, so the same rule.
+  if (sending) startMyAgents();
   if (sending) startTracker(); // the 19:00 activity digest to HR: a real mailbox, so the same rule
   if (sending) startBackupReminder(); // a buzz to the master when nobody has downloaded a backup for a week
   // The 5 pm "today's manpower not sent" push to a project's store keeper. Live only unless asked

@@ -3377,3 +3377,104 @@ await db.exec(`
   ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS buzz BOOLEAN NOT NULL DEFAULT false;
   ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS draft_id INTEGER;
 `);
+
+// ---------- My agents (2026-12-17) ----------
+// Each person's own proactive agents (server/myAgents.js), kept apart from the master's chat
+// agents (agents) and from Autonomous Agents (report_types). An agent belongs to its maker only.
+//   my_agents: the job in plain words, what it may use, what counts as urgent, whether it acts by
+//     itself or prepares things for its maker's OK, and a monthly budget in dollars. state/doing
+//     are what its last run said, for the list. over_budget: the month ("2026-12") it was paused
+//     for reaching its budget, so its maker is told once.
+//   my_agent_rules: WHEN (when_spec: a date, a repeat, or something that happens) + WHAT (plain
+//     words). next_at is the next time a timed rule is due; checked_at is how far an event rule
+//     has looked. mode null = the agent's own act_mode. writes: needs the stronger model.
+//   my_agent_notes: its notebook, one page per thing it handles (a renewal, a tenant, a step).
+//   my_agent_runs: every run, with what it found and did (actions: emails, reminders, buzzes).
+//   my_agent_proposals: an agent or a change got ready in chat, waiting on a card for Save.
+//   my_agent_settings: the master's switch for the whole feature.
+//   renewal_agent_notes: an agent's summary on a renewal card (story, figures, next step).
+//   lease_renewal_seen: when each person last opened a renewal, for "changed since you looked".
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS my_agents (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    job TEXT NOT NULL DEFAULT '',
+    uses JSONB NOT NULL DEFAULT '[]',
+    urgent TEXT NOT NULL DEFAULT '',
+    act_mode TEXT NOT NULL DEFAULT 'ask' CHECK (act_mode IN ('ask', 'auto')),
+    budget_usd NUMERIC NOT NULL DEFAULT 20,
+    paused BOOLEAN NOT NULL DEFAULT false,
+    over_budget TEXT,
+    state TEXT NOT NULL DEFAULT 'idle',
+    doing TEXT,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS my_agents_user ON my_agents (user_id);
+  CREATE TABLE IF NOT EXISTS my_agent_rules (
+    id SERIAL PRIMARY KEY,
+    agent_id INTEGER NOT NULL REFERENCES my_agents(id) ON DELETE CASCADE,
+    when_spec JSONB NOT NULL,
+    what TEXT NOT NULL,
+    mode TEXT CHECK (mode IN ('ask', 'auto')),
+    writes BOOLEAN NOT NULL DEFAULT false,
+    paused BOOLEAN NOT NULL DEFAULT false,
+    next_at BIGINT,
+    last_at BIGINT,
+    checked_at BIGINT,
+    created_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS my_agent_rules_agent ON my_agent_rules (agent_id);
+  CREATE TABLE IF NOT EXISTS my_agent_notes (
+    id SERIAL PRIMARY KEY,
+    agent_id INTEGER NOT NULL REFERENCES my_agents(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    updated_at BIGINT NOT NULL DEFAULT ${NOW},
+    UNIQUE (agent_id, key)
+  );
+  CREATE TABLE IF NOT EXISTS my_agent_runs (
+    id SERIAL PRIMARY KEY,
+    agent_id INTEGER NOT NULL REFERENCES my_agents(id) ON DELETE CASCADE,
+    rule_id INTEGER,
+    ran_at BIGINT NOT NULL,
+    trigger TEXT,
+    headline TEXT,
+    doing TEXT,
+    findings JSONB NOT NULL DEFAULT '[]',
+    actions JSONB NOT NULL DEFAULT '[]',
+    nothing_new BOOLEAN NOT NULL DEFAULT false,
+    tools_used INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+  );
+  CREATE INDEX IF NOT EXISTS my_agent_runs_agent ON my_agent_runs (agent_id, ran_at DESC);
+  CREATE TABLE IF NOT EXISTS my_agent_proposals (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    agent_id INTEGER REFERENCES my_agents(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('agent', 'change')),
+    data JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'saved', 'cancelled')),
+    created_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS my_agent_settings (
+    id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    enabled BOOLEAN NOT NULL DEFAULT true
+  );
+  CREATE TABLE IF NOT EXISTS renewal_agent_notes (
+    renewal_id INTEGER PRIMARY KEY REFERENCES lease_renewals(id) ON DELETE CASCADE,
+    agent_id INTEGER REFERENCES my_agents(id) ON DELETE SET NULL,
+    summary TEXT NOT NULL,
+    needs_you BOOLEAN NOT NULL DEFAULT false,
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS lease_renewal_seen (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    renewal_id INTEGER NOT NULL REFERENCES lease_renewals(id) ON DELETE CASCADE,
+    seen_at BIGINT NOT NULL,
+    PRIMARY KEY (user_id, renewal_id)
+  );
+`);

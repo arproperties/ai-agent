@@ -43,6 +43,7 @@ import { renewalChatBrief } from './leaseRenewals.js';
 import { lessonKit, lessonsFor, lessonsBlock } from './lessons.js';
 import { youtubeAsk, youtubeTurn } from './youtubeChat.js';
 import { browserKit } from './browser/kit.js';
+import { myAgentKit } from './myAgentKit.js';
 
 // Chars of attached documents sent to the agent on the turn they arrive, shared between the
 // files. The agent's model costs several times the filing model, and the whole turn is re-sent
@@ -829,6 +830,8 @@ async function runChat(req, res) {
   const leases = await leaseKit(user);
   // Websites, worked in Reem's browser while the person watches: with the Browser module, while the master has it on.
   const browser = await browserKit(user, { conversationId: convId, onCard: (t) => send('browser', t) });
+  // Their own proactive agents: made and changed on a card, read back in words. Only with My agents.
+  const mine = await myAgentKit(user, { conversationId: convId, onCard: (p) => send('myAgent', p) });
   // What the reply carries: pictures drawn for it, and saved files the agent showed.
   // Both go out on the 'picture' event, which sets the reply's files on screen.
   const pictures = [];
@@ -865,7 +868,7 @@ async function runChat(req, res) {
     await noticeKit(user, { conversationId: convId, onCard: (c) => send('tenantNotice', c) }), // only with Tenant notices
     // A Dropbox link: read onto their Shelf in the background, into the case this chat is about.
     await dropboxKit(user, { conversationId: convId, agentId: agent.id, caseNumber: focus?.primary?.number }),
-    ...(saifsys ? [saifsys] : []), ...(saifsysAct ? [saifsysAct] : []), ...(leases ? [leases] : []), ...(email ? [email] : []), ...(browser ? [browser] : []),
+    ...(saifsys ? [saifsys] : []), ...(saifsysAct ? [saifsysAct] : []), ...(leases ? [leases] : []), ...(email ? [email] : []), ...(browser ? [browser] : []), ...(mine ? [mine] : []),
     // The master's inbox as Reem sorted it in the background: "anything new?" answered at once.
     ...(email && inboxKit(user) ? [inboxKit(user)] : [])];
   // A picture asked for in their own words. It is hung on this reply; its own words are

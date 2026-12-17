@@ -62,6 +62,7 @@ export const JOBS = {
   feeds: { name: 'Feeds', about: 'The morning feed: prices, rates and news looked up, and questions about them' },
   project_planner: { name: 'Project planner', about: 'Reading a project file and writing its full plan' },
   report_checks: { name: 'Autonomous Agents', about: 'The background agents: finding work reports among the new files, checking them, and their monthly reports' },
+  my_agents: { name: 'My agents', about: "People's own proactive agents: their scheduled and event runs" },
   other: { name: 'Other', about: 'Anything else' },
 };
 
@@ -82,6 +83,7 @@ const PATHS = [
   [/^\/checklists\b/, 'checklists'],
   [/^\/attendance\b/, 'attendance'],
   [/^\/report-checks\b/, 'report_checks'],
+  [/^\/my-agents\b/, 'my_agents'],
   [/^\/notices\b/, 'notices'],
   [/^\/feeds\b/, 'feeds'],
   [/^\/(agents|admin|modules)\b/, 'setup'],

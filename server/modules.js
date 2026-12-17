@@ -38,6 +38,9 @@ export const MODULES = [
   { key: 'checklists', label: 'Checklists', about: 'The points of a job, ticked each time it is done.', everyone: true, company: true },
   { key: 'activity_reports', label: 'Activity reports', about: 'What the activity tracker on each employee PC counted: first and last activity, time per program, idle and away, day by day, with a CSV. Only the master pairs PCs and sets the HR email.', company: true },
   { key: 'report_checks', label: 'Autonomous Agents', about: 'Agents that work in the background: each watches one kind of work report (the school site, cleaning, AC), finds what is missing, buzzes when one is late or under target, sends a 19:00 summary and a monthly report. Made from one sentence. Only the master makes them and answers their notes. Not the chat agents.', company: true },
+  // Each person's own proactive agents (server/myAgents.js): never the master's chat agents or Autonomous Agents.
+  // masterChooses: its 4 chat tools stay out of the boss's chat until he switches it on for himself.
+  { key: 'my_agents', label: 'My agents', about: 'Their own agents that work in the background: each has a job and rules (any time, any repeat, or when something happens), keeps a notebook, and buzzes them when something needs them. Made from chat. Emails wait for their OK unless a rule says otherwise. Each agent has a monthly budget.', company: true, masterChooses: true },
   { key: 'attendance', label: 'Attendance', about: 'Who worked which day, read from the teams\' WhatsApp group, sheets and photos, and checked person by person each pay period (26th to 25th).', company: true },
   { key: 'memory', label: 'Memory', about: 'See and remove what Reem remembers about them.', everyone: true },
   { key: 'email', label: 'Email', about: 'Connect their own mailbox and see what Reem has sent from it.', everyone: true },
