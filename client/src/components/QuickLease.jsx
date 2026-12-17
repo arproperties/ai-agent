@@ -44,6 +44,8 @@ export default function QuickLease({ unit, where, preset, onSaved, onFull, onCan
   const set = (f) => (e) => setV((now) => ({ ...now, [f]: e.target.value }));
 
   useEffect(() => { api.get('/leasing/tenants').then(setTenants).catch(() => {}); }, []);
+  // The usual security deposit of this property, unless one was typed first.
+  useEffect(() => { if (unit?.building_id) api.get(`/leasing/lease-defaults?building_id=${unit.building_id}`).then(({ values }) => values.security_deposit && setV((now) => (now.security_deposit === '' ? { ...now, security_deposit: String(values.security_deposit) } : now))).catch(() => {}); }, []);
 
   // A start moved keeps the lease a year long, unless the end was set by hand.
   const setStart = (e) => setV((now) => ({ ...now, start_date: e.target.value,

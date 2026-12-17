@@ -63,7 +63,7 @@ test('the pages of another property never say Sour Lake', async () => {
   try {
     const { places: list } = await fetch(at).then((r) => r.json());
     assert.deepEqual(list.map((p) => p.name), ['The Gates at Sour Lake', 'Oak Court']);
-    assert.deepEqual(Object.keys(list[1]).sort(), ['about', 'address', 'buildings', 'city', 'listed', 'name', 'phone', 'slug', 'texts'], 'and nothing else about the business');
+    assert.deepEqual(Object.keys(list[1]).sort(), ['about', 'address', 'buildings', 'city', 'company', 'listed', 'name', 'phone', 'slug', 'texts'], 'and nothing else about the business');
     const page = await fetch(`${at}/oak-court/privacy`).then((r) => r.text());
     const words = page.replace(/<!--[\s\S]*?-->/g, '');
     assert.doesNotMatch(words, /Sour ?Lake|Highway 326|409-287|message terms|\$[1&]/i);

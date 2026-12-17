@@ -12,6 +12,7 @@ import { inspectionRoutes } from '../server/inspections.js';
 import { workOrderRoutes, createWorkOrder } from '../server/workOrders.js';
 import { archiveRoutes } from '../server/leaseArchive.js';
 import { propertyRoutes } from '../server/properties.js';
+import { siteRoutes } from '../server/sites.js';
 import { planRoutes } from '../server/floorPlans.js';
 import { renewalRoutes } from '../server/renewals.js';
 import { expenseRoutes } from '../server/expenses.js';
@@ -108,7 +109,7 @@ test('a POST that changes something already there is an edit, and a read by Rile
 });
 
 // Every router behind a covered path, mounted where index.js mounts it.
-const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', planRoutes], ['/properties', propertyRoutes],
+const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', siteRoutes], ['/properties', planRoutes], ['/properties', propertyRoutes],
   ['/leasing/alerts', alertRoutes], ['/leasing/region', regionRoutes], ['/leasing', inspectionRoutes], ['/leasing', historyRoutes],
   ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing/tenants/import', tenantImportRoutes], ['/leasing/bookings/import', leaseImportRoutes],
   ['/leasing', leasingRoutes], ['/leasing', smsRoutes], ['/accounts', expenseRoutes]];
@@ -120,7 +121,7 @@ const CREATES = ['/leasing/tenants', '/leasing/services', '/leasing/sources', '/
   '/properties/companies/1/docs', '/properties/documents', '/properties/units/1/photos', '/properties/companies', '/properties/companies/1/buildings',
   '/properties/buildings/1/units', '/properties/renewals', '/properties/renewals/1/suppliers', '/properties/renewals/1/requests', '/properties/renewals/1/quotes',
   '/accounts/expenses', '/accounts/repeats', '/leasing/tenants/import', '/leasing/bookings/import',
-  '/leasing/sms/send', '/leasing/sms/bulk', '/leasing/sms/templates', '/leasing/sms/optouts', '/leasing/reservations'];
+  '/leasing/sms/send', '/leasing/sms/bulk', '/leasing/sms/templates', '/leasing/sms/optouts', '/leasing/reservations', '/properties/sites', '/properties/sites/1/buildings', '/properties/sites/1/units'];
 
 test('every POST behind a covered path is classified on purpose', () => {
   const posts = MOUNTS.flatMap(([at, router]) => router.stack.filter((l) => l.route?.methods?.post)

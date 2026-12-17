@@ -1673,6 +1673,36 @@ await db.exec(`
 `);
 // The name a building's leases are signed with for the owner, like "The Gates at Sour Lake" (staff, 2026-12-17). Empty: the owner's legal name.
 await db.exec('ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS signs_as TEXT');
+// The properties themselves (server/placeStore.js, 2026-12-17: five more are coming, in other cities). One property is
+// one or more buildings. lease, application and texts are JSON: only what is different from the office's usual settings.
+// A building that already had a property name gets its property here.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS prop_places (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT, email TEXT, address TEXT, city TEXT, state TEXT, zip TEXT,
+    lease TEXT NOT NULL DEFAULT '{}',
+    application TEXT NOT NULL DEFAULT '{}',
+    texts TEXT NOT NULL DEFAULT '{}',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS prop_places_name ON prop_places (lower(name));
+  ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS place_id INTEGER REFERENCES prop_places(id) ON DELETE SET NULL;
+  CREATE INDEX IF NOT EXISTS prop_buildings_place ON prop_buildings (place_id);
+  CREATE INDEX IF NOT EXISTS prop_units_building ON prop_units (building_id);
+  CREATE INDEX IF NOT EXISTS lease_bookings_tenant ON lease_bookings (tenant_id);
+  CREATE INDEX IF NOT EXISTS lease_bookings_renewed ON lease_bookings (renewed_from) WHERE renewed_from IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS sms_messages_prospect ON sms_messages (prospect_id) WHERE prospect_id IS NOT NULL;
+  ALTER TABLE sms_messages ADD COLUMN IF NOT EXISTS place_id INTEGER REFERENCES prop_places(id) ON DELETE SET NULL;
+  -- whose a phone number is, by its last ten digits
+  CREATE INDEX IF NOT EXISTS lease_tenants_ten ON lease_tenants (right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10));
+  CREATE INDEX IF NOT EXISTS lease_prospects_ten ON lease_prospects (right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10));
+  CREATE INDEX IF NOT EXISTS lease_applications_ten ON lease_applications (right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10));
+  INSERT INTO prop_places (name) SELECT DISTINCT ON (lower(trim(signs_as))) trim(signs_as) FROM prop_buildings
+    WHERE place_id IS NULL AND trim(coalesce(signs_as, '')) <> '' ON CONFLICT DO NOTHING;
+  UPDATE prop_buildings b SET place_id = p.id FROM prop_places p WHERE b.place_id IS NULL AND lower(trim(b.signs_as)) = lower(p.name);
+`);
 
 // lease_bookings.reserved_on: the day its unit was reserved on a deposit, before the lease is signed (reserveUnit in
 // server/leasing.js). Empty: not a reservation. It stays on the lease once it is confirmed.

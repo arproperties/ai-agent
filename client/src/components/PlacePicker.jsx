@@ -13,7 +13,8 @@ export default function PlacePicker({ all, onPick, className = '' }) {
   const open = cities.find((c) => c.city === city);
   return (
     <div className={className}>
-      <h2 className="text-lg font-medium">{open ? `Which property in ${open.city}?` : 'Where would you like to live?'}</h2>
+      <h2 className="text-lg font-medium">{open ? `Pick an apartment community in ${open.city}` : 'Which city do you want to live in?'}</h2>
+      <p className="mt-1 text-sm text-mute">{open ? 'You can change it later.' : 'Pick your city to start.'}</p>
       <div className={`mt-4 grid gap-2.5 ${open ? '' : 'sm:grid-cols-2'}`}>
         {open ? open.places.map((p) => (
           <button key={p.slug} type="button" onClick={() => onPick(p)} className={ROW}>

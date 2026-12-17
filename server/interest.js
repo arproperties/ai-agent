@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { db } from './db.js';
 import { bad, isDate, todayHere } from './leasing.js';
 import { usDate } from './usFormat.js';
-import { TEXT_CONSENT, OFFER_CONSENT } from './applicationForm.js';
+import { TEXT_CONSENT, OFFER_CONSENT, wordsFor } from './applicationForm.js';
 import { addProspect, updateProspect } from './prospects.js';
 import { limit } from './applications.js';
 import { e164 } from './sms.js';
-import { mayText } from './places.js';
+import { cardOfBuilding, mayText } from './places.js';
 
 // Asking about an apartment, on the public page /interest: no sign-in. Somebody leaves their name,
 // how to reach them, what they want and a day for a tour, and says yes or no to texts. They become
@@ -50,7 +50,8 @@ export async function saveInterest(body = {}, { ip, now = Date.now(), today = to
     : await addProspect({ full_name: name, phone, email, building_id: building?.id || '', move_in_date: dates.move_in_date || '', source: 'Website', follow_up: today, notes: note, ...said }, null, today);
   if (yes.texts || yes.offers) {
     const kept = was?.agreed ? JSON.parse(was.agreed) : {};
-    const mark = (words) => ({ words, phone: number, at: new Date(now).toISOString(), ip: text(ip, 60) || null });
+    const place = await cardOfBuilding(building?.id);
+    const mark = (words) => ({ words: wordsFor(words, place), phone: number, at: new Date(now).toISOString(), ip: text(ip, 60) || null });
     await db.prepare('UPDATE lease_prospects SET agreed = ? WHERE id = ?').run(JSON.stringify({ ...kept, ...(yes.texts ? { texts: mark(TEXT_CONSENT) } : {}), ...(yes.offers ? { offers: mark(OFFER_CONSENT) } : {}) }), p.id);
   }
   return { id: p.id, name, building_id: p.building_id, tour: dates.tour_date };

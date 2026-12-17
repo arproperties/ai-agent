@@ -6,6 +6,7 @@ import Icon from './Icon';
 import { AGENT_COLORS } from './Avatar';
 import { NotifyBell } from './Notifications';
 import SettingsMenu from './SettingsMenu';
+import PlaceSwitch from './PlaceSwitch';
 
 // The sidebar is the app's main nav: the places you can go. The chats themselves - New
 // chat, Team chat and the history - live beside the chat, in ChatHistory.
@@ -37,7 +38,7 @@ function Place({ Ico, color, label, hint, here, onClick, badge = 0 }) {
   );
 }
 
-export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodos = 0, todosOpen, onTodos, meetingsOpen, onMeetings, transcribeOpen, onTranscribe, dutiesOpen, onDuties, checklistsOpen, onChecklists, propertiesOpen, onProperties, chatsOpen, unreadMessages = 0, onChats, tourOpen, onTour, leasingOpen, leasingTab, onLeasing, onEditAgent, onFiles, onMemory, onEmail, onPeople, sourcesOpen, onSources, activityLogOpen, onActivityLog, accountsOpen, onAccounts, regionOpen, onRegion, onActivity, onLogout, onClose }) {
+export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0, dueTodos = 0, todosOpen, onTodos, meetingsOpen, onMeetings, transcribeOpen, onTranscribe, dutiesOpen, onDuties, checklistsOpen, onChecklists, propertiesOpen, onProperties, chatsOpen, unreadMessages = 0, onChats, tourOpen, onTour, leasingOpen, leasingTab, onLeasing, onEditAgent, onFiles, onMemory, onEmail, onPeople, sourcesOpen, onSources, activityLogOpen, onActivityLog, accountsOpen, onAccounts, regionOpen, onRegion, onActivity, onLogout, onClose }) {
   // Only shown once somebody has actually looked at this account, so it is silent for
   // anyone nobody inspects - and impossible to miss for anyone who is.
   const [watched, setWatched] = useState(0);
@@ -130,6 +131,7 @@ export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodo
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2">
+        <PlaceSwitch onPick={onPlace} />
         <label className="relative mt-2 block px-0.5">
           <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search the menu"

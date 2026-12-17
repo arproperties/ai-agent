@@ -56,6 +56,19 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
     api.get('/properties/places').then((p) => { setPlaces(p); if (p.buildings.length === 1) setV((now) => ({ ...now, building_id: String(p.buildings[0].id) })); }).catch((e) => setError(e.message));
     api.get('/leasing/tenants').then(setTenants).catch(() => {});
   }, []);
+  // The usual security deposit of the property, until another one is typed.
+  const [usual, setUsual] = useState('');
+  useEffect(() => {
+    if (b || !v.building_id) return undefined;
+    let on = true;
+    api.get(`/leasing/lease-defaults?building_id=${v.building_id}`).then(({ values }) => {
+      if (!on) return;
+      const next = String(values.security_deposit || '');
+      setV((now) => (now.security_deposit === usual ? { ...now, security_deposit: next, paid_amount: now.paid_amount === usual ? next : now.paid_amount } : now));
+      setUsual(next);
+    }).catch(() => {});
+    return () => { on = false; };
+  }, [v.building_id]);
   const datesOk = v.start_date && v.end_date && v.end_date >= v.start_date;
   useEffect(() => {
     setFree(null);

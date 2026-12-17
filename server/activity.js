@@ -52,6 +52,7 @@ export const LABELS = {
   lease_archive_work_orders: { name: 'Archived work order', about: (r) => r.detail, fields: { reported_on: 'Reported on', done_on: 'Done on' } },
   lease_archive_files: { name: 'Archived file', about: (r) => r.title || r.file_name },
   prop_companies: { name: 'Company', about: (r) => r.name },
+  prop_places: { name: 'Property', about: (r) => r.name },
   prop_buildings: { name: 'Building', about: (r) => r.name },
   prop_units: { name: 'Unit', about: (r) => r.unit_no && `Unit ${r.unit_no}`, fields: { unit_no: 'Unit no.' } },
   prop_inspections: { name: 'Inspection', about: (r) => r.kind },

@@ -130,7 +130,8 @@ test('the box about texts is optional: ticked, its words are kept; not ticked, n
   assert.equal(r.status, 200, r.body.error);
   const yes = (await listApplications())[0].id;
   const { agreed } = await getApplication(yes);
-  assert.deepEqual([agreed.texts, agreed.offers], [TEXT_CONSENT, OFFER_CONSENT]);
+  const own = (words) => words.replace('The Gates at Sour Lake (Houston Commercial Investments LLC)', 'Tower (A)'); // the property's own name is in them
+  assert.deepEqual([agreed.texts, agreed.offers], [own(TEXT_CONSENT), own(OFFER_CONSENT)]);
   await onApplication('APP-00001');
   await onApplication('APP-00002');
   assert.deepEqual(await texts(), [[yes, 'application_received']], 'only the one who ticked it');

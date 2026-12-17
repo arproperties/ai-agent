@@ -9,14 +9,15 @@ import { INCOME_TIMES, incomeResult } from './screeningResult.js';
 import { bad, isDate } from './leasing.js';
 import { saveFile, sendDoc } from './properties.js';
 import { addProspect } from './prospects.js';
-import { getDefaults, saveDefaults } from './leaseTerms.js';
+import { getDefaults, placeDefaults, saveDefaults } from './leaseTerms.js';
+import { allPlaces, apart, keepOwn, mustPlace, over, placeOfBuilding } from './placeStore.js';
 import { usPhone } from './usFormat.js';
-import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, readSection } from './applicationForm.js';
+import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, wordsFor, readSection } from './applicationForm.js';
 import { CHECKS, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
 import { requireMaster } from './auth.js';
 import { isMaster } from './access.js';
 import { myLimit, sees } from './buildingAccess.js';
-import { mayText } from './places.js';
+import { cardOfBuilding, mayText } from './places.js';
 
 // Rental applications: filled in by the applicant on a public page (/apply), read and decided by
 // staff. Three rules run through it:
@@ -49,18 +50,31 @@ const CRITERIA = `To be approved, we look at each of these:
 
 An application may be denied if any of these is not met, or if information is false or missing. A person reviews every application.`;
 
-const SETTINGS = { open: false, application_fee: null, application_deposit: null, returned_fee: null, criteria: CRITERIA, income_times: INCOME_TIMES };
+const SETTINGS = { open: false, application_fee: null, application_fee_couple: null, application_deposit: null, returned_fee: null, criteria: CRITERIA, income_times: INCOME_TIMES };
 
-export async function getSettings() {
-  const row = await db.prepare("SELECT value FROM lease_settings WHERE key = 'application'").get();
-  const d = await getDefaults();
-  return { ...SETTINGS, returned_fee: d.returned_fee ?? null, ...(row ? JSON.parse(row.value) : {}), owner: d.owner_name || d.manager || '' };
+const saved = async () => { const row = await db.prepare("SELECT value FROM lease_settings WHERE key = 'application'").get(); return row ? JSON.parse(row.value) : {}; };
+
+/** The fees and rules of a property (server/placeStore.js): the usual ones, with its own over them. No property: the usual ones. */
+export async function settingsOf(place) {
+  const d = place ? await placeDefaults(place) : await getDefaults();
+  const out = over({ ...SETTINGS, returned_fee: d.returned_fee ?? null, ...(await saved()) }, place?.application);
+  for (const k of Object.keys(SETTINGS)) out[k] ??= k === 'income_times' ? INCOME_TIMES : null;
+  return { ...out, criteria: out.criteria ?? '', owner: d.owner_name || d.manager || '' };
 }
+/** The same, for an application to this building. */
+export const getSettings = async (buildingId = null) => settingsOf(await placeOfBuilding(buildingId));
+const anyOpen = async () => {
+  if ((await getSettings()).open) return true;
+  for (const p of await allPlaces()) if (p.application.open) return true;
+  return false;
+};
 
-export async function saveSettings(body = {}) {
-  const { owner: was, ...next } = await getSettings();
+/** `placeId`: the fees and rules of that property alone, where they differ from the usual ones. */
+export async function saveSettings(body = {}, placeId = null) {
+  const place = placeId ? await mustPlace(placeId) : null;
+  const { owner: was, ...next } = await settingsOf(place);
   const owner = 'owner' in body ? text(body.owner, 200) || '' : was;
-  for (const [k, name] of [['application_fee', 'The application fee'], ['application_deposit', 'The application deposit'], ['returned_fee', 'The returned payment charge']]) {
+  for (const [k, name] of [['application_fee', 'The application fee'], ['application_fee_couple', 'The application fee for a couple'], ['application_deposit', 'The application deposit'], ['returned_fee', 'The returned payment charge']]) {
     if (!(k in body)) continue;
     const n = body[k] === '' || body[k] == null ? null : Number(body[k]);
     if (n != null && (!Number.isFinite(n) || n < 0)) throw bad(`${name} must be a number.`);
@@ -81,18 +95,23 @@ export async function saveSettings(body = {}) {
     if (!owner) throw bad('Type the owner name first: applicants authorize them by name.');
   }
   // The one owner name of the app: new lease contracts print it too (leaseTerms.js).
-  if (owner !== was) await saveDefaults({ ...(await getDefaults()), owner_name: owner });
+  if (owner !== was) await saveDefaults({ ...(place ? await placeDefaults(place) : await getDefaults()), owner_name: owner }, place?.id);
+  if (place) {
+    const { owner: _, ...usual } = await settingsOf(null);
+    await keepOwn(place.id, 'application', apart(usual, next, place.application, Object.keys(SETTINGS)));
+    return settingsOf(await mustPlace(place.id));
+  }
   await db.prepare("INSERT INTO lease_settings (key, value) VALUES ('application', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").run(JSON.stringify(next));
   return getSettings();
 }
 
-/** Everything the public page needs, and nothing else about the business. */
-export async function publicForm() {
-  const s = await getSettings();
+/** Everything the public page needs, and nothing else about the business. `buildingId`: one of the property's they apply to. */
+export async function publicForm(buildingId = null) {
+  const s = await getSettings(buildingId);
   if (!s.open) return { open: false };
   const buildings = await db.prepare('SELECT id, name FROM prop_buildings ORDER BY lower(name)').all();
   return { open: true, owner: s.owner, criteria: s.criteria, buildings,
-    fees: { application_fee: s.application_fee, application_deposit: s.application_deposit, returned_fee: s.returned_fee } };
+    fees: { application_fee: s.application_fee, ...(s.application_fee_couple == null ? {} : { application_fee_couple: s.application_fee_couple }), application_deposit: s.application_deposit, returned_fee: s.returned_fee } };
 }
 
 // ---------- an application sent in ----------
@@ -101,10 +120,11 @@ export async function publicForm() {
 const KINDS = [['application/pdf', /^%PDF-/], ['image/jpeg', /^\xff\xd8\xff/], ['image/png', /^\x89PNG\r\n\x1a\n/], ['image/webp', /^RIFF[\s\S]{4}WEBP/]];
 export const fileKind = (buffer) => KINDS.find(([, re]) => re.test(buffer.subarray(0, 16).toString('latin1')))?.[0] || null;
 
+const SHUT = 'Applications are closed right now. Please contact the office.';
+
 /** Save an application sent from the public page. `key` is the page's own id for it, so sending twice keeps one. */
 export async function submit({ key, answers: sent = {}, consents = {}, signature } = {}, files = [], { ip } = {}) {
-  const s = await getSettings();
-  if (!s.open) throw bad('Applications are closed right now. Please contact the office.', 403);
+  if (!(await anyOpen())) throw bad(SHUT, 403);
   if (!/^[0-9a-f-]{36}$/i.test(String(key))) throw bad('Please reload the page and try again.');
   const already = async () => db.prepare('SELECT id FROM lease_applications WHERE submit_key = ?').get(key);
   const before = await already();
@@ -120,6 +140,8 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
   if (errors.length) throw bad(errors.slice(0, 5).join(' '));
   const building = await db.prepare('SELECT id FROM prop_buildings WHERE id = ?').get(Number(answers.building_id) || 0);
   if (!building) throw bad('Please pick the property.');
+  const s = await getSettings(building.id);
+  if (!s.open) throw bad(SHUT, 403);
   if (!(await mayText(building.id))) consents = { ...consents, texts: false, offers: false }; // another property's page has no boxes about texts
   if (CONSENTS.some(([k]) => consents?.[k] !== true)) throw bad('Please tick each agreement before signing.');
   if ((consents?.texts === true || consents?.offers === true) && !answers.phone) throw bad('To get text messages, add your cell phone. Or untick the boxes about texts.');
@@ -135,8 +157,9 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
   for (const [k, label] of FILE_KINDS) if (!files.some((f) => f.fieldname === k)) throw bad(`Please attach: ${label}.`);
 
   // The fees and rules as they were when it was signed are kept with it, and the words about texts if they agreed to them.
-  const agreed = { owner: s.owner, criteria: s.criteria, application_fee: s.application_fee, application_deposit: s.application_deposit, returned_fee: s.returned_fee,
-    texts: consents.texts === true ? TEXT_CONSENT : null, offers: consents.offers === true ? OFFER_CONSENT : null };
+  const place = await cardOfBuilding(building.id);
+  const agreed = { owner: s.owner, criteria: s.criteria, application_fee: s.application_fee, ...(s.application_fee_couple == null ? {} : { application_fee_couple: s.application_fee_couple }), application_deposit: s.application_deposit, returned_fee: s.returned_fee,
+    texts: consents.texts === true ? wordsFor(TEXT_CONSENT, place) : null, offers: consents.offers === true ? wordsFor(OFFER_CONSENT, place) : null };
   const saved = [];
   try {
     return await tx(async () => {
@@ -162,7 +185,7 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
 // ---------- what staff see and do ----------
 
 export const DECISIONS = ['approved', 'conditions', 'denied'];
-const SELECT = `SELECT a.id, a.full_name, a.phone, a.email, a.building_id, bl.name AS building, ${day('a.move_in_date')} AS move_in_date, a.status, a.office, a.agreed, a.signature, a.signed_ip, a.created_at,
+const SELECT = `SELECT a.id, a.full_name, a.phone, a.email, a.building_id, bl.name AS building, bl.place_id, ${day('a.move_in_date')} AS move_in_date, a.status, a.office, a.agreed, a.signature, a.signed_ip, a.created_at,
     a.prospect_id, a.decided_at, d.name AS decided_by_name, a.screening_order, a.screening_report, a.screening_status, a.screening_live, a.screening_checks, a.screening_at, a.answers_enc,
     p.booking_id, b.status AS lease_status
   FROM lease_applications a LEFT JOIN prop_buildings bl ON bl.id = a.building_id LEFT JOIN users d ON d.id = a.decided_by
@@ -171,7 +194,7 @@ const SELECT = `SELECT a.id, a.full_name, a.phone, a.email, a.building_id, bl.na
 // The answers the income is compared with: the rent staff typed, else the one the applicant was quoted.
 const compared = (office, answers, times) => ({ rent: office.rent || Number(answers.rent_quoted) || null, times, voucher: answers.voucher === 'yes', together: answers.has_co === 'yes' });
 
-function shape({ office, agreed, answers_enc, screening_order, screening_report, screening_status, screening_live, screening_checks, screening_at, booking_id, lease_status, ...a }, times) {
+function shape({ office, agreed, answers_enc, screening_order, screening_report, screening_status, screening_live, screening_checks, screening_at, booking_id, lease_status, place_id, ...a }, times) {
   const r = screening_checks ? JSON.parse(screening_checks) : { checks: {}, score: null };
   const income = r.income && incomeResult(r.income, compared(office ? JSON.parse(office) : {}, JSON.parse(decrypt(answers_enc)), times));
   return { ...a, reference: refOf(a.id), office: office ? JSON.parse(office) : {}, agreed: agreed ? JSON.parse(agreed) : {},
@@ -181,14 +204,15 @@ function shape({ office, agreed, answers_enc, screening_order, screening_report,
 }
 
 export async function listApplications() {
-  const { income_times } = await getSettings();
-  return (await db.prepare(`${SELECT} ORDER BY a.id DESC`).all()).filter((a) => sees(myLimit(), a.building_id)).map((row) => { const { agreed, signed_ip, ...a } = shape(row, income_times); return a; });
+  const usual = (await getSettings()).income_times;
+  const own = new Map((await allPlaces()).map((p) => [p.id, p.application.income_times ?? usual]));
+  return (await db.prepare(`${SELECT} ORDER BY a.id DESC`).all()).filter((a) => sees(myLimit(), a.building_id)).map((row) => { const { agreed, signed_ip, ...a } = shape(row, own.get(row.place_id) ?? usual); return a; });
 }
 
 export async function getApplication(id) {
   const row = await db.prepare(`${SELECT} WHERE a.id = ?`).get(Number(id) || 0);
   if (!row) throw bad('Application not found', 404);
-  const { income_times } = await getSettings();
+  const { income_times } = await getSettings(row.building_id);
   return { ...shape(row, income_times), answers: JSON.parse(decrypt(row.answers_enc)),
     files: await db.prepare('SELECT id, kind, file_name, file_mime FROM lease_application_files WHERE application_id = ? ORDER BY id').all(row.id) };
 }
@@ -315,9 +339,9 @@ const receive = multer({ storage: multer.memoryStorage(), limits: { fileSize: FI
   .fields(FILE_KINDS.map(([name]) => ({ name, maxCount: MOST_FILES })));
 
 export const applyRoutes = Router();
-applyRoutes.get('/', wrap(async (req, res) => res.json(await publicForm())));
+applyRoutes.get('/', wrap(async (req, res) => res.json(await publicForm(req.query.building))));
 applyRoutes.post('/', wrap(async (req, res, next) => {
-  if (!(await getSettings()).open) throw bad('Applications are closed right now. Please contact the office.', 403);
+  if (!(await anyOpen())) throw bad(SHUT, 403);
   if (!limit(req.ip)) throw bad('Too many applications were sent from here. Please try again in an hour, or contact the office.', 429);
   next();
 }), (req, res, next) => receive(req, res, (e) => {

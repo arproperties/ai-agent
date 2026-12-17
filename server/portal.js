@@ -239,8 +239,9 @@ export async function leasesOf(tenantId, today = todayHere()) {
 }
 
 async function placeOf(bookingId) {
-  return db.prepare(`SELECT bl.address, bl.city, bl.emirate AS state, bl.zip, c.name AS company, c.phone AS office_phone, c.email AS office_email
+  return db.prepare(`SELECT bl.address, bl.city, bl.emirate AS state, bl.zip, c.name AS company, coalesce(pl.phone, c.phone) AS office_phone, coalesce(pl.email, c.email) AS office_email
     FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id JOIN prop_companies c ON c.id = bl.company_id
+    LEFT JOIN prop_places pl ON pl.id = bl.place_id
     WHERE b.id = ?`).get(bookingId);
 }
 

@@ -6,6 +6,8 @@
 // The Social Security number on the paper form is left out on purpose: the applicant gives it
 // to Checkr on Checkr's own page (server/checkr.js), and it never comes through this app.
 
+import { GIVEN } from './placeGiven.js';
+
 const YESNO = [['no', 'No'], ['yes', 'Yes']];
 const HOME = [['rent', 'Rent'], ['own', 'Own'], ['other', 'Other']];
 
@@ -149,6 +151,11 @@ export const TEXT_CONSENT = 'I agree to receive text messages from The Gates at 
 // A second optional box, apart from that one as the phone companies ask: texts about open apartments and
 // discounts, which is advertising (agreed.offers). It is on the page to ask about an apartment too (server/interest.js).
 export const OFFER_CONSENT = 'I agree to receive marketing text messages from The Gates at Sour Lake (Houston Commercial Investments LLC) about open apartments, tours, prices and discounts, at the phone number I gave. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Agreeing is not a condition of renting or buying anything.';
+
+const SIGNED = 'The Gates at Sour Lake (Houston Commercial Investments LLC)';
+/** Those words with another property's name and company in them. */
+export const wordsFor = (words, place) => (!place || place.slug === GIVEN.slug ? words
+  : words.replace(SIGNED, () => (place.company && place.company !== place.name ? `${place.name} (${place.company})` : place.name)));
 
 const ticked = (agreed, what) => { try { return !!(typeof agreed === 'string' ? JSON.parse(agreed) : agreed)?.[what]; } catch { return false; } };
 /** Whether an applicant ticked each box. `agreed` is the application's own, as kept (text) or as read. */

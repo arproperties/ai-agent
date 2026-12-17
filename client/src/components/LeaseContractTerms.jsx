@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Plus, Pencil, X } from 'lucide-react';
-import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { currency } from '../lib/region';
+import LeaseAmounts from './LeaseAmounts';
 import PhoneField from './PhoneField';
 
 // What the lease's contract (the staff's lease package, server/leaseContract.js) says of this lease
@@ -23,6 +23,7 @@ const pet = (f) => /\b(pet|animal)/i.test(f.label);
 // Each of the lease's own charges the contract fills in, found among its charge lines by name.
 const LINES = {
   admin: [(f) => !f.repeats && /admin/i.test(f.label), { label: 'Administration Fee' }],
+  security: [(f) => !f.repeats && /^security deposit$/i.test(f.label), { label: 'Security deposit' }],
   fee: [(f) => !f.repeats && pet(f) && !/deposit/i.test(f.label), { label: 'Pet Fee' }],
   rent: [(f) => f.repeats && pet(f), { label: 'Pet Rent', repeats: true }],
   deposit: [(f) => !f.repeats && pet(f) && /deposit/i.test(f.label), { label: 'Pet Deposit' }],
@@ -39,9 +40,9 @@ function putLine(fees, k, amount, from) {
   return fees.map((f, j) => (j === i ? { ...f, amount: cents(amount) } : f));
 }
 
-export default function LeaseContractTerms({ v, setV, isNew, onError }) {
-  const [defaults, setDefaults] = useState(null);
-  const [fields, setFields] = useState([]);
+export default function LeaseContractTerms({ v, setV, isNew, buildingId, onError }) {
+  const [usual, setUsual] = useState(null); // { values, fields, may, place }: the amounts a lease in this building starts from
+  const defaults = usual?.values;
   const [open, setOpen] = useState(false); // the usual amounts, being edited
   const terms = v.contract_terms || {};
   const pets = terms.pets || [];
@@ -49,16 +50,25 @@ export default function LeaseContractTerms({ v, setV, isNew, onError }) {
   const setFees = (fn) => setV((now) => ({ ...now, fees: fn(now.fees) }));
 
   useEffect(() => {
-    api.get('/leasing/lease-defaults').then((r) => { setDefaults(r.values); setFields(r.fields); }).catch((e) => onError(e.message));
-  }, []);
-  // A new lease starts from the usual late fees and admin fee, once.
+    if (!buildingId) return undefined;
+    let on = true;
+    api.get(`/leasing/lease-defaults?building_id=${buildingId}`).then((r) => on && setUsual(r)).catch((e) => on && onError(e.message));
+    return () => { on = false; };
+  }, [buildingId]);
+  // A new lease starts from the usual late fees and admin fee, once. Moved to a unit of another property before anybody
+  // changed them, it starts from that one's.
   useEffect(() => {
-    if (!isNew || !defaults || v.contract_terms) return;
-    setV((now) => ({
-      ...now,
-      contract_terms: { late_initial: defaults.late_initial ?? '', late_daily: defaults.late_daily ?? '' },
-      fees: lineOf(now.fees, 'admin') ? now.fees : putLine(now.fees, 'admin', num(defaults.admin_fee)),
-    }));
+    if (!isNew || !defaults) return;
+    setV((now) => {
+      const [t, was, admin, held] = [now.contract_terms, now.started_from, lineOf(now.fees, 'admin'), lineOf(now.fees, 'security')];
+      const next = { late_initial: defaults.late_initial ?? '', late_daily: defaults.late_daily ?? '', admin: num(defaults.admin_fee), security: num(defaults.security_deposit) };
+      const asGiven = was && t && ['late_initial', 'late_daily'].every((k) => String(t[k] ?? '') === String(was[k]));
+      if (t && !asGiven) return now;
+      const keep = was ? num(admin?.amount) !== was.admin : !!admin;
+      const paid = was ? num(held?.amount) !== was.security : !!held;
+      const fees = paid ? now.fees : putLine(now.fees, 'security', next.security);
+      return { ...now, started_from: next, contract_terms: { ...t, late_initial: next.late_initial, late_daily: next.late_daily }, fees: keep ? fees : putLine(fees, 'admin', next.admin) };
+    });
   }, [defaults]);
 
   // The animal amounts are per animal on the contract; the charge lines hold them for every animal.
@@ -140,40 +150,8 @@ export default function LeaseContractTerms({ v, setV, isNew, onError }) {
         </div>
       )}
 
-      <button type="button" onClick={() => setOpen(!open)} className={GHOST}><Pencil size={13} /> {open ? 'Hide the usual amounts' : 'Edit the usual amounts for every lease'}</button>
-      {open && defaults && <LeaseDefaults values={defaults} fields={fields} onSaved={setDefaults} onError={onError} />}
-    </div>
-  );
-}
-
-/** The usual amounts and the office's details every new lease's contract starts from. Saving changes leases made after it, not those already made. */
-function LeaseDefaults({ values, fields, onSaved, onError }) {
-  const [v, setV] = useState(() => Object.fromEntries(fields.map((f) => [f.key, values[f.key] ?? ''])));
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
-  const may = canDo('edit');
-  const save = async () => {
-    setBusy(true);
-    onError('');
-    try { const r = await api.put('/leasing/lease-defaults', v); onSaved(r.values); setNote('Saved. New leases start from these.'); } catch (e) { onError(e.message); }
-    setBusy(false);
-  };
-  return (
-    <div className="rounded-2xl border border-stroke p-3">
-      <p className="mb-3 text-xs text-mute">The amounts and office details printed on every new lease’s contract. A change here is for leases made after it; each lease can still be changed on its own. Empty: left blank on the contract.</p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {fields.map((f) => (
-          <label key={f.key} className="block">
-            <span className="mb-1 block text-xs text-txt/80">{f.name}{f.kind === 'money' ? ` (${currency()})` : ''}</span>
-            <input type={f.kind === 'text' ? 'text' : 'number'} min="0" step="any" value={v[f.key]} disabled={!may}
-              onChange={(e) => { setNote(''); setV({ ...v, [f.key]: e.target.value }); }} className={`${FIELD} disabled:opacity-60`} />
-          </label>
-        ))}
-      </div>
-      <div className="mt-3 flex items-center gap-3">
-        {may && <button type="button" onClick={save} disabled={busy} className="rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">{busy ? 'Saving…' : 'Save the usual amounts'}</button>}
-        {note && <span className="text-xs text-mute">{note}</span>}
-      </div>
+      {usual?.may && <button type="button" onClick={() => setOpen(!open)} className={GHOST}><Pencil size={13} /> {open ? 'Hide the usual amounts' : `Edit the usual amounts for every lease${usual.place ? ` at ${usual.place.name}` : ''}`}</button>}
+      {open && usual?.may && <LeaseAmounts key={usual.place?.id} {...usual} place={usual.place?.name} path={usual.place ? `/properties/sites/${usual.place.id}/lease` : '/leasing/lease-defaults'} onSaved={(r) => setUsual({ ...usual, values: r.values })} />}
     </div>
   );
 }

@@ -212,7 +212,7 @@ function expiring(s, { days, ...q }) {
   const d = span(q);
   // With dates: every confirmed lease that ends in them, the past ones too. Without: who is in a unit now and leaves soon.
   const ending = d.any ? s.confirmed.filter((b) => d.has(b.end_date)).map((b) => {
-    const next = s.confirmed.find((n) => n.unit_id === b.unit_id && n.start_date > b.end_date);
+    const next = s.leasesOf(b.unit_id).find((n) => n.start_date > b.end_date);
     const kept = s.reserved.some((n) => n.unit_id === b.unit_id && n.start_date > b.end_date);
     return { ...s.where(b), days_left: dayNo(b.end_date) - s.T, rent: monthlyRent(b), renewal: !next ? (kept ? 'Reserved' : 'Not renewed') : next.tenant_id === b.tenant_id ? 'Renewed' : 'Let again' };
   }) : s.rows.filter((u) => u.days_left <= within);
@@ -234,7 +234,7 @@ function expiring(s, { days, ...q }) {
 /** Empty units, how long each has stood empty, and the next lease or reservation if there is one. */
 function vacancy(s) {
   const rows = s.rows.filter((u) => u.status === 'vacant').map((u) => {
-    const next = u.reserved || s.confirmed.find((b) => b.unit_id === u.unit_id && b.start_date > s.today);
+    const next = u.reserved || s.leasesOf(u.unit_id).find((b) => b.start_date > s.today);
     return { company: u.company, building: u.building, unit_no: u.unit_no, type: u.type, floor: u.floor, vacant_since: u.vacant_since, days_vacant: u.days_vacant,
       next_is: u.reserved ? 'Reserved' : next && 'Leased', next_from: next?.start_date, next_tenant: next?.tenant };
   }).sort((a, b) => (b.days_vacant ?? Infinity) - (a.days_vacant ?? Infinity));

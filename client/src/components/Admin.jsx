@@ -3,6 +3,7 @@ import { Loader2, UserPlus, Ban, ChevronLeft, ExternalLink, Eye, EyeOff, Check, 
 import { api } from '../lib/api';
 import Avatar from './Avatar';
 import Sheet from './Sheet';
+import { byCity } from '../lib/place';
 import { ResponsibilitiesEditor } from './Responsibilities';
 
 /**
@@ -439,6 +440,22 @@ function TickCard({ on, title, note, disabled, onClick }) {
   );
 }
 
+/** One property: a tap gives or takes all its buildings, and "Pick buildings" is there for only some of them. */
+function PlaceTick({ p, disabled, onTick }) {
+  const on = p.buildings.filter((b) => b.on).length;
+  const all = on === p.buildings.length;
+  const [open, setOpen] = useState(on > 0 && !all);
+  const many = p.buildings.length > 1;
+  return (
+    <div className="space-y-1.5">
+      <TickCard on={on > 0} title={p.name} note={many ? (on && !all ? `Only ${on} of its ${p.buildings.length} buildings` : `${p.buildings.length} buildings`) : ''} disabled={disabled}
+        onClick={() => onTick(p.buildings.map((b) => b.id), !all)} />
+      {many && <button type="button" onClick={() => setOpen(!open)} className="px-1 text-xs text-mute underline hover:text-txt">{open ? 'Hide its buildings' : 'Pick buildings'}</button>}
+      {open && many && <div className="space-y-1.5 border-l border-stroke pl-3">{p.buildings.map((b) => <TickCard key={b.id} on={b.on} title={b.name} disabled={disabled} onClick={() => onTick([b.id], !b.on)} />)}</div>}
+    </div>
+  );
+}
+
 /**
  * Which properties someone sees (server/buildingAccess.js): every one, or only the buildings
  * ticked here. It holds in every list, file, report and alert, and for Riley. Each tap saves.
@@ -467,7 +484,15 @@ function PropertyAccess({ person }) {
 
   if (!data) return error ? <p className="text-sm text-bad">{error}</p> : <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />;
   if (data.master) return <p className="text-sm leading-relaxed text-mute">The master sees every property.</p>;
-  const companies = [...new Set(data.buildings.map((b) => b.company))];
+  // By city, then by property: a tap is the whole property. A building that is part of none is there by its own name.
+  const places = new Map();
+  for (const b of data.buildings) {
+    const key = b.place || `b${b.id}`;
+    if (!places.has(key)) places.set(key, { slug: key, name: b.place || b.name, city: b.city, buildings: [] });
+    places.get(key).buildings.push(b);
+  }
+  const cities = byCity([...places.values()]);
+  const tick = (ids, on) => save({ ...data, buildings: data.buildings.map((x) => (ids.includes(x.id) ? { ...x, on } : x)) });
   const none = data.limited && !data.buildings.some((b) => b.on);
   return (
     <>
@@ -483,14 +508,11 @@ function PropertyAccess({ person }) {
       {data.limited && (
         <>
           {none && <p className="rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs leading-relaxed text-warn">No building is ticked, so {person.name} sees no property at all.</p>}
-          {companies.map((company) => (
-            <div key={company} className="space-y-1.5">
-              <span className="text-[11px] font-medium tracking-[0.14em] text-mute">{company.toUpperCase()}</span>
+          {cities.map((c) => (
+            <div key={c.city} className="space-y-1.5">
+              <span className="text-[11px] font-medium tracking-[0.14em] text-mute">{c.city.toUpperCase()}</span>
               <div className="grid items-start gap-2 @md:grid-cols-2">
-                {data.buildings.filter((b) => b.company === company).map((b) => (
-                  <TickCard key={b.id} on={b.on} title={b.name} disabled={saving}
-                    onClick={() => save({ ...data, buildings: data.buildings.map((x) => (x.id === b.id ? { ...x, on: !x.on } : x)) })} />
-                ))}
+                {c.places.map((p) => <PlaceTick key={p.slug} p={p} disabled={saving} onTick={tick} />)}
               </div>
             </div>
           ))}

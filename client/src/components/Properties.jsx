@@ -8,7 +8,10 @@ import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
 import { usDate as day, usPhone, usAddress, typeEin, typeZip, einProblem, emailProblem, zipProblem } from '../lib/usFormat';
+import { STATES } from '../lib/states';
+import { placesChanged } from '../lib/at';
 import CompanyDocs from './CompanyDocs';
+import { AddSite, SitePage, SitesHome } from './Sites';
 import Documents from './Documents';
 import ServiceList from './ServiceList';
 import { Cover, Logo, CardCover, UnitPhotos, photoUrl } from './PropertyPhoto';
@@ -16,7 +19,8 @@ import Inspections from './Inspections';
 import Sheet from './Sheet';
 import { ArchiveSheet, archiveLine } from './Archive';
 
-// Companies → buildings → units. Everyone with Properties can look; what they may change
+// The properties by city, a page for each (Sites.jsx), and a page for each building with its units. Beside them the
+// companies that own them, with their papers and their buildings. Everyone with Properties can look; what they may change
 // follows their Add, Edit and Delete ticks (server/actions.js).
 // The server is server/properties.js.
 
@@ -60,16 +64,6 @@ const SPAN = { true: 'sm:col-span-6', 2: 'sm:col-span-2' };
 const PICTURE = /^image\/(png|jpe?g|webp|gif)$/;
 // What is wrong with what was typed, by input type. The server checks the same (server/properties.js).
 const CHECKS = { ein: einProblem, email: emailProblem, zip: zipProblem };
-// A building's state is kept as its two letters (in the emirate column); the list reads "Texas (TX)" so either can be searched.
-const STATES = Object.entries({
-  AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware',
-  DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa',
-  KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota',
-  MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico',
-  NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island',
-  SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington',
-  WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming',
-}).map(([code, name]) => [code, `${name} (${code})`]);
 const fieldsOf = (kind) => FORMS[kind].flatMap(([, fs]) => fs);
 /**
  * What must be put right before a form is sent: { field: what is wrong }. A value the row
@@ -432,7 +426,9 @@ function BuildingStaff({ building, master, onChanged }) {
 export default function PropertiesPage({ me, onBack }) {
   const master = me?.role === 'master'; // who runs a building stays the master's
   const edits = canDo('edit'); // the rest follows Add, Edit and Delete (server/actions.js)
-  const [at, setAt] = useState({ level: 'companies' }); // or { level: 'company', id } / { level: 'building', id }
+  const [at, setAt] = useState({ level: 'sites' }); // or 'site' with an id, 'companies', 'company' with an id, 'building' with an id; `from` is where Back goes
+  const [city, setCity] = useState(null); // the city whose properties are listed
+  const [newSite, setNewSite] = useState(false); // the form that adds a whole property
   const [got, setGot] = useState({ url: null, data: null });
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false); // the company form: a new one on the home, an edit on a company's page
@@ -443,9 +439,9 @@ export default function PropertiesPage({ me, onBack }) {
   const [oldLeases, setOldLeases] = useState({ building: null, byUnit: {} }); // Rent Manager archive rows of the open building, by unit
   const [oldFor, setOldFor] = useState(null); // the unit whose old leases are listed
   const [oldOpen, setOldOpen] = useState(null); // the archived lease being viewed
-  useEffect(() => { setAdding(false); setNewBuilding(false); setNewUnit(false); setTab('units'); }, [at]);
+  useEffect(() => { setAdding(false); setNewBuilding(false); setNewUnit(false); setNewSite(false); setTab('units'); }, [at]);
 
-  const url =at.level === 'companies' ? '/properties/companies' : at.level === 'company' ? `/properties/companies/${at.id}` : `/properties/buildings/${at.id}`;
+  const url = at.level === 'sites' ? '/properties/sites' : at.level === 'site' ? `/properties/sites/${at.id}` : at.level === 'companies' ? '/properties/companies' : at.level === 'company' ? `/properties/companies/${at.id}` : `/properties/buildings/${at.id}`;
   // Data is kept with the address it came from: on the render right after a tap, the old
   // level's data must not be drawn as the new level's.
   const data = got.url === url ? got.data : null;
@@ -463,11 +459,14 @@ export default function PropertiesPage({ me, onBack }) {
   }, [buildingId]);
 
   const back = () => {
+    if (at.from) return setAt(at.from);
     if (at.level === 'building' && data?.company) return setAt({ level: 'company', id: data.company.id });
-    if (at.level !== 'companies') return setAt({ level: 'companies' });
+    if (at.level === 'company') return setAt({ level: 'companies' });
+    if (at.level !== 'sites') return setAt({ level: 'sites' });
     onBack();
+    return undefined;
   };
-  const title = at.level === 'companies' ? 'Properties' : data?.name || '…';
+  const title = at.level === 'sites' ? 'Properties' : at.level === 'companies' ? 'Companies and papers' : data?.name || '…';
   const edit = (path, kind) => async (r, v, files) => { await api.put(`/properties/${path}/${r.id}`, v); await sendPhotos(kind, r.id, files); load(); };
   const del = (path) => async (r) => { await api.del(`/properties/${path}/${r.id}`); load(); };
 
@@ -486,6 +485,20 @@ export default function PropertiesPage({ me, onBack }) {
   let body;
   if (error) body = <p className="text-sm text-bad">{error}</p>;
   else if (!data) body = <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />;
+  else if (at.level === 'sites') body = (
+    <>
+      <SitesHome data={data} city={city} onCity={setCity} onOpen={(s) => setAt({ level: 'site', id: s.id })} onBuilding={(b) => setAt({ level: 'building', id: b.id, from: at })} />
+      <button onClick={() => setAt({ level: 'companies' })} className="mt-8 flex w-full items-center gap-3 rounded-2xl border border-stroke px-4 py-3 text-left hover:bg-white/5 lg:max-w-[calc(50%-5px)]">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/10 text-mute"><Landmark size={18} /></span>
+        <span className="min-w-0 flex-1"><span className="block font-medium">Companies and papers</span><span className="block text-xs text-mute">Who owns the properties, their EIN, licenses and certificates</span></span>
+        <ChevronRight size={16} className="shrink-0 text-mute" />
+      </button>
+    </>
+  );
+  else if (at.level === 'site') body = (
+    <SitePage key={data.id} s={data} master={master} fresh={at.fresh} onChange={(s) => { if (s.name !== data.name || s.city !== data.city) placesChanged(); setGot({ url, data: s }); }} onGone={() => { placesChanged(); setAt({ level: 'sites' }); }}
+      onBuilding={(b) => setAt({ level: 'building', id: b.id, from: { level: 'site', id: data.id } })} />
+  );
   else if (at.level === 'companies') body = (
     <>
       <CompanyDocs master={edits} onOpen={(c) => setAt({ level: 'company', id: c.id })} />
@@ -564,8 +577,14 @@ export default function PropertiesPage({ me, onBack }) {
   // A unit's inspections take the whole page; back is the building, read again for its Make ready mark.
   if (inspecting) return <Inspections unit={{ id: inspecting.id, unit_no: inspecting.unit_no, building: data?.name }} onBack={() => { setInspecting(null); load(); }} />;
 
+  if (newSite && data && at.level === 'sites') return (
+    <Page title="Add a property" onBack={() => setNewSite(false)}>
+      <AddSite companies={data.companies} onCancel={() => setNewSite(false)} onDone={(s) => { placesChanged(); setCity(s.city); setAt({ level: 'site', id: s.id, fresh: true }); }} />
+    </Page>
+  );
+
   // Registering or editing a company takes the whole page; back cancels.
-  if (adding && data && at.level !== 'building') {
+  if (adding && data && (at.level === 'companies' || at.level === 'company')) {
     const editing = at.level === 'company' ? data : null;
     const save = editing
       ? async (v, files) => { await api.put(`/properties/companies/${data.id}`, v); await sendPhotos('company', data.id, files); setAdding(false); load(); }
@@ -581,6 +600,7 @@ export default function PropertiesPage({ me, onBack }) {
 
   const PRIMARY = 'flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white';
   const action = !master ? null
+    : at.level === 'sites' ? data && <button onClick={() => setNewSite(true)} className={PRIMARY}><Plus size={16} /> Add a property</button>
     : at.level === 'companies' ? <button onClick={() => setAdding(true)} className={PRIMARY}><Plus size={16} /> Register company</button>
       : at.level === 'company' && data && !newBuilding ? <button onClick={() => setNewBuilding(true)} className={PRIMARY}><Plus size={16} /> Add building</button>
         : at.level === 'building' && data && tab === 'units' && !newUnit ? <button onClick={() => setNewUnit(true)} className={PRIMARY}><Plus size={16} /> Add unit</button>

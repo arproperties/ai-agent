@@ -25,11 +25,15 @@ function Business() {
   return (
     <footer className="mt-12 w-full max-w-md space-y-4 border-t border-stroke/60 pt-5 text-center text-xs leading-relaxed text-mute">
       {!mine && cities.length > 1 && (
-        <div className="flex flex-wrap justify-center gap-1.5">
+        <div>
+          <p className="text-base text-txt">Looking for an apartment?</p>
+          <p className="mb-3 text-sm">Pick the city you want to live in:</p>
+          <div className="flex flex-wrap justify-center gap-1.5">
           {cities.map((c) => (
             <button key={c.city} type="button" aria-pressed={shown === c.places} onClick={() => { setCity(c.city); pick(c.places.length === 1 ? c.places[0] : null); }}
-              className={`rounded-full border px-3 py-1 transition ${shown === c.places ? 'border-p1/60 bg-p1/15 text-txt' : 'border-stroke/70 hover:bg-white/5 hover:text-txt'}`}>{c.city}</button>
+              className={`rounded-full border px-3.5 py-1.5 text-sm transition ${shown === c.places ? 'border-p1/60 bg-p1/15 text-txt' : 'border-stroke/70 hover:bg-white/5 hover:text-txt'}`}>{c.city}</button>
           ))}
+          </div>
         </div>
       )}
       {shown.map((p) => (

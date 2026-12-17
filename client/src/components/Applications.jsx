@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CircleCheck, CircleAlert, Clock, Copy, FileText, Loader2, RefreshCw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
 import { SECTIONS, FILE_KINDS, shown } from '../../../server/applicationForm.js';
-import { INCOME_TIMES, screeningResult, missingResults } from '../../../server/screeningResult.js';
+import { screeningResult, missingResults } from '../../../server/screeningResult.js';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate, usPhone } from '../lib/usFormat';
+import ApplicationRules from './ApplicationRules';
 import DateField from './DateField';
 import Pager, { usePaged } from './Pager';
 
@@ -62,37 +63,19 @@ function CheckrKey({ v, onSaved }) {
 function Settings({ onClose }) {
   const [v, setV] = useState(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { api.get('/leasing/applications/settings').then(setV).catch((e) => setError(e.message)); }, []);
-  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
-  const save = async (open) => {
-    setBusy(true); setError('');
-    try { setV(await api.put('/leasing/applications/settings', { owner: v.owner, application_fee: v.application_fee, application_deposit: v.application_deposit, returned_fee: v.returned_fee, income_times: v.income_times, criteria: v.criteria, open })); } catch (e) { setError(e.message); }
-    setBusy(false);
-  };
+  const [several, setSeveral] = useState(false); // more than one property: each can have its own
+  useEffect(() => {
+    api.get('/leasing/applications/settings').then(setV).catch((e) => setError(e.message));
+    api.get('/leasing/places').then((r) => setSeveral(r.length > 1)).catch(() => {});
+  }, []);
   return (
     <div className="max-w-3xl space-y-4">
       <button onClick={onClose} className="flex items-center gap-1.5 text-sm text-mute hover:text-txt"><ArrowLeft size={16} /> Applications</button>
       {error && <p className="text-sm text-bad">{error}</p>}
+      {several && <p className="rounded-xl bg-white/5 px-3 py-2 text-sm">These are the usual fees and rules, for every property that has none of its own. To give one property its own, open it in Properties and tap Application.</p>}
       {!v ? <Loader2 size={18} className="animate-spin text-mute" /> : (
         <>
-          <div className={`${CARD} flex flex-wrap items-center gap-3`}>
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">The application page is {v.open ? 'open' : 'closed'}</p>
-              <p className="text-xs text-mute">{v.open ? 'Anyone with the link can apply.' : 'Check the fees and the approval rules, then open it.'}</p>
-            </div>
-            {canDo('edit') && <button disabled={busy} onClick={() => save(!v.open)} className={v.open ? PLAIN : PRIMARY}>{v.open ? 'Close it' : 'Save and open'}</button>}
-          </div>
-          <div className={`${CARD} space-y-3`}>
-            <p className="text-xs text-mute">Applicants see these before they sign.</p>
-            <Field label="Owner (legal name) · also printed on new leases"><input value={v.owner} onChange={set('owner')} maxLength={200} className={FIELD} /></Field>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {[['application_fee', 'Application fee ($)'], ['application_deposit', 'Application deposit ($)'], ['returned_fee', 'Returned payment charge ($)']].map(([k, l]) => <Field key={k} label={l}><input inputMode="decimal" value={v[k] ?? ''} onChange={set(k)} className={FIELD} /></Field>)}
-            </div>
-            <Field label={`Show income in green from how many times the rent (only staff see this; ${INCOME_TIMES} if left empty)`}><input inputMode="decimal" value={v.income_times ?? ''} onChange={set('income_times')} className={FIELD} /></Field>
-            <Field label="Approval rules (tenant selection criteria)"><textarea rows={16} value={v.criteria} onChange={set('criteria')} className={FIELD} /></Field>
-            {canDo('edit') && <button disabled={busy} onClick={() => save(v.open)} className={PRIMARY}>Save</button>}
-          </div>
+          <ApplicationRules v={v} setV={setV} path="/leasing/applications/settings" />
           {'checkr_key' in v && <CheckrKey v={v} onSaved={(s) => setV({ ...v, checkr: s.checkr, checkr_key: s.checkr_key })} />}
           <p className="text-xs text-mute">Background checks: {v.checkr === 'live' ? 'on, with the real Checkr account.' : v.checkr === 'test' ? 'practice mode. Results are made up and no one is contacted.' : 'not set up (the Checkr key is missing).'}</p>
         </>
@@ -236,7 +219,7 @@ function Detail({ id, onClose, onProspects }) {
                 <p className="text-lg italic">{app.signature}</p>
                 <p className="text-xs text-mute">Signed online {when(app.created_at * 1000)}{app.signed_ip ? ` from ${app.signed_ip}` : ''}. Agreed to the terms, the screening authorization and the approval rules.</p>
                 <p className="text-xs text-mute">{'texts' in app.agreed ? (app.agreed.texts ? `Agreed to get texts${app.agreed.offers ? ', and offers by text' : ''}.` : app.agreed.offers ? 'Agreed to get offers by text only.' : 'Did not agree to get texts.') : 'Was not asked about texts.'}</p>
-                <p className="text-xs text-mute">Fees shown: application ${app.agreed.application_fee}, deposit ${app.agreed.application_deposit}, returned payment ${app.agreed.returned_fee}.</p>
+                <p className="text-xs text-mute">Fees shown: application ${app.agreed.application_fee}{app.agreed.application_fee_couple != null ? ` ($${app.agreed.application_fee_couple} for a couple)` : ''}, deposit ${app.agreed.application_deposit}, returned payment ${app.agreed.returned_fee}.</p>
               </div>
             </div>
             <div className="space-y-4"><Answers app={app} /></div>

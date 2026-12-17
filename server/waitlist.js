@@ -8,6 +8,7 @@ import { userActions } from './actions.js';
 import { mustBeMine, onlyMine } from './buildingAccess.js';
 import { getProspect, updateProspect } from './prospects.js';
 import { getSmsSettings, fill, firstName, companyName } from './sms.js';
+import { textLines } from './placeTexts.js';
 import { reachable, picked, tellOne, ways } from './tellPeople.js';
 
 export { useMailer } from './tellPeople.js';
@@ -78,7 +79,10 @@ const wording = (u, company) => `Hi {first}, this is ${company || 'the leasing o
  * will do. `units`: the ones of that line that can be offered today, with the message for each.
  */
 export async function listWaitlist(today = todayHere()) {
-  const [states, people, company] = [await unitStates(today), await waiting(), await companyName()];
+  const [states, people] = [await unitStates(today), await waiting()];
+  const lines_ = await textLines(await getSmsSettings()); // each unit is written about by its own property
+  const company = await companyName();
+  const nameOf = (u) => lines_.ofBuilding(u.building_id).name || company;
   const unitOf = new Map(states.map((u) => [u.id, u]));
   const lines = new Map();
   for (const p of people) {
@@ -88,7 +92,7 @@ export async function listWaitlist(today = todayHere()) {
       const units = (u ? [u] : p.building_id ? states.filter((x) => x.building_id === p.building_id) : []).filter(offered);
       lines.set(key, { key, building_id: p.building_id, building: p.building, unit_id: p.unit_id, unit_no: p.unit_no,
         state: u ? u.state : units.some((x) => x.state === 'free') ? 'free' : units.length ? 'soon' : 'let', from: u?.from ?? null, until: u?.until ?? null,
-        units: units.map((x) => ({ id: x.id, unit_no: x.unit_no, type: x.type, state: x.state, from: x.from ?? null, since: x.since, draft: x.draft, message: wording(x, company) })), people: [] });
+        units: units.map((x) => ({ id: x.id, unit_no: x.unit_no, type: x.type, state: x.state, from: x.from ?? null, since: x.since, draft: x.draft, message: wording(x, nameOf(x)) })), people: [] });
     }
     const l = lines.get(key);
     l.people.push({ ...p, place: l.people.length + 1 });
@@ -147,7 +151,7 @@ export async function tellWaitlist({ unit_id, to, body, subject } = {}, by, toda
   const settings = await getSmsSettings();
   const people = new Map((await waiting()).map((p) => [p.id, p]));
   const line = String(subject ?? '').replace(/\s+/g, ' ').trim().slice(0, 150) || `Unit ${unit.unit_no} at ${unit.building} is available`;
-  const phone = (await db.prepare('SELECT phone FROM prop_companies WHERE id = ?').get(unit.company_id))?.phone;
+  const phone = (await db.prepare('SELECT coalesce(p.phone, c.phone) AS phone FROM prop_buildings b JOIN prop_companies c ON c.id = b.company_id LEFT JOIN prop_places p ON p.id = b.place_id WHERE b.id = ?').get(unit.building_id))?.phone;
   const foot = `\n\nYou asked us to tell you when an apartment opens. To come off the waitlist, tell the office${phone ? ` at ${phone}` : ''}.`;
 
   const out = [];
