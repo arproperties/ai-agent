@@ -24,6 +24,7 @@ import { clearDropboxWork } from './dropbox.js';
 import { messengerRoutes } from './messenger.js';
 import { todoRoutes } from './todos.js';
 import { whatsappRoutes } from './whatsapp.js';
+import { fromObserver, observerRoutes } from './observer.js';
 import { waWebhookRoutes, waInboxRoutes } from './waInbox.js';
 import { needsYouRoutes } from './needsYou.js';
 import { routineRoutes } from './routines.js';
@@ -149,6 +150,7 @@ const upload = {
 app.use('/api/diary', requireUser, express.json({ limit: '6mb' }));
 app.use('/api/sketches', requireUser, express.json({ limit: '6mb' })); // the same for a drawing's strokes
 app.use('/api/whatsapp-webhook', waWebhookRoutes); // Meta posts the ARS number's messages here; checked by its signature, before the JSON parser (waInbox.js)
+app.use('/api/from-observer', fromObserver, observerRoutes); // the WhatsApp observer posts messages + files here; own key, own bigger JSON limit (observer.js)
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/auth', authRoutes);

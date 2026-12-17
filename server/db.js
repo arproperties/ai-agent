@@ -2351,6 +2351,33 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS wa_messages_phone_at ON wa_messages (phone, at);
 `);
 
+// What the WhatsApp observer posted (server/observer.js): each message and its files, kept only,
+// no AI. msg_id is the observer's own id, so a message it sends again is kept once.
+// sent_at: unix seconds. path: where the file sits under data/uploads/observer/.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS observer_messages (
+    id SERIAL PRIMARY KEY,
+    msg_id      TEXT NOT NULL UNIQUE,
+    chat        TEXT NOT NULL DEFAULT '',
+    from_name   TEXT NOT NULL DEFAULT '',
+    from_number TEXT NOT NULL DEFAULT '',
+    sent_at     BIGINT NOT NULL,
+    body        TEXT NOT NULL DEFAULT '',
+    created_at  BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS observer_messages_chat_at ON observer_messages (chat, sent_at);
+  CREATE TABLE IF NOT EXISTS observer_attachments (
+    id SERIAL PRIMARY KEY,
+    message_id INTEGER NOT NULL REFERENCES observer_messages(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    path TEXT NOT NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS observer_attachments_message ON observer_attachments (message_id);
+`);
+
 // The WhatsApp inbox's Setup box (server/waInbox.js): the verify token, the app secret
 // (stored encrypted) and the optional phone number id. Falls back to .env when a name is empty.
 await db.exec(`
