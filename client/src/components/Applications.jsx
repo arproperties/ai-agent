@@ -4,7 +4,6 @@ import { SECTIONS, FILE_KINDS, shown } from '../../../server/applicationForm.js'
 import { INCOME_TIMES, screeningResult, missingResults } from '../../../server/screeningResult.js';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
-import { linkTo, myPlace } from '../lib/place';
 import { usDate, usPhone } from '../lib/usFormat';
 import DateField from './DateField';
 import Pager, { usePaged } from './Pager';
@@ -261,7 +260,7 @@ export default function Applications({ onProspects }) {
   const paged = usePaged(list, [q, filter].join('|'));
   if (open === 'settings') return <Settings onClose={() => setOpen(null)} />;
   if (open) return <Detail id={open} onClose={() => setOpen(null)} onProspects={onProspects} />;
-  const link = `${window.location.origin}${linkTo('/apply', myPlace())}`; // their own property's form
+  const link = `${window.location.origin}/apply`; // one for every property: people pick their city there
   const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setError(`The link is ${link}`); } };
   const check = (s) => (!s ? 'Not sent' : `${s.live ? '' : 'Practice: '}${RESULT[screeningResult(s)]}`);
 

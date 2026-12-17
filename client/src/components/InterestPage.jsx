@@ -5,7 +5,8 @@ import { api } from '../lib/api';
 import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
-import { linkTo, privacyOf, telOf, usePlaces } from '../lib/place';
+import PlacePicker from './PlacePicker';
+import { privacyOf, telOf, usePlaces } from '../lib/place';
 
 // Asking about an apartment or a tour (/interest, /tour): public, no sign-in (server/interest.js).
 // The two boxes about texts start empty and are apart from each other, as the phone companies ask.
@@ -20,20 +21,19 @@ function Field({ text, need, wide, children }) {
 }
 
 export default function InterestPage() {
-  const { here, all, several, waiting, of } = usePlaces();
+  const { ready, here: place, all, many, pick } = usePlaces();
   const [v, setV] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
-  const buildings = here ? here.buildings || [] : all.flatMap((p) => p.buildings || []);
-  const place = here || of(v.building_id);
+  const buildings = place?.buildings || [];
   const texts = !place || place.texts; // another property's texts are not approved yet, so it does not ask
-  useEffect(() => { document.title = ['Ask about an apartment', here?.name].filter(Boolean).join(' | '); }, [here?.name]);
+  useEffect(() => { document.title = ['Ask about an apartment', place?.name].filter(Boolean).join(' | '); }, [place?.name]);
   const set = (f) => (e) => setV({ ...v, [f]: e.target.value });
   const send = async (e) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { await api.post('/interest', { ...v, building_id: v.building_id || (here && several && buildings[0]?.id) || '', texts: texts && v.texts, offers: texts && v.offers }); setDone(true); } catch (err) { setError(err.message); }
+    try { await api.post('/interest', { ...v, building_id: buildings.some((b) => String(b.id) === v.building_id) ? v.building_id : (many && buildings[0]?.id) || '', texts: texts && v.texts, offers: texts && v.offers }); setDone(true); } catch (err) { setError(err.message); }
     setBusy(false);
   };
   const box = (k, words) => (
@@ -45,15 +45,17 @@ export default function InterestPage() {
     <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-2xl px-4 pb-16 pt-8">
         <h1 className="text-2xl font-semibold">Ask about an apartment</h1>
-        {!waiting && (here ? [here] : all).map((p) => (
-          <p key={p.slug} className="mt-1 text-sm text-mute">{[p.name, p.address].filter(Boolean).join(', ')}{p.phone && <> · <a href={telOf(p.phone)} className="whitespace-nowrap underline">{p.phone}</a></>}</p>
-        ))}
-        {done ? (
+        {place && (
+          <p className="mt-1 text-sm text-mute">{[place.name, place.address].filter(Boolean).join(', ')}{place.phone && <> · <a href={telOf(place.phone)} className="whitespace-nowrap underline">{place.phone}</a></>}
+            {many && !done && <> · <button type="button" onClick={() => pick(null)} className="underline">Change</button></>}</p>
+        )}
+        {!place && !ready ? <Loader2 className="mx-auto mt-16 animate-spin text-mute" />
+          : !place && many ? <PlacePicker all={all} onPick={pick} className={`${CARD} mt-6`} /> : done ? (
           <div className={`${CARD} mt-6 text-center`}>
             <CheckCircle2 size={44} className="mx-auto text-ok" />
             <h2 className="mt-3 text-xl font-medium">Thank you</h2>
             <p className="mx-auto mt-2 max-w-md text-sm text-mute">We got your message and will contact you soon.{v.tour_date ? ' Your tour is booked once we confirm the day and time with you.' : ''}</p>
-            <p className="mt-4 text-sm"><a href={linkTo('/apply', place)} className="text-p3 underline">Apply for an apartment</a></p>
+            <p className="mt-4 text-sm"><a href="/apply" className="text-p3 underline">Apply for an apartment</a></p>
           </div>
         ) : (
           <form onSubmit={send} className={`${CARD} mt-6 space-y-5`}>

@@ -4,5 +4,5 @@
 export const GIVEN = {
   slug: 'the-gates-at-sour-lake', name: 'The Gates at Sour Lake',
   about: 'Apartments in Sour Lake, Texas, operated by Houston Commercial Investments LLC',
-  address: '2440 Highway 326 South, Sour Lake, Texas 77659', phone: '409-287-0000', texts: true, listed: true,
+  city: 'Sour Lake', address: '2440 Highway 326 South, Sour Lake, Texas 77659', phone: '409-287-0000', texts: true, listed: true,
 };

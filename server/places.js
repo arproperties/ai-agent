@@ -7,7 +7,7 @@ import { usPhone } from './usFormat.js';
 // The properties as people outside the office know them: a name, an address and the office's phone, for
 // the sign-in page, the page to ask about an apartment, the application and the tenant portal. Several
 // buildings can be one property: those with the same property name (prop_buildings.signs_as; a building
-// without one goes by its own name). Each page shows the property it was opened for, never another's.
+// without one goes by its own name). There is one link for all of them: people pick their city, then the property.
 //
 // Only a property whose texts the phone companies approved has the boxes about texts: that is The Gates at
 // Sour Lake (server/placeGiven.js). Another one's need an approval of their own first.
@@ -17,7 +17,7 @@ const slugOf = (name) => String(name).normalize('NFKD').toLowerCase().replace(/[
 const bare = (name) => name.replace(/\s+[-–]\s*(?:bldg\.?\s*|building\s*)?(?:\d{1,3}|[A-Za-z])$/i, '').trim() || name;
 const first = (rows, f) => rows.map((r) => r[f]?.trim()).find(Boolean) || null;
 
-/** Every property, the approved one first: { slug, name, about, address, phone, company, texts, listed, buildings: [{ id, name }] }. */
+/** Every property, the approved one first: { slug, name, about, city, address, phone, company, texts, listed, buildings: [{ id, name }] }. */
 export async function places() {
   const rows = await db.prepare(`SELECT bl.id, bl.name, bl.signs_as, bl.address, bl.city, bl.emirate AS state, bl.zip, c.name AS company, c.phone
     FROM prop_buildings bl JOIN prop_companies c ON c.id = bl.company_id ORDER BY lower(bl.name), bl.id`).all();
@@ -36,7 +36,7 @@ export async function places() {
     const town = [city, state].filter(Boolean).join(', ');
     return {
       slug, name, company, about: `Apartments${town ? ` in ${town}` : ''}${company && company !== name ? `, operated by ${company}` : ''}`,
-      address: [address, city, [state, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null,
+      city: city || null, address: [address, city, [state, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null,
       phone: usPhone(first(own, 'phone')) || null,
       texts: by.size === 1, listed: !!address, buildings, // the only property there is: the app's texts are its own
     };
@@ -49,7 +49,7 @@ const ofBuilding = async (id) => (id ? (await places()).find((p) => p.buildings.
 export const mayText = async (buildingId) => (buildingId ? !!(await ofBuilding(buildingId))?.texts : true);
 
 /** What a page needs to show a property. */
-const card = (p) => p && { slug: p.slug, name: p.name, about: p.about, address: p.address, phone: p.phone, texts: p.texts };
+const card = (p) => p && { slug: p.slug, name: p.name, about: p.about, city: p.city, address: p.address, phone: p.phone, texts: p.texts };
 export const cardOfBuilding = async (id) => card(await ofBuilding(id));
 
 /** The one property somebody works with: every building they are limited to is of it. Null for no limit, and for more than one. */
@@ -76,8 +76,7 @@ export function privacyFor(p, page = readFileSync(PRIVACY, 'utf8')) {
     .replace(/The Gates at Sour Lake/g, () => html(p.name));
 }
 
-// Public: what stands on the properties' own signs. A property is offered to everybody once it has an address;
-// before that, only to who has its link.
+// Public: what stands on the properties' own signs. A property is offered to everybody once it has an address.
 export const placeRoutes = Router();
 placeRoutes.get('/', async (req, res, next) => {
   try { res.json({ places: (await places()).map((p) => ({ ...card(p), listed: p.listed, buildings: p.buildings })) }); } catch (e) { next(e); }

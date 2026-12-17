@@ -69,7 +69,7 @@ test('both pages are linked beside the box, and from the page the site opens on,
   const place = read('src/lib/place.js');
   for (const link of ['/terms.html', '/privacy.html']) assert.ok(beside.includes(`href="${link}"`), link);
   // The sign-in page shows the property it is for (client/src/lib/place.js): this one, until the server says which there are.
-  for (const said of ['usePlaces()', 'href={privacyOf(p)}', 'href="/terms.html"', "linkTo('/apply', p)", '{p.name}', '{p.about}', '{p.address}', '{p.phone}']) assert.ok(front.includes(said), said);
+  for (const said of ['usePlaces()', 'href={privacyOf(shown[0])}', 'href="/terms.html"', 'href="/apply"', '{p.name}', '{p.about}', '{p.address}', '{p.phone}']) assert.ok(front.includes(said), said);
   assert.ok(place.includes("'/privacy.html'") && place.includes('[GIVEN]'));
   assert.deepEqual([GIVEN.name, GIVEN.about, GIVEN.address, GIVEN.phone, GIVEN.texts],
     ['The Gates at Sour Lake', 'Apartments in Sour Lake, Texas, operated by Houston Commercial Investments LLC', '2440 Highway 326 South, Sour Lake, Texas 77659', '409-287-0000', true]);

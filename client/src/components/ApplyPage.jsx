@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, FileText, Loader2, Paperclip, Plus
 import { SECTIONS, FILE_KINDS, FILES_NOTE, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, TERMS, asked, readSection } from '../../../server/applicationForm.js';
 import { api } from '../lib/api';
 import { privacyOf, usePlaces } from '../lib/place';
+import PlacePicker from './PlacePicker';
 import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
@@ -42,7 +43,7 @@ function Question({ field, value, onChange, buildings }) {
     <div className={field.wide ? 'sm:col-span-2' : ''}>
       <span className="mb-1.5 block text-sm text-txt/85">{field.label}{field.need && <span className="text-bad"> *</span>}</span>
       {kind === 'choice' || kind === 'ticks' ? <Pills field={field} value={value} onChange={onChange} />
-        : kind === 'building' ? <Select {...common} placeholder="Choose the property" options={buildings.map((b) => [String(b.id), b.name])} />
+        : kind === 'building' ? <Select {...common} placeholder={`Choose the ${field.label.toLowerCase()}`} options={buildings.map((b) => [String(b.id), b.name])} />
           : kind === 'date' ? <DateField {...common} />
             : kind === 'phone' ? <PhoneField {...common} />
               : kind === 'area' ? <textarea {...common} rows={3} maxLength={2000} />
@@ -85,7 +86,7 @@ function Fees({ fees }) {
 export default function ApplyPage() {
   const [form, setForm] = useState(null);
   const [step, setStep] = useState(0);
-  const [a, setA] = useState({});
+  const [given, setA] = useState({});
   const [files, setFiles] = useState([]); // [{ kind, file }]
   const [consents, setConsents] = useState({});
   const [signature, setSignature] = useState('');
@@ -93,17 +94,19 @@ export default function ApplyPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const key = useRef(newKey());
-  const { here, of } = usePlaces();
+  const { ready, here: place, all, many, pick } = usePlaces();
   const top = useRef(null);
 
   useEffect(() => {
     api.get('/apply').then(setForm).catch((e) => setForm({ open: false, error: e.message }));
   }, []);
-  useEffect(() => { document.title = ['Rental application', here?.name].filter(Boolean).join(' | '); }, [here?.name]);
-  const buildings = here?.buildings || form?.buildings || [];
-  const place = here || of(a.building_id);
+  useEffect(() => { document.title = ['Rental application', place?.name].filter(Boolean).join(' | '); }, [place?.name]);
+  // The building is one of the property's: the only one it has is not asked, and one of a property they changed from does not count.
+  const buildings = place?.buildings || form?.buildings || [];
+  const building = buildings.length === 1 ? String(buildings[0].id) : buildings.some((b) => String(b.id) === String(given.building_id)) ? given.building_id : '';
+  const a = { ...given, building_id: building };
   const texts = !place || place.texts; // another property's texts are not approved yet, so it does not ask
-  const started = Object.keys(a).length > 0 && !done;
+  const started = Object.keys(given).length > 0 && !done;
   useEffect(() => {
     if (!started) return undefined;
     const ask = (e) => { e.preventDefault(); e.returnValue = ''; };
@@ -150,11 +153,12 @@ export default function ApplyPage() {
     <div ref={top} className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-3xl px-4 pb-16 pt-8">
         <h1 className="text-2xl font-semibold">Rental application</h1>
-        {here && <p className="mt-1 text-sm">{here.name}</p>}
-        {form?.owner && form.owner !== here?.name && <p className="mt-1 text-sm text-mute">{form.owner}</p>}
+        {place && <p className="mt-1 text-sm">{place.name}{many && !done && <> · <button type="button" onClick={() => pick(null)} className="text-mute underline">Change</button></>}</p>}
+        {place && form?.owner && form.owner !== place.name && <p className="mt-1 text-sm text-mute">{form.owner}</p>}
 
-        {!form ? <Loader2 className="mx-auto mt-16 animate-spin text-mute" />
+        {!form || (!place && !ready) ? <Loader2 className="mx-auto mt-16 animate-spin text-mute" />
           : !form.open ? <div className={`${CARD} mt-6`}>{form.error || 'Online applications are closed right now. Please contact the leasing office.'}</div>
+            : !place && many ? <PlacePicker all={all} onPick={(p) => { pick(p); setConsents({}); go(0); /* another property's rules and fees are read first */ }} className={`${CARD} mt-6`} />
             : done ? (
               <div className={`${CARD} mt-6 text-center`}>
                 <CheckCircle2 size={44} className="mx-auto text-ok" />
@@ -186,7 +190,7 @@ export default function ApplyPage() {
                       {section.intro && <p className="mt-2 text-sm text-mute">{section.intro}</p>}
                       {section.fields.length > 0 && (
                         <div className="mt-4 grid gap-x-4 gap-y-5 sm:grid-cols-2">
-                          {section.fields.filter((f) => asked(f, a)).map((f) => <Question key={f.key} field={f} value={a[f.key]} onChange={(v) => setA((was) => ({ ...was, [f.key]: v }))} buildings={buildings} />)}
+                          {section.fields.filter((f) => asked(f, a) && (f.kind !== 'building' || buildings.length > 1)).map((f) => (f.kind === 'building' && place ? { ...f, label: 'Building' } : f)).map((f) => <Question key={f.key} field={f} value={a[f.key]} onChange={(v) => setA((was) => ({ ...was, [f.key]: v }))} buildings={buildings} />)}
                         </div>
                       )}
                       {section.list && asked(section.list, a) && <Rows list={section.list} rows={a[section.list.key]} onChange={(rows) => setA((was) => ({ ...was, [section.list.key]: rows }))} buildings={buildings} />}

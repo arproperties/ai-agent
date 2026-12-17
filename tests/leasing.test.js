@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reset, closeDb, db } from './helpers/db.js';
 import { create, update } from '../server/properties.js';
+import { addInspection } from '../server/inspections.js';
 import { report } from '../server/leasingReports.js';
 import { listAlerts } from '../server/leasingAlerts.js';
 import { addTenant, updateTenant, removeTenant, listTenants, createBooking, createBookingWithDocs, updateBooking, confirmBooking, cancelBooking, removeBooking,
@@ -32,6 +33,7 @@ test('a booking made on the form is not saved without the driver license and the
   const { u1 } = await units();
   const scan = (name) => [{ buffer: Buffer.from(name), originalname: `${name}.pdf`, mimetype: 'application/pdf' }];
   const body = stay(u1.id, '2026-11-01', '2026-11-30', { status: 'confirmed' });
+  await addInspection(u1.id, { kind: 'move_in', items: [{ area: 'Kitchen', condition: 'good' }] }, null); // no lease without one
   await assert.rejects(createBookingWithDocs(body, {}), /Attach the tenant's Driver License and Proof of Employment/);
   await assert.rejects(createBookingWithDocs(body, { driver_license: scan('dl') }), /Attach the tenant's Proof of Employment\./);
   assert.equal((await listBookings()).length, 0, 'nothing is saved by a refusal');

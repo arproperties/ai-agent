@@ -33,6 +33,7 @@ test('buildings with the same property name are one property, with its own addre
   assert.deepEqual([second.slug, second.name, second.about, second.address, second.phone, second.texts, second.listed],
     ['oak-court', 'Oak Court', 'Apartments in Houston, TX, operated by Oak Holdings LLC', '77 Oak Rd, Houston, TX 77002', '713-555-0142', false, true]);
   assert.deepEqual(second.buildings.map((b) => b.id), [oak.id, oak2.id]);
+  assert.deepEqual([first.city, second.city], ['Sour Lake', 'Houston'], 'people pick the city first');
   await update('building', oak.id, { address: '' });
   assert.equal((await places())[1].listed, false, 'not offered to everybody before it has an address');
 });
@@ -62,7 +63,7 @@ test('the pages of another property never say Sour Lake', async () => {
   try {
     const { places: list } = await fetch(at).then((r) => r.json());
     assert.deepEqual(list.map((p) => p.name), ['The Gates at Sour Lake', 'Oak Court']);
-    assert.deepEqual(Object.keys(list[1]).sort(), ['about', 'address', 'buildings', 'listed', 'name', 'phone', 'slug', 'texts'], 'and nothing else about the business');
+    assert.deepEqual(Object.keys(list[1]).sort(), ['about', 'address', 'buildings', 'city', 'listed', 'name', 'phone', 'slug', 'texts'], 'and nothing else about the business');
     const page = await fetch(`${at}/oak-court/privacy`).then((r) => r.text());
     const words = page.replace(/<!--[\s\S]*?-->/g, '');
     assert.doesNotMatch(words, /Sour ?Lake|Highway 326|409-287|message terms|\$[1&]/i);

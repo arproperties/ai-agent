@@ -48,7 +48,8 @@ function Login({ onIn }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(false);
-  const { here } = usePlaces();
+  const { mine, all } = usePlaces();
+  const here = mine || (all.length === 1 ? all[0] : null);
   const go = async (e) => {
     e.preventDefault();
     setBusy(true); setError('');
