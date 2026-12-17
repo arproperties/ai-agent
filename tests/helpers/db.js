@@ -31,6 +31,7 @@ const { db, tx, closeDb } = await import('../../server/db.js');
 export { db, tx, closeDb };
 
 const TABLES = [
+  'observer_messages', 'observer_attachments',
   'browser_settings', 'browser_logins', 'browser_sessions', 'browser_tasks', 'browser_site_notes',
   'users', 'sessions', 'password_resets', 'agents', 'agent_assignments', 'conversations', 'messages',
   'imports', 'documents', 'chunks', 'memories', 'memory_reviews', 'outlook_accounts', 'imap_accounts', 'email_drafts', 'draft_links', 'email_action_log',
