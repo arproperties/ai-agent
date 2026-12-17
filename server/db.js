@@ -1670,6 +1670,8 @@ await db.exec(`
   ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS flood_zone BOOLEAN NOT NULL DEFAULT true;
   ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS flooded_recently BOOLEAN NOT NULL DEFAULT true;
 `);
+// The name a building's leases are signed with for the owner, like "The Gates at Sour Lake" (staff, 2026-12-17). Empty: the owner's legal name.
+await db.exec('ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS signs_as TEXT');
 
 // What Claude read off each tenant-list file, by a fingerprint of the file (and of the
 // instructions it was read with), so the same screenshot uploaded again is not paid for twice.
@@ -2218,4 +2220,6 @@ await db.exec(`
   );
   ALTER TABLE lease_documents ADD COLUMN IF NOT EXISTS tenant_visible BOOLEAN NOT NULL DEFAULT false;
   ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS from_portal BOOLEAN NOT NULL DEFAULT false;
+  -- a notice to every tenant of some buildings: what "every tenant" is for somebody limited to them
+  ALTER TABLE portal_announcements ADD COLUMN IF NOT EXISTS building_ids INTEGER[];
 `);

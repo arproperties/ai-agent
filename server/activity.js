@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from './db.js';
 import { cash, region } from './leasingRegion.js';
+import { myLimit, myTenants, onlyMine } from './buildingAccess.js';
 
 // The activity log, read back in words: who changed what, and when, with each changed field
 // old → new. What is written down, and how, is in server/activityCapture.js.
@@ -142,6 +143,45 @@ function tablesFor(kind) {
   return hits.length ? hits : [String(kind).trim()];
 }
 
+// ---------- whose property an entry is about ----------
+
+// The building of a logged row, from the ids in it: its own, else through what it belongs to.
+// A row with none of these (a person, a setting, a chat) is about no property.
+const ID = (j, f) => `CASE WHEN ${j} ->> '${f}' ~ '^[0-9]{1,9}$' THEN (${j} ->> '${f}')::int END`;
+const OF_UNIT = 'JOIN prop_units u ON u.id =';
+const buildingOf = (j) => `coalesce(
+  CASE WHEN table_name = 'prop_buildings' THEN ${ID(j, 'id')} END,
+  ${ID(j, 'building_id')},
+  (SELECT u.building_id FROM prop_units u WHERE u.id = ${ID(j, 'unit_id')}),
+  (SELECT u.building_id FROM lease_bookings b ${OF_UNIT} b.unit_id WHERE b.id = ${ID(j, 'booking_id')}),
+  (SELECT u.building_id FROM lease_installments i JOIN lease_bookings b ON b.id = i.booking_id ${OF_UNIT} b.unit_id WHERE i.id = ${ID(j, 'installment_id')}),
+  (SELECT u.building_id FROM lease_work_orders w ${OF_UNIT} w.unit_id WHERE w.id = ${ID(j, 'work_order_id')}),
+  (SELECT u.building_id FROM prop_inspections n ${OF_UNIT} n.unit_id WHERE n.id = ${ID(j, 'inspection_id')}),
+  (SELECT u.building_id FROM lease_archive a ${OF_UNIT} a.unit_id WHERE a.id = ${ID(j, 'archive_id')}),
+  (SELECT a.building_id FROM lease_applications a WHERE a.id = ${ID(j, 'application_id')}),
+  (SELECT p.building_id FROM lease_prospects p WHERE p.id = ${ID(j, 'prospect_id')}),
+  (SELECT e.building_id FROM expenses e WHERE e.id = ${ID(j, 'expense_id')}))`;
+const tenantOf = (j) => `coalesce(CASE WHEN table_name = 'lease_tenants' THEN ${ID(j, 'id')} END, ${ID(j, 'tenant_id')},
+  (SELECT q.tenant_id FROM portal_requests q WHERE q.id = ${ID(j, 'request_id')}), (SELECT g.tenant_id FROM lease_tenant_log g WHERE g.id = ${ID(j, 'log_id')}))`;
+
+/**
+ * For somebody limited to some properties: what is about those, before the change and after it, and what
+ * they did themselves that is about no property. Nothing else of the app's log is theirs to read.
+ */
+function theirEntries() {
+  const limit = myLimit();
+  if (!limit) return null;
+  const tenant = myTenants('t', limit);
+  const side = (j) => {
+    const [b, t] = [buildingOf(j), tenantOf(j)];
+    return { sql: `(${j} IS NULL OR CASE WHEN ${b} IS NOT NULL THEN ${b} = ANY(?::int[])
+      WHEN ${t} IS NOT NULL THEN EXISTS (SELECT 1 FROM lease_tenants t WHERE t.id = ${t} AND ${tenant.sql})
+      ELSE actor_user_id = ?::int END)`, args: [limit.ids, ...tenant.args, limit.user_id] };
+  };
+  const [was, is] = [side('old'), side('new')];
+  return { sql: `(${was.sql} AND ${is.sql})`, args: [...was.args, ...is.args] };
+}
+
 /** The log, newest first, in words. Leaves out what the system did unless `system` is set. */
 export async function listActivity(f = {}) {
   const where_ = [];
@@ -156,6 +196,8 @@ export async function listActivity(f = {}) {
   if (f.to) { where_.push('at < (?::date + 1)::timestamp AT TIME ZONE ?'); args.push(f.to, tz); }
   if (!f.system || f.system === '0' || f.system === 'false') where_.push("via <> 'system'");
   if (f.before) { where_.push('id < ?'); args.push(Number(f.before)); }
+  const theirs = theirEntries();
+  if (theirs) { where_.push(theirs.sql); args.push(...theirs.args); }
   const limit = Math.min(Math.max(Number(f.limit) || 100, 1), 500);
   const rows = await db.prepare(`SELECT * FROM activity_log ${where_.length ? `WHERE ${where_.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ${limit}`).all(...args);
   const seen = new Map();
@@ -185,8 +227,10 @@ export async function collected({ person, from, to }) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: region().timezone }).format(new Date());
   const start = from || `${today.slice(0, 8)}01`;
   const end = to || today;
+  const mine = onlyMine('u.building_id'); // for somebody limited: what was collected at their own properties
   const paid = await db.prepare(`SELECT p.amount, to_char(p.received_on, 'YYYY-MM-DD') AS received_on, p.method, p.installment_id
-    FROM lease_payments p WHERE p.recorded_by = ? AND p.received_on BETWEEN ?::date AND ?::date ORDER BY p.received_on, p.id`).all(who.id, start, end);
+    FROM lease_payments p${mine ? ' JOIN lease_installments i ON i.id = p.installment_id JOIN lease_bookings b ON b.id = i.booking_id JOIN prop_units u ON u.id = b.unit_id' : ''}
+    WHERE p.recorded_by = ? AND p.received_on BETWEEN ?::date AND ?::date${mine ? ` AND ${mine.sql}` : ''} ORDER BY p.received_on, p.id`).all(who.id, start, end, ...(mine?.args || []));
   const total = paid.reduce((s, p) => s + Number(p.amount), 0);
   // their payments that are gone or were changed since: whoever did it
   const ids = await db.prepare(`SELECT DISTINCT row_id FROM activity_log WHERE table_name = 'lease_payments' AND action = 'insert' AND actor_user_id = ?

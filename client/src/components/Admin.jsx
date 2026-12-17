@@ -472,7 +472,7 @@ function PropertyAccess({ person }) {
   return (
     <>
       <p className="text-sm leading-relaxed text-mute">
-        Which properties {person.name} sees. It holds for leases, tenants, work orders, accounting, reports and alerts, and for what Riley can look up for them.
+        Which properties {person.name} sees. It holds for every screen: leases, tenants, texts, the tenant portal, work orders, accounting, reports, documents and activity, and for what Riley can look up for them.
       </p>
       <div className="grid items-start gap-2 @md:grid-cols-2">
         <TickCard on={!data.limited} title="Every property" note="Also any property added later" disabled={saving}
@@ -498,7 +498,7 @@ function PropertyAccess({ person }) {
             note="Expenses, prospects and the like where nobody picked a building. Turn this off once you run more than one property."
             onClick={() => save({ ...data, whole: !data.whole })} />
           <p className="text-xs leading-relaxed text-mute">
-            Some screens show every property at once, so they are off for {person.name}: Text messages, Bulk texts, Tenant portal, Documents and Activity, and Zego in Accounts.
+            What belongs to every property stays with you: a company’s own papers in Documents, the rules and settings, and Zego in Accounts.
           </p>
         </>
       )}

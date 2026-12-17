@@ -24,7 +24,7 @@ import { fillsWorkOrder, movesWorkOrderOn } from './actions.js';
 // She raises a work order for a repair, moves it on as she is told (assigned, done, closed…) and says what is open.
 // She never records a payment, cancels a lease or deletes: people do that on the screens.
 
-const REPORT = { rent_roll: 'rent-roll', overdue: 'aging', former_tenants_debt: 'former', collections: 'collections', expiring_leases: 'expiring', vacant_units: 'vacancy' };
+const REPORT = { rent_roll: 'rent-roll', delinquency: 'delinquency', overdue: 'aging', former_tenants_debt: 'former', collections: 'collections', expiring_leases: 'expiring', vacant_units: 'vacancy' };
 const ASK = 'Use only what the user has told you: ask for anything missing, and never invent a name, a phone number, a price or a date.';
 const INSPECT_FIRST = 'Ask the user how they found the unit and write it down with leasing_record_inspection (or they can do it on the screens: Leasing, the lease, Move-in inspection), then confirm the lease.';
 const str = { type: 'string' };
@@ -37,7 +37,7 @@ const DISCOUNTS = { type: 'array', maxItems: 10, items: { type: 'object', proper
 export const LEASING_TOOLS = [
   {
     name: 'leasing_report',
-    description: 'Look up the property leasing records: who rents which unit and for how much (rent_roll), which current tenants are behind on rent and by how long (overdue), what tenants who have moved out still owe (former_tenants_debt), '
+    description: 'Look up the property leasing records: who rents which unit and for how much (rent_roll), who is behind with their phone, every unpaid charge and their last payment (delinquency), which current tenants are behind by how long (overdue), what tenants who have moved out still owe (former_tenants_debt), '
       + 'payments received between two dates (collections), leases ending soon (expiring_leases), or empty units (vacant_units: it also says which of them cannot be leased yet, the last tenant not being inspected out). '
       + 'The result says which currency the amounts are in. Use it for any question about tenants, rent, occupancy or collections. Read-only.',
     input_schema: {
@@ -46,9 +46,11 @@ export const LEASING_TOOLS = [
         report: { type: 'string', enum: Object.keys(REPORT) },
         company: { type: 'string', description: 'Only this company (part of its name is enough). Leave out for all.' },
         building: { type: 'string', description: 'Only this building (part of its name is enough). Leave out for all.' },
-        from: { type: 'string', description: 'collections only: first day, YYYY-MM-DD. Default: the 1st of this month.' },
-        to: { type: 'string', description: 'collections only: last day, YYYY-MM-DD. Default: today.' },
+        from: { type: 'string', description: 'First day, YYYY-MM-DD: of the payments (collections; default the 1st of this month), of when the unpaid charges fell due (delinquency, overdue, former_tenants_debt), or of when leases end (expiring_leases).' },
+        to: { type: 'string', description: 'Last day of the same, YYYY-MM-DD. Default for collections: today.' },
+        as_of: { type: 'string', description: 'rent_roll, delinquency, overdue, former_tenants_debt and vacant_units only: as it stood on an earlier day, YYYY-MM-DD. Default: today.' },
         days: { type: 'integer', enum: [30, 60, 90], description: 'expiring_leases only: how far ahead to look. Default 90.' },
+        who: { type: 'string', enum: ['current', 'former', 'all'], description: 'delinquency only: current tenants (default), those who moved out, or all.' },
       },
       required: ['report'],
     },
@@ -352,7 +354,8 @@ const bookingLine = (b) => `${b.ref} (${b.stage}${inspected(b)}): ${b.tenant}, u
 /** A report as plain text: its headline figures, then a line per row. */
 function asText(r, limit = 80) {
   const cell = (row, c) => (row[c.key] == null || row[c.key] === '' ? null : `${c.label}: ${c.kind === 'money' ? Number(row[c.key]).toLocaleString('en-US') : row[c.key]}`);
-  const lines = r.rows.slice(0, limit).map((row) => `- ${r.columns.map((c) => cell(row, c)).filter(Boolean).join(' | ')}`);
+  const line = (row, columns) => columns.filter((c) => !c.off).map((c) => cell(row, c)).filter(Boolean).join(' | ');
+  const lines = r.rows.slice(0, limit).map((row) => [`- ${line(row, r.columns)}`, ...(r.details ? row.lines.map((l) => `  - ${line(l, r.details.columns)}`) : [])].join('\n'));
   return [
     `${r.title} (${r.subtitle}; as of ${r.generated}; amounts in ${r.currency})`,
     r.summary.map((s) => `${s.label}: ${typeof s.value === 'number' ? s.value.toLocaleString('en-US') : s.value}`).join(' | '),
@@ -386,7 +389,7 @@ function nextLine(next, lease) {
 
 const reads = {
   leasing_report: async (input) => {
-    const q = { from: input.from, to: input.to, days: input.days };
+    const q = { from: input.from, to: input.to, days: input.days, who: input.who, as_of: input.as_of };
     if (input.building) q.building_id = (await find('prop_buildings', 'building', input.building)).id;
     else if (input.company) q.company_id = (await find('prop_companies', 'company', input.company)).id;
     if (!REPORT[input.report]) throw new Error(`Unknown report. Use one of: ${Object.keys(REPORT).join(', ')}.`);

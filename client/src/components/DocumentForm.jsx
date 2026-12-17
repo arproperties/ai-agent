@@ -30,7 +30,7 @@ function Owner({ places, at, onAt }) {
   return (
     <div className="space-y-2">
       <div className={SEGMENT}>
-        {KINDS.map(([k, l]) => <button key={k} type="button" onClick={() => onAt({ ...at, kind: k })} aria-pressed={at.kind === k} className={seg(at.kind === k)}>{l}</button>)}
+        {KINDS.filter(([k]) => k !== 'company' || !places.limited).map(([k, l]) => <button key={k} type="button" onClick={() => onAt({ ...at, kind: k })} aria-pressed={at.kind === k} className={seg(at.kind === k)}>{l}</button>)}
       </div>
       <Select value={at.company_id} onChange={pick('company_id')} options={places.companies.map((c) => [c.id, c.name])} placeholder="Company *" aria-label="Company" className={FIELD} />
       {at.kind !== 'company' && <Select value={at.building_id} onChange={pick('building_id')} options={buildings.map((b) => [b.id, b.name])} placeholder="Building *" aria-label="Building" disabled={!at.company_id} className={FIELD} />}

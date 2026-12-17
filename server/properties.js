@@ -9,7 +9,7 @@ import { DATA_DIR } from './config.js';
 import { todayHere } from './leasingRegion.js';
 import { usPhone, usEin, einProblem, emailProblem, zipProblem } from './usFormat.js';
 import { cleanDetails, readDocument } from './documentReader.js';
-import { onlyMine } from './buildingAccess.js';
+import { mustBeMine, myLimit, onlyMine, sees } from './buildingAccess.js';
 
 // Properties: the companies of the group, their buildings, and each building's units.
 // Everyone signed in can read them; only the master adds, changes or removes. A company
@@ -27,7 +27,9 @@ const KINDS = {
   building: { table: 'prop_buildings', parent: 'company_id', need: 'name',
     fields: { name: 'text', emirate: 'text', city: 'text', zip: 'text', area: 'text', address: 'text', plot_no: 'text', makani_no: 'text', notes: 'text',
       // What the Floodplain and Flood Notice of its leases says (server/leasePackage.js).
-      flood_zone: 'bool', flooded_recently: 'bool' } },
+      flood_zone: 'bool', flooded_recently: 'bool',
+      // The name its leases are signed with for the owner (server/leaseSigning.js).
+      signs_as: 'text' } },
   unit: { table: 'prop_units', parent: 'building_id', need: 'unit_no',
     fields: { unit_no: 'text', floor: 'text', type: 'text', size_sqft: 'number', furnished: 'bool',
       dewa_no: 'text', blocked: 'bool', notes: 'text' } },
@@ -310,9 +312,12 @@ const view = ({ file_path, ...d }, today = todayHere()) => ({ ...d, details: JSO
 /**
  * Each company with its documents grouped by name ("Trade License" twice is one licence,
  * renewed): the newest of each name decides its status, and the card counts those.
+ * A company's own papers are every property's, so somebody limited to some buildings gets
+ * their companies without them (`papers` false: the card leaves the tab out).
  */
 export async function docBoard(today = todayHere()) {
   const companies = await listCompanies();
+  if (myLimit()) return companies.map((c) => ({ ...c, docs: [], expired: 0, due: 0, papers: false }));
   const docs = await db.prepare(`SELECT ${DOC_COLS} FROM prop_documents WHERE company_id IS NOT NULL ORDER BY lower(title), ${NEWEST}`).all();
   return companies.map((c) => {
     const groups = new Map();
@@ -339,7 +344,8 @@ export async function companyDocs(companyId, title, today = todayHere()) {
  * The register: every document of every company, building and unit, one row a name an owner
  * (its newest copy; `count` is how many copies that name has), the most pressing first. Each
  * says whose it is (`owner`, and `where` in words) and how long it has (`days_left`).
- * Narrowed to a building, a company's own documents are left out.
+ * Narrowed to a building, a company's own documents are left out; so they are for somebody
+ * limited to some buildings, who sees the documents of those and of their units.
  */
 export async function register({ company_id, building_id, status } = {}, today = todayHere()) {
   const rows = await db.prepare(`SELECT d.*, u.unit_no, bl.id AS in_building, bl.name AS building, c.id AS in_company, c.name AS company
@@ -348,8 +354,10 @@ export async function register({ company_id, building_id, status } = {}, today =
     LEFT JOIN prop_buildings bl ON bl.id = coalesce(d.building_id, u.building_id)
     JOIN prop_companies c ON c.id = coalesce(d.company_id, bl.company_id)
     ORDER BY lower(d.title), d.expiry_date DESC NULLS LAST, d.id DESC`).all();
+  const limit = myLimit();
   const groups = new Map(); // an owner and a name → its newest copy
   for (const d of rows) {
+    if (limit && (d.company_id || !sees(limit, d.in_building))) continue;
     const owner = d.unit_id ? 'unit' : d.building_id ? 'building' : 'company';
     const k = `${owner}:${d[OWNER[owner][0]]}:${key(d.title)}`;
     const g = groups.get(k);
@@ -369,6 +377,7 @@ export async function register({ company_id, building_id, status } = {}, today =
 export const places = async () => {
   const [b, u] = [onlyMine('id'), onlyMine('building_id')];
   return {
+    ...(b ? { limited: true } : {}), // nothing is filed under a company by somebody limited
     companies: (await listCompanies()).map(({ id, name }) => ({ id, name })),
     buildings: await db.prepare(`SELECT id, name, company_id FROM prop_buildings ${b ? `WHERE ${b.sql}` : ''} ORDER BY name`).all(...(b?.args || [])),
     units: await db.prepare(`SELECT id, unit_no, building_id FROM prop_units ${u ? `WHERE ${u.sql}` : ''}
@@ -406,6 +415,8 @@ async function ownerOf(body = {}) {
   const given = Object.values(OWNER).filter(([col]) => Number(body[col]) > 0);
   if (given.length !== 1) throw bad('A document belongs to one company, one building or one unit.');
   const [[col, table]] = given;
+  if (myLimit() && col === 'company_id') throw bad('A company’s papers are every property’s. File this under a building or a unit.', 403);
+  await mustBeMine(col.replace('_id', ''), body[col]);
   if (!(await db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(Number(body[col])))) throw bad('Not found', 404);
   return { [col]: Number(body[col]) };
 }

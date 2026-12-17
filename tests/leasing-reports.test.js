@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { reset, closeDb, db, makeUser, giveModules } from './helpers/db.js';
 import { create } from '../server/properties.js';
 import { addTenant, createBooking, confirmBooking, renewBooking, bookingPayments, recordPayment, schedule, total, overview } from '../server/leasing.js';
-import { report } from '../server/leasingReports.js';
+import { report, REPORTS } from '../server/leasingReports.js';
+import { createExpense } from '../server/expenses.js';
+import { createWorkOrder } from '../server/workOrders.js';
+import { leasingKit } from '../server/leasingKit.js';
 import { listAlerts, runAlerts, saveSettings, getSettings, isQuiet } from '../server/leasingAlerts.js';
 
 test.after(() => closeDb());
@@ -74,6 +77,123 @@ test('reports: rent roll, aging, collections, expiring, vacancy and a tenant sta
   assert.deepEqual((await report('statement', { tenant_id: omar.id }, AT)).rows.map((r) => [r.date, r.charge, r.balance]), [[AT, 15000, 15000]]);
   await assert.rejects(report('statement', {}, AT), /Choose a tenant/);
   await assert.rejects(report('nope', {}, AT), /No such report/);
+});
+
+test('the delinquency list: who is behind, for what, since when, and the last payment', async () => {
+  const { b, sara, omar, lease } = await books();
+  const list = await report('delinquency', {}, AT);
+  assert.deepEqual(list.rows.map((r) => [r.tenant, r.status, r.unit_no, r.phone, r.rent_due, r.late, r.other, r.owed, r.since, r.days, r.paid_on, r.paid, r.end_date]),
+    [['Sara', 'Current', '101', '050', 2500, null, null, 2500, '2026-09-15', 25, '2026-10-05', 2000, '2026-11-14']]);
+  assert.deepEqual(list.rows[0].lines, [{ what: 'Rent', due: '2026-09-15', amount: 4500, paid: 2000, left: 2500, days: 25 }]);
+  assert.equal(list.subtitle, 'All companies · current tenants');
+  assert.ok(list.columns.filter((c) => ['late', 'other', 'agency', 'credit', 'company'].includes(c.key)).every((c) => c.off), 'the empty ones start hidden');
+
+  // A late fee, a charge, the agency's share of the rent and a credit, each in its own column; what is due today is not late.
+  const add = (kind, label, due, amount) => db.prepare('INSERT INTO lease_installments (booking_id, kind, label, due_date, amount) VALUES (?, ?, ?, ?::date, ?) RETURNING id').get(sara.id, kind, label, due, amount);
+  await add('late', '2026-09-15', '2026-09-20', 50);
+  await add('charge', 'Broken window', '2026-06-01', 120);
+  await add('rent', 'HUD/Agency', '2026-09-15', 700);
+  await add('charge', 'Key', AT, 10);
+  const credit = await add('credit', 'Credit', '2026-10-05', 0);
+  await db.prepare("INSERT INTO lease_payments (installment_id, amount, method, received_on) VALUES (?, 30, 'cash', '2026-10-05')").run(credit.id);
+  const full = await report('delinquency', { building_id: b.id }, AT);
+  const [r] = full.rows;
+  assert.deepEqual([r.rent_due, r.agency, r.late, r.other, r.owed, r.credit, r.since, r.days, r.paid], [2500, 700, 50, 120, 3370, 30, '2026-06-01', 131, 2030]);
+  assert.deepEqual(r.lines.map((l) => [l.what, l.left]), [['Broken window', 120], ['Rent', 2500], ['Rent · HUD/Agency', 700], ['Late fee (rent due 09/15/2026)', 50]]);
+  assert.deepEqual(full.total, { rent_due: 2500, agency: 700, late: 50, other: 120, owed: 3370 });
+  assert.deepEqual(full.summary.map((x) => x.value), [3370, 1, 3250, 0, 0, 120]);
+  assert.equal(full.total.owed, (await report('aging', {}, AT)).total.owed, 'the same money as the overdue report');
+  assert.ok(full.columns.filter((c) => ['late', 'other', 'agency', 'credit'].includes(c.key)).every((c) => !c.off));
+
+  // Once Sara has left, the debt is in the moved-out list, and Omar, who never paid, is in today's.
+  const later = '2026-12-01';
+  const now = await report('delinquency', {}, later);
+  assert.deepEqual(now.rows.map((x) => [x.tenant, x.status, x.paid_on, x.paid]), [['Omar', 'Current', null, null]]);
+  assert.equal(now.summary.at(-1).label, 'Owed by tenants who left');
+  const gone = await report('delinquency', { who: 'former' }, later);
+  assert.deepEqual(gone.rows.map((x) => [x.tenant, x.status]), [['Sara', 'Moved out']]);
+  assert.equal(now.summary.at(-1).value, gone.total.owed);
+  assert.equal(gone.total.owed, (await report('former', {}, later)).total.owed);
+  assert.deepEqual((await report('delinquency', { who: 'all' }, later)).rows.map((x) => x.tenant).sort(), ['Omar', 'Sara']);
+  assert.equal((await report('delinquency', { who: 'anything' }, later)).who, 'current');
+  assert.ok(lease.id && omar.id);
+
+  const said = (await leasingKit({ id: 1, role: 'master' }).run({ id: 'x', name: 'leasing_report', input: { report: 'delinquency', who: 'all' } })).content;
+  assert.match(said, /Broken window \| Due: 2026-06-01/);
+});
+
+test('every report takes dates: the days asked for, the charges due in them, or the books as they stood', async () => {
+  const { staff, sara, omar, b } = await books();
+  const [, oct] = await bookingPayments(sara.id, '2026-10-20');
+  await recordPayment(oct.id, { amount: 1000, method: 'cash', received_on: '2026-10-18' }, staff, '2026-10-20');
+  const T = '2026-10-20';
+  const say = (r) => r.subtitle.split(' · ').slice(1).join(' · ');
+
+  // Several days of the daily report, in order, with a date on each line; "this month" stops at today.
+  const days = await report('daily', { from: '2026-10-01', to: '2026-10-31' }, T);
+  assert.deepEqual(days.rows.map((r) => [r.date, r.what, r.tenant]), [['2026-10-05', 'Payment received', 'Sara'], ['2026-10-07', 'Lease made', 'Sara'], ['2026-10-10', 'Due, not paid', 'Omar'], ['2026-10-10', 'Move-in', 'Omar'],
+    ['2026-10-15', 'Due, not paid', 'Sara'], ['2026-10-18', 'Payment received', 'Sara']]);
+  assert.equal(say(days), '10/01/2026 to 10/20/2026');
+  assert.ok(!days.columns.find((c) => c.key === 'date').off);
+  assert.ok((await report('daily', {}, T)).columns.find((c) => c.key === 'date').off);
+  await assert.rejects(report('daily', { from: '2026-10-21' }, T), /has not happened yet/);
+
+  // What fell due in the dates, in the three reports of who owes.
+  const oneMonth = { from: '2026-10-01', to: '2026-10-12' };
+  const due = await report('delinquency', oneMonth, T);
+  assert.deepEqual(due.rows.map((r) => [r.tenant, r.owed, r.days]), [['Omar', 15000, 10]]);
+  assert.equal(say(due), 'current tenants, due 10/01/2026 to 10/12/2026');
+  assert.deepEqual((await report('aging', oneMonth, T)).rows.map((r) => [r.tenant, r.owed]), [['Omar', 15000]]);
+  assert.deepEqual((await report('delinquency', { to: '2026-09-30' }, T)).rows.map((r) => [r.tenant, r.owed, r.lines.length]), [['Sara', 2500, 1]]);
+  assert.deepEqual((await report('former', { who: 'former', from: '2026-10-01' }, '2026-12-01')).rows.map((r) => [r.tenant, r.owed]), [['Sara', 3500]]);
+  assert.equal((await report('former', { to: '2026-09-30' }, '2026-12-01')).total.owed, 2500);
+  await assert.rejects(report('delinquency', { from: '2026-10-02', to: '2026-10-01' }, T), /before the start/);
+
+  // As it stood on an earlier day: before her payment of the 5th, the whole of September was owed.
+  const before = await report('delinquency', { as_of: '2026-10-04' }, T);
+  assert.deepEqual(before.rows.map((r) => [r.tenant, r.owed, r.paid_on]), [['Sara', 4500, null]]);
+  assert.equal(before.generated, '2026-10-04');
+  assert.deepEqual((await report('rent-roll', { as_of: '2026-10-04' }, T)).rows.map((r) => [r.unit_no, r.status, r.owed]), [['101', 'Overdue', 4500], ['102', 'Vacant', null], ['103', 'Vacant', null]]);
+  assert.deepEqual((await report('vacancy', { as_of: '2026-10-04' }, T)).rows.map((r) => [r.unit_no, r.next_tenant]).sort(), [['102', 'Omar'], ['103', undefined]]);
+  await assert.rejects(report('rent-roll', { as_of: '2026-10-21' }, T), /has not happened yet/);
+  assert.equal((await report('rent-roll', {}, T)).generated, T);
+
+  // Leases that end in the dates, those already over too.
+  const ends = await report('expiring', { from: '2026-11-01', to: '2026-11-30' }, '2026-12-01');
+  assert.deepEqual(ends.rows.map((r) => [r.tenant, r.days_left, r.renewal]), [['Sara', -17, 'Not renewed']]);
+  assert.equal(say(ends), 'ending 11/01/2026 to 11/30/2026');
+
+  // A statement for some dates opens with the balance before them and ends on the same balance.
+  const all = await report('statement', { tenant_id: sara.tenant_id }, T);
+  const part = await report('statement', { tenant_id: sara.tenant_id, from: '2026-10-01' }, T);
+  assert.deepEqual(part.rows.map((r) => [r.date, r.charge, r.payment, r.balance]), [['2026-10-01', null, null, 4500], ['2026-10-05', null, 2000, 2500], ['2026-10-15', 4500, null, 7000], ['2026-10-18', null, 1000, 6000]]);
+  assert.equal(part.total.balance, all.total.balance);
+  assert.equal((await report('statement', { tenant_id: sara.tenant_id, to: '2026-09-30' }, T)).total.balance, 4500);
+
+  // Expenses and work orders, by the day they were paid or reported, for a company or a building.
+  const other = await create('building', { name: 'Annex' }, (await create('company', { name: 'Second' })).id);
+  for (const [kind, id, name] of [['Account', 'B1', 'Bank'], ['Account', 'E1', 'Repairs:Plumbing'], ['Vendor', 'V1', 'Joe Plumbing']]) await db.prepare('INSERT INTO qb_lists (kind, list_id, name, full_name, type) VALUES (?, ?, ?, ?, ?)').run(kind, id, name, name, id === 'B1' ? 'Bank' : 'Expense');
+  const spend = (paid_on, building_id, amount) => createExpense({ paid_on, vendor_list_id: 'V1', pay_from: 'B1', memo: 'Sink', building_id, lines: [{ account_list_id: 'E1', amount }] }, null, staff, T);
+  await spend('2026-09-30', b.id, 10); await spend('2026-10-02', b.id, 180); await spend('2026-10-03', other.id, 75);
+  const spent = await report('expenses', {}, T);
+  assert.deepEqual(spent.rows.map((r) => [r.paid_on, r.vendor, r.building, r.account, r.amount]), [['2026-10-02', 'Joe Plumbing', 'Tower', 'Repairs:Plumbing', 180], ['2026-10-03', 'Joe Plumbing', 'Annex', 'Repairs:Plumbing', 75]]);
+  assert.equal(spent.total.amount, 255);
+  assert.equal((await report('expenses', { building_id: b.id, from: '2026-09-01' }, T)).total.amount, 190);
+  assert.equal((await report('expenses', { company_id: (await db.prepare("SELECT id FROM prop_companies WHERE name = 'Second'").get()).id }, T)).total.amount, 75);
+  const unit = (await db.prepare("SELECT id FROM prop_units WHERE unit_no = '101'").get()).id;
+  await createWorkOrder({ unit_id: unit, detail: 'Leak', reported_on: '2026-09-20' }, staff, T);
+  await createWorkOrder({ unit_id: unit, detail: 'No heat', reported_on: '2026-10-11', assigned_to: 'Joe' }, staff, T);
+  assert.deepEqual((await report('work-orders', {}, T)).rows.map((r) => [r.detail, r.status, r.days]), [['No heat', 'Assigned', 9], ['Leak', 'Open', 30]]);
+  assert.deepEqual((await report('work-orders', { from: '2026-10-01' }, T)).rows.map((r) => r.detail), ['No heat']);
+  assert.equal((await report('work-orders', { building_id: other.id }, T)).rows.length, 0);
+  assert.ok(omar.id);
+
+  // Whatever is asked, the columns have names of their own and at least one is shown.
+  for (const name of Object.keys(REPORTS)) {
+    const { columns } = await report(name, { tenant_id: sara.tenant_id }, T);
+    assert.equal(new Set(columns.map((c) => c.key)).size, columns.length, name);
+    assert.ok(columns.some((c) => !c.off), name);
+  }
 });
 
 test('alerts: what is open, who is buzzed, and never twice', async () => {

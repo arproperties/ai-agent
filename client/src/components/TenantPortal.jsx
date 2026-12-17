@@ -255,7 +255,7 @@ function Notices() {
           <input value={v.title} onChange={set('title')} maxLength={150} placeholder="Title, e.g. Water off on Tuesday" className={FIELD} />
           <textarea value={v.body} onChange={set('body')} rows={4} maxLength={4000} placeholder="What tenants need to know" className={`${FIELD} resize-none`} />
           <div className="grid gap-2 sm:grid-cols-2">
-            <Select value={v.to} onChange={set('to')} options={[['all', 'Every tenant'], ['building', 'One building'], ['lease', 'One tenant']]} aria-label="Who sees it" className={FIELD} />
+            <Select value={v.to} onChange={set('to')} options={[['all', places.limited ? 'Every tenant of my properties' : 'Every tenant'], ['building', 'One building'], ['lease', 'One tenant']]} aria-label="Who sees it" className={FIELD} />
             {v.to === 'building' && <Select value={v.building_id} onChange={set('building_id')} options={places.buildings.map((b) => [String(b.id), b.name])} placeholder="Choose the building" aria-label="Building" className={FIELD} />}
             {v.to === 'lease' && <Select value={v.booking_id} onChange={set('booking_id')} options={places.leases.map((l) => [String(l.id), l.label])} placeholder="Choose the tenant" aria-label="Tenant" className={FIELD} />}
           </div>
@@ -272,9 +272,9 @@ function Notices() {
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{a.title}</p>
                 <p className="whitespace-pre-wrap text-sm text-txt/80">{a.body}</p>
-                <p className="mt-1 text-xs text-mute">{a.booking_id ? `To ${a.tenant}, Unit ${a.unit_no}` : a.building_id ? `To ${a.building}` : 'To every tenant'} · {when(a.created_at)}{a.by ? ` · ${a.by}` : ''}{a.until ? ` · until ${usDate(a.until)}` : ''}{a.past ? ' · no longer shown' : ''}</p>
+                <p className="mt-1 text-xs text-mute">{a.booking_id ? `To ${a.tenant}, Unit ${a.unit_no}` : a.building_id ? `To ${a.building}` : a.places ? `To ${a.places}` : 'To every tenant'} · {when(a.created_at)}{a.by ? ` · ${a.by}` : ''}{a.until ? ` · until ${usDate(a.until)}` : ''}{a.past ? ' · no longer shown' : ''}</p>
               </div>
-              {canDo('delete') && <button onClick={() => remove(a)} aria-label={`Take down ${a.title}`} className="grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-bad"><Trash2 size={15} /></button>}
+              {!a.shared && canDo('delete') && <button onClick={() => remove(a)} aria-label={`Take down ${a.title}`} className="grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-bad"><Trash2 size={15} /></button>}
             </div>
           ))}
         </div>
