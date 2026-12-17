@@ -37,6 +37,10 @@ import { workOrderRoutes, moveMaintenanceNotes } from './workOrders.js';
 import { archiveRoutes } from './leaseArchive.js';
 import { prospectRoutes } from './prospects.js';
 import { waitlistRoutes } from './waitlist.js';
+import { calendarRoutes } from './calendar.js';
+import { startStays } from './stays.js';
+import { officeMailRoutes, startOfficeMail } from './officeMail.js';
+import { bonusRoutes, startBonuses } from './bonuses.js';
 import { prospectTextRoutes } from './prospectTexts.js';
 import { interestRoutes } from './interest.js';
 import { placeRoutes } from './places.js';
@@ -123,6 +127,9 @@ app.use('/api/leasing', inspectionRoutes); // a unit's condition over time: make
 app.use('/api/leasing', historyRoutes); // a tenant's history: late rent, complaints, maintenance
 app.use('/api/leasing', workOrderRoutes); // repairs to a unit, linked to its lease and tenant, each with its history
 app.use('/api/leasing', archiveRoutes); // old Rent Manager leases kept as history, apart from live money
+app.use('/api/leasing', calendarRoutes); // the office's calendar: tours, notes, Airbnb and Vrbo stays
+app.use('/api/leasing', officeMailRoutes); // the office's Gmail
+app.use('/api/leasing', bonusRoutes); // the property managers' bonus sheets
 app.use('/api/leasing', waitlistRoutes); // who is waiting for a unit, and telling them it is open
 app.use('/api/leasing', prospectTextRoutes); // are they still interested, reserve a tour, a tour reminder (server/prospectTexts.js)
 app.use('/api/leasing', prospectRoutes); // people interested in a unit, before they are tenants
@@ -462,6 +469,9 @@ app.listen(PORT, '0.0.0.0', () => {
   // Texts: sends what is waiting every half minute, and puts the automatic ones in line every five (server/sms.js, smsAuto.js).
   startSms();
   startSmsAuto();
+  startBonuses(); // last month's bonuses to the admin
+  startOfficeMail(); // booking emails in the office's Gmail, when one is connected
+  startStays(); // Airbnb's and Vrbo's calendar links, read every twenty minutes
   startRenewals();
   // Maintenance once typed into a tenant's history is a work order now; this moves what is left of it.
   moveMaintenanceNotes().then((n) => n && console.log(`[work-orders] moved ${n} maintenance note${n === 1 ? '' : 's'} from the tenants' histories`)).catch((e) => console.error('[work-orders]', e.message));

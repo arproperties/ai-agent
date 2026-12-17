@@ -164,6 +164,9 @@ const WHERE = {
   application: 'SELECT x.building_id FROM lease_applications x WHERE x.id = ?',
   applicationfile: 'SELECT a.building_id FROM lease_application_files x JOIN lease_applications a ON a.id = x.application_id WHERE x.id = ?',
   service: 'SELECT x.building_id, x.created_by FROM lease_services x WHERE x.id = ?',
+  calendarnote: 'SELECT x.building_id, x.created_by FROM calendar_notes x WHERE x.id = ?',
+  staylink: `SELECT u.building_id FROM stay_links x ${UNIT} x.unit_id WHERE x.id = ?`,
+  stay: 'SELECT coalesce(u.building_id, (SELECT min(b.id) FROM prop_buildings b WHERE b.place_id = x.place_id)) AS building_id FROM stays x LEFT JOIN prop_units u ON u.id = x.unit_id WHERE x.id = ?',
   expense: 'SELECT x.building_id, x.created_by FROM expenses x WHERE x.id = ?',
   repeat: 'SELECT x.building_id, x.created_by FROM expense_repeats x WHERE x.id = ?',
   // a company's own papers are every property's: only a building's or a unit's is anybody's in particular
@@ -263,6 +266,16 @@ const ROUTES = [
   ['*', '/leasing/sms/(?:templates|optouts)(?:/[^/]+)?', OPEN], // whose each one is, is checked there
   ['GET', '/leasing/sms/tenant/:id', 'tenant'],
   ['*', '/leasing/sms/(?:settings|approval)', null], // every property's, and the master's alone
+  // The calendar (server/calendar.js) and the bonus sheets (server/bonuses.js): a sheet is a whole property's.
+  ['*', '/leasing/calendar(?:/notes|/links|/stays|/sync)?', OPEN],
+  ['*', '/leasing/calendar/notes/:id(?:/done)?', 'calendarnote'],
+  ['POST', '/leasing/calendar/tours/:id/confirm', 'prospect'],
+  ['DELETE', '/leasing/calendar/links/:id', 'staylink'],
+  ['*', '/leasing/calendar/stays/:id(?:/unit)?', 'stay'],
+  ['*', '/leasing/office-mail(?:/.*)?', null],
+  ['GET', '/leasing/bonuses(?:/count|/report)?', OPEN],
+  ['*', '/leasing/bonuses/rates', null], // every property's amounts
+  ['*', '/leasing/bonuses/:id/[^/]+(?:/[^/]+)?', 'site'],
   // The tenant portal's office side (server/portal.js).
   ['GET', '/leasing/portal/(?:summary|accounts|requests|places|announcements)', OPEN],
   ['POST', '/leasing/portal/announcements', OPEN], // to everyone: to everyone of theirs

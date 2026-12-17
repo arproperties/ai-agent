@@ -10,9 +10,19 @@ const transport = SMTP_HOST
     })
   : null;
 
+// The office's own Gmail comes first when one is connected (server/officeMail.js); else the server's mail, when it has one.
+const office = () => import('./officeMail.js');
+const serverFrom = MAIL_FROM || SMTP_USER;
+const serverMail_ = () => (/([^<>\s"]+@[^<>\s"]+)/.exec(serverFrom || '') || [])[1] || null;
+
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 export async function sendPasswordReset(user, link) {
+  const own = transport ? null : await office().then((m) => m.senderFor());
+  if (own) {
+    await (await office()).sendFrom(own, user.email, 'Reset your Riley password', `Hi ${user.name},\n\nUse this link to set a new password (valid for 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email.`);
+    return;
+  }
   if (!transport) {
     // No email configured (local development): print the link so it can still be used
     console.log(`\n[password reset] No SMTP configured. Reset link for ${user.email}:\n${link}\n`);
@@ -31,9 +41,16 @@ export async function sendPasswordReset(user, link) {
   });
 }
 
-/** Whether this server can send email at all. */
-export const mailReady = () => !!transport;
+/** Whether the app can send email at all. */
+export const mailReady = async () => !!transport || (await office()).anySender();
 /** The address it comes from, for the screens that send one. */
-export const mailFrom = () => (/([^<>\s"]+@[^<>\s"]+)/.exec(MAIL_FROM || SMTP_USER || '') || [])[1] || null;
-/** A plain message to one address (the automatic rent reminder to a tenant). */
-export const sendPlain = (to, subject, text) => transport.sendMail({ from: MAIL_FROM || SMTP_USER, to, subject, text });
+export const mailFrom = async (buildingId = null) => (await (await office()).senderFor(buildingId))?.email || (transport ? serverMail_() : null);
+/** The server's own address, when it has one. */
+export const serverMail = () => (transport ? serverMail_() : null);
+/** A plain message to one address, from the mail of the building it is about. */
+export async function sendPlain(to, subject, text, buildingId = null) {
+  const own = await (await office()).senderFor(buildingId);
+  if (own) return (await office()).sendFrom(own, to, subject, text);
+  if (!transport) throw new Error('No email is connected');
+  return transport.sendMail({ from: serverFrom, to, subject, text });
+}

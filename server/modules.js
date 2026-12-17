@@ -15,10 +15,12 @@ export const MODULES = [
   { key: 'tenants', label: 'Tenants' },
   { key: 'prospects', label: 'Prospects' }, // people interested in a unit, before they are tenants (server/prospects.js)
   { key: 'applications', label: 'Applications' }, // rental applications from the public page (server/applications.js)
+  { key: 'calendar', label: 'Calendar' }, // tours, notes, Airbnb and Vrbo stays, move-ins (server/calendar.js)
   { key: 'workorders', label: 'Work orders' },
   { key: 'sms', label: 'Text messages' }, // texts to tenants and prospects, and their replies (server/sms.js)
   { key: 'smsbulk', label: 'Bulk texts' },
   { key: 'portal', label: 'Tenant portal' }, // tenants' portal accounts, their requests, and notices to them (server/portal.js) // sending one text to many at once: a tick of its own (staff, 2026-12-15)
+  { key: 'bonuses', label: 'Bonuses' }, // the property managers' bonus sheets (server/bonuses.js)
   { key: 'reports', label: 'Reports' },
   { key: 'alerts', label: 'Alerts' },
   { key: 'documents', label: 'Documents' },
@@ -106,6 +108,9 @@ const RULES = [
   [/^\/leasing\/work-orders(\/|$)/, ['workorders', 'leasing'], ['workorders']], // the 3D view marks open repairs
   [/^\/leasing\/prospects(\/|$)/, ['prospects'], ['prospects']], // Make lease is the lease form's own route
   [/^\/leasing\/applications(\/|$)/, ['applications'], ['applications']],
+  [/^\/leasing\/office-mail(\/|$)/, MASTER, MASTER], // the Gmail the app sends from and reads bookings in
+  [/^\/leasing\/calendar(\/|$)/, ['calendar'], ['calendar']],
+  [/^\/leasing\/bonuses(\/|$)/, ['bonuses'], ['bonuses']], // the amounts, approving and paying are the master's, checked in the router
   [/^\/leasing\/portal(\/|$)/, ['portal'], ['portal']],
   [/^\/leasing\/sms\/bulk(\/|$)/, ['smsbulk'], ['smsbulk']], // texting many at once
   [/^\/leasing\/sms\/tenant\//, ['sms', 'tenants'], MASTER], // a tenant's texts, on their profile
@@ -123,7 +128,7 @@ const RULES = [
   [/^\/leasing\/lease-defaults$/, ['leasing'], MASTER], // what a new lease's contract starts from; changing the usual amounts is the master's
   [/^\/leasing(\/|$)/, MASTER, MASTER], // a leasing route with no line above is the master's until it is given one
   [/^\/properties\/renewals(\/|$)/, ['documents'], ['documents']],
-  [/^\/properties\/places\/?$/, ['documents', 'properties', 'prospects', 'leasing'], ['documents', 'properties']], // the names only: a prospect picks the unit wanted, a reservation its building
+  [/^\/properties\/places\/?$/, ['documents', 'properties', 'prospects', 'leasing', 'calendar'], ['documents', 'properties']], // the names only: a prospect picks the unit wanted, a reservation its building, a note or a bonus its unit
   [/^\/properties\/(documents|docs|places|companies\/[^/]+\/docs)(\/|$)/, ['documents', 'properties'], ['documents', 'properties']],
   [/^\/properties\/(plans|plan-readings|buildings\/[^/]+\/plan)(\/|$)/, ['leasing', 'properties'], ['leasing', 'properties']],
   [/^\/properties(\/|$)/, ['properties', 'leasing', 'reports'], ['properties']],

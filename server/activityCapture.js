@@ -18,13 +18,14 @@ import { db, withActor } from './db.js';
 export const SKIP_TABLES = new Set([
   'activity_log', 'sessions', 'password_resets', 'chunks', 'error_log', 'push_subscriptions',
   'reminders_sent', 'lease_alerts_sent', 'suggestion_scans',
+  'stays', // Airbnb's and Vrbo's own bookings, followed every twenty minutes
   'chat_recaps', 'lease_import_reads',
   'sms_messages', 'sms_links', // every text is its own record, with who sent it; Telnyx's status changes are not anyone's doing
   'portal_sessions', // a tenant's browser signed in
   'qb_sessions', 'qb_queue', 'qb_lists', 'qb_log', 'qb_looks', 'qb_sync', // QuickBooks' own traffic; what a person changed is logged where they changed it
 ]);
 // Columns whose change alone is not something a person did.
-const IGNORED = ['updated_at', 'last_seen_at', 'last_login_at'];
+const IGNORED = ['updated_at', 'last_seen_at', 'last_login_at', 'last_run_at', 'last_ok_at'];
 // Never kept in the log: passwords, tokens, keys, and embeddings (long and meaningless).
 const HIDDEN = '(^|_)(password|token|secret|hash|embedding)(_|$)|_enc$|(^|_)(direct|api|private)_key$';
 const TRIGGER = 'activity_capture';
