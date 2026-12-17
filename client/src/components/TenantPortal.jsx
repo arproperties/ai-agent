@@ -52,7 +52,7 @@ function Account({ id, onBack }) {
       <div className={CARD}>
         <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 text-lg font-medium">{a.tenant.full_name}</h2><Badge map={ACCESS} k={access} /></div>
         <p className="mt-1 text-sm text-mute">{lease ? `Unit ${lease.unit_no}, ${lease.building} · ${usDate(lease.start_date)} to ${usDate(lease.end_date)}` : 'No lease'}{a.tenant.phone ? ` · ${usPhone(a.tenant.phone)}` : ''}</p>
-        {acc && <p className="mt-1 text-xs text-mute">Signs in with {acc.email}{acc.last_login_at ? ` · last signed in ${when(acc.last_login_at)}` : ' · has not signed in yet'}{acc.texts_ok ? '' : ' · has not said yes to texts here'}</p>}
+        {acc && <p className="mt-1 text-xs text-mute">Signs in with {acc.email}{acc.last_login_at ? ` · last signed in ${when(acc.last_login_at)}` : ' · has not signed in yet'}{a.tenant.texts_ok ? ' · agreed to texts' : a.tenant.texts_stopped ? ' · stopped texts' : ' · has not agreed to texts'}</p>}
       </div>
 
       {access !== 'disabled' && canDo('add') && (

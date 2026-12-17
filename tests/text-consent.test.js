@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CONSENTS, TEXT_CONSENT, agreedToTexts } from '../server/applicationForm.js';
+import { CONSENTS, TEXT_CONSENT, OFFER_CONSENT, agreedToTexts, agreedToOffers } from '../server/applicationForm.js';
 
 const read = (path) => readFileSync(new URL(`../client/${path}`, import.meta.url), 'utf8');
 const page = read('public/privacy.html');
@@ -15,6 +15,23 @@ test('only a ticked box counts as agreeing, as kept or as read', () => {
   assert.equal(agreedToTexts({ texts: TEXT_CONSENT }), true);
   assert.equal(agreedToTexts(JSON.stringify({ owner: 'X', texts: TEXT_CONSENT })), true);
   for (const none of [{ texts: null }, JSON.stringify({ texts: null }), {}, '{}', null, undefined, '', 'not json']) assert.equal(agreedToTexts(none), false);
+});
+
+test('offers are a yes of their own, apart from the other one', () => {
+  assert.deepEqual([{ texts: TEXT_CONSENT }, { offers: OFFER_CONSENT }].map((a) => [agreedToTexts(a), agreedToOffers(a)]), [[true, false], [false, true]]);
+  assert.doesNotMatch(TEXT_CONSENT, /marketing|discount|price/i);
+  for (const said of [/marketing text messages/, /The Gates at Sour Lake/, /Houston Commercial Investments LLC/, /discounts/, /Message frequency varies/, /Message and data rates may apply/, /Reply STOP/, /HELP/, /not a condition of renting or buying/]) assert.match(OFFER_CONSENT, said);
+  for (const page of ['ApplyPage', 'InterestPage']) {
+    const form = read(`src/components/${page}.jsx`);
+    assert.ok(form.includes('OFFER_CONSENT') && form.includes('TEXT_CONSENT'), page);
+    assert.ok(form.includes('href="/terms.html"') && form.includes('href="/privacy.html"'), page);
+  }
+  assert.match(read('src/components/InterestPage.jsx'), /texts: false, offers: false/, 'both start empty');
+});
+
+test('the pages say what is really sent: marketing too, to who agreed to it', () => {
+  for (const said of [words, plain(terms)]) { assert.match(said, /marketing texts/i); assert.doesNotMatch(said, /do not send marketing/i); }
+  assert.match(page, /href="\/interest"/);
 });
 
 test('texts are not one of the agreements an applicant must tick', () => {
@@ -39,7 +56,7 @@ test('the terms are a page of their own, with all the phone companies ask for', 
   assert.doesNotMatch(terms, /<script/i);
   for (const said of [/The Gates at Sour Lake text messages/, /Houston Commercial Investments LLC/, /Message frequency varies/, /Message and data rates may apply/, /Reply STOP/, /Reply HELP/, /409-287-0000/,
     /TheGatesatSourLake@gmail\.com/, /not a condition of renting/, /Effective \w+ \d+, \d{4}/]) assert.match(plain(terms), said);
-  assert.ok(terms.includes(`<blockquote>${TEXT_CONSENT}</blockquote>`), 'the words of the box, as they are');
+  for (const box of [TEXT_CONSENT, OFFER_CONSENT]) assert.ok(terms.includes(`<blockquote>${box}</blockquote>`), 'the words of each box, as they are');
   assert.match(terms, /href="\/privacy\.html"/);
   assert.match(page, /href="\/terms\.html"/);
 });

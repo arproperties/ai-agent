@@ -34,6 +34,7 @@ async function place() {
   const ann = await lease(u1, 'Ann Lee', '409-555-0101');
   const bob = await lease(u2, 'Bob Ray', '(409) 555-0102');
   const cal = await lease(u3, 'Cal Moe', '');
+  await db.prepare('UPDATE lease_tenants SET texts_ok = true').run(); // they all agreed to texts
   await saveSmsSettings({ sender: 'JNR Properties' });
   return { staff, ann, bob, cal, b1, b2, u1, u2, u3 };
 }
@@ -212,10 +213,10 @@ test('viewings: booked, then reminded 24 and 2 hours before, cancelled', async (
   const { b1 } = await place();
   await on('viewing_changed', 'viewing_reminder', 'viewing_cancelled');
   const at = Date.now() + 30 * 3600_000;
-  const { id } = await db.prepare("INSERT INTO lease_prospects (full_name, phone, building_id, viewing_at) VALUES ('Dee Fox', '409-555-0177', ?, ?) RETURNING id").run(b1.id, at);
+  const { id } = await db.prepare("INSERT INTO lease_prospects (full_name, phone, building_id, viewing_at, texts_ok) VALUES ('Dee Fox', '409-555-0177', ?, ?, true) RETURNING id").run(b1.id, at);
   const p = { id, full_name: 'Dee Fox', phone: '409-555-0177', building: 'The Gates', viewing_at: at };
   await onViewing(null, p);
-  assert.match((await all())[0].body, new RegExp(`viewing of The Gates is booked for ${whenText(at)}`));
+  assert.match((await all())[0].body, new RegExp(`tour of The Gates is booked for ${whenText(at)}`));
   assert.equal(await runSmsAuto(undefined, at - 30 * 3600_000), 0, '30 hours before: not yet');
   assert.equal(await runSmsAuto(undefined, at - 23 * 3600_000), 1, 'inside 24 hours');
   assert.equal(await runSmsAuto(undefined, at - 22 * 3600_000), 0);

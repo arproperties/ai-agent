@@ -235,7 +235,7 @@ function Detail({ id, onClose, onProspects }) {
                 <h3 className="font-medium">Signature</h3>
                 <p className="text-lg italic">{app.signature}</p>
                 <p className="text-xs text-mute">Signed online {when(app.created_at * 1000)}{app.signed_ip ? ` from ${app.signed_ip}` : ''}. Agreed to the terms, the screening authorization and the approval rules.</p>
-                <p className="text-xs text-mute">{'texts' in app.agreed ? (app.agreed.texts ? 'Agreed to get texts.' : 'Did not agree to get texts.') : 'Was not asked about texts.'}</p>
+                <p className="text-xs text-mute">{'texts' in app.agreed ? (app.agreed.texts ? `Agreed to get texts${app.agreed.offers ? ', and offers by text' : ''}.` : app.agreed.offers ? 'Agreed to get offers by text only.' : 'Did not agree to get texts.') : 'Was not asked about texts.'}</p>
                 <p className="text-xs text-mute">Fees shown: application ${app.agreed.application_fee}, deposit ${app.agreed.application_deposit}, returned payment ${app.agreed.returned_fee}.</p>
               </div>
             </div>

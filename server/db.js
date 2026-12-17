@@ -1576,6 +1576,19 @@ await db.exec(`
   ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS told_unit_id INTEGER REFERENCES prop_units(id) ON DELETE SET NULL;
   ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS told_how TEXT;
 `);
+// Agreeing to texts (server/textConsent.js). lease_tenants.texts_ok: the tenant said yes, in their
+// portal or in writing to the office. lease_prospects.offers_ok: a yes of its own, to texts about open
+// apartments and discounts; agreed: the words they ticked on the public page /interest, when and from
+// where (server/interest.js). asked_*: the last message staff sent a prospect, which of
+// them it was and how it went (server/prospectTexts.js).
+await db.exec(`
+  ALTER TABLE lease_tenants ADD COLUMN IF NOT EXISTS texts_ok BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS offers_ok BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS agreed TEXT;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS asked_at BIGINT;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS asked_what TEXT;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS asked_how TEXT;
+`);
 // Who the energy (electricity and water) bill of a booked unit goes to. false: the company's
 // account, the one whose number is kept on the unit. true: the tenant has opened an account
 // of their own, so the unit's number is not shown while they are in it.
@@ -2130,6 +2143,7 @@ await db.exec(`
 // The tenant portal (server/portal.js): tenants sign in to their own account, apart from staff.
 //   portal_accounts: one per tenant. Staff invite them; the invite link (invite_hash, its SHA-256)
 //     lets them choose a password, and then they sign in with their email. status: invited | active | disabled.
+//     texts_ok is no longer read: whether they agreed to texts is kept on the tenant (server/textConsent.js).
 //   portal_sessions: a signed-in tenant's browser, by the SHA-256 of its cookie, like staff sessions.
 //   portal_announcements: a notice from the office, to every tenant, a building's, or one lease's.
 //   portal_requests: what a tenant asks the office (a question, a renewal, their notice to vacate),

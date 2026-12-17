@@ -46,7 +46,7 @@ const outlookReturn = params.get('outlook') && { status: params.get('outlook'), 
 const notifiedChat = Number(params.get('chat')) || null;
 const notifiedTodos = params.get('todos') === '1';
 const notifiedDuties = params.get('responsibilities') === '1'; // the master gave them a new responsibility
-const NOTIFIED = ['alerts', 'workorders', 'sms', 'portal', 'bookings']; // the Leasing screens a notice can open
+const NOTIFIED = ['alerts', 'workorders', 'sms', 'portal', 'bookings', 'prospects']; // the Leasing screens a notice can open
 const notifiedLeasing = NOTIFIED.includes(params.get('leasing')) ? params.get('leasing') : null; // a leasing alert (rent due, overdue, a lease ending), an urgent work order, or a lease just signed
 const notifiedReminders = params.get('reminders') === '1'; // a reminder from someone else: it waits on the first screen of a new chat
 if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing) window.history.replaceState(null, '', '/');

@@ -127,6 +127,9 @@ export const onViewing = (before, after) => quietly('viewing', async () => {
   const was = before?.viewing_at ? Number(before.viewing_at) : null;
   const now = after?.viewing_at ? Number(after.viewing_at) : null;
   if (was === now) return;
+  // What was still waiting to go about the old time (the quiet hours hold texts till morning) does not go.
+  if (was) await db.prepare("UPDATE sms_messages SET status = 'cancelled', error = 'The tour was moved or taken off' WHERE (event_key = ? OR event_key LIKE ?) AND status IN ('queued', 'scheduled')")
+    .run(`viewing_changed:${before.id}:${was}`, `viewing:${before.id}:${was}:%`);
   const p = after || before;
   const to = { phone: p.phone, name: p.full_name, prospect_id: p.id };
   const place = [p.unit_no && `unit ${p.unit_no}`, p.building].filter(Boolean).join(', ') || 'the property';
@@ -249,6 +252,10 @@ export async function runSmsAuto(today = todayHere(), now = Date.now()) {
       // The nearest reminder whose time has come: 24 hours before goes between 24 and 2 hours before, and so on.
       const h = [...viewing.hours].sort((a, b) => a - b).find((x) => hoursLeft <= x);
       if (h == null) continue;
+      // Told of this tour since that hour came (just booked, or staff sent the reminder themselves): not again.
+      const told = await db.prepare(`SELECT 1 FROM sms_messages WHERE status <> 'cancelled' AND created_at >= ?
+        AND (event_key = ? OR (prospect_id = ? AND event = 'viewing_reminder' AND event_key IS NULL)) LIMIT 1`).get(Number(p.viewing_at) - h * 3600_000, `viewing_changed:${p.id}:${p.viewing_at}`, p.id);
+      if (told) continue;
       const place = [p.unit_no && `unit ${p.unit_no}`, p.building].filter(Boolean).join(', ') || 'the property';
       await add('viewing_reminder', { phone: p.phone, name: p.full_name, prospect_id: p.id }, { when: whenText(p.viewing_at), place }, `viewing:${p.id}:${p.viewing_at}:${h}`);
     }

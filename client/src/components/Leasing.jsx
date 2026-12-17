@@ -131,6 +131,13 @@ function Housing({ t, onChange }) {
     </div>
   );
 }
+/** Whether the tenant said yes to texts: nobody is texted without it (server/textConsent.js). */
+const AgreedToTexts = ({ t, onChange }) => (
+  <label className="flex items-start gap-2 py-1 text-sm sm:col-span-2">
+    <input type="checkbox" checked={!!t.texts_ok} onChange={(e) => onChange({ ...t, texts_ok: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" />
+    <span>Agreed to texts<span className="block text-xs text-mute">Only tick it if they said yes in writing: an email, a signed form or a text to us. Tenants can also say yes in the tenant portal.</span></span>
+  </label>
+);
 /** One step of the booking form; `extra` sits beside its title. */
 const Section = ({ title, extra, children }) => (
   <section>
@@ -623,6 +630,7 @@ function BookingForm({ start, preset, onDone, onCancel }) {
             <Label text="ID no."><IdField value={tenant.emirates_id_no} onChange={(e) => setTenant({ ...tenant, emirates_id_no: e.target.value })} className={FIELD} /></Label>
             <Label text="Social security no."><input value={tenant.ssn} onChange={(e) => setTenant({ ...tenant, ssn: e.target.value })} className={FIELD} /></Label>
             <Housing t={tenant} onChange={setTenant} />
+            <AgreedToTexts t={tenant} onChange={setTenant} />
           </>
         )}
         {!start && REQUIRED.map(([f, name]) => (
@@ -1143,6 +1151,7 @@ function TenantForm({ start, onDone, onCancel }) {
         <Label text="Passport no."><input value={v.passport_no || ''} onChange={set('passport_no')} className={FIELD} /></Label>
         <Label text="Social security no."><input value={v.ssn || ''} onChange={set('ssn')} className={FIELD} /></Label>
         <Housing t={v} onChange={setV} />
+        <AgreedToTexts t={v} onChange={setV} />
         <Label text="Notes" wide><textarea value={v.notes || ''} onChange={set('notes')} rows={2} className={`${FIELD} resize-none`} /></Label>
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -1242,7 +1251,7 @@ function Tenants({ onHistory }) {
                       <div className="-mr-1.5 flex shrink-0">{tools(t)}</div>
                     </div>
                     <dl className="mx-4 my-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
-                      {[['Phone', usPhone(t.phone)], ['Email', t.email], ['ID', t.emirates_id_no], ...(t.old_account ? [['Rent Manager #', t.old_account]] : []), ['Added', fmt(added(t))]].map(([l, x]) => (
+                      {[['Phone', usPhone(t.phone)], ['Email', t.email], ['Texts', t.texts_agreed ? 'Agreed' : 'Not agreed yet'], ['ID', t.emirates_id_no], ...(t.old_account ? [['Rent Manager #', t.old_account]] : []), ['Added', fmt(added(t))]].map(([l, x]) => (
                         <div key={l} className="flex gap-4 py-2"><dt className="shrink-0 text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${x ? '' : 'text-mute/50'}`}>{x || '—'}</dd></div>
                       ))}
                       {/* Notes only when there are some: two lines at most, the whole of it on hover. */}
