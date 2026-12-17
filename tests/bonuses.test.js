@@ -72,11 +72,47 @@ test('the same tenant again is a renewal', async () => {
   const { tenant_id } = await db.prepare('SELECT tenant_id FROM lease_bookings WHERE id = ?').get(first);
   await p.lease('101', 'Ann', '2026-12-01', '2027-11-30', { tenant_id });
   assert.equal(line(await getSheet(p.oak, M, MID), (l) => l.unit === '101').kind, 'renewal');
-  // one lease brought over from Rent Manager whose end was moved on by a year
-  const long = await p.lease('102', 'Dee', '2024-12-01', '2027-11-30');
-  await db.prepare("UPDATE lease_bookings SET import_batch = 'rm' WHERE id = ?").run(long);
-  const l = line(await getSheet(p.oak, M, MID), (x) => x.unit === '102');
-  assert.deepEqual([l.kind, l.on, l.term], ['renewal', '2026-12-01', '1 yr']);
+});
+
+test('a lease from Rent Manager is a renewal only when there is a paper for the new term', async () => {
+  const p = await place();
+  const day = (d) => Math.floor(Date.parse(`${d}T18:00:00Z`) / 1000);
+  const of = async (...titles) => { // one lease that ends 11/30/2027, with these papers, all brought over on 12/02/2026
+    await db.prepare('DELETE FROM lease_bookings').run();
+    const id = await p.lease('102', 'Dee', '2022-11-23', '2027-11-30', { signed: false });
+    await db.prepare("UPDATE lease_bookings SET import_batch = 'rm', type = 'short_term' WHERE id = ?").run(id);
+    for (const t of titles) await db.prepare("INSERT INTO lease_documents (booking_id, title, category, file_path, created_at) VALUES (?, ?, 'lease', 'x', ?)").run(id, ...(Array.isArray(t) ? [t[0], day(t[1])] : [t, day('2026-12-02')]));
+    const l = line(await getSheet(p.oak, M, MID), (x) => x.unit === '102');
+    return l && [l.kind, l.on, l.term, l.counts, l.checks[0][1]];
+  };
+  assert.equal(await of(), undefined, 'the end day alone proves nothing');
+  assert.deepEqual(await of('Signed contract - Lease 12/01/2026 - 11/30/2027, unit 102, rent $1400.00'), ['renewal', '2026-12-01', '1 yr', true, 'Signed lease 12/01/2026 to 11/30/2027']);
+  assert.deepEqual(await of('Signed contract - Renewal lease (11/01/2026 - 10/31/2027)', 'Signed contract - Lease 12/01/2026 - 11/30/2027'), ['renewal', '2026-12-01', '1 yr', true, 'Signed lease 12/01/2026 to 11/30/2027']);
+  assert.deepEqual(await of('Lease 12/01/2026 - 11/30/2027'), ['renewal', '2026-12-01', '1 yr', false, 'The lease 12/01/2026 to 11/30/2027 is there, but nothing says it is signed']);
+  assert.deepEqual(await of('Lease renewal offer (09/30/2026)', 'Signed contract - Lease (uploaded in RM 10/26/2026)'), ['renewal', '2026-12-01', '1 yr', true, 'Signed lease from 10/26/2026']);
+  assert.deepEqual(await of('Lease (uploaded in RM 11/02/2026)', 'Signed contract - Lease 12/01/2023 - 11/30/2024'), ['renewal', '2026-12-01', '1 yr', false, 'A lease from 11/02/2026 is there, but nothing says it is signed'], 'an old signed lease does not sign the new one');
+  assert.equal(await of('Lease renewal offer (09/30/2026)'), undefined, 'an offer is no lease');
+  assert.equal(await of('Signed contract - Lease 08/01/2026 - 07/31/2027'), undefined, 'its lease goes on until July');
+  assert.equal(await of('Signed contract - Lease 03.01.26 - 02.28.27'), undefined);
+  assert.equal(await of('Signed contract - Lease - e-signature'), undefined, 'kept with all the others, no day on it');
+  assert.equal((await of(['Signed lease', '2026-12-17']))[3], true, 'added by the office since');
+});
+
+test('a lease whose end was moved on in the app is a renewal, and needs its signed lease', async () => {
+  const p = await place();
+  const id = await p.lease('101', 'Ann', '2025-12-01', '2027-11-30', { signed: false });
+  await db.prepare("INSERT INTO lease_events (booking_id, kind, detail) VALUES (?, 'changed', 'Stay extended: end date 2026-11-30 to 2027-11-30')").run(id);
+  const l = async () => { const x = line(await getSheet(p.oak, M, MID), (y) => y.unit === '101'); return [x.kind, x.on, x.term, x.counts, x.checks[0][1]]; };
+  assert.deepEqual(await l(), ['renewal', '2026-12-01', '1 yr', false, 'No signed lease for the new term']);
+  await db.prepare("INSERT INTO lease_documents (booking_id, title, file_path, created_at) VALUES (?, 'Signed lease 12/01/2026 - 11/30/2027', 'x', ?)").run(id, Math.floor(Date.now() / 1000));
+  assert.deepEqual(await l(), ['renewal', '2026-12-01', '1 yr', true, 'Signed lease 12/01/2026 to 11/30/2027']);
+});
+
+test('a short stay waits for the admin', async () => {
+  const p = await place();
+  await p.lease('101', 'Ann', '2026-12-01', '2026-12-31');
+  const l = line(await getSheet(p.oak, M, MID), (x) => x.unit === '101');
+  assert.deepEqual([l.kind, l.term, l.counts, l.checks[1][1]], ['new', '1 mo', false, 'Short stay, 1 mo']);
 });
 
 test('every unit let and nobody owing pay only when the month is over', async () => {
