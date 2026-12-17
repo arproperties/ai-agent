@@ -14,6 +14,7 @@ import { agreedNumbers } from './textConsent.js';
 import { myLimit, myTenants, mustBeMine, onlyMine, sees } from './buildingAccess.js';
 import { fixedName, lookalike } from './chargeNames.js';
 import { cleanTerms, getDefaults, saveDefaults, DEFAULT_FIELDS, termsOf } from './leaseTerms.js';
+import { placesToPick, placeToSet } from './placeStore.js';
 
 export { todayHere };
 
@@ -76,7 +77,7 @@ export async function listTenants(q = '') {
   const rows = await db.prepare(`SELECT ${TENANT_COLS}, (SELECT count(*)::int FROM lease_bookings b WHERE b.tenant_id = t.id AND b.status <> 'cancelled') AS bookings
     FROM lease_tenants t
     WHERE lower(concat_ws(' ', full_name, phone, email, emirates_id_no, passport_no, ssn, housing_authority, housing_detail, notes, old_account, old_name)) LIKE ?${mine ? ` AND ${mine.sql}` : ''}
-    ORDER BY id DESC LIMIT 5000`).all(like, ...(mine?.args || []));
+    ORDER BY id DESC LIMIT 20000`).all(like, ...(mine?.args || []));
   return rows.map((t) => ({ ...t, texts_agreed: agreed.has(t.phone) }));
 }
 
@@ -216,7 +217,7 @@ export async function listBookings({ stage, company_id, building_id, unit_id, te
     args.push(`%${String(q).trim().toLowerCase()}%`);
   }
   const rows = await db.prepare(`${BOOKING_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-    ORDER BY b.start_date DESC, b.id DESC LIMIT 3000`).all(...args);
+    ORDER BY b.start_date DESC, b.id DESC LIMIT 20000`).all(...args);
   const out = rows.map((b) => shape(b, today));
   return stage ? out.filter((b) => b.stage === stage) : out;
 }
@@ -519,7 +520,7 @@ async function makeBooking(body = {}, by, extra = {}, made_as = null) {
   const row = bookingFields(body);
   // A new lease sent without terms of its own (not from the form) starts from the usual late fees.
   if (body.contract_terms == null) {
-    const d = await getDefaults();
+    const d = await getDefaults((await db.prepare('SELECT building_id FROM prop_units WHERE id = ?').get(Number(body.unit_id) || 0))?.building_id);
     if (d.late_initial != null) row.contract_terms = cleanTerms({ late_initial: d.late_initial, late_daily: d.late_daily });
   }
   mustLeaveRent(row);
@@ -1746,7 +1747,11 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
   const reserved = bookings.filter((b) => bookingStage(b, today) === 'reserved' && b.reserved_on <= today); // soonest move-in first
   const place = (u) => { const bl = buildingOf.get(u.building_id); return { unit_no: u.unit_no, building: bl.name, building_id: bl.id, company: bl.company }; };
   const where = (b) => ({ booking_id: b.id, tenant: b.tenant, ...place(unitOf.get(b.unit_id)) });
-  const letOn = (u, d) => confirmed.find((b) => b.unit_id === u.id && b.start_date <= d && b.end_date >= d);
+  // The confirmed leases of each unit, so thousands of units are not each looked up in every lease.
+  const confirmedOf = new Map();
+  for (const b of confirmed) { const l = confirmedOf.get(b.unit_id); if (l) l.push(b); else confirmedOf.set(b.unit_id, [b]); }
+  const leasesOf = (unitId) => confirmedOf.get(unitId) || [];
+  const letOn = (u, d) => leasesOf(u.id).find((b) => b.start_date <= d && b.end_date >= d);
   const T = dayNo(today);
 
   // Every payment due, with what has come in against it. A cancelled booking still owes what
@@ -1757,7 +1762,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
     // `tax`: the part of each payment that is tax, the same share of it as of the row it pays.
     .filter((p) => bookingOf.has(p.booking_id) && (!as_of || p.received_on <= as_of)).map(({ due_amount, due_tax, ...p }) => ({ ...p, amount: Number(p.amount), tax: Number(due_tax) > 0 ? money((Number(p.amount) * Number(due_tax)) / Number(due_amount)) : 0 }));
   const paysOf = new Map();
-  for (const p of pays) paysOf.set(p.installment_id, [...(paysOf.get(p.installment_id) || []), p]);
+  for (const p of pays) { const l = paysOf.get(p.installment_id); if (l) l.push(p); else paysOf.set(p.installment_id, [p]); }
   const dues = (await db.prepare("SELECT id, booking_id, kind, label, to_char(due_date, 'YYYY-MM-DD') AS due, amount FROM lease_installments ORDER BY due_date, id").all())
     .filter((i) => bookingOf.has(i.booking_id)).map((i) => {
       const b = bookingOf.get(i.booking_id);
@@ -1801,14 +1806,14 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
     const kept = reserved.find((b) => b.unit_id === u.id && b.end_date >= today);
     if (kept) row.reserved = { booking_id: kept.id, tenant: kept.tenant, start_date: kept.start_date };
     if (!cur) {
-      const last = confirmed.filter((b) => b.unit_id === u.id && b.end_date < today).map((b) => b.end_date).sort().pop();
+      const last = leasesOf(u.id).filter((b) => b.end_date < today).map((b) => b.end_date).sort().pop();
       return { ...row, status: 'vacant', days_vacant: last ? T - dayNo(last) : null, vacant_since: last ? iso(dayNo(last) + 1) : null };
     }
     const days_left = dayNo(cur.end_date) - T;
-    const next = confirmed.find((b) => b.unit_id === u.id && b.start_date > cur.end_date);
+    const next = leasesOf(u.id).find((b) => b.start_date > cur.end_date);
     // What the tenant owes on this unit: this booking, and any earlier one of theirs here
     // (the one this was renewed from), so a renewal never turns an unpaid unit green.
-    const debts = confirmed.filter((b) => b.unit_id === u.id && b.tenant_id === cur.tenant_id && late.has(b.id)).map((b) => late.get(b.id));
+    const debts = leasesOf(u.id).filter((b) => b.tenant_id === cur.tenant_id && late.has(b.id)).map((b) => late.get(b.id));
     const owes = debts.length ? { owed: total(debts, (d) => d.owed), days_overdue: Math.max(...debts.map((d) => d.days_overdue)) } : null;
     return { ...row, booking_id: cur.id, tenant: cur.tenant, rent: monthlyRent(cur), days_left,
       renewal: !next ? (kept ? 'Reserved' : 'Not renewed') : next.tenant_id === cur.tenant_id ? 'Renewed' : 'Let again',
@@ -1822,7 +1827,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
   const staffOf = new Map();
   for (const r of await db.prepare('SELECT building_id, user_id FROM prop_building_staff').all()) staffOf.set(r.building_id, [...(staffOf.get(r.building_id) || []), r.user_id]);
 
-  return { today, T, every, list, units, rows, bookings, bookingOf, confirmed, reserved, pays, dues, overdue, isCurrent, isActive, refunds, staffOf, where, letOn };
+  return { today, T, every, list, units, rows, bookings, bookingOf, confirmed, reserved, pays, dues, overdue, isCurrent, isActive, refunds, staffOf, where, letOn, leasesOf };
 }
 
 /**
@@ -1966,7 +1971,11 @@ leasingRoutes.put('/services/:id', wrap(async (req, res) => res.json(await updat
 leasingRoutes.delete('/services/:id', wrap(async (req, res) => res.json(await removeService(req.params.id))));
 
 // The usual amounts and the office's details every new lease's contract starts from (server/leaseTerms.js). Changing them needs Edit.
-leasingRoutes.get('/lease-defaults', wrap(async (req, res) => res.json({ values: await getDefaults(), fields: DEFAULT_FIELDS.map(([key, name, kind]) => ({ key, name, kind })) })));
+// building_id: the ones a lease there starts from. Every property's usual ones are the master's to change; a property's own are on its page (server/sites.js).
+// place: whose they are, when there is more than one property; may: whether this person can change them.
+leasingRoutes.get('/lease-defaults', wrap(async (req, res) => res.json({ values: await getDefaults(req.query.building_id), may: req.user.role === 'master', place: await placeToSet(req.query.building_id), fields: DEFAULT_FIELDS.map(([key, name, kind]) => ({ key, name, kind })) })));
+// The properties to switch between at the top of the menu: theirs, each with its city.
+leasingRoutes.get('/places', wrap(async (req, res) => res.json(await placesToPick())));
 leasingRoutes.put('/lease-defaults', wrap(async (req, res) => res.json({ values: await saveDefaults(req.body) })));
 leasingRoutes.get('/sources', wrap(async (req, res) => res.json(await listSources())));
 leasingRoutes.post('/sources', wrap(async (req, res) => res.json(await addSource(req.body, req.user.id))));

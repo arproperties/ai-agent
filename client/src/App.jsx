@@ -32,6 +32,8 @@ import Orb from './components/Orb';
 import { dictateTo } from './lib/dictate';
 import { accountLook } from './lib/theme';
 import { keepPlace } from './lib/place';
+import { setAtPlace } from './lib/at';
+import { OnlyThis } from './components/PlaceSwitch';
 import VoiceControl from './components/VoiceControl';
 import { ChevronLeft } from 'lucide-react';
 
@@ -156,6 +158,9 @@ export default function App() {
     if (id === chat.id) openChat(null);
     loadConvs();
   };
+  // The property picked at the top of the menu: every screen and count is read again for it (lib/at.js).
+  const [scope, setScope] = useState(0);
+  const pickPlace = (id) => { setAtPlace(id); setScope((n) => n + 1); setDataKey((n) => n + 1); };
   // While the Tour is open, a place in the sidebar is flown to first, and then opened over it.
   const visit = (stop, sub) => { setPanel(null); setDrawer(false); setAsk({ stop, sub, n: Date.now() }); };
   const LEASES = ['bookings', 'vacant', '3d', 'calendar', 'archive']; // Leasing's own stop, and its ways in
@@ -177,6 +182,7 @@ export default function App() {
   const logout = async () => {
     await releasePush();
     await api.post('/auth/logout').catch(() => {});
+    setAtPlace(null); // the next person on this device starts with all of theirs
     setMe(null); setAgents([]); setConvs([]); setChat({ key: Date.now(), id: null }); setDrawer(false);
   };
 
@@ -200,7 +206,7 @@ export default function App() {
     <div className="relative z-10 flex h-dvh">
       {drawer && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden" onClick={() => setDrawer(false)} />}
       <aside className={`max-md:liquid-glass rail-wash fixed inset-y-0 left-0 z-40 w-[86%] max-w-[320px] border-r border-stroke transition-transform duration-300 md:static md:z-auto md:w-72 md:translate-x-0 ${drawer ? 'translate-x-0' : '-translate-x-full'}`}>
-        <Sidebar user={me} agents={agents} filesOpen={panel === 'files'}
+        <Sidebar key={`s${scope}`} onPlace={pickPlace} user={me} agents={agents} filesOpen={panel === 'files'}
           expiring={expiring.length} dueTodos={due.todos.length + due.routines.length} todosOpen={panel === 'todos'} onTodos={() => { setPanel('todos'); setDrawer(false); }}
           meetingsOpen={panel === 'meetings'} onMeetings={() => { setPanel('meetings'); setDrawer(false); }}
           transcribeOpen={panel === 'transcribe'} onTranscribe={() => { setPanel('transcribe'); setDrawer(false); }}
@@ -217,7 +223,8 @@ export default function App() {
           onLogout={logout} onClose={() => setDrawer(false)} />
       </aside>
 
-      <main className="relative flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 flex-1 flex-col">
         {/* The Tour, under whatever is opened from it: first here, so the windows are drawn over it. */}
         {tour && can('tour') && <Suspense fallback={null}><Tour3D user={me} unread={dm.unread} inside={panel !== null} ask={ask} onGo={fromTour} onBack={() => { setTour(false); setPanel(null); }} /></Suspense>}
         {agents.length > 0 ? (
@@ -283,9 +290,9 @@ export default function App() {
               {panel === 'transcribe' && <TranscribePage onBack={() => setPanel(null)} />}
               {panel === 'duties' && <ResponsibilitiesPage onBack={() => setPanel(null)} />}
               {panel === 'properties' && <PropertiesPage key={`p${dataKey}`} me={me} onBack={() => setPanel(null)} />}
-              {panel === 'sources' && <SourcesPage onBack={() => setPanel(null)} />}
-              {panel === 'activitylog' && <ActivityLogPage onBack={() => setPanel(null)} />}
-              {panel === 'accounts' && <AccountsPage me={me} onBack={() => setPanel(null)} />}
+              {panel === 'sources' && <SourcesPage key={`o${scope}`} onBack={() => setPanel(null)} />}
+              {panel === 'activitylog' && <ActivityLogPage key={`g${scope}`} onBack={() => setPanel(null)} />}
+              {panel === 'accounts' && <AccountsPage key={`a${scope}`} me={me} onBack={() => setPanel(null)} />}
               {panel === 'region' && <RegionSettings onBack={() => setPanel(null)} />}
               {panel === 'leasing' && <LeasingPage key={`l${dataKey}`} tab={leasingTab} onTab={setLeasingTab} report={leasingReport} onReport={setLeasingReport} alert={leasingAlert} onAlert={setLeasingAlert} onBack={() => setPanel(null)} />}
               {panel === 'checklists' && <ChecklistsPage me={me} onBack={() => setPanel(null)} />}
@@ -299,6 +306,8 @@ export default function App() {
           if (blocked) return null;
           return tour && panel && !['chat', 'activity'].includes(panel) ? <div key={panel} className={WINDOW}><Frost />{page}</div> : page;
         })()}
+        </div>
+        {!tour && ['leasing', 'accounts', 'activitylog'].includes(panel) && <OnlyThis key={scope} onPick={pickPlace} />}
       </main>
 
       {editing && (

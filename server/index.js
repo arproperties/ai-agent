@@ -26,6 +26,7 @@ import { teamReminderRoutes } from './teamReminders.js';
 import { responsibilityRoutes } from './responsibilities.js';
 import { checklistRoutes } from './checklists.js';
 import { propertyRoutes } from './properties.js';
+import { siteRoutes } from './sites.js';
 import { planRoutes } from './floorPlans.js';
 import { leasingRoutes } from './leasing.js';
 import { tenantImportRoutes } from './tenantImport.js';
@@ -61,7 +62,7 @@ import { drawingRoutes } from './drawing.js';
 import { moduleGate } from './modules.js';
 import { actionGate } from './actions.js';
 import { attachActivityTriggers, actorContext } from './activityCapture.js';
-import { buildingContext, buildingGate } from './buildingAccess.js';
+import { buildingContext, buildingGate, placeScope } from './buildingAccess.js';
 import { activityRoutes } from './activity.js';
 import { qbwcRoutes, quickbooksRoutes } from './quickbooks.js';
 import { expenseRoutes, startRepeats } from './expenses.js';
@@ -92,6 +93,7 @@ app.use('/api', buildingContext); // whose properties they work with: every list
 app.use('/api', moduleGate); // the leasing and property screens are modules, ticked per person (server/modules.js)
 app.use('/api', actionGate); // and what they may add, edit or delete in them, ticked per person too (server/actions.js)
 app.use('/api', buildingGate); // and a record of another property is not found
+app.use('/api', placeScope); // the property picked at the top of the menu: every list shows only it
 app.use('/api/outlook', outlookRoutes);
 app.use('/api/imap', imapRoutes);
 app.use('/api/email', emailRoutes);
@@ -111,6 +113,7 @@ app.use('/api/responsibilities', responsibilityRoutes); // who looks after what;
 app.use('/api/checklists', checklistRoutes); // the points of a job, ticked each time; the master sees everyone's progress
 app.use('/api/properties/renewals', renewalRoutes); // getting a document renewed: suppliers, quote requests, offers (master only)
 app.use('/api/properties', planRoutes); // where each unit is on its floor, from the floor plans; the 3D View draws from it
+app.use('/api/properties', siteRoutes); // the properties by city, and the form that adds a whole one (server/sites.js)
 app.use('/api/properties', propertyRoutes); // companies, buildings and units; the base for leasing (master writes)
 app.use('/api/leasing/reports', reportRoutes); // rent roll, aging, collections, expiring leases, vacancy, tenant statement
 app.use('/api/leasing/alerts', alertRoutes); // what needs attention today, and the master's alert rules

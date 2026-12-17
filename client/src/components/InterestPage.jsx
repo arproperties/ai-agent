@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Send } from 'lucide-react';
-import { TEXT_CONSENT, OFFER_CONSENT } from '../../../server/applicationForm.js';
+import { TEXT_CONSENT, OFFER_CONSENT, wordsFor } from '../../../server/applicationForm.js';
 import { api } from '../lib/api';
 import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
 import PlacePicker from './PlacePicker';
-import { privacyOf, telOf, usePlaces } from '../lib/place';
+import { privacyOf, telOf, termsOf, usePlaces } from '../lib/place';
 
 // Asking about an apartment or a tour (/interest, /tour): public, no sign-in (server/interest.js).
 // The two boxes about texts start empty and are apart from each other, as the phone companies ask.
@@ -38,7 +38,7 @@ export default function InterestPage() {
   };
   const box = (k, words) => (
     <label className="flex cursor-pointer items-start gap-2.5 text-sm">
-      <input type="checkbox" checked={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{words}</span>
+      <input type="checkbox" checked={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{wordsFor(words, place)}</span>
     </label>
   );
   return (
@@ -74,7 +74,7 @@ export default function InterestPage() {
               <p className="text-sm font-medium">Text messages (optional)</p>
               {box('offers', OFFER_CONSENT)}
               {box('texts', TEXT_CONSENT)}
-              <p className="text-sm"><a href="/terms.html" target="_blank" rel="noreferrer" className="text-p3 underline">Terms and Conditions</a> · <a href="/privacy.html" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p>
+              <p className="text-sm"><a href={termsOf(place)} target="_blank" rel="noreferrer" className="text-p3 underline">Terms and Conditions</a> · <a href={privacyOf(place)} target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p>
             </div>}
             <p className="text-xs text-mute">A phone number or an email is needed, so we can answer you.</p>
             {error && <p role="alert" className="text-sm text-bad">{error}</p>}

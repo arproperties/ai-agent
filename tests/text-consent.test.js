@@ -25,7 +25,7 @@ test('offers are a yes of their own, apart from the other one', () => {
   for (const page of ['ApplyPage', 'InterestPage']) {
     const form = read(`src/components/${page}.jsx`);
     assert.ok(form.includes('OFFER_CONSENT') && form.includes('TEXT_CONSENT'), page);
-    assert.ok(form.includes('href="/terms.html"') && form.includes('href="/privacy.html"'), page);
+    assert.ok(form.includes('wordsFor(') && form.includes('href={termsOf(place)}') && form.includes('href={privacyOf(place)}'), page);
   }
   assert.match(read('src/components/InterestPage.jsx'), /texts: false, offers: false/, 'both start empty');
 });
@@ -64,13 +64,13 @@ test('the terms are a page of their own, with all the phone companies ask for', 
 
 test('both pages are linked beside the box, and from the page the site opens on, which says whose it is', () => {
   const apply = read('src/components/ApplyPage.jsx');
-  const beside = apply.slice(apply.indexOf('{TEXT_CONSENT}'), apply.indexOf('Sign by typing'));
+  const beside = apply.slice(apply.indexOf('{wordsFor(TEXT_CONSENT, place)}'), apply.indexOf('Sign by typing'));
   const front = read('src/components/Auth.jsx');
   const place = read('src/lib/place.js');
-  for (const link of ['/terms.html', '/privacy.html']) assert.ok(beside.includes(`href="${link}"`), link);
+  for (const link of ['termsOf(place)', 'privacyOf(place)']) assert.ok(beside.includes(`href={${link}}`), link);
   // The sign-in page shows the property it is for (client/src/lib/place.js): this one, until the server says which there are.
   for (const said of ['usePlaces()', 'href={privacyOf(shown[0])}', 'href="/terms.html"', 'href="/apply"', '{p.name}', '{p.about}', '{p.address}', '{p.phone}']) assert.ok(front.includes(said), said);
-  assert.ok(place.includes("'/privacy.html'") && place.includes('[GIVEN]'));
+  assert.ok(place.includes("'/privacy.html'") && place.includes("'/terms.html'") && place.includes('[GIVEN]'));
   assert.deepEqual([GIVEN.name, GIVEN.about, GIVEN.address, GIVEN.phone, GIVEN.texts],
     ['The Gates at Sour Lake', 'Apartments in Sour Lake, Texas, operated by Houston Commercial Investments LLC', '2440 Highway 326 South, Sour Lake, Texas 77659', '409-287-0000', true]);
   for (const said of [GIVEN.name, GIVEN.address, GIVEN.phone]) assert.ok(words.includes(said) && plain(terms).includes(said), said);

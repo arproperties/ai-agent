@@ -1,9 +1,11 @@
 import { db } from './db.js';
+import { apart, keepOwn, mustPlace, over, placeOfBuilding } from './placeStore.js';
 
 // What the lease package (server/leasePackage.js) fills in besides the lease's own rent and dates.
 //
 // The usual amounts and the office's details are "lease defaults": one list for the whole app, which
-// staff change whenever they like (Francis, 2026-12-12: "we don't want fixed amounts"). A new lease
+// staff change whenever they like (Francis, 2026-12-12: "we don't want fixed amounts"). A property can have its
+// own where it differs (server/placeStore.js). A new lease
 // starts from them; what one lease says of its own is kept on it, in lease_bookings.contract_terms:
 // its late fees and its animals. The admin fee and the animal fee, rent and deposit are charge lines
 // of the lease (its `fees`), so what is printed is what is billed.
@@ -21,6 +23,7 @@ export const DEFAULT_FIELDS = [
   ['office_email', 'Office email', 'text'],
   ['portal', 'Resident portal', 'text'],
   ['office_hours', 'Office hours', 'text'],
+  ['security_deposit', 'Security deposit', 'money'],
   ['admin_fee', 'Administration fee', 'money'],
   ['late_initial', 'Initial late fee', 'money'],
   ['late_daily', 'Daily late fee (up to 7 days)', 'money'],
@@ -56,16 +59,31 @@ const tidy = (value, [key, name, kind, most], out) => {
   out[key] = Math.round(n * 100) / 100;
 };
 
-/** The lease defaults as saved; a field never filled in is left out. */
-export async function getDefaults() {
+/** The lease defaults as saved; a field never filled in is left out. The usual ones, which a property may differ from. */
+async function usual() {
   const row = await db.prepare("SELECT value FROM lease_settings WHERE key = 'lease_defaults'").get();
   return row ? JSON.parse(row.value) : {};
 }
 
-/** Save the whole list of lease defaults: an empty field clears it. */
-export async function saveDefaults(body = {}) {
+/** The lease defaults a lease in this building starts from: the usual ones, with its property's own over them. */
+export async function getDefaults(buildingId = null) {
+  const [base, place] = [await usual(), await placeOfBuilding(buildingId)];
+  return place ? over(base, place.lease) : base;
+}
+/** The same, for a property's own page. */
+export const placeDefaults = async (place) => over(await usual(), place.lease);
+
+/** Save the whole list of lease defaults: an empty field clears it. `placeId`: that property's, where they differ from the usual ones. */
+export async function saveDefaults(body = {}, placeId = null) {
   const out = {};
   for (const f of DEFAULT_FIELDS) tidy(body[f[0]], f, out);
+  if (placeId) {
+    const p = await mustPlace(placeId);
+    const base = await usual();
+    const lease = apart(base, out, p.lease, DEFAULT_FIELDS.map(([k]) => k));
+    await keepOwn(p.id, 'lease', lease);
+    return over(base, lease);
+  }
   await db.prepare("INSERT INTO lease_settings (key, value) VALUES ('lease_defaults', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").run(JSON.stringify(out));
   return out;
 }

@@ -10,6 +10,7 @@ import { todayHere } from './leasingRegion.js';
 import { usPhone, usEin, einProblem, emailProblem, zipProblem } from './usFormat.js';
 import { cleanDetails, readDocument } from './documentReader.js';
 import { mustBeMine, myLimit, onlyMine, sees } from './buildingAccess.js';
+import { placeNamed } from './placeStore.js';
 
 // Properties: the companies of the group, their buildings, and each building's units.
 // Everyone signed in can read them; only the master adds, changes or removes. A company
@@ -28,7 +29,7 @@ const KINDS = {
     fields: { name: 'text', emirate: 'text', city: 'text', zip: 'text', area: 'text', address: 'text', plot_no: 'text', makani_no: 'text', notes: 'text',
       // What the Floodplain and Flood Notice of its leases says (server/leasePackage.js).
       flood_zone: 'bool', flooded_recently: 'bool',
-      // The name of the property it is part of: on the public pages (server/places.js), and its leases are signed with it (server/leaseSigning.js).
+      // The property it is part of, by name (server/placeStore.js): on the public pages, and its leases are signed with it (server/leaseSigning.js).
       signs_as: 'text' } },
   unit: { table: 'prop_units', parent: 'building_id', need: 'unit_no',
     fields: { unit_no: 'text', floor: 'text', type: 'text', size_sqft: 'number', furnished: 'bool',
@@ -74,6 +75,17 @@ async function oneName(row, id = 0) {
   }
 }
 
+/** A building's property, from the name typed for it: the one there is, or a new one. No name: no property. */
+async function intoPlace(row, companyId, was = {}) {
+  if (!('signs_as' in row)) return;
+  if (!row.signs_as) { row.place_id = null; return; }
+  const at = { ...was, ...row };
+  const company = await db.prepare('SELECT name FROM prop_companies WHERE id = ?').get(Number(companyId) || 0);
+  const state = String(at.emirate ?? '').trim();
+  const p = await placeNamed(row.signs_as, { address: at.address, city: at.city, state: /^[a-z]{2}$/i.test(state) ? state : '', zip: zipProblem(at.zip || '') ? '' : at.zip }, company?.name);
+  Object.assign(row, { place_id: p.id, signs_as: p.name });
+}
+
 const dupe = (e, kind) => {
   if (e.code === '23505') throw bad(kind === 'unit' ? 'That unit number already exists in this building.' : `A ${kind} with that name already exists.`, 409);
   throw e;
@@ -90,6 +102,7 @@ export async function create(kind, body, parentId, by) {
     if (!(await db.prepare(`SELECT 1 FROM ${ptable} WHERE id = ?`).get(Number(parentId)))) throw bad('Not found', 404);
     row[k.parent] = Number(parentId);
   }
+  if (kind === 'building') await intoPlace(row, parentId);
   if (kind === 'company') row.created_by = by ?? null;
   const cols = Object.keys(row);
   try {
@@ -105,6 +118,10 @@ export async function update(kind, id, body) {
   if (k.need in row && !row[k.need]) throw bad(`${k.need === 'name' ? 'Name' : 'Unit number'} is required.`);
   if (k.checks) check(kind, row, (await db.prepare(`SELECT * FROM ${k.table} WHERE id = ?`).get(Number(id))) || {});
   if (kind === 'company') await oneName(row, id);
+  if (kind === 'building' && 'signs_as' in row) {
+    const was = await db.prepare('SELECT * FROM prop_buildings WHERE id = ?').get(Number(id));
+    if (was) await intoPlace(row, was.company_id, was);
+  }
   const cols = Object.keys(row);
   if (cols.length) {
     try {

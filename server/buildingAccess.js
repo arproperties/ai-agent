@@ -108,7 +108,8 @@ export async function whoseNumber(phone, limit = myLimit()) {
 
 /**
  * A text message is whose its lease, tenant, prospect or applicant is. One with nobody on it is whose its
- * number is now; a number that is nobody's here is seen as anything without a property is, and by whoever wrote to it.
+ * number is now; a number that is nobody's here is the property's whose number it wrote to or was written from, else it is
+ * seen as anything without a property is, and by whoever wrote to it.
  */
 export async function myTexts(m, limit = myLimit()) {
   if (!limit) return null;
@@ -122,9 +123,10 @@ export async function myTexts(m, limit = myLimit()) {
       WHEN ${m}.application_id IS NOT NULL THEN EXISTS (SELECT 1 FROM lease_applications ma WHERE ma.id = ${m}.application_id AND ${a.sql})
       WHEN ${TEN(`${m}.phone`)} = ANY(?::text[]) THEN true
       WHEN ${TEN(`${m}.phone`)} = ANY(?::text[]) THEN false
-      ELSE ?::boolean OR EXISTS (SELECT 1 FROM sms_messages ms WHERE ms.phone = ${m}.phone AND ms.created_by = ?::int)
+      WHEN ${m}.place_id IS NOT NULL AND EXISTS (SELECT 1 FROM prop_buildings pb WHERE pb.place_id = ${m}.place_id AND pb.id = ANY(?::int[])) THEN true
+      ELSE (${m}.place_id IS NULL AND ?::boolean) OR EXISTS (SELECT 1 FROM sms_messages ms WHERE ms.phone = ${m}.phone AND ms.created_by = ?::int)
     END, false)`,
-    args: [limit.ids, ...t.args, ...p.args, ...a.args, [...mine], [...other], limit.whole, limit.user_id],
+    args: [limit.ids, ...t.args, ...p.args, ...a.args, [...mine], [...other], limit.ids, limit.whole, limit.user_id],
   };
 }
 
@@ -197,6 +199,7 @@ export async function isMine(kind, id, limit = myLimit()) {
     const mine = await myBatches('s', limit);
     return !!(await db.prepare(`SELECT 1 FROM sms_batches s WHERE s.id = ? AND ${mine.sql}`).get(n, ...mine.args));
   }
+  if (kind === 'site') return !!(await db.prepare('SELECT 1 FROM prop_buildings WHERE place_id = ? AND id = ANY(?::int[])').get(n, limit.ids));
   if (kind === 'company') return !!(await db.prepare('SELECT 1 FROM prop_buildings WHERE company_id = ? AND id = ANY(?::int[])').get(n, limit.ids));
   if (OWNER[kind]) {
     const [owner, sql] = OWNER[kind];
@@ -266,6 +269,7 @@ const ROUTES = [
   ['DELETE', '/leasing/portal/announcements/:id', OPEN], // checked there: one to every tenant of every property is not theirs to take down
   ['*', '/leasing/portal/accounts/:id(?:/.+)?', 'portaltenant'],
   ['*', '/leasing/portal/requests/:id(?:/[^/]+)?', 'request'],
+  ['GET', '/leasing/lease-defaults', 'asked'], // their own building's, never the ones for all
   ['*', '/leasing/(?:tenants|bookings)/import(?:/.*)?', null], // lists of every property
   ['*', '/leasing/tenants/:id(?:/[^/]+)?', 'tenant'],
   ['*', '/leasing/log/files/:id(?:/file)?', 'logfile'],
@@ -295,7 +299,10 @@ const ROUTES = [
   ['*', '/properties/docs/:id(?:/file)?', 'document'],
   ['GET', '/activity', OPEN],
 
-  ['GET', '/properties/(?:places|companies|plans)', OPEN],
+  ['GET', '/properties/(?:places|companies|plans|sites)', OPEN],
+  ['GET', '/leasing/places', OPEN], // the properties to switch between: theirs
+  ['GET', '/properties/sites/:id', 'site'],
+  ['*', '/properties/sites(?:/.*)?', null], // adding a property and its settings are the master's
   ['GET', '/properties/companies/:id(?:/photo)?', 'company'], // read only: it is every property's company
   ['GET', '/properties/plan-readings/[^/]+', OPEN], // a drawing they just sent, by its own key
   ['*', '/properties/buildings/:id(?:/(?:photo|units|plan|plan/read))?', 'building'],
@@ -337,6 +344,7 @@ export function buildingGate(req, res, next) {
       for (const [key, kind] of Object.entries(SENT)) if (num(o[key]) && !(await isMine(kind, o[key], limit))) return missing();
     }
     if (to.kind === OPEN) return next();
+    if (to.kind === 'asked') return num(req.query.building_id) ? next() : closed();
     if (to.kind === 'inbuilding') return num(req.body?.building_id) ? next() : closed();
     if (to.kind === 'ownservice') {
       const s = await db.prepare(WHERE.service).get(num(to.id));
@@ -347,6 +355,24 @@ export function buildingGate(req, res, next) {
     }
     return (await isMine(to.kind, to.id, limit)) ? next() : missing();
   })().catch(next);
+}
+
+// ---------- one property at a time ----------
+
+// Somebody with several properties can pick one at the top of the menu (client lib/at.js). It is kept in a cookie, so the
+// links that open a file or a report carry it too. It only narrows what the lists show: one record is still opened by its
+// link, and what is saved is not touched.
+const PICKED = /(?:^|;\s*)jnr_at=(\d+)/;
+const ALWAYS = /^\/(leasing\/places|properties\/(sites|companies|docs))\/?$/i; // where the properties themselves are kept, all of them show
+export function placeScope(req, res, next) {
+  const id = (req.method === 'GET' || req.method === 'HEAD') && COVERED.test(req.path.toLowerCase()) && PICKED.exec(req.headers.cookie || '')?.[1];
+  if (!id || routeFor(req.method, req.path)?.kind !== OPEN || ALWAYS.test(req.path)) return next();
+  db.prepare('SELECT id FROM prop_buildings WHERE place_id = ?').all(num(id)).then((rows) => {
+    const limit = myLimit();
+    const ids = rows.map((b) => b.id).filter((b) => !limit || limit.ids.includes(b));
+    if (!ids.length) return next(); // gone, or not theirs: as if none was picked
+    withLimit({ user_id: req.user.id, ids, whole: false }, next);
+  }, next);
 }
 
 // ---------- what the master sets ----------
@@ -361,7 +387,7 @@ export async function listBuildingAccess(userId) {
   const target = await db.prepare('SELECT id, role FROM users WHERE id = ?').get(num(userId));
   if (!target) throw bad('User not found', 404);
   const limit = await limitOf(target);
-  const rows = await db.prepare('SELECT b.id, b.name, c.name AS company FROM prop_buildings b JOIN prop_companies c ON c.id = b.company_id ORDER BY lower(c.name), lower(b.name), b.id').all();
+  const rows = await db.prepare('SELECT b.id, b.name, c.name AS company, p.name AS place, coalesce(p.city, b.city) AS city FROM prop_buildings b JOIN prop_companies c ON c.id = b.company_id LEFT JOIN prop_places p ON p.id = b.place_id ORDER BY lower(coalesce(p.city, b.city)), lower(p.name), lower(b.name), b.id').all();
   return { master: isMaster(target), limited: !!limit, whole: limit ? limit.whole : true, buildings: rows.map((b) => ({ ...b, on: !limit || limit.ids.includes(b.id) })) };
 }
 

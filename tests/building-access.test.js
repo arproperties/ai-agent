@@ -26,6 +26,7 @@ import { receiptRoutes } from '../server/leasingReceipt.js';
 import { portalStaffRoutes, home } from '../server/portal.js';
 import { reportRoutes } from '../server/leasingReports.js';
 import { propertyRoutes, create } from '../server/properties.js';
+import { siteRoutes } from '../server/sites.js';
 import { planRoutes } from '../server/floorPlans.js';
 import { renewalRoutes } from '../server/renewals.js';
 import { expenseRoutes, createExpense, createRepeat } from '../server/expenses.js';
@@ -128,7 +129,7 @@ async function seed({ whole = false, actions = ['add', 'edit', 'delete'] } = {})
 
 // ---------- the app as index.js puts it together ----------
 
-const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', planRoutes], ['/properties', propertyRoutes], ['/leasing/reports', reportRoutes],
+const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', siteRoutes], ['/properties', planRoutes], ['/properties', propertyRoutes], ['/leasing/reports', reportRoutes],
   ['/leasing/alerts', alertRoutes], ['/leasing/region', regionRoutes], ['/leasing/payments', receiptRoutes], ['/leasing', inspectionRoutes], ['/leasing', historyRoutes],
   ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing', waitlistRoutes], ['/leasing', prospectRoutes], ['/leasing', portalStaffRoutes], ['/leasing', signingRoutes], ['/leasing', smsRoutes],
   ['/leasing', applicationRoutes], ['/leasing/tenants/import', tenantImportRoutes], ['/leasing/bookings/import', leaseImportRoutes], ['/leasing', leasingRoutes],
@@ -542,7 +543,7 @@ test('a report of another screen is for who has that screen too', async () => {
 
 // A route nobody gave a thought to is closed to a limited person. These are closed on purpose;
 // anything else not matched in ROUTES (server/buildingAccess.js) has to be decided here.
-const CLOSED = [/^\/properties\/renewals(\/|$)/, /^\/properties\/companies\/1\/docs$/, /^\/properties\/buildings\/1\/staff$/, /^\/leasing\/lease-defaults(\/|$)/,
+const CLOSED = [/^\/properties\/renewals(\/|$)/, /^\/properties\/companies\/1\/docs$/, /^\/properties\/buildings\/1\/staff$/, /^\/leasing\/lease-defaults$/,
   /^\/leasing\/alerts\/(wording|settings)$/, /^\/accounts\/zego(\/|$)/];
 test('every route behind the covered paths is decided for a limited person', () => {
   const undecided = [];

@@ -7,6 +7,8 @@ import { holders } from './modules.js';
 import { EVENTS } from './smsEvents.js';
 import { agreedNumbers, hasAgreed, NOT_AGREED } from './textConsent.js';
 import { allLimits, isMine, myBatches, myLimit, myTenants, myTexts, onlyMine, whoseNumber } from './buildingAccess.js';
+import { buildingOf, ownPlace, textLines } from './placeTexts.js';
+import { keepOwn, mustPlace } from './placeStore.js';
 
 // Text messages (SMS), through Telnyx. Staff asked on 2026-12-15 for: texts to one person and to
 // many at once, automatic texts (server/smsAuto.js), texts set for later, tenants replying into
@@ -18,6 +20,9 @@ import { allLimits, isMine, myBatches, myLimit, myTenants, myTexts, onlyMine, wh
 // TELNYX_API_KEY in .env and the company number set: until then each text is written as a test,
 // marked so, and nobody receives anything. Automatic and bulk texts wait out the quiet hours
 // (9 p.m. to 8 a.m. where the business is, by default); one typed to one person goes at once.
+//
+// Every property texts from a number of its own (server/placeTexts.js): the number and the name below are the first
+// one's, and the rest of the settings are for all.
 //
 // Somebody limited to some properties sees and texts only their own people here (myTexts and
 // whoseNumber in server/buildingAccess.js): every list below is cut down to them.
@@ -56,14 +61,15 @@ const list = (v, max, name) => {
 export const connection = (s) => ({ key: !!process.env.TELNYX_API_KEY, webhook_key: !!process.env.TELNYX_PUBLIC_KEY, from: s.from, live: sending(s) });
 const sending = (s) => !!(s.live && process.env.TELNYX_API_KEY && s.from);
 
-let ask = async (path) => {
+const telnyxAsk = async (path) => {
   const r = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}` }, signal: AbortSignal.timeout(10_000) });
   if (r.status === 404) return null;
   if (!r.ok) throw bad(`Telnyx answered ${r.status}.`, 502);
   return r.json();
 };
+let ask = telnyxAsk;
 /** For the tests: who answers in place of Telnyx. */
-export const setAsk = (f) => { ask = f; };
+export const setAsk = (f) => { ask = f || telnyxAsk; };
 
 // How far a campaign is (Telnyx's own words for it): waiting, approved or refused.
 const STAGE = {
@@ -90,6 +96,50 @@ export async function approval() {
   const best = ['approved', 'waiting', 'refused'].map((k) => campaigns.find((c) => c.state === k)).find(Boolean);
   const on = from && best?.state === 'approved' ? await ask(`/10dlc/phone_number_campaigns/${encodeURIComponent(from)}`) : null;
   return { state: best?.state || 'none', words: best?.words || 'No campaign has been sent for approval', why: best?.why || '', campaigns, number: on?.assignmentStatus || null };
+}
+
+/** Whether one number may send: it is on a campaign the phone companies approved. Nothing is said to Telnyx, only asked. */
+export async function numberApproval(from) {
+  if (!process.env.TELNYX_API_KEY) return { state: 'none', words: 'The Telnyx key is not on the server' };
+  const on = from && await ask(`/10dlc/phone_number_campaigns/${encodeURIComponent(from)}`);
+  const id = on && (on.campaignId || on.telnyxCampaignId || on.tcrCampaignId);
+  if (!id) return { state: 'none', words: 'This number is not on an approved campaign yet' };
+  const c = await ask(`/10dlc/campaign/${encodeURIComponent(id)}`);
+  const [state, words] = STAGE[c?.campaignStatus] || ['waiting', 'Waiting'];
+  if (state === 'approved' && on.assignmentStatus !== 'ASSIGNED') return { state: 'waiting', words: 'Approved, and the number is being added to it' };
+  return { state, words };
+}
+
+/**
+ * A property's own line for texts: { ask, from, sender, live }. ask: its public pages have the boxes about texts (the phone
+ * companies look at them before they approve). live: texts really go, which takes an approved number that no other property uses.
+ */
+export async function savePlaceTexts(placeId, body = {}) {
+  const p = await mustPlace(placeId);
+  const s = await getSmsSettings();
+  const lines = await textLines(s);
+  if (lines.ofPlace(p.id) === lines.ofPlace(null)) throw bad('This property’s texts are set up in Text messages.', 409);
+  const next = { ...p.texts };
+  if ('from' in body) {
+    const raw = text(body.from, 30);
+    const from = raw ? e164(raw) : '';
+    if (raw && !from) throw bad('The number is a full phone number, like +1 713 555 1234.');
+    const taken = from && (from === s.from ? lines.ofPlace(null) : lines.ofNumber(from));
+    if (taken && taken.place_id !== p.id) throw bad(`${taken.place || 'Another property'} texts from that number. Each property needs its own.`, 409);
+    if (from !== (next.from || '')) next.live = false; // another number has to be approved too
+    next.from = from;
+  }
+  if ('sender' in body) next.sender = text(body.sender, 40);
+  if ('ask' in body) next.ask = !!body.ask;
+  if ('live' in body) next.live = !!body.live;
+  if (next.live && !p.texts.live) {
+    if (!next.from) throw bad('Put in this property’s number first.');
+    const a = await numberApproval(next.from);
+    if (a.state !== 'approved') throw bad(`Texts for ${p.name} cannot go on yet. ${a.words}.`, 409);
+  }
+  if (next.live) next.ask = true;
+  await keepOwn(p.id, 'texts', next);
+  return next;
 }
 
 export async function saveSmsSettings(body = {}) {
@@ -183,10 +233,23 @@ export const fill = (body, words) => String(body).replace(/\{(\w+)\}/g, (all, k)
   .replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim();
 export const firstName = (name) => String(name ?? '').trim().split(/\s+/)[0] || '';
 
-/** The name texts are signed with: the one set on the settings page, else the company of the place. */
-export async function companyName(bookingId) {
+/** The line the texts to somebody go from (server/placeTexts.js). Somebody with no property, or nobody known here: the sender's own property, else where that number wrote to last. */
+async function lineFor(to, s, phone = null) {
+  const lines = await textLines(s);
+  const building = await buildingOf(to);
+  if (building) return lines.ofBuilding(building);
+  const own = await ownPlace();
+  if (own) return lines.ofPlace(own);
+  const wrote = phone && await db.prepare("SELECT place_id FROM sms_messages WHERE phone = ? AND direction = 'in' ORDER BY id DESC LIMIT 1").get(phone);
+  return lines.ofPlace(wrote?.place_id);
+}
+
+/** The name texts are signed with: the one set for the property, else the property's own, else the company's. `who`: a lease's id, or the person as queueSms takes them. */
+export async function companyName(who) {
   const s = await getSmsSettings();
-  if (s.sender) return s.sender;
+  const { name } = await lineFor(typeof who === 'object' && who ? who : { booking_id: who }, s);
+  if (name) return name;
+  const bookingId = typeof who === 'object' ? who?.booking_id : who;
   const r = bookingId && await db.prepare(`SELECT c.name FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id
     JOIN prop_companies c ON c.id = bl.company_id WHERE b.id = ?`).get(bookingId);
   return r?.name || (await db.prepare('SELECT name FROM prop_companies ORDER BY id LIMIT 1').get())?.name || '';
@@ -197,8 +260,8 @@ export async function companyName(bookingId) {
  * typed by a person may also answer somebody who wrote to us in the last 30 days, or go to a number
  * that is nobody's here (the office's own phone, a plumber).
  */
-async function mayText(phone, kind, known, needs) {
-  if (await hasAgreed(phone, needs)) return true;
+async function mayText(phone, kind, known, needs, placeId) {
+  if (await hasAgreed(phone, needs, placeId)) return true;
   if (kind === 'auto' || kind === 'bulk') return false;
   if (!known.tenant_id && !known.prospect_id && !known.application_id) return true;
   return !!(await db.prepare("SELECT 1 FROM sms_messages WHERE phone = ? AND direction = 'in' AND created_at > ? LIMIT 1").get(phone, nowMs() - 30 * 86400_000));
@@ -231,21 +294,23 @@ export async function queueSms(to, body, { kind = 'manual', event = null, event_
   await notAnothers(phone);
   if (await optedOut(phone)) throw bad(`${to.name || phone} has opted out of texts (replied STOP).`, 409);
   const known = to.tenant_id || to.prospect_id || to.application_id ? to : { ...(await whoIs(phone)), ...to };
-  if (!(await mayText(phone, kind, known, needs))) throw bad(`${known.name || phone} has not agreed to ${needs === 'offers' ? 'offers by text' : 'texts'} yet. When they say yes in writing, tick it on their page.`, 409);
-  if (needs === 'offers') send_at = offerTime(Math.max(nowMs(), Number(send_at) || 0)) ?? send_at;
   const s = await getSmsSettings();
+  const line = await lineFor(known, s, phone);
+  if (!(await mayText(phone, kind, known, needs, line.place_id))) throw bad(`${known.name || phone} has not agreed to ${needs === 'offers' ? 'offers by text' : 'texts'} yet. When they say yes in writing, tick it on their page.`, 409);
+  if (line.why) throw bad(line.why, 409);
+  if (needs === 'offers') send_at = offerTime(Math.max(nowMs(), Number(send_at) || 0)) ?? send_at;
   const footer = (kind === 'auto' || kind === 'bulk') && s.footer && !words.includes(s.footer) ? `\n${s.footer}` : '';
   const later = send_at && Number(send_at) > nowMs() + 30_000;
-  const r = await db.prepare(`INSERT INTO sms_messages (direction, phone, body, status, kind, event, event_key, batch_id, name, tenant_id, booking_id, prospect_id, application_id, send_at, created_by)
-    VALUES ('out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING RETURNING id`)
+  const r = await db.prepare(`INSERT INTO sms_messages (direction, phone, body, status, kind, event, event_key, batch_id, name, tenant_id, booking_id, prospect_id, application_id, send_at, created_by, place_id)
+    VALUES ('out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING RETURNING id`)
     .run(phone, `${words}${footer}`, later ? 'scheduled' : 'queued', kind, event, event_key, batch_id, known.name || null, known.tenant_id || null, known.booking_id || null,
-      known.prospect_id || null, known.application_id || null, later ? Number(send_at) : null, by);
+      known.prospect_id || null, known.application_id || null, later ? Number(send_at) : null, by, line.place_id);
   if (!r.id) return null;
   kick();
   return getMessage(r.id);
 }
 
-const SELECT = `SELECT m.*, u.name AS sent_by FROM sms_messages m LEFT JOIN users u ON u.id = m.created_by`;
+const SELECT = `SELECT m.*, u.name AS sent_by, pl.name AS place FROM sms_messages m LEFT JOIN users u ON u.id = m.created_by LEFT JOIN prop_places pl ON pl.id = m.place_id`;
 export const getMessage = (id) => db.prepare(`${SELECT} WHERE m.id = ?`).get(id);
 
 // ---------- sending ----------
@@ -271,6 +336,7 @@ export const useSender = (fn) => { sender = fn || telnyxSend; };
 /** Send what is waiting and due. Automatic and bulk texts wait out the quiet hours. Returns how many were tried. */
 export async function sendWaiting({ hour = hourHere(), limit = 25 } = {}) {
   const s = await getSmsSettings();
+  const lines = await textLines(s);
   const quiet = isQuiet(s.quiet, hour);
   const due = await db.prepare(`SELECT id FROM sms_messages WHERE direction = 'out' AND status IN ('queued', 'scheduled') AND coalesce(send_at, 0) <= ?
     ${quiet ? "AND kind NOT IN ('auto', 'bulk')" : ''} ORDER BY coalesce(send_at, 0), id LIMIT ?`).all(nowMs(), limit);
@@ -284,12 +350,17 @@ export async function sendWaiting({ hour = hourHere(), limit = 25 } = {}) {
       await db.prepare("UPDATE sms_messages SET status = 'failed', error = 'Opted out (replied STOP)' WHERE id = ?").run(m.id);
       continue;
     }
-    if (!sending(s)) {
+    const line = lines.ofPlace(m.place_id);
+    if (line.why) { // switched off since it was written
+      await db.prepare("UPDATE sms_messages SET status = 'failed', error = ? WHERE id = ?").run(line.why, m.id);
+      continue;
+    }
+    if (!line.live) {
       await db.prepare("UPDATE sms_messages SET status = 'sent', test = true, sent_at = ? WHERE id = ?").run(nowMs(), m.id);
       continue;
     }
     try {
-      const pid = await sender({ from: s.from, to: m.phone, body: m.body });
+      const pid = await sender({ from: line.from, to: m.phone, body: m.body });
       await db.prepare("UPDATE sms_messages SET status = 'sent', provider_id = ?, sent_at = ? WHERE id = ?").run(pid || null, nowMs(), m.id);
     } catch (e) {
       await db.prepare("UPDATE sms_messages SET status = 'failed', error = ? WHERE id = ?").run(String(e.message).slice(0, 500), m.id);
@@ -356,9 +427,10 @@ export async function takeEvent(event) {
   const body = text(p.text, MAX) || (p.media?.length ? '[picture]' : '');
   if (p.id && await db.prepare('SELECT 1 FROM sms_messages WHERE provider_id = ?').get(p.id)) return { duplicate: true };
   const who = await whoIs(phone);
-  const { id } = await db.prepare(`INSERT INTO sms_messages (direction, phone, body, status, kind, name, tenant_id, booking_id, prospect_id, application_id, provider_id)
-    VALUES ('in', ?, ?, 'received', 'reply', ?, ?, ?, ?, ?, ?) RETURNING id`)
-    .run(phone, body, who.name || null, who.tenant_id || null, who.booking_id || null, who.prospect_id || null, who.application_id || null, p.id || null);
+  const at = (await textLines(await getSmsSettings())).ofNumber(e164(p.to?.[0]?.phone_number)); // the property whose number they wrote to
+  const { id } = await db.prepare(`INSERT INTO sms_messages (direction, phone, body, status, kind, name, tenant_id, booking_id, prospect_id, application_id, provider_id, place_id)
+    VALUES ('in', ?, ?, 'received', 'reply', ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+    .run(phone, body, who.name || null, who.tenant_id || null, who.booking_id || null, who.prospect_id || null, who.application_id || null, p.id || null, at?.place_id ?? null);
   const word = body.trim();
   if (STOP.test(word)) await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES (?, 'stop', ?) ON CONFLICT (phone) DO NOTHING").run(phone, `Replied "${word}"`);
   else if (START.test(word)) await db.prepare("DELETE FROM sms_optouts WHERE phone = ? AND source = 'stop'").run(phone);
@@ -376,7 +448,7 @@ export async function takeEvent(event) {
 /** One line per number: the last text either way, who it is, and how many replies are unread. */
 export async function threads({ q } = {}) {
   const [m, r] = [await myTexts('m'), await myTexts('r')];
-  const rows = await db.prepare(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.direction, m.status, m.created_at, m.name, m.tenant_id, m.prospect_id, m.application_id,
+  const rows = await db.prepare(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.direction, m.status, m.created_at, m.name, (SELECT pl.name FROM prop_places pl WHERE pl.id = m.place_id) AS place, m.tenant_id, m.prospect_id, m.application_id,
       (SELECT count(*)::int FROM sms_messages r WHERE r.phone = m.phone AND r.direction = 'in' AND r.read_at IS NULL${also(r)}) AS unread,
       EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone = m.phone) AS opted_out
     FROM sms_messages m WHERE m.status <> 'cancelled'${also(m)} ORDER BY m.phone, m.created_at DESC, m.id DESC`).all(...argsOf(r), ...argsOf(m));
@@ -477,7 +549,7 @@ export async function audienceOf(a = {}, today = todayHere()) {
   const ids = (v) => (Array.isArray(v) ? v : []).map(Number).filter(Boolean);
   const here = onlyMine('u.building_id'); // theirs, for somebody limited
   const current = `b.status = 'confirmed' AND b.end_date >= ?::date`;
-  const TENANTS = `SELECT DISTINCT ON (t.id) t.id AS tenant_id, b.id AS booking_id, t.full_name AS name, t.phone, u.unit_no, u.floor, bl.name AS building
+  const TENANTS = `SELECT DISTINCT ON (t.id) t.id AS tenant_id, b.id AS booking_id, t.full_name AS name, t.phone, u.unit_no, u.floor, bl.name AS building, bl.id AS building_id
     FROM lease_bookings b JOIN lease_tenants t ON t.id = b.tenant_id JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id`;
   const order = `${also(here)} ORDER BY t.id, b.start_date`;
   const mine = argsOf(here);
@@ -502,13 +574,13 @@ export async function audienceOf(a = {}, today = todayHere()) {
     case 'applicants': {
       const st = (Array.isArray(a.statuses) && a.statuses.length ? a.statuses : ['new', 'approved', 'conditions']).map(String);
       const own = onlyMine('a.building_id', 'NULL::int');
-      rows = await db.prepare(`SELECT a.id AS application_id, a.full_name AS name, a.phone, bl.name AS building FROM lease_applications a
+      rows = await db.prepare(`SELECT a.id AS application_id, a.full_name AS name, a.phone, bl.name AS building, a.building_id FROM lease_applications a
         LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.status = ANY(?::text[])${also(own)} ORDER BY a.id DESC`).all(st, ...argsOf(own));
       break;
     }
     case 'prospects': {
       const own = onlyMine('p.building_id', 'p.created_by');
-      rows = await db.prepare(`SELECT p.id AS prospect_id, p.full_name AS name, p.phone, bl.name AS building, u.unit_no FROM lease_prospects p
+      rows = await db.prepare(`SELECT p.id AS prospect_id, p.full_name AS name, p.phone, bl.name AS building, u.unit_no, p.building_id FROM lease_prospects p
         LEFT JOIN prop_buildings bl ON bl.id = p.building_id LEFT JOIN prop_units u ON u.id = p.unit_id LEFT JOIN lease_bookings b ON b.id = p.booking_id
         WHERE p.status <> 'lost' AND (p.booking_id IS NULL OR b.status = 'cancelled')${also(own)} ORDER BY p.id DESC`).all(...argsOf(own));
       break;
@@ -519,13 +591,16 @@ export async function audienceOf(a = {}, today = todayHere()) {
   const stopped = new Set(out.map((o) => o.phone));
   const needs = a.type === 'prospects' ? 'offers' : 'texts'; // what is sent to prospects together is about apartments
   const agreed = await agreedNumbers(needs);
+  const lines = await textLines(await getSmsSettings());
+  const own = await ownPlace();
   const seen = new Set();
   const people = [];
   for (const r of rows) {
     const phone = e164(r.phone);
-    const skip = !phone ? 'No phone number' : stopped.has(phone) ? 'Opted out' : !agreed.has(phone) ? NOT_AGREED[needs] : seen.has(phone) ? 'Same number as someone above' : null;
+    const line = r.building_id ? lines.ofBuilding(r.building_id) : lines.ofPlace(own);
+    const skip = !phone ? 'No phone number' : stopped.has(phone) ? 'Opted out' : !agreed.has(phone, line.place_id) ? NOT_AGREED[needs] : line.why || (seen.has(phone) ? 'Same number as someone above' : null);
     if (phone) seen.add(phone);
-    people.push({ ...r, phone: phone || r.phone || null, skip });
+    people.push({ ...r, phone: phone || r.phone || null, skip, from: line.name });
   }
   return people;
 }
@@ -542,10 +617,10 @@ export async function sendBulk(body = {}, by) {
   const label = text(body.label, 120) || AUDIENCE_NAMES[body.audience?.type] || 'Bulk';
   const { id } = await db.prepare('INSERT INTO sms_batches (body, audience, label, count, send_at, created_by) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
     .run(words, JSON.stringify(body.audience), label, people.length, send_at, by ?? null);
-  const company = await companyName();
+  const company = await companyName(); // a property with no name of its own
   let n = 0;
   for (const p of people) {
-    const msg = fill(words, { name: p.name, first: firstName(p.name), unit: p.unit_no, building: p.building, balance: p.balance, company });
+    const msg = fill(words, { name: p.name, first: firstName(p.name), unit: p.unit_no, building: p.building, balance: p.balance, company: p.from || company });
     await queueSms({ phone: p.phone, name: p.name, tenant_id: p.tenant_id, booking_id: p.booking_id, prospect_id: p.prospect_id, application_id: p.application_id },
       msg, { kind: 'bulk', batch_id: id, send_at, by, needs: body.audience?.type === 'prospects' ? 'offers' : 'texts' }).then(() => n++).catch(() => {});
   }
@@ -698,7 +773,8 @@ r.get('/sms/overview', wrap(async (req, res) => {
   const s = await getSmsSettings();
   const unread = await unreadReplies();
   const has = await (await import('./modules.js')).userModules(req.user);
-  res.json({ connection: connection(s), unread, master: master(req), bulk: has.includes('smsbulk'), sender: s.sender, footer: s.footer, quiet: s.quiet });
+  const line = (await textLines(s)).ofPlace(await ownPlace()); // somebody of one property: its own number
+  res.json({ connection: { ...connection(s), from: line.from, live: line.live, why: line.why }, unread, master: master(req), bulk: has.includes('smsbulk'), sender: s.sender, footer: s.footer, quiet: s.quiet });
 }));
 r.get('/sms/unread', wrap(async (req, res) => res.json({ unread: await unreadReplies() })));
 r.get('/sms/people', wrap(async (req, res) => res.json(await pickList())));

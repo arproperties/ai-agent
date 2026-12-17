@@ -4,6 +4,9 @@ import { bad } from './leasing.js';
 import { usDate } from './usFormat.js';
 import { mustBeMine, onlyMine } from './buildingAccess.js';
 import { getSmsSettings, fill, firstName, companyName } from './sms.js';
+import { ownPlace, textLines } from './placeTexts.js';
+import { addressOf, allPlaces } from './placeStore.js';
+import { GIVEN } from './placeGiven.js';
 import { whenText } from './smsAuto.js';
 import { unitStates } from './waitlist.js';
 import { NOT_AGREED } from './textConsent.js';
@@ -44,11 +47,26 @@ const OPEN = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_
 
 const site = () => (process.env.APP_URL || '').replace(/\/$/, '');
 export const interestLink = () => `${site()}/interest`;
-/** Under every email: whose it is, how to stop them, and for somebody who cannot be texted, where to say yes. */
-async function foot() {
-  const c = await db.prepare('SELECT name, phone, address, city, state, zip FROM prop_companies ORDER BY id LIMIT 1').get();
-  const at = [c?.address, c?.city, [c?.state, c?.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-  const from = [await companyName(), at, c?.phone].filter(Boolean).join('\n');
+/**
+ * Who writes to somebody with this building: { name, plain, invite }, the last two being what goes under every email:
+ * whose it is, how to stop them, and for somebody who cannot be texted, where to say yes.
+ */
+async function writers() {
+  const lines = await textLines(await getSmsSettings());
+  const own = await ownPlace();
+  const office = await companyName();
+  const c = await db.prepare('SELECT phone, address, city, state, zip FROM prop_companies ORDER BY id LIMIT 1').get();
+  const places = new Map((await allPlaces()).map((p) => [p.id, p]));
+  const first = lines.ofPlace(null).place_id;
+  return (buildingId) => {
+    const line = buildingId ? lines.ofBuilding(buildingId) : lines.ofPlace(own);
+    const p = places.get(line.place_id);
+    const name = line.name || office;
+    const at = p && p.id !== first ? p : p?.address ? p : { ...c, phone: p?.phone || c?.phone };
+    return { name, ...foot([name, addressOf(at) || (p?.name === GIVEN.name ? GIVEN.address : null), at.phone || (p?.name === GIVEN.name ? GIVEN.phone : null)].filter(Boolean).join('\n')) };
+  };
+}
+function foot(from) {
   return { plain: `\n\n${from}\n\nNo more emails like this? Reply and tell us.`, invite: `\n\nWant a text when an apartment opens or we have a special? Say yes here: ${interestLink()}` };
 }
 
@@ -57,11 +75,12 @@ async function people(now) {
   const mine = onlyMine('p.building_id', 'p.created_by');
   const rows = await db.prepare(`${OPEN}${mine ? ` AND ${mine.sql}` : ''} ORDER BY lower(p.full_name), p.id`).all(...(mine?.args || []));
   const why = { texts: await reachable(rows, 'texts'), offers: await reachable(rows, 'offers') };
-  const under = await foot();
+  const from = await writers();
   return rows.map((p, i) => {
     const tour = Number(p.viewing_at) > now ? Number(p.viewing_at) : null;
     const no = why.offers[i].no_text;
-    return { ...p, no_email: why.offers[i].no_email, no_text: Object.fromEntries(KINDS.map((k) => [k.key, why[k.needs][i].no_text])),
+    const under = from(p.building_id);
+    return { ...p, company: under.name, no_email: why.offers[i].no_email, no_text: Object.fromEntries(KINDS.map((k) => [k.key, why[k.needs][i].no_text])),
       viewing_at: undefined, tour_at: tour, when: tour ? whenText(tour) : null, asked_at: p.asked_at == null ? null : Number(p.asked_at),
       place: Object.fromEntries(KINDS.map((k) => [k.key, placeFor(k.key, p)])), foot: `${no === NOT_AGREED.offers || no === 'No phone number' ? under.invite : ''}${under.plain}` };
   });
@@ -94,14 +113,13 @@ export async function tellProspects({ kind, body, subject, to, unit_id } = {}, b
     if (!['free', 'soon'].includes(u.state)) throw bad(`Unit ${u.unit_no} is not available anymore. Pick another one.`, 409);
   }
   const settings = await getSmsSettings();
-  const company = await companyName();
   const open = new Map((await people(now)).map((p) => [p.id, p]));
   const out = [];
   for (const [id, how] of who) {
     const p = open.get(id);
     if (!p) { out.push({ id, name: null, told: false, how: [], problems: ['Already leased, or marked lost'] }); continue; }
     if (kind === 'reminder' && !p.tour_at) { out.push({ id, name: p.full_name, told: false, how: [], problems: ['No tour booked'] }); continue; }
-    const own = { first: firstName(p.full_name), name: p.full_name, company, link: interestLink(), place: p.place[kind], when: p.when, unit: p.unit_no, building: p.building };
+    const own = { first: firstName(p.full_name), name: p.full_name, company: p.company, link: interestLink(), place: p.place[kind], when: p.when, unit: p.unit_no, building: p.building };
     const r = await tellOne({ ...p, no_text: p.no_text[kind] }, how, { msg: fill(words, own), subject: fill(String(subject ?? '').replace(/\s+/g, ' ').trim().slice(0, 150) || k.subject, own), foot: p.foot, settings, by,
       needs: k.needs, event: kind === 'reminder' ? 'viewing_reminder' : null });
     if (r.told) await db.prepare('UPDATE lease_prospects SET asked_at = ?, asked_what = ?, asked_how = ? WHERE id = ?').run(now, kind, r.how.join(', '), id);

@@ -758,7 +758,7 @@ function BookingForm({ start, preset, onDone, onCancel, onInspect, onReserve }) 
 
       {step === 3 && <Section title="Contract & notes">
         <Group title="Contract" hint="printed on the lease package; the fees are billed as charges">
-          <LeaseContractTerms v={v} setV={setV} isNew={!start} onError={setError} />
+          <LeaseContractTerms v={v} setV={setV} isNew={!start} buildingId={buildingId} onError={setError} />
         </Group>
         <Label text="Leasing agent"><input value={v.leasing_agent} onChange={set('leasing_agent')} placeholder="Who let the unit" className={FIELD} /></Label>
         <span className="hidden sm:block" />

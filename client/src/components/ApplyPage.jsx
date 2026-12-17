@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, FileText, Loader2, Paperclip, Plus, Trash2 } from 'lucide-react';
-import { SECTIONS, FILE_KINDS, FILES_NOTE, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, TERMS, asked, readSection } from '../../../server/applicationForm.js';
+import { SECTIONS, FILE_KINDS, FILES_NOTE, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, TERMS, asked, readSection, wordsFor } from '../../../server/applicationForm.js';
 import { api } from '../lib/api';
-import { privacyOf, usePlaces } from '../lib/place';
+import { privacyOf, termsOf, usePlaces } from '../lib/place';
 import PlacePicker from './PlacePicker';
 import Select from './Select';
 import DateField from './DateField';
@@ -74,9 +74,10 @@ function Rows({ list, rows = [], onChange, buildings }) {
 }
 
 function Fees({ fees }) {
+  const two = fees.application_fee_couple != null;
   return (
-    <dl className="grid gap-3 sm:grid-cols-3">
-      {[['Application fee, per applicant (non-refundable)', fees.application_fee], ['Application deposit (see Terms T2, T4, T5 and T7)', fees.application_deposit], ['Charge for each returned or rejected payment', fees.returned_fee]].map(([l, n]) => (
+    <dl className={`grid gap-3 ${two ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+      {[[`Application fee, ${two ? 'one person' : 'per applicant'} (non-refundable)`, fees.application_fee], ...(two ? [['Application fee, a couple together (non-refundable)', fees.application_fee_couple]] : []), ['Application deposit (see Terms T2, T4, T5 and T7)', fees.application_deposit], ['Charge for each returned or rejected payment', fees.returned_fee]].map(([l, n]) => (
         <div key={l} className="rounded-xl border border-stroke p-3"><dt className="text-xs text-mute">{l}</dt><dd className="mt-1 text-lg font-medium tabular-nums">{cash(n)}</dd></div>
       ))}
     </dl>
@@ -97,9 +98,15 @@ export default function ApplyPage() {
   const { ready, here: place, all, many, pick } = usePlaces();
   const top = useRef(null);
 
+  // Each property has its own fees and rules, so the form is read again for the one they pick.
+  const at = place?.buildings?.[0]?.id || '';
   useEffect(() => {
-    api.get('/apply').then(setForm).catch((e) => setForm({ open: false, error: e.message }));
-  }, []);
+    if (!ready || (!place && many)) return undefined;
+    let on = true;
+    setForm(null);
+    api.get(`/apply${at ? `?building=${at}` : ''}`).then((f) => on && setForm(f)).catch((e) => on && setForm({ open: false, error: e.message }));
+    return () => { on = false; };
+  }, [ready, at, !place && many]);
   useEffect(() => { document.title = ['Rental application', place?.name].filter(Boolean).join(' | '); }, [place?.name]);
   // The building is one of the property's: the only one it has is not asked, and one of a property they changed from does not count.
   const buildings = place?.buildings || form?.buildings || [];
@@ -156,9 +163,9 @@ export default function ApplyPage() {
         {place && <p className="mt-1 text-sm">{place.name}{many && !done && <> · <button type="button" onClick={() => pick(null)} className="text-mute underline">Change</button></>}</p>}
         {place && form?.owner && form.owner !== place.name && <p className="mt-1 text-sm text-mute">{form.owner}</p>}
 
-        {!form || (!place && !ready) ? <Loader2 className="mx-auto mt-16 animate-spin text-mute" />
-          : !form.open ? <div className={`${CARD} mt-6`}>{form.error || 'Online applications are closed right now. Please contact the leasing office.'}</div>
-            : !place && many ? <PlacePicker all={all} onPick={(p) => { pick(p); setConsents({}); go(0); /* another property's rules and fees are read first */ }} className={`${CARD} mt-6`} />
+        {ready && !place && many ? <PlacePicker all={all} onPick={(p) => { pick(p); setConsents({}); go(0); /* another property's rules and fees are read first */ }} className={`${CARD} mt-6`} />
+          : !form ? <Loader2 className="mx-auto mt-16 animate-spin text-mute" />
+            : !form.open ? <div className={`${CARD} mt-6`}>{form.error || `Online applications are closed right now${place ? ` for ${place.name}` : ''}. Please contact the leasing office${place?.phone ? ` at ${place.phone}` : ''}.`}</div>
             : done ? (
               <div className={`${CARD} mt-6 text-center`}>
                 <CheckCircle2 size={44} className="mx-auto text-ok" />
@@ -237,12 +244,12 @@ export default function ApplyPage() {
                       {!texts ? <p className="text-sm"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p> : <div className="rounded-xl border border-stroke p-4">
                         <p className="text-sm font-medium">Text messages (optional)</p>
                         <label className="mt-2 flex cursor-pointer items-start gap-2.5 text-sm">
-                          <input type="checkbox" checked={!!consents.texts} onChange={(e) => setConsents({ ...consents, texts: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{TEXT_CONSENT}</span>
+                          <input type="checkbox" checked={!!consents.texts} onChange={(e) => setConsents({ ...consents, texts: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{wordsFor(TEXT_CONSENT, place)}</span>
                         </label>
                         <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
-                          <input type="checkbox" checked={!!consents.offers} onChange={(e) => setConsents({ ...consents, offers: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{OFFER_CONSENT}</span>
+                          <input type="checkbox" checked={!!consents.offers} onChange={(e) => setConsents({ ...consents, offers: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" /><span>{wordsFor(OFFER_CONSENT, place)}</span>
                         </label>
-                        <p className="mt-2 text-sm"><a href="/terms.html" target="_blank" rel="noreferrer" className="text-p3 underline">Terms and Conditions</a> · <a href="/privacy.html" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p>
+                        <p className="mt-2 text-sm"><a href={termsOf(place)} target="_blank" rel="noreferrer" className="text-p3 underline">Terms and Conditions</a> · <a href={privacyOf(place)} target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p>
                       </div>}
                       <label className="block">
                         <span className="mb-1.5 block text-sm">Sign by typing your full legal name<span className="text-bad"> *</span></span>
@@ -261,7 +268,7 @@ export default function ApplyPage() {
                 </form>
               </>
             )}
-        <p className="mt-6 text-center text-xs text-mute"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="underline">Privacy policy</a>{texts && <> · <a href="/terms.html" target="_blank" rel="noreferrer" className="underline">Text message terms</a></>}</p>
+        <p className="mt-6 text-center text-xs text-mute"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="underline">Privacy policy</a>{texts && <> · <a href={termsOf(place)} target="_blank" rel="noreferrer" className="underline">Text message terms</a></>}</p>
       </div>
     </div>
   );

@@ -38,10 +38,10 @@ export async function receiptRow(paymentId) {
       (SELECT coalesce(sum(x.amount), 0) FROM lease_payments x WHERE x.installment_id = i.id AND x.id <= p.id) AS paid_so_far,
       b.id AS booking_id, to_char(b.start_date, 'YYYY-MM-DD') AS start_date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date,
       t.full_name AS tenant, t.phone AS tenant_phone, u.unit_no, bl.name AS building,
-      c.name AS company, c.trn, c.trade_license_no, concat_ws(', ', c.address, c.city, nullif(concat_ws(' ', c.state, c.zip), '')) AS address, c.phone, c.email
+      c.name AS company, c.trn, c.trade_license_no, concat_ws(', ', c.address, c.city, nullif(concat_ws(' ', c.state, c.zip), '')) AS address, coalesce(pl.phone, c.phone) AS phone, coalesce(pl.email, c.email) AS email
     FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id JOIN lease_bookings b ON b.id = i.booking_id
     JOIN lease_tenants t ON t.id = b.tenant_id JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id
-    JOIN prop_companies c ON c.id = bl.company_id LEFT JOIN users w ON w.id = p.recorded_by WHERE p.id = ?`).get(Number(paymentId) || 0);
+    JOIN prop_companies c ON c.id = bl.company_id LEFT JOIN prop_places pl ON pl.id = bl.place_id LEFT JOIN users w ON w.id = p.recorded_by WHERE p.id = ?`).get(Number(paymentId) || 0);
   if (!p) throw bad('Not found', 404);
   if (p.method === 'rent_manager') throw bad('Paid in Rent Manager: there is no receipt for it.', 409);
   return p;

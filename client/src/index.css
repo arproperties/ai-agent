@@ -177,7 +177,7 @@ body::after, .sky::after {
   /* Wear the night sky on a panel that covers the chat. The panel paints solid
      first, so nothing shows through, then its own sky sits at z-index -1: above
      that solid ground, below everything the panel puts inside it. */
-  .sky { isolation: isolate; overflow: hidden; background-color: var(--color-bg); }
+  .sky { isolation: isolate; overflow: hidden; overflow: clip; background-color: var(--color-bg); }
   /* Absolute, not fixed: a fixed layer is measured against the window, so it spilled
      out past the panel and painted a second sky over the sidebar. Absolute keeps it
      inside, and overflow above trims the oversized edges. */

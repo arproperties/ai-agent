@@ -1,6 +1,7 @@
 import { db } from './db.js';
 import { agreedNumbers, NOT_AGREED } from './textConsent.js';
-import { queueSms, connection, e164 } from './sms.js';
+import { queueSms, e164, getSmsSettings } from './sms.js';
+import { ownPlace, textLines } from './placeTexts.js';
 
 // Telling prospects something when a person presses Send: a text to whoever agreed to texts, an
 // email to whoever gave one. The waitlist (server/waitlist.js) and the texts to prospects
@@ -18,19 +19,24 @@ export async function mailer() {
 /** What a screen needs to know before anybody presses Send. */
 export async function ways(settings) {
   const mail = await mailer();
-  return { texts_live: connection(settings).live, email_ready: !!mail, email_from: mail ? (await import('./mailer.js')).mailFrom() : null };
+  const own = await ownPlace();
+  const lines = await textLines(settings);
+  return { texts_live: own ? lines.ofPlace(own).live : lines.any, email_ready: !!mail, email_from: mail ? (await import('./mailer.js')).mailFrom() : null };
 }
 
 /** When offers may go: Texas keeps advertising texts to these hours, and the quiet hours in Text messages come on top. */
 export const OFFER_HOURS = 'Texts about apartments go out from 9 AM to 9 PM, on Sundays from noon.';
 
-/** Each person with why they cannot be texted or emailed (null: they can). needs: the yes such a text takes (server/textConsent.js). */
+/** Each person (with their building_id) with why they cannot be texted or emailed (null: they can). needs: the yes such a text takes (server/textConsent.js). */
 export async function reachable(people, needs = 'offers') {
   const agreed = await agreedNumbers(needs);
   const stopped = new Set((await db.prepare('SELECT phone FROM sms_optouts').all()).map((o) => o.phone));
+  const lines = await textLines(await getSmsSettings());
+  const own = await ownPlace();
   return people.map((p) => {
     const phone = e164(p.phone);
-    return { ...p, no_text: !phone ? 'No phone number' : stopped.has(phone) ? 'Stopped texts' : agreed.has(phone) ? null : NOT_AGREED[needs], no_email: p.email ? null : 'No email' };
+    const line = p.building_id ? lines.ofBuilding(p.building_id) : lines.ofPlace(own);
+    return { ...p, no_text: !phone ? 'No phone number' : stopped.has(phone) ? 'Stopped texts' : agreed.has(phone, line.place_id) ? line.why : NOT_AGREED[needs], no_email: p.email ? null : 'No email' };
   });
 }
 
@@ -48,7 +54,7 @@ export async function tellOne(p, how, { msg, subject, foot = '', settings, by, n
   const problems = [];
   if (how.text) {
     if (p.no_text) problems.push(p.no_text);
-    else if (!connection(settings).live) problems.push('Texts are not switched on yet');
+    else if (!(await textLines(settings)).any) problems.push('Texts are not switched on yet'); // another property's: queueSms says why
     else await queueSms({ phone: p.phone, name: p.full_name, prospect_id: p.id }, msg, { kind: 'bulk', needs, event, by }).then(() => went.push('text'), (e) => problems.push(e.message));
   }
   if (how.email) {

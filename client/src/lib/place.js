@@ -19,6 +19,8 @@ const picked = () => { try { return sessionStorage.getItem(PICKED); } catch { re
 
 /** Its privacy policy: a page for the approved property, and the same one with another's name on it. */
 export const privacyOf = (place) => (!place || place.slug === GIVEN.slug ? '/privacy.html' : `/api/places/${place.slug}/privacy`);
+/** The terms of its text messages, the same way. */
+export const termsOf = (place) => (!place || place.slug === GIVEN.slug ? '/terms.html' : `/api/places/${place.slug}/terms`);
 export const telOf = (phone) => { const d = String(phone || '').replace(/\D/g, ''); return `tel:+${d.length === 10 ? '1' : ''}${d}`; };
 
 /** The properties by city, the approved one's city first: [{ city, places }]. "houston" and "Houston " are one city. */

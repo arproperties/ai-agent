@@ -23,7 +23,7 @@ const plain = (v) => String(v ?? '').replace(/[–—]/g, '-').replace(/[‘’]
 /** Everything the contract says, read from the lease, its unit, building, company and tenant, and the lease defaults. */
 export async function contractRow(bookingId) {
   const b = await getBooking(bookingId);
-  const place = await db.prepare(`SELECT bl.address, bl.city, bl.emirate AS state, bl.zip, bl.flood_zone, bl.flooded_recently, bl.signs_as,
+  const place = await db.prepare(`SELECT bl.id AS building_id, bl.address, bl.city, bl.emirate AS state, bl.zip, bl.flood_zone, bl.flooded_recently, bl.signs_as,
       c.address AS c_address, c.city AS c_city, c.state AS c_state, c.zip AS c_zip, c.phone AS c_phone, c.email AS c_email
     FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id JOIN prop_companies c ON c.id = bl.company_id WHERE u.id = ?`).get(b.unit_id);
   const terms = { ...termsOf(b) };
@@ -35,7 +35,7 @@ export async function contractRow(bookingId) {
   }
   // The office's move-in inspection fills the Inventory and Condition Form, and its pictures come after it.
   const inspection = b.renewed_from ? null : await import('./inspections.js').then((m) => m.sheetOf(b.id, 'move_in'));
-  return { ...b, ...place, terms, inspection, defaults: await getDefaults() };
+  return { ...b, ...place, terms, inspection, defaults: await getDefaults(place?.building_id) };
 }
 
 /** The rent of the part first month, when the lease bills one: [amount, 'first' | 'second'], or null. */

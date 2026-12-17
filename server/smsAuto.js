@@ -38,7 +38,7 @@ const quietly = (what, fn) => fn().catch((e) => { if (e.status !== 409 && e.stat
 
 /** Queue one automatic text from its event's words. */
 async function autoText(key, e, to, words, eventKey, { send_at } = {}) {
-  const company = await companyName(to.booking_id);
+  const company = await companyName(to);
   const body = fill(e.body, { company, name: to.name, first: firstName(to.name), ...words });
   return queueSms(to, body, { kind: 'auto', event: key, event_key: eventKey, send_at });
 }

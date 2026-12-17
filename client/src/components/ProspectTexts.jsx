@@ -31,12 +31,13 @@ export default function ProspectTexts({ ids, one = false, onDone, onCancel }) {
   const unit = kind === 'offer' ? d.units.find((u) => String(u.id) === unitId) : null;
   const special = deal.trim().replace(/[.!]+$/, '');
   // What is the same for everybody is put in at once, so staff read it as it goes; each person's own words stay in braces.
-  const shared = { company: d.company, link: d.link, open: unit ? unit.says : d.any, deal: special ? `Special: ${special}.` : '' };
+  const names = new Set(d.people.filter((p) => ids.includes(p.id)).map((p) => p.company)); // people of two properties: each gets their own's name
+  const shared = { ...(names.size === 1 ? { company: [...names][0] } : {}), link: d.link, open: unit ? unit.says : d.any, deal: special ? `Special: ${special}.` : '' };
   const start = k.body.replace(/\{(\w+)\}/g, (all, w) => shared[w] ?? all).replace(/ {2,}/g, ' ');
   const picked = d.people.filter((p) => ids.includes(p.id));
   const people = (kind === 'reminder' ? picked.filter((p) => p.tour_at) : picked).map((p) => ({ ...p, no_text: p.no_text[kind] }));
   const fill = (p, words) => {
-    const own = { ...shared, first: p.full_name.trim().split(/\s+/)[0], name: p.full_name, place: p.place[kind], when: p.when, unit: p.unit_no, building: p.building };
+    const own = { ...shared, company: p.company, first: p.full_name.trim().split(/\s+/)[0], name: p.full_name, place: p.place[kind], when: p.when, unit: p.unit_no, building: p.building };
     return words.replace(/\{(\w+)\}/g, (all, w) => own[w] ?? '');
   };
   const chips = (
