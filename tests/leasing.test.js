@@ -175,7 +175,7 @@ test('overview: occupancy, rent due and collected, overdue and leases ending com
   const at = '2026-10-10';
 
   let o = await overview({}, at);
-  assert.deepEqual(o.units, { total: 3, let: 1, occupied: 0, ending: 0, overdue: 1, vacant: 1, blocked: 1 });
+  assert.deepEqual(o.units, { total: 3, let: 1, occupied: 0, ending: 0, overdue: 1, vacant: 1, blocked: 1, reserved: 0 });
   assert.equal(o.occupancy, 0.5, 'the blocked unit is left out');
   assert.deepEqual(o.monthly.slice(9).map((m) => [m.month, m.due, m.collected, m.inPeriod]),
     [['2026-08', 0, 0, false], ['2026-09', 4500, 0, false], ['2026-10', 4500, 0, true]]);

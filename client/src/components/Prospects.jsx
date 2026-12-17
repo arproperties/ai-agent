@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing, ListOrdered, MessageSquareText, Reply } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing, ListOrdered, MessageSquareText, Reply, CalendarCheck } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
@@ -121,7 +121,7 @@ function Join({ p, places, onDone, onCancel }) {
   );
 }
 
-export default function Prospects({ canLease, onLease, waitlist = false }) {
+export default function Prospects({ canLease, onLease, onReserve, waitlist = false }) {
   const [tab, setTab] = useState(waitlist ? 'waitlist' : 'all');
   const [joining, setJoining] = useState(null); // the prospect being put on the waitlist
   const [writing, setWriting] = useState(null); // who is being texted or emailed: an id, or 'many' for everyone shown
@@ -201,7 +201,7 @@ export default function Prospects({ canLease, onLease, waitlist = false }) {
                         <p className="truncate font-medium">{p.full_name}</p>
                         <p className="truncate text-xs text-mute">{wanted(p)}</p>
                       </div>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${TONE[stage(p)]}`}>{p.leased ? 'Leased' : NAME[p.status]}</span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${TONE[stage(p)]}`}>{p.reserved ? 'Reserved' : p.leased ? 'Leased' : NAME[p.status]}</span>
                       <div className="-mr-1.5 flex shrink-0">
                         {canDo('edit') && <button onClick={() => setEditing(p.id)} aria-label="Edit" title="Edit" className={TOOL}><Pencil size={15} /></button>}
                         {canDo('delete') && <button onClick={() => remove(p)} aria-label="Delete" title="Delete" className={`${TOOL} hover:text-bad`}><Trash2 size={15} /></button>}
@@ -223,6 +223,7 @@ export default function Prospects({ canLease, onLease, waitlist = false }) {
                       <div className="flex flex-wrap gap-2 px-4 pb-4">
                         {/* The lease form asks for the documents; it is saved as a draft until the move-in inspection. */}
                         {canLease && <button onClick={() => onLease(p)} className={`${PRIMARY} flex-1 justify-center`}><FileSignature size={16} /> Make lease</button>}
+                        {canLease && <button onClick={() => onReserve(p)} title="They paid the security deposit: keep a unit for them" className="flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><CalendarCheck size={16} /> Reserve</button>}
                         {!p.waiting && <button onClick={() => setJoining(p.id)} className="flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><ListOrdered size={16} /> Waitlist</button>}
                         <button onClick={() => { setEditing(null); setWriting(p.id); }} aria-label={`Text or email ${p.full_name}`} className="flex flex-1 shrink-0 basis-full items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><MessageSquareText size={16} /> Text or email</button>
                       </div>

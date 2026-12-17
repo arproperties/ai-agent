@@ -163,6 +163,7 @@ export const LEASING_TOOLS = [
       + 'use leasing_change_booking: never make it again. The building, the unit and the tenant must exist: add them first in this same turn if they do not. '
       + "A charge whose name is not yet in the building's services is added to that list as it is used. "
       + "It is always saved as a DRAFT, as on the lease form: a lease is confirmed (leasing_confirm_booking) only once the tenant's move-in inspection is done (leasing_record_inspection). "
+      + 'A draft does not hold the unit. To hold one for somebody who paid the deposit and signs later, the user presses Reserve a unit in Leasing, or Reserve on the draft. '
       + `Afterwards say that it is a draft, with its reference, and what is still to do. ${ASK}`,
     input_schema: {
       type: 'object',
@@ -450,7 +451,7 @@ const reads = {
     if (!units.length) return `${b.name} has no units yet.`;
     const line = (u) => `- Unit ${u.unit_no}${u.type ? ` (${u.type})` : ''}: ${u.free ? 'free' : u.blocked ? 'blocked, not for rent'
       : u.taken_by.end_date < input.start_date ? `not vacant: ${u.taken_by.tenant}'s lease ended ${u.taken_by.end_date} and the move-out inspection is not done (${u.taken_by.ref})`
-        : `taken by ${u.taken_by.tenant}, ${u.taken_by.start_date} to ${u.taken_by.end_date}`}`;
+        : `${u.taken_by.reserved ? 'reserved for' : 'taken by'} ${u.taken_by.tenant}, ${u.taken_by.start_date} to ${u.taken_by.end_date}`}`;
     return `${b.name}, ${input.start_date} to ${input.end_date} (today is ${todayHere()}): ${units.filter((u) => u.free).length} of ${units.length} units free.\n${units.map(line).join('\n')}`;
   },
   leasing_list: async (input) => {
@@ -493,7 +494,8 @@ const reads = {
       const state = (u) => (u.blocked ? 'blocked, not for rent'
         : u.move_out_due ? `lease ended ${u.current_until}, not vacant until ${u.current_tenant}'s move-out inspection is done`
           : u.current_tenant ? `leased to ${u.current_tenant} until ${u.current_until}${u.move_in_due ? ', move-in inspection not done' : ''}`
-            : u.needs_make_ready ? 'empty, to be made ready' : 'empty');
+            : u.needs_make_ready ? 'empty, to be made ready' : 'empty')
+        + (u.reserved_for && !u.blocked ? `, reserved for ${u.reserved_for} from ${u.reserved_from}` : '');
       return rows.length ? `${b.name} has ${rows.length} unit${rows.length === 1 ? '' : 's'} (today is ${todayHere()}):\n${rows.map((u) => `- ${u.unit_no}${u.type ? ` (${u.type})` : ''}: ${state(u)}`).join('\n')}` : `${b.name} has no units yet.`;
     }
     throw new Error('Unknown list. Use one of: companies, buildings, units, services, tenants, sources, bookings.');
@@ -549,7 +551,7 @@ const writes = (user, actions) => {
       if (!unit) throw new Error(`${b.name} has no unit "${input.unit_no}". Look at leasing_list units, or add it.`);
       const tenant = await find('lease_tenants', 'tenant', input.tenant);
       // The same stay asked for again is a correction of the draft already there, not a second booking.
-      const draft = (await listBookings({ unit_id: unit.id, tenant_id: tenant.id, stage: 'draft' })).find((d) => d.start_date <= input.end_date && d.end_date >= input.start_date);
+      const draft = (await listBookings({ unit_id: unit.id, tenant_id: tenant.id })).find((d) => d.status === 'draft' && d.start_date <= input.end_date && d.end_date >= input.start_date);
       if (draft) {
         throw new Error(`There is already a draft for this tenant and unit: ${bookingLine(draft)}. Do not make it again: `
           + 'change it with leasing_change_booking, or confirm it with leasing_confirm_booking.');

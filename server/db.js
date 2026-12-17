@@ -1673,6 +1673,10 @@ await db.exec(`
 // The name a building's leases are signed with for the owner, like "The Gates at Sour Lake" (staff, 2026-12-17). Empty: the owner's legal name.
 await db.exec('ALTER TABLE prop_buildings ADD COLUMN IF NOT EXISTS signs_as TEXT');
 
+// lease_bookings.reserved_on: the day its unit was reserved on a deposit, before the lease is signed (reserveUnit in
+// server/leasing.js). Empty: not a reservation. It stays on the lease once it is confirmed.
+await db.exec('ALTER TABLE lease_bookings ADD COLUMN IF NOT EXISTS reserved_on DATE');
+
 // What Claude read off each tenant-list file, by a fingerprint of the file (and of the
 // instructions it was read with), so the same screenshot uploaded again is not paid for twice.
 await db.exec(`

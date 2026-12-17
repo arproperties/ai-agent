@@ -33,6 +33,7 @@ const DEFAULTS = {
   document: { on: true, days: [60, 30, 7], every: 7 },   // a document inside its renewal window: more days before it expires, then every so many after
   workorder: { on: true },                               // a work order past its scheduled day, and a new urgent one
   prospect: { on: true },                                // a prospect on their follow-up day, until leased or lost
+  reserved: { on: true, days: 7 },                       // a reserved unit's move-in day is near, or has passed, and the lease is not confirmed
   waitlist: { on: true },                                // a unit somebody waits for is empty, until they are told
   summary: { on: true },                                 // the morning's one-line total, to the master
   quiet: { from: 22, to: 8 },                            // no buzz between these hours (the business's time zone)
@@ -41,7 +42,7 @@ const DEFAULTS = {
   latefee: { on: false, days: 3, amount: 50, percent: 0, daily: 5, cap: 100, email: 5 },
   tenant: { on: false, before: 3 },                      // email the tenant the reminder automatically: this many days before (0: not before), on the due day and the overdue days
 };
-export const RULES = ['overdue', 'due', 'upcoming', 'ending', 'contract', 'eid', 'document', 'workorder', 'prospect', 'waitlist'];
+export const RULES = ['overdue', 'due', 'upcoming', 'ending', 'contract', 'eid', 'document', 'workorder', 'reserved', 'prospect', 'waitlist'];
 const aed = (n) => cash(Math.round(n));
 // Loaded when first needed, so the list and the rules still work where push was never set up.
 const sendPush = (userIds, note) => import('./push.js').then((m) => m.sendPush(userIds, note));
@@ -87,6 +88,7 @@ export async function saveSettings(body = {}, today = todayHere()) {
     document: { on: on('document'), days: pick('document', 'days', (v) => dayList(v, 'Days before a document expires')), every: pick('document', 'every', (v) => Math.max(1, whole(v, 90, 'Repeat every'))) },
     workorder: { on: on('workorder') },
     prospect: { on: on('prospect') },
+    reserved: { on: on('reserved'), days: pick('reserved', 'days', (v) => whole(v, 60, 'Days before a move-in')) },
     waitlist: { on: on('waitlist') },
     summary: { on: on('summary') },
     quiet: { from: pick('quiet', 'from', (v) => whole(v, 23, 'Quiet from')), to: pick('quiet', 'to', (v) => whole(v, 23, 'Quiet until')) },
@@ -142,6 +144,19 @@ export async function openAlerts(s, cfg, q = {}) {
       add('ending', b.id, b, { level: u.days_left <= 30 ? 'warn' : 'info', open: 'booking', days: u.days_left, amount: u.rent,
         title: `${u.tenant}'s ${b.type === 'lease' ? 'lease' : 'stay'} ends ${u.days_left === 0 ? 'today' : `in ${u.days_left} day${u.days_left === 1 ? '' : 's'}`}`,
         detail: `${unit(u)} · ends ${b.end_date} · not renewed`, fires: days.includes(u.days_left) });
+    }
+  }
+  // A unit reserved on a deposit (reserveUnit in leasing.js), as the move-in comes near: the lease is still to be signed and
+  // confirmed. Once the day has passed it stays until the lease is confirmed or the reservation cancelled, as it holds the unit.
+  if (cfg.reserved.on) {
+    for (const b of s.reserved) {
+      const left = dayNo(b.start_date) - s.T;
+      if (left > cfg.reserved.days) continue;
+      const when = left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`;
+      add('reserved', b.id, b, { level: left < 0 ? 'bad' : 'warn', open: 'booking', days: left,
+        title: left < 0 ? `${b.tenant} was to move in on ${usDate(b.start_date)} and the lease is not confirmed` : `${b.tenant}’s move-in is ${when}: the lease is not confirmed yet`,
+        detail: `${unit(s.where(b))} · reserved · ${left < 0 ? 'finish the lease, or cancel it to free the unit' : 'have it signed and do the move-in inspection'}`,
+        fires: left === cfg.reserved.days || left === 0 || left === -1 });
     }
   }
   if (cfg.contract.on) {
@@ -347,7 +362,7 @@ async function emailTenants(s, cfg, mail) {
   for (const p of s.dues) if (p.left && !oldest.has(p.booking_id) && goes(s.T - dayNo(p.due))) oldest.set(p.booking_id, p);
   for (const [bookingId, p] of oldest) {
     const b = s.bookingOf.get(bookingId);
-    if (!b.tenant_email || b.no_emails) continue; // no email, or emails switched off on this lease
+    if (!b.tenant_email || b.no_emails || b.status === 'draft') continue; // no email, or emails switched off on this lease; or a reservation, which is no lease yet
     const fresh = await db.prepare('INSERT INTO lease_tenant_notices (booking_id, day) VALUES (?, ?) ON CONFLICT DO NOTHING').run(bookingId, s.today);
     if (!fresh.changes) continue;
     try {

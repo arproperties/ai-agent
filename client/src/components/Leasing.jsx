@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Loader2, Plus, Pencil, Trash2, Search, CalendarDays, DoorOpen, Check, X, ChevronLeft, ChevronRight, Paperclip, Banknote, RefreshCw, LayoutGrid, List, BedDouble, BedSingle, Lock, History, ClipboardCheck, LogIn, Wrench, Upload } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Search, CalendarDays, DoorOpen, Check, X, ChevronLeft, ChevronRight, Paperclip, Banknote, RefreshCw, LayoutGrid, List, BedDouble, BedSingle, Lock, History, ClipboardCheck, LogIn, Wrench, Upload, CalendarCheck } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
@@ -29,6 +29,7 @@ import WorkOrders from './WorkOrders';
 import Prospects from './Prospects';
 import Applications from './Applications';
 import TenantPortal from './TenantPortal';
+import Reserve, { CancelReservation } from './Reserve';
 import Texts from './Texts';
 import Archive, { ArchiveSheet, archiveLine } from './Archive';
 import { leasePreset } from '../lib/prospects';
@@ -44,7 +45,7 @@ const SELECT = FIELD; // the same see-through field as a typed one; the list it 
 const PRIMARY = 'flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60';
 const GHOST = 'flex items-center gap-1.5 rounded-full border border-stroke/70 px-3 py-1.5 text-xs text-mute hover:bg-white/5 hover:text-txt';
 const STAGE = {
-  active: ['Active', 'bg-ok/15 text-ok'], upcoming: ['Upcoming', 'bg-p3/15 text-p3'], draft: ['Draft', 'bg-white/10 text-txt/80'],
+  active: ['Active', 'bg-ok/15 text-ok'], upcoming: ['Upcoming', 'bg-p3/15 text-p3'], draft: ['Draft', 'bg-white/10 text-txt/80'], reserved: ['Reserved', 'bg-p2/15 text-p2'],
   ended: ['Ended', 'bg-white/5 text-mute'], cancelled: ['Cancelled', 'bg-bad/15 text-bad'],
 };
 // Whether the tenant has signed (server/leasing.js signatureOf): the word, its color, and a line under it.
@@ -55,7 +56,7 @@ const SIGNED = {
   check: ['Check the copy', 'bg-warn/15 text-warn', () => 'Lease on file, not marked signed'],
   none: ['Not signed', 'bg-bad/15 text-bad', () => 'No signed copy here'],
 };
-const unsigned = (b) => b.signature.state !== 'signed' && ['active', 'upcoming', 'draft'].includes(b.stage);
+const unsigned = (b) => b.signature.state !== 'signed' && ['active', 'upcoming', 'reserved', 'draft'].includes(b.stage);
 
 /** Signed or not, as a word and a line under it; pressing it opens the lease's documents, where it is sent to be signed. */
 function Signed({ b, onDocs, right }) {
@@ -593,12 +594,12 @@ function BookingForm({ start, preset, onDone, onCancel }) {
                       const Bed = u.blocked ? Lock : /studio|single/i.test(u.type || '') ? BedSingle : BedDouble;
                       return (
                         <button key={u.id} type="button" disabled={!free} onClick={() => setV({ ...v, unit_id: u.id })} aria-pressed={on}
-                          title={u.taken_by ? `Leased by ${u.taken_by.tenant}, ${u.taken_by.start_date} to ${u.taken_by.end_date}` : u.blocked ? 'Blocked' : ''}
+                          title={u.taken_by ? `${u.taken_by.reserved ? 'Reserved for' : 'Leased by'} ${u.taken_by.tenant}, ${fmt(u.taken_by.start_date)} to ${fmt(u.taken_by.end_date)}` : u.blocked ? 'Blocked' : ''}
                           className={`flex items-center gap-2.5 rounded-xl border bg-surface p-2.5 text-left text-sm transition ${on ? 'border-p1' : free ? 'border-stroke hover:border-p1/60' : 'cursor-not-allowed border-stroke/40 opacity-45'}`}>
                           <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${on ? 'bg-gradient-to-br from-p1 to-p2 text-white' : free ? 'bg-ok/10 text-ok' : 'bg-white/5 text-mute'}`}><Bed size={18} /></span>
                           <span className="min-w-0 flex-1">
                             <span className="block font-medium">{u.unit_no}</span>
-                            <span className="block truncate text-[11px] text-mute">{free ? [u.type, u.floor && `Fl ${u.floor}`].filter(Boolean).join(' · ') || 'Free' : u.blocked ? 'Blocked' : `Taken · ${u.taken_by.tenant}`}</span>
+                            <span className="block truncate text-[11px] text-mute">{free ? [u.type, u.floor && `Fl ${u.floor}`].filter(Boolean).join(' · ') || 'Free' : u.blocked ? 'Blocked' : `${u.taken_by.reserved ? 'Reserved' : 'Taken'} · ${u.taken_by.tenant}`}</span>
                           </span>
                           {on && <Check size={15} className="shrink-0 text-p1" />}
                         </button>
@@ -922,7 +923,7 @@ function PreviousLeases({ booking }) {
   );
 }
 
-function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork, onRenewed, onChanged }) {
+function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork, onReserve, onUnreserve, onRenewed, onChanged }) {
   // Added in the last day (created_at is unix seconds): marked New, so it is easy to find again.
   const isNew = b.created_at && Date.now() / 1000 - Number(b.created_at) < 86400;
   const chip = fresh ? <span className="ml-1.5 rounded-full bg-p1/20 px-1.5 py-px text-[10px] font-medium text-p1">Just added</span>
@@ -940,10 +941,14 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
   // A lease confirmed with no move-in (by Riley, or imported), whose tenant now has the unit: how they found it is not written down.
   const moveInDue = b.status === 'confirmed' && b.stage !== 'upcoming' && !b.renewed_from && !b.moved_in && !b.moved_out;
   const due = moveInDue && <p className="text-xs text-warn">Move-in inspection not done</p>;
+  // A unit reserved on its deposit: still a draft lease, with what was paid to hold it.
+  const reserved = b.stage === 'reserved';
+  const hold = reserved && `${aed(b.deposit_paid)}${Number(b.deposit_paid) < Number(b.security_deposit) ? ` of ${aed(b.security_deposit)}` : ''} deposit paid`;
   // What can be done to it: [icon, name, what happens, a longer hint, whether it is the dangerous one].
   const actions = [
     [Paperclip, 'Documents', onDocs, b.docs > 0 ? `${b.docs} document${b.docs === 1 ? '' : 's'}` : ''],
-    b.status !== 'draft' && [Banknote, 'Payments', onPay],
+    (b.status !== 'draft' || reserved) && [Banknote, 'Payments', onPay],
+    canDo('add') && b.stage === 'draft' && !b.renewed_from && [CalendarCheck, 'Reserve', onReserve, 'They paid the security deposit: keep the unit for them until they move in'],
     b.status === 'confirmed' && [RefreshCw, 'Renew', async () => {
       setError('');
       try {
@@ -966,7 +971,8 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
     // A draft is a lease still being added: Add is enough to change or confirm it (server/actions.js).
     (canDo('edit') || canDo('add')) && b.status === 'draft' && (b.moved_in || b.renewed_from) && [Check, 'Confirm', () => act(() => api.post(`/leasing/bookings/${b.id}/confirm`))],
     (canDo('edit') || (canDo('add') && b.status === 'draft')) && b.status !== 'cancelled' && [Pencil, 'Edit', onEdit],
-    canDo('delete') && b.status === 'draft' && [Trash2, 'Delete', () => confirm('Delete this draft?') && act(() => api.del(`/leasing/bookings/${b.id}`)), '', true],
+    canDo('delete') && b.stage === 'draft' && [Trash2, 'Delete', () => confirm('Delete this draft?') && act(() => api.del(`/leasing/bookings/${b.id}`)), '', true],
+    canDo('edit') && reserved && [X, 'Cancel reservation', onUnreserve, 'The unit is free again, and the deposit goes back or is kept', true],
     canDo('edit') && b.status === 'confirmed' && [X, 'Cancel lease', () => { const reason = prompt('Why is this lease cancelled? (What is already due stays owed; later payments are taken off.)'); if (reason) act(() => api.post(`/leasing/bookings/${b.id}/cancel`, { reason })); }, '', true],
   ].filter(Boolean);
 
@@ -982,7 +988,7 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
       <td className="px-3 py-2.5"><p>Unit {b.unit_no} · {b.building}</p><p className="text-xs text-mute">{b.company}</p></td>
       <td className="px-3 py-2.5"><p>{fmt(b.start_date)} → {fmt(b.end_date)}</p><p className="text-xs text-mute">{stay}</p></td>
       <td className="px-3 py-2.5">{rent}</td>
-      <td className="px-3 py-2.5"><span className={`rounded-full px-2.5 py-0.5 text-xs ${tone}`}>{label}</span></td>
+      <td className="px-3 py-2.5"><span className={`rounded-full px-2.5 py-0.5 text-xs ${tone}`}>{label}</span>{hold && <p className="mt-0.5 text-xs text-mute">{hold}</p>}</td>
       <td className="px-3 py-2.5"><Signed b={b} onDocs={onDocs} /></td>
       <td className="px-2 py-1.5">
         <div className="flex justify-end">
@@ -1028,6 +1034,12 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
             <span className="truncate text-right">{fromWhere(b.source, b.referred_by_name)}</span>
           </div>
         )}
+        {reserved && (
+          <div className="flex justify-between gap-4 py-2">
+            <span className="shrink-0 text-mute">Reserved</span>
+            <span className="text-right">{fmt(b.reserved_on)}<span className="block text-xs text-mute">{hold}</span></span>
+          </div>
+        )}
         {/* As on Rent Manager's General tab, when they were filled in. */}
         {[['Moved in', b.move_in_date && b.move_in_date !== b.start_date && fmt(b.move_in_date)], ['Leasing agent', b.leasing_agent],
           ['Notice given', b.notice_date && `${fmt(b.notice_date)}${b.expected_move_out ? ` · out ${fmt(b.expected_move_out)}` : ''}`],
@@ -1056,10 +1068,10 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
   );
 }
 
-function Bookings({ fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork }) {
+function Bookings({ fresh, at, onEdit, onDocs, onPay, onEnd, onInspect, onWork, onReserve, onUnreserve }) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
-  const [stage, setStage] = useState('active');
+  const [stage, setStage] = useState(at || 'active');
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false); // the leases from Rent Manager's Rent Roll
   const [view, see] = useView('bookings');
@@ -1094,7 +1106,7 @@ function Bookings({ fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork }) {
       {importing && <LeaseImport onClose={() => setImporting(false)} onDone={load} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {[...['active', 'upcoming', 'draft', 'ended', 'cancelled'].map((k) => [k, STAGE[k][0], count(k)]), ['unsigned', 'Not signed', count('unsigned')], ['', 'All', dated?.length || 0]].map(([k, l, n]) => (
+          {[...['active', 'upcoming', 'reserved', 'draft', 'ended', 'cancelled'].map((k) => [k, STAGE[k][0], count(k)]), ['unsigned', 'Not signed', count('unsigned')], ['', 'All', dated?.length || 0]].map(([k, l, n]) => (
             <button key={k} onClick={() => setStage(k)} className={`rounded-full px-3 py-1 ${stage === k ? 'bg-p1/20 text-p1' : 'text-mute hover:bg-white/5 hover:text-txt'}`}>{l} <span className="opacity-60">{n}</span></button>
           ))}
         </div>
@@ -1115,7 +1127,7 @@ function Bookings({ fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork }) {
                     <tr className={HEAD}>{['Tenant', 'Unit', 'Dates', 'Rent', 'Status', 'Signed', ''].map((h) => <th key={h} className={TH}>{h}</th>)}</tr>
                   </thead>
                   <tbody className="divide-y divide-stroke/60">
-                    {paged.rows.map((b) => <BookingCard key={b.id} list b={b} fresh={b.id === fresh} onEdit={() => onEdit(b)} onDocs={() => onDocs(b)} onPay={() => onPay(b)} onEnd={() => onEnd(b)} onInspect={(start) => onInspect(b, start)} onWork={() => onWork(b)} onRenewed={onEdit} onChanged={load} />)}
+                    {paged.rows.map((b) => <BookingCard key={b.id} list b={b} fresh={b.id === fresh} onReserve={() => onReserve(b)} onUnreserve={() => onUnreserve(b)} onEdit={() => onEdit(b)} onDocs={() => onDocs(b)} onPay={() => onPay(b)} onEnd={() => onEnd(b)} onInspect={(start) => onInspect(b, start)} onWork={() => onWork(b)} onRenewed={onEdit} onChanged={load} />)}
                   </tbody>
                 </table>
               </div>
@@ -1123,7 +1135,7 @@ function Bookings({ fresh, onEdit, onDocs, onPay, onEnd, onInspect, onWork }) {
             </>
           ) : (
             <>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{paged.rows.map((b) => <BookingCard key={b.id} b={b} fresh={b.id === fresh} onEdit={() => onEdit(b)} onDocs={() => onDocs(b)} onPay={() => onPay(b)} onEnd={() => onEnd(b)} onInspect={(start) => onInspect(b, start)} onWork={() => onWork(b)} onRenewed={onEdit} onChanged={load} />)}</div>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{paged.rows.map((b) => <BookingCard key={b.id} b={b} fresh={b.id === fresh} onReserve={() => onReserve(b)} onUnreserve={() => onUnreserve(b)} onEdit={() => onEdit(b)} onDocs={() => onDocs(b)} onPay={() => onPay(b)} onEnd={() => onEnd(b)} onInspect={(start) => onInspect(b, start)} onWork={() => onWork(b)} onRenewed={onEdit} onChanged={load} />)}</div>
               <Pager {...paged.pager} />
             </>
           )}
@@ -1269,9 +1281,9 @@ function Tenants({ onHistory }) {
 
 /**
  * The empty units, the longest empty first, each with a way to let it. A unit that already has a
- * draft lease opens that draft instead, so it is not leased twice; one let from a later date says so.
+ * draft lease opens that draft instead, so it is not leased twice; one let or reserved from a later date says so.
  */
-function Vacant({ onNew, onOpen }) {
+function Vacant({ onNew, onOpen, onReserve }) {
   const [d, setD] = useState(null);
   const [leases, setLeases] = useState([]);
   const [q, setQ] = useState('');
@@ -1284,7 +1296,7 @@ function Vacant({ onNew, onOpen }) {
   const companyOf = new Map((d?.filters.buildings || []).map((b) => [b.id, b.company_id]));
   const draftOf = new Map(leases.filter((b) => b.stage === 'draft').map((b) => [b.unit_id, b]));
   const nextOf = new Map();
-  for (const b of leases.filter((x) => x.stage === 'upcoming').sort((a, b) => a.start_date.localeCompare(b.start_date))) if (!nextOf.has(b.unit_id)) nextOf.set(b.unit_id, b);
+  for (const b of leases.filter((x) => x.stage === 'upcoming' || x.stage === 'reserved').sort((a, b) => a.start_date.localeCompare(b.start_date))) if (!nextOf.has(b.unit_id)) nextOf.set(b.unit_id, b);
   const all = d && d.buildings.flatMap((b) => b.floors.flat()).filter((u) => u.status === 'vacant')
     .sort((a, b) => (b.days_vacant ?? Infinity) - (a.days_vacant ?? Infinity) || a.building.localeCompare(b.building) || String(a.unit_no).localeCompare(String(b.unit_no), undefined, { numeric: true }));
   const words = q.trim().toLowerCase();
@@ -1292,9 +1304,15 @@ function Vacant({ onNew, onOpen }) {
   const paged = usePaged(shown, q);
   const empty = (u) => (u.days_vacant == null ? 'Never let' : `${u.days_vacant} day${u.days_vacant === 1 ? '' : 's'}`);
   const action = (u) => {
+    const next = nextOf.get(u.unit_id);
+    if (next?.stage === 'reserved') return <button onClick={() => onOpen(next)} className="flex items-center gap-1.5 rounded-full border border-p2/60 px-3 py-1.5 text-xs text-p2 hover:bg-p2/10"><CalendarCheck size={13} /> Open reservation</button>;
     const draft = draftOf.get(u.unit_id);
     if (draft) return <button onClick={() => onOpen(draft)} className="flex items-center gap-1.5 rounded-full border border-dashed border-p1/70 px-3 py-1.5 text-xs text-p1 hover:bg-p1/10"><Pencil size={13} /> Open draft</button>;
-    return canDo('add') && <button onClick={() => onNew({ company_id: companyOf.get(u.building_id), building_id: u.building_id, unit_id: u.unit_id })} className="flex items-center gap-1.5 rounded-full bg-p1 px-3 py-1.5 text-xs text-white hover:opacity-90"><Plus size={13} /> New lease</button>;
+    const at = { company_id: companyOf.get(u.building_id), building_id: u.building_id, unit_id: u.unit_id };
+    return canDo('add') && <>
+      <button onClick={() => onReserve(at)} className={GHOST}><CalendarCheck size={13} /> Reserve</button>
+      <button onClick={() => onNew(at)} className="flex items-center gap-1.5 rounded-full bg-p1 px-3 py-1.5 text-xs text-white hover:opacity-90"><Plus size={13} /> New lease</button>
+    </>;
   };
 
   return (
@@ -1303,7 +1321,7 @@ function Vacant({ onNew, onOpen }) {
         <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by unit, building, company or type" className={`${FIELD} pl-10`} />
       </label>
-      {shown && <p className="text-xs text-mute">{shown.length} vacant unit{shown.length === 1 ? '' : 's'}</p>}
+      {shown && <p className="text-xs text-mute">{shown.length} vacant unit{shown.length === 1 ? '' : 's'}{shown.some((u) => u.reserved) && ` · ${shown.filter((u) => u.reserved).length} of them reserved`}</p>}
       {error && <p className="text-sm text-bad">{error}</p>}
       {!shown ? (!error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />)
         : shown.length === 0 ? <p className="py-3 text-sm text-mute">{all.length ? 'No vacant units match.' : 'No vacant units: every unit is let.'}</p>
@@ -1323,8 +1341,8 @@ function Vacant({ onNew, onOpen }) {
                           <td className={`px-3 py-2.5 ${u.floor ? '' : 'text-mute/50'}`}>{u.floor || '—'}</td>
                           <td className={`px-3 py-2.5 ${u.vacant_since ? '' : 'text-mute/50'}`}>{u.vacant_since ? fmt(u.vacant_since) : '—'}</td>
                           <td className="px-3 py-2.5">{empty(u)}</td>
-                          <td className="px-3 py-2.5">{next ? <><p>{fmt(next.start_date)}</p><p className="text-xs text-mute">{next.tenant}</p></> : <span className="text-mute/50">—</span>}</td>
-                          <td className="px-2 py-1.5"><div className="flex justify-end">{action(u)}</div></td>
+                          <td className="px-3 py-2.5">{next ? <><p>{fmt(next.start_date)}</p><p className="text-xs text-mute">{next.stage === 'reserved' && <span className="text-p2">Reserved · </span>}{next.tenant}</p></> : <span className="text-mute/50">—</span>}</td>
+                          <td className="px-2 py-1.5"><div className="flex justify-end gap-1.5">{action(u)}</div></td>
                         </tr>
                       );
                     })}
@@ -1340,7 +1358,7 @@ function Vacant({ onNew, onOpen }) {
 
 const BAR = {
   active: 'bg-p1/70 text-white', upcoming: 'bg-p3/60 text-white', ended: 'bg-white/15 text-txt/70',
-  draft: 'border border-dashed border-p1/70 bg-p1/10 text-p1',
+  draft: 'border border-dashed border-p1/70 bg-p1/10 text-p1', reserved: 'bg-p2/60 text-white',
 };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const VIEWS = [[1, 'Month'], [3, '3 months'], [12, 'Year']];
@@ -1426,7 +1444,7 @@ function Calendar({ onEdit, onNew }) {
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mute">
         {units?.length > 0 && <span className="text-txt">{units.length} units · {letNow.size} let · {freeNow} free today</span>}
-        {[['active', 'Active'], ['upcoming', 'Upcoming'], ['draft', 'Draft'], ['ended', 'Ended']].map(([k, l]) => (
+        {[['active', 'Active'], ['upcoming', 'Upcoming'], ['reserved', 'Reserved'], ['draft', 'Draft'], ['ended', 'Ended']].map(([k, l]) => (
           <span key={k} className="flex items-center gap-1.5"><span className={`h-2.5 w-5 rounded ${BAR[k]}`} />{l}</span>
         ))}
         <span className="ml-auto">Tap an empty day to lease that unit from that day</span>
@@ -1501,13 +1519,14 @@ const BOOKING_TABS = [['bookings', 'Leasing'], ['vacant', 'Vacant'], ['3d', 'Bui
 const alertModule = (a) => ({ documents: 'documents', tenants: 'tenants', workorder: 'workorders', prospects: 'prospects', waitlist: 'prospects' }[a.open] || 'leasing');
 
 export default function LeasingPage({ tab, onTab: setTab, report, onReport, alert, onAlert, onBack }) {
-  const [form, setForm] = useState(null); // { preset } for a new booking, a booking being edited, { docsOf } for its documents, { payOf } for its payments, or null
+  const [form, setForm] = useState(null); // { preset } for a new booking, a booking being edited, { docsOf } for its documents, { payOf } for its payments, { reserve } to reserve a unit, { unreserve } to cancel that, or null
   const [key, setKey] = useState(0); // bumped after a save, so the list reloads
   const [fresh, setFresh] = useState(null); // the id of the booking just made, picked out in the list
+  const [at, setAt] = useState(null); // the stage the list opens on, when not the usual one: a unit just reserved
   const [waitlist, setWaitlist] = useState(false); // an alert about the waitlist opens Prospects on it
   const [docOpen, setDocOpen] = useState(null); // the document an alert was about, opened on the Documents page
   const [renewalOpen, setRenewalOpen] = useState(null); // or its renewal, when one is under way
-  const close = () => { setForm(null); setKey((k) => k + 1); };
+  const close = () => { setForm(null); setAt(null); setKey((k) => k + 1); };
   const openBooking = (id, as) => api.get(`/leasing/bookings/${id}`).then((b) => setForm(as ? { [as]: b } : b)).catch(() => {});
   // A lease is opened only by someone who has Leasing; from the other screens the way in is simply not offered.
   const pay = can('leasing') ? (id) => openBooking(id, 'payOf') : undefined;
@@ -1537,6 +1556,25 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
       <Page title={`Payments · ${b.ref}`} onBack={close} action={<button onClick={close} className={PRIMARY}><Check size={16} /> Done</button>}>
         <p className="mb-4 text-sm text-mute">{b.tenant} · Unit {b.unit_no}, {b.building} · {fmt(b.start_date)} → {fmt(b.end_date)}</p>
         <BookingPayments booking={b} />
+      </Page>
+    );
+  }
+
+  // A unit reserved on a deposit: for someone new, or (with the lease itself) for a draft that is there.
+  if (form?.reserve) {
+    const { booking, preset } = form.reserve;
+    return (
+      <Page title={booking ? `Reserve unit · ${booking.ref}` : 'Reserve a unit'} onBack={close}>
+        <Reserve booking={booking} preset={preset} onCancel={close} onDone={(saved) => { setTab('bookings'); setFresh(saved.id); setForm(null); setAt('reserved'); setKey((k) => k + 1); }} />
+      </Page>
+    );
+  }
+  if (form?.unreserve) {
+    const b = form.unreserve;
+    return (
+      <Page title={`Cancel reservation · ${b.ref}`} onBack={close}>
+        <p className="mx-auto mb-4 max-w-xl text-sm text-mute">{b.tenant} · Unit {b.unit_no}, {b.building} · {fmt(b.start_date)} → {fmt(b.end_date)}</p>
+        <CancelReservation booking={b} onDone={close} onCancel={close} />
       </Page>
     );
   }
@@ -1572,7 +1610,11 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
   );
 
   // These stand alone: their own page and title, with none of Leasing's tabs.
-  const add = can('leasing') && canDo('add') && <button onClick={() => setForm({ preset: null })} className={PRIMARY}><Plus size={16} /> New lease</button>;
+  const reserve = (preset) => setForm({ reserve: { preset } });
+  const add = can('leasing') && canDo('add') && <>
+    <button onClick={() => reserve(null)} className="flex shrink-0 items-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><CalendarCheck size={16} /> Reserve<span className="hidden sm:inline"> a unit</span></button>
+    <button onClick={() => setForm({ preset: null })} className={PRIMARY}><Plus size={16} /> New lease</button>
+  </>;
   if (BOOKING_TABS.some(([k]) => k === tab)) return (
     <Page title="Leasing" onBack={onBack} action={add}>
       <div className="mb-4 flex gap-5 overflow-x-auto border-b border-stroke text-sm">
@@ -1583,19 +1625,19 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
       </div>
       {tab === '3d' ? (
           <Suspense fallback={<p className="flex items-center justify-center gap-2 py-10 text-sm text-mute"><Loader2 size={16} className="animate-spin" /> Loading…</p>}>
-            <Building3D key={key} onPay={pay} onLease={(id) => openBooking(id)} onNew={(preset) => setForm({ preset })} onInspect={(b) => setForm({ inspectOf: b, start: 'move_in' })}
+            <Building3D key={key} onPay={pay} onLease={(id) => openBooking(id)} onNew={(preset) => setForm({ preset })} onReserve={reserve} onInspect={(b) => setForm({ inspectOf: b, start: 'move_in' })}
               onWork={(u) => setForm({ workOf: { scope: { unit_id: u.unit_id }, title: `Work orders · Unit ${u.unit_no}`, preset: { unit_id: u.unit_id } } })} />
           </Suspense>
         )
         : tab === 'calendar' ? <Calendar key={key} onEdit={(b) => setForm(b)} onNew={(preset) => setForm({ preset })} />
         : tab === 'archive' ? <Archive key={key} />
-        : tab === 'vacant' ? <Vacant key={key} onNew={(preset) => setForm({ preset })} onOpen={(b) => setForm(b)} />
-        : <Bookings key={key} fresh={fresh} onEdit={(b) => setForm(b)} onDocs={(b) => setForm({ docsOf: b })} onPay={(b) => setForm({ payOf: b })} onEnd={(b) => setForm({ endOf: b })} onInspect={(b, start) => setForm({ inspectOf: b, start })} onWork={(b) => setForm({ workOf: { scope: { booking_id: b.id }, title: `Work orders · ${b.ref}`, preset: { unit_id: b.unit_id } } })} />}
+        : tab === 'vacant' ? <Vacant key={key} onNew={(preset) => setForm({ preset })} onReserve={reserve} onOpen={(b) => setForm(b)} />
+        : <Bookings key={key} fresh={fresh} at={at} onReserve={(b) => setForm({ reserve: { booking: b } })} onUnreserve={(b) => setForm({ unreserve: b })} onEdit={(b) => setForm(b)} onDocs={(b) => setForm({ docsOf: b })} onPay={(b) => setForm({ payOf: b })} onEnd={(b) => setForm({ endOf: b })} onInspect={(b, start) => setForm({ inspectOf: b, start })} onWork={(b) => setForm({ workOf: { scope: { booking_id: b.id }, title: `Work orders · ${b.ref}`, preset: { unit_id: b.unit_id } } })} />}
     </Page>
   );
   if (tab === 'workorders') return <WorkOrders key={key} onBack={onBack} />;
   if (tab === 'tenants') return <Page title="Tenants" onBack={onBack}><Tenants onHistory={(t) => setForm({ historyOf: t })} /></Page>;
-  if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} waitlist={waitlist} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} /></Page>;
+  if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} waitlist={waitlist} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} onReserve={(p) => reserve(leasePreset(p))} /></Page>;
   if (tab === 'sms') return <Page title="Text messages" onBack={onBack}><Texts key={key} /></Page>;
   if (tab === 'portal') return <Page title="Tenant portal" onBack={onBack}><TenantPortal key={key} /></Page>;
   if (tab === 'applications') return <Page title="Applications" onBack={onBack}><Applications key={key} onProspects={can('prospects') ? () => setTab('prospects') : undefined} /></Page>;

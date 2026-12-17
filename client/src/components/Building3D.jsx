@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, Check, ClipboardCheck, FileText, Layers, Loader2, Plus, RotateCw, ScanEye, Upload, Wrench, X } from 'lucide-react';
+import { Banknote, CalendarCheck, Check, ClipboardCheck, FileText, Layers, Loader2, Plus, RotateCw, ScanEye, Upload, Wrench, X } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
 import { money } from '../lib/region';
+import { usDate } from '../lib/usFormat';
 import { createBuildingScene } from '../lib/buildingScene';
 import Select from './Select';
 import QuickLease from './QuickLease';
@@ -22,7 +23,9 @@ const SELECT = 'glass rounded-xl bg-surface px-3.5 py-2 text-sm outline-none foc
 const CHIP = 'rounded-full border px-3 py-1.5 text-xs transition';
 const PANEL = 'rounded-2xl border border-stroke bg-surface/85 backdrop-blur';
 // The same colours the Overview gives each state.
-const STATUS = { occupied: ['Occupied', 'chart'], ending: ['Ending soon', 'warn'], overdue: ['Overdue', 'bad'], vacant: ['Vacant', 'mute'], blocked: ['Blocked', 'mute'] };
+const STATUS = { occupied: ['Occupied', 'chart'], ending: ['Ending soon', 'warn'], overdue: ['Overdue', 'bad'], reserved: ['Reserved', 'ok'], vacant: ['Vacant', 'mute'], blocked: ['Blocked', 'mute'] };
+/** An empty unit somebody paid a deposit for is reserved, not vacant. */
+const stateOf = (u) => (u.status === 'vacant' && u.reserved ? { ...u, status: 'reserved' } : u);
 // "Unit 601", but a room with no number (Laundry Room, Office) by its name alone (Francis, 2026-12-12).
 const unitName = (no) => (/\d/.test(String(no)) ? `Unit ${no}` : no);
 const MODES = [['status', 'Status'], ['rent', 'Rent'], ['ending', 'Lease end']];
@@ -51,7 +54,7 @@ const placed = (at, r) => {
 
 let lastBuilding = ''; // the building last looked at, so coming back from a lease or a repair returns to it
 
-export default function Building3D({ onPay, onLease, onNew, onInspect, onWork }) {
+export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect, onWork }) {
   const [d, setD] = useState(null);
   const [repairs, setRepairs] = useState([]);
   const [plans, setPlans] = useState({});
@@ -88,7 +91,7 @@ export default function Building3D({ onPay, onLease, onNew, onInspect, onWork })
   // Bottom floor first, as the tower is built.
   const floors = useMemo(() => {
     if (!building) return [];
-    const all = building.floors.flat().map((u) => ({ ...u, floor: floorOf(u) }));
+    const all = building.floors.flat().map((u) => ({ ...stateOf(u), floor: floorOf(u) }));
     return [...new Set(all.map((u) => u.floor))].sort((a, b) => level(a) - level(b))
       .map((f) => all.filter((u) => u.floor === f).sort((a, b) => a.unit_no.localeCompare(b.unit_no, undefined, { numeric: true })));
   }, [building]);
@@ -280,6 +283,7 @@ export default function Building3D({ onPay, onLease, onNew, onInspect, onWork })
       {tip && (
         <div className="pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-full rounded-xl border border-stroke bg-surface px-3 py-2 text-xs shadow-xl" style={{ left: hover.x, top: hover.y - 14 }}>
           <p className="font-medium">{unitName(tip.unit_no)}<span className="font-normal text-mute"> · {STATUS[tip.status][0]}</span></p>
+          {tip.status === 'reserved' && <p className="text-mute">{tip.reserved.tenant} from {usDate(tip.reserved.start_date)}</p>}
           {tip.tenant && <p className="text-mute">{tip.tenant} · {money(Math.round(tip.rent))} a month</p>}
         </div>
       )}
@@ -313,7 +317,8 @@ export default function Building3D({ onPay, onLease, onNew, onInspect, onWork })
               <div className="flex justify-between gap-3"><dt className="text-mute">Lease ends</dt><dd>{unit.days_left > 0 ? `in ${days(unit.days_left)}` : 'today'} · {unit.renewal}</dd></div>
             </dl>
           ) : (
-            <p className="mt-3 text-xs text-mute">{unit.status === 'blocked' ? 'Blocked: it is not being let.' : unit.days_vacant != null ? `Empty for ${days(unit.days_vacant)}.` : 'Never let.'}
+            <p className="mt-3 text-xs text-mute">{unit.status === 'reserved' && <span className="mb-1 block text-txt">Kept for {unit.reserved.tenant}, who moves in {usDate(unit.reserved.start_date)}.</span>}
+              {unit.status === 'blocked' ? 'Blocked: it is not being let.' : unit.days_vacant != null ? `Empty for ${days(unit.days_vacant)}.` : 'Never let.'}
               {drafted[unit.unit_id] && <span className="mt-1 block text-txt">Lease {drafted[unit.unit_id].ref} is drafted for {drafted[unit.unit_id].tenant}. It is confirmed after the move-in inspection.</span>}</p>
           )}
           {(repairsOf.get(unit.unit_id) || []).map((w) => (
@@ -327,7 +332,12 @@ export default function Building3D({ onPay, onLease, onNew, onInspect, onWork })
             {unit.booking_id && <button onClick={() => onLease(unit.booking_id)} className={toggle(false)}><FileText size={14} /> Lease</button>}
             {unit.status === 'vacant' && (drafted[unit.unit_id]
               ? <button onClick={() => onInspect(drafted[unit.unit_id])} className={toggle(true)}><ClipboardCheck size={14} /> Move-in inspection</button>
-              : canDo('add') && <button onClick={() => { setLeasing(unit.unit_id); setSpin(false); }} className={toggle(true)}><Plus size={14} /> New lease</button>)}
+              : canDo('add') && <>
+                <button onClick={() => { setLeasing(unit.unit_id); setSpin(false); }} className={toggle(true)}><Plus size={14} /> New lease</button>
+                <button onClick={() => onReserve({ company_id: company, building_id: building.id, unit_id: unit.unit_id })} className={toggle(false)}><CalendarCheck size={14} /> Reserve</button>
+              </>)}
+            {unit.status === 'reserved' && <button onClick={() => onPay(unit.reserved.booking_id)} className={toggle(true)}><Banknote size={14} /> Payments</button>}
+            {unit.status === 'reserved' && <button onClick={() => onLease(unit.reserved.booking_id)} className={toggle(false)}><FileText size={14} /> Open reservation</button>}
             {can('workorders') && <button onClick={() => onWork(unit)} className={toggle(false)}><Wrench size={14} /> Work orders</button>}
           </div>
         </div>
