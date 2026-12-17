@@ -8,11 +8,13 @@ export const claude = new Anthropic({ apiKey: process.env.CLAUDE_API_KEY || proc
 // OpenAI: voice only (speech-to-text and text-to-speech)
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
 
-export async function transcribe(buffer, mimetype) {
+/** Speech as words. Dictation asks for the larger model and tells it what the talk is about (dictation.js). */
+export async function transcribe(buffer, mimetype, { model = 'gpt-4o-mini-transcribe', prompt } = {}) {
   if (!openai) throw new Error('Voice is not configured (OPENAI_API_KEY missing)');
   const res = await openai.audio.transcriptions.create({
     file: await toFile(buffer, `audio.${audioExt(mimetype)}`, { type: mimetype }),
-    model: 'gpt-4o-mini-transcribe',
+    model,
+    ...(prompt ? { prompt } : {}),
   });
   return res.text;
 }

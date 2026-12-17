@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, Copy, ExternalLink, FileUp, Loader2, Mail, Paperclip, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
@@ -37,7 +38,7 @@ function Letter({ to, subject, body, status, mine, canEdit, onSave, onApprove, o
       {edit ? (
         <div className="space-y-2">
           <input value={edit.subject} onChange={(e) => setEdit({ ...edit, subject: e.target.value })} aria-label="Subject" className={FIELD} />
-          <textarea value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} rows={10} aria-label="Email" className={`${FIELD} resize-y`} />
+          <TalkBox value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} rows={10} aria-label="Email" className={`${FIELD} resize-y`} />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEdit(null)} className={QUIET}>Cancel</button>
             <button type="button" onClick={async () => { if (await onSave(edit)) setEdit(null); }} className={PRIMARY}>Save wording</button>

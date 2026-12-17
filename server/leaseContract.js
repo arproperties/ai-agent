@@ -5,6 +5,7 @@ import { saveFile } from './properties.js';
 import { bad, bookingRef, dayNo, getBooking, iso, monthlyRent, money, schedule } from './leasing.js';
 import { getDefaults, termsOf, PET_FIELDS } from './leaseTerms.js';
 import { usDate, usPhone } from './usFormat.js';
+import { addRecord, fillForm } from './inspectionPdf.js';
 
 // The lease contract for one lease, as a PDF: the staff's own lease package (below), filled in
 // from the lease, its building and company, and the lease defaults (server/leaseTerms.js).
@@ -32,7 +33,9 @@ export async function contractRow(bookingId) {
     const late = alerts && JSON.parse(alerts.value).latefee;
     if (late?.on && Number(late.amount) > 0) Object.assign(terms, { late_initial: Number(late.amount), late_daily: Number(late.daily) || null });
   }
-  return { ...b, ...place, terms, defaults: await getDefaults() };
+  // The office's move-in inspection fills the Inventory and Condition Form, and its pictures come after it.
+  const inspection = b.renewed_from ? null : await import('./inspections.js').then((m) => m.sheetOf(b.id, 'move_in'));
+  return { ...b, ...place, terms, inspection, defaults: await getDefaults() };
 }
 
 /** The rent of the part first month, when the lease bills one: [amount, 'first' | 'second'], or null. */
@@ -63,7 +66,7 @@ const LEASE_PAGES = [1, 2, 3, 4, 5, 6, 7, 8]; // 0-based: pages 2 to 9
 const ANIMAL_PAGE = 18;
 let template;
 
-/** The pages a lease's package has, 0-based. */
+/** The pages a lease's package has, 0-based. Those of the move-in inspection's notes and pictures come after them, counted on from 22 (renderContract). */
 export const packagePages = (p) => (p.renewed_from ? LEASE_PAGES : [...Array(22).keys()].filter((k) => k !== ANIMAL_PAGE || (p.terms.pets || []).length));
 
 /** The lease package for one lease, as a PDF, from contractRow(). The PDF library is loaded when the first one is made. */
@@ -243,13 +246,21 @@ export async function renderContract(p) {
   put(20, 143, 147, d.apt_keys, { w: 11, size: 7.5 });
   put(20, 213, 147, d.mailbox_keys, { w: 11, size: 7.5 });
   put(20, 275, 147, d.gate_cards, { w: 11, size: 7.5 });
+  const found = p.renewed_from ? null : p.inspection;
+  const light = found && await doc.embedFont(StandardFonts.Helvetica);
+  if (found) {
+    put(20, 424, 136, found.photos.length ? 'Y' : 'N', { w: 20 });
+    fillForm([pages[20], pages[21]], { moveIn: [['Office', found]] }, { font: light, bold: font, ink });
+  }
 
   // Each page says which lease it belongs to, small, above its heading.
   const keep = new Set(packagePages(p));
   pages.forEach((page, k) => keep.has(k) && page.drawText(plain(`${ref}  ·  Unit ${p.unit_no}`), { x: 43, y: 772, size: 6.5, font, color: rgb(0.45, 0.45, 0.5) }));
   for (let k = pages.length - 1; k >= 0; k--) if (!keep.has(k)) doc.removePage(k);
+  const more = found ? await addRecord(doc, { title: 'Move-In Inspection: Notes and Pictures', head: [`Unit ${p.unit_no}, ${p.building}`, p.tenant, ref, `Inspected ${usDate(found.date)}${found.done_by ? ` by ${found.done_by}` : ''}`, 'Part of the Inventory and Condition Form'].join('  ·  '),
+    sheets: [['Office', found]], foot: true }, { font: light, bold: font, rgb }) : 0;
 
-  return { bytes: Buffer.from(await doc.save()), name: `Lease Contract - Unit ${plain(p.unit_no).replace(/[\\/:*?"<>|]/g, '-')} - ${ref}.pdf` };
+  return { bytes: Buffer.from(await doc.save()), pages: [...packagePages(p), ...Array.from({ length: more }, (_, k) => pages.length + k)], name: `Lease Contract - Unit ${plain(p.unit_no).replace(/[\\/:*?"<>|]/g, '-')} - ${ref}.pdf` };
 }
 
 export const contractPdf = async (bookingId) => renderContract(await contractRow(bookingId));

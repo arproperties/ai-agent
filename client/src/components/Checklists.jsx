@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ListChecks, Loader2, Plus, Pencil, Trash2, Sparkles, X, Play } from 'lucide-react';
 import { api } from '../lib/api';
@@ -187,7 +188,7 @@ function PointInput({ value, onChange, ...rest }) {
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [value]);
   // A point is one line of text; Enter would only add a break the server strips again.
-  return <textarea ref={ref} value={value} rows={1} onChange={(e) => onChange(e.target.value.replace(/\n/g, ' '))} {...rest} />;
+  return <TalkBox ref={ref} value={value} rows={1} onChange={(e) => onChange(e.target.value.replace(/\n/g, ' '))} {...rest} />;
 }
 
 function Editor({ start, onSaved, onCancel }) {
@@ -226,7 +227,7 @@ function Editor({ start, onSaved, onCancel }) {
   return (
     <form onSubmit={save} className="space-y-3 rounded-2xl border border-stroke/60 bg-white/[0.03] p-3">
       <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Title, e.g. Tenant move-out" className={FIELD} autoFocus={!start} />
-      <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000}
+      <TalkBox value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000}
         placeholder="Describe the job in a line or two. Reem works out the points from this."
         className={`${FIELD} resize-none leading-relaxed`} />
       <div className="grid grid-cols-2 gap-2">
@@ -250,8 +251,8 @@ function Editor({ start, onSaved, onCancel }) {
           {items.map((i, n) => (
             <li key={n} className="flex items-start gap-2">
               <span className="w-5 shrink-0 pt-2.5 text-right text-xs text-mute">{n + 1}</span>
-              <PointInput value={i.text} onChange={(text) => setText(n, text)} maxLength={300}
-                className="min-w-0 flex-1 resize-none rounded-xl border border-stroke bg-white/[0.04] px-3 py-2 text-sm leading-snug outline-none focus:border-p1/60" />
+              <PointInput value={i.text} onChange={(text) => setText(n, text)} maxLength={300} wrap="min-w-0 flex-1"
+                className="w-full resize-none rounded-xl border border-stroke bg-white/[0.04] px-3 py-2 text-sm leading-snug outline-none focus:border-p1/60" />
               <button type="button" onClick={() => setItems((list) => list.filter((_, k) => k !== n))} aria-label={`Remove point ${n + 1}`}
                 className="grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-bad"><X size={15} /></button>
             </li>

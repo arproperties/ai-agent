@@ -28,7 +28,7 @@ const KINDS = {
     fields: { name: 'text', emirate: 'text', city: 'text', zip: 'text', area: 'text', address: 'text', plot_no: 'text', makani_no: 'text', notes: 'text',
       // What the Floodplain and Flood Notice of its leases says (server/leasePackage.js).
       flood_zone: 'bool', flooded_recently: 'bool',
-      // The name its leases are signed with for the owner (server/leaseSigning.js).
+      // The name of the property it is part of: on the public pages (server/places.js), and its leases are signed with it (server/leaseSigning.js).
       signs_as: 'text' } },
   unit: { table: 'prop_units', parent: 'building_id', need: 'unit_no',
     fields: { unit_no: 'text', floor: 'text', type: 'text', size_sqft: 'number', furnished: 'bool',
@@ -178,7 +178,7 @@ export const listUnits = (buildingId, today = todayHere()) => db.prepare(`
   SELECT u.*, cur.tenant AS current_tenant, cur.end_date AS current_until, coalesce(cur.tenant_energy_account, false) AS energy_on_tenant, coalesce(cur.move_in_due, false) AS move_in_due, coalesce(cur.end_date < ?, false) AS move_out_due,
     kept.tenant AS reserved_for, kept.start_date AS reserved_from,
     (SELECT coalesce(array_agg(p.id ORDER BY p.id), '{}') FROM prop_unit_photos p WHERE p.unit_id = u.id) AS photos,
-    coalesce((SELECT (i.kind = 'move_out' AND i.complete) OR (i.kind = 'make_ready' AND NOT i.complete) FROM prop_inspections i WHERE i.unit_id = u.id ORDER BY i.inspected_on DESC, i.id DESC LIMIT 1), false) AS needs_make_ready
+    coalesce((SELECT (i.kind = 'move_out' AND i.complete) OR (i.kind = 'make_ready' AND NOT i.complete) FROM prop_inspections i WHERE i.unit_id = u.id AND i.kind NOT IN ('full', 'tenant') ORDER BY i.inspected_on DESC, i.id DESC LIMIT 1), false) AS needs_make_ready
   FROM prop_units u
   LEFT JOIN LATERAL (SELECT t.full_name AS tenant, to_char(b.end_date, 'YYYY-MM-DD') AS end_date, b.tenant_energy_account,
       b.renewed_from IS NULL AND b.import_batch IS NULL AND NOT EXISTS (SELECT 1 FROM prop_inspections i WHERE i.booking_id = b.id AND i.kind IN ('move_in', 'move_out') AND i.complete) AS move_in_due FROM lease_bookings b

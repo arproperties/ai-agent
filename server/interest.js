@@ -6,6 +6,7 @@ import { TEXT_CONSENT, OFFER_CONSENT } from './applicationForm.js';
 import { addProspect, updateProspect } from './prospects.js';
 import { limit } from './applications.js';
 import { e164 } from './sms.js';
+import { mayText } from './places.js';
 
 // Asking about an apartment, on the public page /interest: no sign-in. Somebody leaves their name,
 // how to reach them, what they want and a day for a tour, and says yes or no to texts. They become
@@ -25,7 +26,9 @@ export async function saveInterest(body = {}, { ip, now = Date.now(), today = to
   if (!phone && !email) throw bad('Please give us a phone number or an email, so we can answer you.');
   if (phone && !number) throw bad('That phone number is not complete. Please check it.');
   if (email && !EMAIL.test(email)) throw bad('That email does not look right. Please check it.');
-  const yes = { texts: body.texts === true, offers: body.offers === true };
+  const building = Number(body.building_id) ? await db.prepare('SELECT id FROM prop_buildings WHERE id = ?').get(Number(body.building_id)) : null;
+  const asks = await mayText(building?.id); // another property's page has no boxes about texts
+  const yes = { texts: asks && body.texts === true, offers: asks && body.offers === true };
   if ((yes.texts || yes.offers) && !number) throw bad('To get text messages, add your cell phone. Or untick the boxes about texts.');
   const dates = {};
   for (const [f, what] of [['move_in_date', 'move-in day'], ['tour_date', 'tour day']]) {
@@ -34,7 +37,6 @@ export async function saveInterest(body = {}, { ip, now = Date.now(), today = to
     if (v && v < today) throw bad(`Please pick a ${what} that is not in the past.`);
     dates[f] = v || null;
   }
-  const building = Number(body.building_id) ? await db.prepare('SELECT id FROM prop_buildings WHERE id = ?').get(Number(body.building_id)) : null;
 
   const tour = dates.tour_date && `would like a tour on ${usDate(dates.tour_date)}${text(body.tour_time, 40) ? ` (${text(body.tour_time, 40)})` : ''}`;
   const note = `Website ${usDate(today)}: ${[tour, text(body.message, 1000)].filter(Boolean).join('. ') || 'asked about an apartment'}`;

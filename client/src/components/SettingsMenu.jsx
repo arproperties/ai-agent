@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Users, ListTodo, AudioLines, Captions, ClipboardList, ListChecks, Landmark, KeyRound, Globe, Moon, Sun } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Users, ListTodo, AudioLines, Captions, ClipboardList, ListChecks, Landmark, KeyRound, Globe, Palette, X } from 'lucide-react';
 import Icon from './Icon';
 import Avatar, { AGENT_COLORS } from './Avatar';
-import { THEMES, currentTheme, setTheme } from '../lib/theme';
+import ColorPicker from './ColorPicker';
 
 // The mark for "this one": a thin ring standing clear of the disc, not painted over it.
 const WORN = 'outline outline-2 outline-offset-2 outline-p1';
@@ -36,13 +37,12 @@ const Tile = ({ icon, label, color, active, n = 0, onClick, ...rest }) => (
  * and a number nobody can see is a number that stops working. So the counts stay on the
  * items inside, and a single dot on the gear says "something in here wants you".
  *
- * Theme is the one real preference in here. Its swatches sit in the menu like everything
- * else, and choosing one leaves the menu open, so you can try a few against the app
- * behind it before settling.
+ * Colours are the one real preference in here. They open in a small window of their own at the edge
+ * of the screen, so you can try a few against the app behind it before settling.
  */
 export default function SettingsMenu({ user, agents = [], onEditAgent, expiring = 0, dueTodos = 0, filesOpen, todosOpen, meetingsOpen, transcribeOpen, dutiesOpen, checklistsOpen, propertiesOpen, leasingOpen, onFiles, onTodos, onMeetings, onTranscribe, onDuties, onChecklists, onProperties, onLeasing, onMemory, onEmail, onPeople, onRegion }) {
   const [open, setOpen] = useState(false);
-  const [theme, setWorn] = useState(currentTheme);
+  const [colors, setColors] = useState(false); // their window is open
   const wrap = useRef(null);
 
   // Clicking anywhere else, or pressing Escape, puts it away -- the two things everyone
@@ -129,28 +129,21 @@ export default function SettingsMenu({ user, agents = [], onEditAgent, expiring 
                 aria-label="Currency and time zone" title="Currency and time zone" />}
             </div>
           </div>
-          <div className="pb-1.5">
-            <div className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium text-mute/80">Theme</div>
-            <div className="grid grid-cols-4 gap-y-3 px-1.5 pt-1">
-              {THEMES.map((t) => {
-                const worn = t.id === theme;
-                return (
-                  <button key={t.id} role="menuitemradio" aria-checked={worn} onClick={() => setWorn(setTheme(t.id))} title={t.name}
-                    className="group flex flex-col items-center gap-1">
-                    {/* The theme's own accent, fading toward its background: dark themes come
-                        out deep, light ones soft, and the moon or sun says which is which. */}
-                    <span style={{ background: `linear-gradient(135deg, ${t.accent}, color-mix(in srgb, ${t.accent} 55%, ${t.ground}))` }}
-                      className={`grid size-8 place-items-center rounded-full text-white shadow-lg transition group-hover:scale-105 group-active:scale-95 ${worn ? WORN : ''}`}>
-                      {t.light ? <Sun size={15} strokeWidth={1.75} /> : <Moon size={15} strokeWidth={1.75} />}
-                    </span>
-                    <span className={`w-full truncate px-0.5 text-center text-[11px] group-hover:text-txt ${worn ? 'text-txt' : 'text-mute'}`}>{t.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <button role="menuitem" onClick={go(() => setColors(true))} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-white/5">
+            <span className="grid size-7 place-items-center rounded-full bg-gradient-to-br from-p1 to-p2 text-white"><Palette size={14} /></span> My colors
+            <span className="ml-auto text-[11px] text-mute">Background and theme</span>
+          </button>
         </div>
       )}
+      {/* On the page itself, not in the sidebar, which on a phone slides away. */}
+      {colors && createPortal(
+        <div role="dialog" aria-label="My colors" className="fixed inset-x-3 bottom-3 z-[90] max-h-[80%] overflow-y-auto rounded-2xl border border-stroke bg-surface p-4 text-txt shadow-2xl sm:left-auto sm:right-4 sm:w-[26rem]">
+          <div className="mb-3 flex items-center gap-2">
+            <p className="flex-1 font-medium">My colors</p>
+            <button onClick={() => setColors(false)} aria-label="Close" className="grid size-8 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><X size={17} /></button>
+          </div>
+          <ColorPicker />
+        </div>, document.body)}
     </div>
   );
 }

@@ -102,7 +102,7 @@ test('the link is made too when the stay is ended early after the lease draft, o
 test('what is written down is checked: a kind, a date not ahead, every area named once and rated', async () => {
   const { staff, u1, u2, draft } = await tower();
   const add = (body) => addInspection(u1.id, { kind: 'move_in', items: rated(), ...body }, staff, AT);
-  await assert.rejects(add({ kind: 'visit' }), /make-ready, a move-in or a move-out/);
+  await assert.rejects(add({ kind: 'visit' }), /make-ready, a move-in, a move-out or a full one/);
   await assert.rejects(add({ date: '2026-10-26' }), /cannot be in the future/);
   await assert.rejects(add({ items: [] }), /at least one area/);
   assert.deepEqual((await add({ items: [{ area: 'Kitchen', condition: 'done' }] })).items, [{ area: 'Kitchen', condition: null, note: null }], 'done is a make-ready word');
@@ -117,7 +117,7 @@ test('a unit keeps every inspection, newest first, and says what comes next: the
   const T = '2026-11-25';
   const unit = async () => (await listUnits(b.id, T)).find((u) => u.id === u1.id);
   const next = async (today = T) => (await unitInspections(u1.id, null, today)).next;
-  assert.deepEqual([(await unitInspections(u1.id)).list, (await unit()).needs_make_ready, (await unitInspections(u2.id)).next], [[], false, { kind: 'make_ready' }], 'an empty unit is made ready first');
+  assert.deepEqual([(await unitInspections(u1.id)).list, (await unit()).needs_make_ready, (await unitInspections(u2.id)).next], [[], false, { kind: 'make_ready', also: 'move_in' }], 'an empty unit is made ready first');
 
   // A draft waits on a unit not made ready: the make-ready is still first, the move-in can be done as well.
   assert.deepEqual([await next(AT), await next('2026-11-01'), await next()], [{ kind: 'make_ready', also: 'move_in' }, { kind: 'make_ready', also: 'move_in' }, { kind: 'move_in', late: true }]);
@@ -131,7 +131,7 @@ test('a unit keeps every inspection, newest first, and says what comes next: the
   assert.deepEqual([await next(AT), await next(), await next('2027-11-01'), (await unit()).move_in_due], [{ kind: 'move_out', late: false }, { kind: 'move_out', late: false }, { kind: 'move_out', late: true }, false]);
   const out = await addInspection(u1.id, { kind: 'move_out', booking_id: draft.id, date: '2026-11-20', items: rated('damaged') }, staff, T);
   assert.equal((await getBooking(draft.id)).moved_out, true);
-  assert.deepEqual([(await unit()).needs_make_ready, await next()], [true, { kind: 'make_ready' }], 'the tenant has left');
+  assert.deepEqual([(await unit()).needs_make_ready, await next()], [true, { kind: 'make_ready', also: 'move_in' }], 'the tenant has left');
 
   // Work begun but not finished still needs doing; unrated work is pending.
   const work = await addInspection(u1.id, { kind: 'make_ready', date: '2026-11-22', items: [{ area: 'Cleaning', condition: 'done' }, { area: 'Painting' }] }, staff, T);
@@ -141,7 +141,7 @@ test('a unit keeps every inspection, newest first, and says what comes next: the
   assert.equal(done.complete, true);
 
   const h = await unitInspections(u1.id, null, T);
-  assert.deepEqual([h.unit.unit_no, h.unit.building, h.needs_make_ready, h.next], ['101', 'Tower', false, null]);
+  assert.deepEqual([h.unit.unit_no, h.unit.building, h.needs_make_ready, h.next], ['101', 'Tower', false, { kind: 'move_in', late: false }], 'made ready, it is inspected for its next lease');
   assert.deepEqual(h.list.map((i) => [i.kind, i.date]), [['make_ready', '2026-11-22'], ['move_out', '2026-11-20'], ['move_in', AT], ['make_ready', '2026-10-20']]);
   assert.equal(h.list[1].id, out.id);
 });

@@ -106,7 +106,6 @@ export default function SignPage() {
   const pdf = `/api/sign/${encodeURIComponent(token)}/pdf`;
 
   useEffect(() => {
-    Object.assign(document.documentElement.dataset, { theme: 'light', mode: 'light' });
     document.title = 'Sign your lease';
     // The handwriting the signature is drawn in on the lease, so what they see is what is signed.
     const face = document.createElement('style');

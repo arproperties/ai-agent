@@ -274,7 +274,8 @@ const ROUTES = [
   ['POST', '/leasing/services', 'inbuilding'], // one with no building would be every property's
   ['*', '/leasing/services/:id', 'ownservice'],
   ['*', '/leasing/units/:id/inspections', 'unit'],
-  ['*', '/leasing/inspections/:id(?:/photos)?', 'inspection'],
+  ['GET', '/leasing/inspections', OPEN],
+  ['*', '/leasing/inspections/:id(?:/photos|/report|/review)?', 'inspection'],
   ['*', '/leasing/inspection-photos/:id', 'inspectionphoto'],
   ['*', '/leasing/bookings/:id(?:/.+)?', 'booking'],
   ['*', '/leasing/(?:installments|charges)/:id(?:/payments)?', 'installment'],

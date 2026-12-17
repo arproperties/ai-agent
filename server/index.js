@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { ROOT, PORT, MODELS, VOICES, COLORS, AGENT_ICONS, FOLDERS } from './config.js';
 import { db } from './db.js';
 import { transcribe, ask } from './ai.js';
+import { dictationRoute } from './dictation.js';
 import { spoken, prepare, cachedPath, claim, streamTo } from './tts.js';
 import { command } from './voiceCommand.js';
 import { authRoutes, requireUser, requireMaster } from './auth.js';
@@ -37,6 +38,7 @@ import { prospectRoutes } from './prospects.js';
 import { waitlistRoutes } from './waitlist.js';
 import { prospectTextRoutes } from './prospectTexts.js';
 import { interestRoutes } from './interest.js';
+import { placeRoutes } from './places.js';
 import { applyRoutes, applicationRoutes } from './applications.js';
 import { smsRoutes, webhookRoute, linkRoutes, startSms } from './sms.js';
 import { startSmsAuto } from './smsAuto.js';
@@ -80,6 +82,7 @@ app.use('/api/errors', errorRoutes); // browsers report crashes here, signed in 
 app.use('/api/qbwc', qbwcRoutes); // QuickBooks' Web Connector; signs in with its own user name and password (server/quickbooks.js)
 app.use('/api/apply', applyRoutes); // the public rental application form, while staff have it open (server/applications.js)
 app.use('/api/interest', interestRoutes); // the public page to ask about an apartment or a tour (server/interest.js)
+app.use('/api/places', placeRoutes); // the properties' names and addresses, for the pages before anybody signs in (server/places.js)
 app.use('/api/sign', signRoutes);
 app.use('/api/portal', portalRoutes); // the tenant portal: tenants' own accounts and sign-in, apart from staff (server/portal.js)
 app.use('/api/r', linkRoutes); // a private link a text carries, like a payment's receipt (server/sms.js) // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
@@ -384,6 +387,8 @@ app.post('/api/voice/transcribe', upload.single('audio'), wrap(async (req, res) 
   if (!req.file) return res.status(400).json({ error: 'No audio' });
   res.json({ text: await transcribe(req.file.buffer, req.file.mimetype) });
 }));
+// Speaking into a note or comment box: server/dictation.js.
+app.post('/api/voice/dictate', ...dictationRoute({ who: (req) => `staff:${req.user.id}`, most: 300 }));
 // Voice control: what was said, and what is on the speaker's screen, into presses on it. Not Riley: see voiceCommand.js.
 app.post('/api/voice/command', wrap(async (req, res) => {
   res.json(await command(req.body));

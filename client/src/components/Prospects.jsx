@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { Fragment, useEffect, useState } from 'react';
 import { Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing, ListOrdered, MessageSquareText, Reply, CalendarCheck } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -75,7 +76,7 @@ function ProspectForm({ start, places, sources, onDone, onCancel }) {
         {/* A tour booked: they get a text when it is booked or moved, and reminders before it, when those texts are on (Text messages → Automatic). */}
         <Label text="Tour on"><DateField value={v.viewing_date || ''} onChange={set('viewing_date')} className={FIELD} /></Label>
         <Label text="Tour time"><input type="time" value={v.viewing_time || ''} onChange={set('viewing_time')} disabled={!v.viewing_date} className={FIELD} /></Label>
-        {v.status === 'lost' && <Label text="Why lost" need wide><input value={v.lost_reason || ''} onChange={set('lost_reason')} required className={FIELD} /></Label>}
+        {v.status === 'lost' && <Label text="Why lost" need wide><TalkBox as="input" value={v.lost_reason || ''} onChange={set('lost_reason')} required className={FIELD} /></Label>}
         <div className="space-y-2 rounded-xl border border-stroke px-3.5 py-3 sm:col-span-2">
           {[['waitlist', 'On the waitlist', 'They want this unit and it is taken. They keep their place in line.'], ['texts_ok', 'Agreed to texts about their application and tour', 'Only tick it if they said yes in writing, like an email or a signed form. They can also tick it themselves at jnrpro.co/interest.'],
             ['offers_ok', 'Agreed to texts about open units and discounts', 'This is advertising, so it needs a yes of its own in writing. Without it they can be emailed or called.']].map(([k, label, hint]) => (
@@ -85,7 +86,7 @@ function ProspectForm({ start, places, sources, onDone, onCancel }) {
             </label>
           ))}
         </div>
-        <Label text="Notes" wide><textarea value={v.notes || ''} onChange={set('notes')} rows={2} className={`${FIELD} resize-none`} /></Label>
+        <Label text="Notes" wide><TalkBox value={v.notes || ''} onChange={set('notes')} rows={2} className={`${FIELD} resize-none`} /></Label>
       </div>
       <p className="text-xs text-mute">A phone number or an email is needed, so they can be reached.</p>
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -221,7 +222,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
                     </dl>
                     {joining === p.id ? <Join p={p} places={places} onDone={done} onCancel={() => setJoining(null)} /> : canWrite(p) && (
                       <div className="flex flex-wrap gap-2 px-4 pb-4">
-                        {/* The lease form asks for the documents; it is saved as a draft until the move-in inspection. */}
+                        {/* The lease form asks for the documents, and for a unit that was inspected. */}
                         {canLease && <button onClick={() => onLease(p)} className={`${PRIMARY} flex-1 justify-center`}><FileSignature size={16} /> Make lease</button>}
                         {canLease && <button onClick={() => onReserve(p)} title="They paid the security deposit: keep a unit for them" className="flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><CalendarCheck size={16} /> Reserve</button>}
                         {!p.waiting && <button onClick={() => setJoining(p.id)} className="flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><ListOrdered size={16} /> Waitlist</button>}

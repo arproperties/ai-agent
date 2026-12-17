@@ -16,6 +16,7 @@ import { CHECKS, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, place
 import { requireMaster } from './auth.js';
 import { isMaster } from './access.js';
 import { myLimit, sees } from './buildingAccess.js';
+import { mayText } from './places.js';
 
 // Rental applications: filled in by the applicant on a public page (/apply), read and decided by
 // staff. Three rules run through it:
@@ -119,6 +120,7 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
   if (errors.length) throw bad(errors.slice(0, 5).join(' '));
   const building = await db.prepare('SELECT id FROM prop_buildings WHERE id = ?').get(Number(answers.building_id) || 0);
   if (!building) throw bad('Please pick the property.');
+  if (!(await mayText(building.id))) consents = { ...consents, texts: false, offers: false }; // another property's page has no boxes about texts
   if (CONSENTS.some(([k]) => consents?.[k] !== true)) throw bad('Please tick each agreement before signing.');
   if ((consents?.texts === true || consents?.offers === true) && !answers.phone) throw bad('To get text messages, add your cell phone. Or untick the boxes about texts.');
   const signed = text(signature, 150);

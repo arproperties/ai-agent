@@ -67,6 +67,8 @@
 /* Solid white text is the exception: it is only ever written on a coloured fill (a
    gradient button, a count, an avatar), where it has to stay white. */
 [data-mode="light"] .text-white { color: #fff; }
+/* On colours a person picked themselves (lib/colors.js), a button's words are whichever of the two reads on it. */
+[data-theme="own"] :is(.bg-p1, .from-p1).text-white { color: var(--on-p1); }
 /* Likewise a solid white ground: that is paper (a PDF preview, a drawing), not an overlay. */
 [data-mode="light"] .bg-white { background-color: #fff; }
 /* And some things stay dark whatever the theme -- a photo opened full screen, the label

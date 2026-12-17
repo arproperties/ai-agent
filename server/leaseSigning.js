@@ -5,7 +5,7 @@ import { db } from './db.js';
 import { DATA_DIR } from './config.js';
 import { saveFile } from './properties.js';
 import { bad, bookingRef, getBooking, logEvent } from './leasing.js';
-import { contractRow, renderContract, packagePages } from './leaseContract.js';
+import { contractRow, renderContract } from './leaseContract.js';
 import { region, todayHere } from './leasingRegion.js';
 import { usDate } from './usFormat.js';
 
@@ -165,14 +165,14 @@ export async function sendForSigning(bookingId, by) {
   const p = await contractRow(b.id);
   const owner = clean(p.signs_as || p.defaults.owner_name || p.company, 200);
   if (!owner) throw bad("Type the owner's legal name first (Applications → Settings), so the owner's signature can be made.");
-  const { bytes } = await renderContract(p);
+  const { bytes, pages } = await renderContract(p);
   mkdirSync(DIR, { recursive: true });
   const token = randomBytes(24).toString('base64url');
   const file = `${DIR}/${Date.now()}-${randomBytes(6).toString('hex')}.pdf`;
   writeFileSync(file, bytes);
   await db.prepare("UPDATE lease_signings SET status = 'cancelled' WHERE booking_id = ? AND status = 'sent'").run(b.id);
   await db.prepare(`INSERT INTO lease_signings (booking_id, token, tenant_name, owner_name, pages, file_path, fingerprint, expires_at, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, token, b.tenant, owner, JSON.stringify(packagePages(p)), file, sha(bytes), now() + DAYS_OPEN * 86400, by ?? null);
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, token, b.tenant, owner, JSON.stringify(pages), file, sha(bytes), now() + DAYS_OPEN * 86400, by ?? null);
   await logEvent(b.id, 'signing_sent', `Lease sent to ${b.tenant} to sign online`, by);
   return signingOf(b.id);
 }

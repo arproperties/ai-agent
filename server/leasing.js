@@ -384,9 +384,9 @@ const mustLeaveRent = (b) => {
  * The confirmed or reserved booking of this unit that shares a day with these dates, if any; or one that
  * ended before them whose tenant has not been inspected out (the unit is not vacant until then).
  */
-const clash = (unitId, start, end, exceptId = 0, followsId = 0) => db.prepare(`${BOOKING_SELECT}
+const clash = (unitId, start, end, exceptId = 0, followsId = 0, left = start) => db.prepare(`${BOOKING_SELECT}
   WHERE b.unit_id = ? AND ${KEEPS} AND b.id <> ? AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.status = 'confirmed' AND b.end_date < ? AND b.id <> ? AND ${HELD}))
-  ORDER BY b.start_date LIMIT 1`).get(Number(unitId), Number(exceptId), end, start, start, Number(followsId) || 0);
+  ORDER BY b.start_date LIMIT 1`).get(Number(unitId), Number(exceptId), end, start, left, Number(followsId) || 0);
 
 /**
  * The tenant's own confirmed booking of this unit that ends the day before `start`, if it has no
@@ -409,18 +409,73 @@ async function logFollowOn(priorId, next, by) {
 }
 
 /** Fails unless the unit can be confirmed for these dates. Call inside tx(): it locks the unit. `followsId`: the booking it follows on from, which does not hold the unit against it. */
-async function mustBeFree(unitId, start, end, exceptId, followsId) {
+async function mustBeFree(unitId, start, end, exceptId, followsId, left = start) {
   const unit = await db.prepare('SELECT id, blocked FROM prop_units WHERE id = ? FOR UPDATE').get(Number(unitId));
   if (!unit) throw bad('Unit not found', 404);
   if (unit.blocked) throw bad('This unit is blocked (not for rent). Unblock it on the building page first.', 409);
-  const other = await clash(unitId, start, end, exceptId, followsId);
+  const other = await clash(unitId, start, end, exceptId, followsId, left);
   if (other && other.end_date < start) throw bad(`Unit ${other.unit_no} is not vacant: ${other.tenant}'s move-out inspection is not done (${bookingRef(other)}). Do it first.`, 409);
   if (other?.status === 'draft') throw bad(`Unit ${other.unit_no} is reserved for ${other.tenant} from ${usDate(other.start_date)} to ${usDate(other.end_date)} (${bookingRef(other)}).`, 409);
   if (other) throw bad(`Unit ${other.unit_no} is already leased by ${other.tenant} from ${other.start_date} to ${other.end_date} (${bookingRef(other)}).`, 409);
 }
 
+// ---------- the inspection before a lease ----------
+//
+// The office inspects the empty unit first, and then the lease is made (the boss, 2026-12-17). That inspection is
+// nobody's until a lease takes it: the next lease or reservation of the unit, which is then ready to be confirmed.
+// It is good until somebody has lived in the unit since. A renewal, and a tenant brought over from Rent Manager,
+// needs none: they are already in.
+
+/** SQL: the id of the finished move-in inspection waiting for the unit's next lease, or null. `unit` is the unit's column, `?` today. */
+export const WAITING_INSPECTION = (unit) => `(SELECT wi.id FROM prop_inspections wi WHERE wi.unit_id = ${unit} AND wi.kind = 'move_in' AND wi.complete AND wi.booking_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM prop_inspections o WHERE o.unit_id = wi.unit_id AND o.kind = 'move_out' AND o.complete AND (o.inspected_on, o.id) > (wi.inspected_on, wi.id))
+    AND NOT EXISTS (SELECT 1 FROM lease_bookings l WHERE l.unit_id = wi.unit_id AND l.status = 'confirmed' AND l.start_date <= ?::date AND l.end_date >= wi.inspected_on
+      AND NOT EXISTS (SELECT 1 FROM prop_inspections lo WHERE lo.booking_id = l.id AND lo.kind = 'move_out' AND lo.complete))
+  ORDER BY wi.inspected_on DESC, wi.id DESC LIMIT 1)`;
+export const waitingInspection = async (unitId, today = todayHere()) => (await db.prepare(`SELECT ${WAITING_INSPECTION('u.id')} AS id FROM prop_units u WHERE u.id = ?`).get(today, Number(unitId) || 0))?.id ?? null;
+
+/** Who has the unit today: the confirmed lease that has begun and whose tenant has not left it. */
+export const livesIn = (unitId, today = todayHere()) => db.prepare(`SELECT b.id, b.tenant_id, t.full_name AS tenant, to_char(b.end_date, 'YYYY-MM-DD') AS end_date FROM lease_bookings b JOIN lease_tenants t ON t.id = b.tenant_id
+  WHERE b.unit_id = ? AND b.status = 'confirmed' AND b.start_date <= ?::date AND (b.end_date >= ?::date OR ${HELD})
+    AND NOT EXISTS (SELECT 1 FROM prop_inspections i WHERE i.booking_id = b.id AND i.kind = 'move_out' AND i.complete)
+  ORDER BY b.start_date DESC LIMIT 1`).get(Number(unitId) || 0, today, today);
+
+/** Give a lease its unit's waiting inspection. True when it has one now, or needs none. */
+export async function takeInspection(b, by, today = todayHere()) {
+  if (b.renewed_from || b.moved_in) return true;
+  const id = await waitingInspection(b.unit_id, today);
+  if (!id) return false;
+  await db.prepare('UPDATE prop_inspections SET booking_id = ?, tenant = ? WHERE id = ?').run(b.id, b.tenant, id);
+  await logEvent(b.id, 'inspected', `The inspection of unit ${b.unit_no} is this lease's move-in inspection`, by);
+  return true;
+}
+/** The inspection of a lease that never began goes back to the unit, for the next one. */
+const giveBackInspection = (bookingId, unitId = 0) => db.prepare("UPDATE prop_inspections SET booking_id = NULL, tenant = NULL WHERE booking_id = ? AND kind = 'move_in' AND unit_id <> ?").run(bookingId, unitId);
+
+/** Fails unless this new lease's unit was inspected. Call inside tx(): the lease is not kept. */
+export async function mustBeInspected(b, by, today = todayHere()) {
+  if (!(await takeInspection(b, by, today))) await notInspected(b, today);
+}
+/** The same, asked before anything is written down. */
+export async function inspectFirst(unit, tenant, start, today = todayHere()) {
+  if (await waitingInspection(unit.id, today) || await followsOn(unit.id, tenant.id, start)) return;
+  await notInspected({ unit_id: unit.id, unit_no: unit.unit_no, tenant_id: tenant.id, tenant: tenant.full_name }, today);
+}
+async function notInspected(b, today) {
+  const who = await livesIn(b.unit_id, today);
+  throw bad(who && who.tenant_id !== b.tenant_id
+    ? `${who.tenant} is still in unit ${b.unit_no} (lease to ${usDate(who.end_date)}), so it cannot be inspected for a new lease yet. Reserve it for ${b.tenant} now, and make the lease once it is empty and inspected.`
+    : `Unit ${b.unit_no} has not been inspected. Do its move-in inspection first (Inspections), then make the lease.`, 409);
+}
+
 /** A new booking, as a draft or straight to confirmed. A new tenant can come with it. */
 export const createBooking = (body = {}, by) => tx(() => makeBooking(body, by));
+/** The same for a unit that was inspected, as every new lease is (the form, and Riley in the chat). */
+export const createInspected = (body = {}, by) => tx(async () => {
+  const made = await makeBooking(body, by);
+  await mustBeInspected(made, by);
+  return getBooking(made.id);
+});
 
 /** What a booking made on the booking form must come with, each as a file: [the upload's field, the document's name]. */
 export const REQUIRED_DOCS = [['driver_license', 'Driver License'], ['proof_of_employment', 'Proof of Employment']];
@@ -431,6 +486,7 @@ export async function createBookingWithDocs(body = {}, files = {}, by) {
   if (missing.length) throw bad(`Attach the tenant's ${missing.join(' and ')}.`);
   return tx(async () => {
     const made = await makeBooking(body, by);
+    await mustBeInspected(made, by);
     for (const [f, title] of REQUIRED_DOCS) await addBookingDoc(made.id, { title }, files[f][0], by);
     return getBooking(made.id);
   });
@@ -533,11 +589,13 @@ export async function reserveUnit(body = {}, by, file = null, today = todayHere(
     if (!isDate(on)) throw bad('The date received is not a date.');
     const b = was ?? await makeBooking({ ...body, status: 'draft' }, by, {}, 'Made as a reservation');
     if (b.start_date < today) throw bad('The move-in date has passed. Choose a day from today on.');
-    await mustBeFree(b.unit_id, b.start_date, b.end_date, b.id, b.renewed_from);
+    // Somebody whose lease ends before that can still be in it: they are inspected out before the lease is confirmed.
+    await mustBeFree(b.unit_id, b.start_date, b.end_date, b.id, b.renewed_from, today);
     // Paid in full, the deposit is dated the day it came in, as when one is charged before the lease starts.
     await db.prepare('UPDATE lease_bookings SET reserved_on = ?, security_deposit = ?, deposit_due = ? WHERE id = ?').run(today, deposit, got >= deposit ? on : b.deposit_due, b.id);
     const now = await getBooking(b.id);
     await logEvent(b.id, 'reserved', `Unit ${now.unit_no} kept for ${now.tenant} from ${usDate(now.start_date)} to ${usDate(now.end_date)}`, by);
+    await takeInspection(now, by, today); // reserved before it is inspected is fine: then the inspection comes before the lease is confirmed
     await takePayment(await writeHold(now), { amount: got, method: body.method, received_on: on, reference: body.reference }, by, today, file);
     return getBooking(b.id);
   });
@@ -595,7 +653,7 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
       if (follows) row.renewed_from = follows;
     }
     const kept = old.status === 'draft' && old.reserved_on;
-    if (old.status === 'confirmed' || kept) await mustBeFree(row.unit_id || old.unit_id, start, end, old.id, row.renewed_from);
+    if (old.status === 'confirmed' || kept) await mustBeFree(row.unit_id || old.unit_id, start, end, old.id, row.renewed_from, kept && today < start ? today : start);
     if (kept && row.tenant_id && row.tenant_id !== old.tenant_id && old.deposit_paid > 0) throw bad(`The deposit on this reservation is ${old.tenant}'s. Cancel it and reserve the unit again for someone else.`, 409);
     // The schedule is rebuilt around the rows already paid, which only holds if they still fit it.
     const fixed = ['start_date', 'rent_period', 'payment_frequency', 'discount_type', 'prorate', 'billed_from'].some((f) => f in row && row[f] !== old[f])
@@ -639,6 +697,8 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
     }
     const cols = Object.keys(row);
     if (cols.length) await db.prepare(`UPDATE lease_bookings SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((c) => row[c]), old.id);
+    // Another unit: its own inspection, not the one of the unit it was for.
+    if (old.status === 'draft' && row.unit_id && row.unit_id !== old.unit_id) { await giveBackInspection(old.id, row.unit_id); await takeInspection(await getBooking(id), by, today); }
     const now = await getBooking(id);
     if (now.status === 'confirmed') await writeSchedule(now, { strict: true, by, today });
     else if (kept) await writeHold(now);
@@ -728,6 +788,7 @@ export async function cancelBooking(id, reason, by, today = todayHere(), { refun
     await db.prepare('DELETE FROM lease_installments i WHERE i.booking_id = ? AND i.due_date > ? AND NOT EXISTS (SELECT 1 FROM lease_payments p WHERE p.installment_id = i.id)').run(b.id, after);
     await db.prepare(`UPDATE lease_installments SET amount = (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p WHERE p.installment_id = lease_installments.id), tax = ${TAX_OF_PAID}
       WHERE booking_id = ? AND due_date > ?`).run(b.id, after);
+    if (b.status === 'draft' || b.start_date > today) await giveBackInspection(b.id); // nobody moved in
     await logEvent(b.id, 'cancelled', why, by);
     if (refunded !== undefined && refunded !== '' && b.deposit_paid > 0) await settleDeposit(b.id, { refunded, note }, by, today);
     return getBooking(id);
@@ -743,6 +804,7 @@ export async function removeBooking(id) {
   }
   // Its documents go with it; their rows cascade, their files are removed here.
   const files = await db.prepare('SELECT file_path FROM lease_documents WHERE booking_id = ? AND file_path IS NOT NULL').all(b.id);
+  await giveBackInspection(b.id);
   await db.prepare('DELETE FROM lease_bookings WHERE id = ?').run(b.id);
   for (const f of files) rmSync(f.file_path, { force: true });
   return { ok: true };
@@ -799,16 +861,21 @@ export async function removeBookingDoc(id, by) {
 }
 
 /** The units of a building and whether each is free for these dates (and if not, who has it). */
-export async function availability(buildingId, start, end) {
+export async function availability(buildingId, start, end, today = todayHere()) {
   if (!isDate(start) || !isDate(end) || end < start) throw bad('Choose valid start and end dates.');
-  const units = await db.prepare(`SELECT id, unit_no, floor, type, size_sqft, furnished, blocked FROM prop_units WHERE building_id = ?
+  const units = await db.prepare(`SELECT id, unit_no, floor, type, size_sqft, furnished, blocked, (${WAITING_INSPECTION('prop_units.id')} IS NOT NULL) AS inspected FROM prop_units WHERE building_id = ?
     ORDER BY NULLIF(regexp_replace(floor, '\\D', '', 'g'), '')::int NULLS FIRST, floor,
-      NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(Number(buildingId));
-  const taken = await db.prepare(`${BOOKING_SELECT} WHERE bl.id = ? AND ${KEEPS} AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.status = 'confirmed' AND b.end_date < ? AND ${HELD}))`)
+      NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(today, Number(buildingId));
+  const taken = await db.prepare(`${BOOKING_SELECT} WHERE bl.id = ? AND ${KEEPS} AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.status = 'confirmed' AND b.end_date < ? AND ${HELD})) ORDER BY b.start_date DESC`)
     .all(Number(buildingId), end, start, start); // a tenant not inspected out still has the unit
+  // Who is in each today: a unit is inspected for its next lease once it is empty.
+  const inside = new Map((await db.prepare(`SELECT b.unit_id, b.tenant_id, t.full_name AS tenant, to_char(b.end_date, 'YYYY-MM-DD') AS end_date FROM lease_bookings b JOIN lease_tenants t ON t.id = b.tenant_id JOIN prop_units u ON u.id = b.unit_id
+    WHERE u.building_id = ? AND b.status = 'confirmed' AND b.start_date <= ?::date AND (b.end_date >= ?::date OR ${HELD})
+      AND NOT EXISTS (SELECT 1 FROM prop_inspections i WHERE i.booking_id = b.id AND i.kind = 'move_out' AND i.complete) ORDER BY b.start_date`).all(Number(buildingId), today, today)).map(({ unit_id, ...b }) => [unit_id, b]));
   return units.map((u) => {
     const t = taken.find((b) => b.unit_id === u.id);
-    return { ...u, free: !u.blocked && !t, taken_by: t ? { tenant: t.tenant, start_date: t.start_date, end_date: t.end_date, ref: bookingRef(t), reserved: t.status === 'draft' } : null };
+    // Still lived in, by somebody whose lease ends before those dates: not to be leased yet, but it can be reserved.
+    return { ...u, living: inside.get(u.id) || null, reservable: !u.blocked && (!t || (t.status === 'confirmed' && t.end_date < start && t.end_date >= today)), free: !u.blocked && !t, taken_by: t ? { tenant: t.tenant, start_date: t.start_date, end_date: t.end_date, ref: bookingRef(t), reserved: t.status === 'draft' } : null };
   });
 }
 
@@ -1882,9 +1949,9 @@ const sentBooking = (req) => {
   try { return JSON.parse(req.body.booking); } catch { throw bad('The lease details did not arrive.'); }
 };
 
-// The form makes a draft: a lease is confirmed after its move-in inspection (server/inspections.js).
+// The form makes a draft, of a unit that was inspected; the lease is confirmed after that (server/inspections.js).
 const asDraft = (b) => {
-  if (b?.status === 'confirmed') throw bad('Save the lease as a draft, do the move-in inspection, then confirm it.', 409);
+  if (b?.status === 'confirmed') throw bad('Save the lease as a draft first, then confirm it.', 409);
   return b;
 };
 

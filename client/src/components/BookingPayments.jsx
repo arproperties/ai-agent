@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Banknote, Copy, FileText, Loader2, Mail, MessageCircle, Paperclip, Plus, Trash2, Undo2 } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -282,7 +283,7 @@ function Remind({ row, onDone, onCancel }) {
   return (
     <div className="mt-3 space-y-3 rounded-xl border border-p1/40 p-3">
       <p className="text-xs text-mute">To {r.tenant}{r.phone && ` · ${usPhone(r.phone)}`}{r.email && ` · ${r.email}`}. Nothing is sent until you press send in WhatsApp or your email.</p>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(14, Math.max(4, text.split('\n').length + 1))} className={`${FIELD} resize-none text-sm`} />
+      <TalkBox value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(14, Math.max(4, text.split('\n').length + 1))} className={`${FIELD} resize-none text-sm`} />
       {error && <p className="text-sm text-bad">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} className="mr-auto rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
@@ -337,7 +338,7 @@ function Deposit({ bookingId, reserved, d, onDone, children }) {
           <label className="block"><span className="mb-1 block text-xs text-txt/80">Given back to tenant ({currency()})</span>
             <input type="number" min="0" max={d.held} step="any" value={v.refunded} onChange={(e) => setV({ ...v, refunded: e.target.value })} required className={FIELD} /></label>
           <label className="block"><span className="mb-1 block text-xs text-txt/80">What was deducted, and why</span>
-            <input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="e.g. repainting 800, final utility bill 200" className={FIELD} /></label>
+            <TalkBox as="input" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="e.g. repainting 800, final utility bill 200" className={FIELD} /></label>
           {error && <p className="text-sm text-bad sm:col-span-2">{error}</p>}
           <div className="flex justify-end gap-2 sm:col-span-2">
             <button type="button" onClick={() => setOpen(false)} className="rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>

@@ -2,10 +2,10 @@ import { usDate } from '../../lib/usFormat';
 
 // The tenant portal's few shared pieces: its look, money and dates as a tenant in the US reads them.
 
-export const BOX = 'w-full rounded-xl border border-stroke bg-white px-3.5 py-2.5 outline-none focus:border-p1/70';
+export const BOX = 'w-full rounded-xl border border-stroke bg-surface-2 px-3.5 py-2.5 outline-none focus:border-p1/70';
 export const CARD = 'rounded-2xl border border-stroke bg-surface p-4 sm:p-5';
 export const PRIMARY = 'inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60';
-export const PLAIN = 'inline-flex items-center justify-center gap-1.5 rounded-full border border-stroke bg-white px-4 py-2 text-sm hover:bg-black/5 disabled:opacity-60';
+export const PLAIN = 'inline-flex items-center justify-center gap-1.5 rounded-full border border-stroke bg-surface-2 px-4 py-2 text-sm hover:bg-mute/10 disabled:opacity-60';
 export const LINK = 'text-p3 hover:underline';
 
 let currency = 'USD';
@@ -25,6 +25,6 @@ export function Title({ children, action }) {
   );
 }
 
-const TONE = { paid: 'bg-ok/15 text-ok', overdue: 'bg-bad/15 text-bad', due: 'bg-warn/15 text-warn', partly_paid: 'bg-warn/15 text-warn', upcoming: 'bg-black/5 text-mute' };
+const TONE = { paid: 'bg-ok/15 text-ok', overdue: 'bg-bad/15 text-bad', due: 'bg-warn/15 text-warn', partly_paid: 'bg-warn/15 text-warn', upcoming: 'bg-mute/10 text-mute' };
 const WORD = { paid: 'Paid', overdue: 'Past due', due: 'Due today', partly_paid: 'Part paid', upcoming: 'Upcoming' };
 export const DueBadge = ({ status }) => <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${TONE[status] || TONE.upcoming}`}>{WORD[status] || status}</span>;

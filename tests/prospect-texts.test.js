@@ -49,7 +49,7 @@ async function place() {
   mails = [];
   useMailer(async (to, subject, text) => { mails.push({ to, subject, text }); });
   const c = await create('company', { name: 'Gates Holdings LLC', phone: '4095550000', address: '1 Main St', city: 'Sour Lake', state: 'TX', zip: '77659' });
-  const b = await create('building', { name: 'The Gates' }, c.id);
+  const b = await create('building', { name: 'The Gates', signs_as: 'The Gates at Sour Lake' }, c.id);
   const other = await create('building', { name: 'Oak Court' }, c.id);
   const u1 = (await create('unit', { unit_no: '101' }, b.id)).id;
   const u2 = (await create('unit', { unit_no: '102' }, b.id)).id;

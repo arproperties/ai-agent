@@ -7,8 +7,16 @@
     <meta name="description" content="Your personal AI agents" />
     <meta name="theme-color" content="#0b0a1a" />
     <meta name="color-scheme" content="dark" />
-    <!-- The chosen theme, before anything paints (see src/lib/theme.js). No choice means Aurora. -->
-    <script>try { var t = localStorage.getItem('jarvis:theme'), d = document.documentElement.dataset; if (t && t !== 'aurora') { d.theme = t; if (t === 'light') d.mode = 'light'; } } catch (e) {}</script>
+    <!-- The chosen colours, before anything paints (see src/lib/theme.js). No choice means Aurora, or Light for tenants. -->
+    <script>
+      try {
+        var p = location.pathname, tenant = /^\/portal(\/|$)/.test(p), k = tenant ? 'portal:' : 'jarvis:', d = document.documentElement;
+        var t = /^\/(apply|interest|tour|sign)(\/|$)/i.test(p) ? 'light' : localStorage.getItem(k + 'theme') || (tenant ? 'light' : 'aurora');
+        var own = t === 'own' && JSON.parse(localStorage.getItem(k + 'own') || 'null');
+        if (own && own.vars) { d.dataset.theme = 'own'; if (own.light) d.dataset.mode = 'light'; for (var v in own.vars) d.style.setProperty(v, own.vars[v]); }
+        else if (t === 'light') { d.dataset.theme = t; d.dataset.mode = t; }
+      } catch (e) {}
+    </script>
     <!-- iPhone home-screen app -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />

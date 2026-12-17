@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { CreditCard, FileText, Home, Loader2, LogOut, MessageSquare, UserRound, Wrench } from 'lucide-react';
 import { api } from '../../lib/api';
+import { dictateTo } from '../../lib/dictate';
+import { accountLook } from '../../lib/theme';
+import { keepPlace, privacyOf, usePlaces } from '../../lib/place';
 import { PortalHome, Payments, Repairs, Documents, Messages, Account } from './PortalPages';
+import PortalInspection from './PortalInspection';
 import { BOX, CARD, PRIMARY, ErrorLine } from './ui';
 
 // The tenant portal (/portal): a tenant's own account, apart from the staff app. Signing in is
@@ -19,17 +23,20 @@ const SECTIONS = [
 ];
 const sectionOf = () => {
   const s = window.location.pathname.split('/')[2] || 'home';
-  return SECTIONS.some(([k]) => k === s) ? s : 'home';
+  return s === 'inspection' || SECTIONS.some(([k]) => k === s) ? s : 'home'; // the inspection is opened from Home, when there is one
 };
 
-function Frame({ children }) {
+// The property's own name over the portal; the app's when nobody knows yet which it is.
+const Brand = ({ place, className = '' }) => <p className={`truncate text-p1 ${place ? 'text-sm font-semibold' : 'text-xs font-semibold tracking-[0.2em]'} ${className}`}>{place?.name || 'JNRPRO'}</p>;
+
+function Frame({ children, place }) {
   return (
     <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-md px-4 pb-16 pt-12">
-        <p className="text-center text-sm font-semibold tracking-[0.2em] text-p1">JNRPRO</p>
+        <Brand place={place} className="text-center" />
         <h1 className="mt-1 text-center text-2xl font-semibold">Tenant portal</h1>
         {children}
-        <p className="mt-6 text-center text-xs text-mute"><a href="/privacy.html" target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>
+        <p className="mt-6 text-center text-xs text-mute"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>
       </div>
     </div>
   );
@@ -41,6 +48,8 @@ function Login({ onIn }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const { mine, all } = usePlaces();
+  const here = mine || (all.length === 1 ? all[0] : null);
   const go = async (e) => {
     e.preventDefault();
     setBusy(true); setError('');
@@ -48,7 +57,7 @@ function Login({ onIn }) {
     setBusy(false);
   };
   return (
-    <Frame>
+    <Frame place={here}>
       <form onSubmit={go} className={`${CARD} mt-8 space-y-4`}>
         <label className="block"><span className="mb-1.5 block text-sm">Email</span>
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required className={BOX} /></label>
@@ -84,7 +93,7 @@ function Invite({ token, onIn }) {
     setBusy(false);
   };
   return (
-    <Frame>
+    <Frame place={who?.place}>
       {!who ? <Loader2 className="mx-auto mt-12 animate-spin text-mute" /> : who.error ? <div className={`${CARD} mt-8 text-sm`}>{who.error}</div> : (
         <form onSubmit={go} className={`${CARD} mt-8 space-y-4`}>
           <div>
@@ -118,17 +127,17 @@ function Shell({ me, onOut }) {
     document.getElementById('portal-main')?.scrollTo({ top: 0 });
   };
   const out = async () => { await api.post('/portal/auth/logout').catch(() => {}); onOut(); };
-  const page = { home: <PortalHome go={go} onUnread={setUnread} />, payments: <Payments go={go} />, repairs: <Repairs />, documents: <Documents />, messages: <Messages />, account: <Account onOut={out} /> }[section];
+  const page = { home: <PortalHome go={go} onUnread={setUnread} />, payments: <Payments go={go} />, repairs: <Repairs />, documents: <Documents />, messages: <Messages />, inspection: <PortalInspection go={go} />, account: <Account onOut={out} /> }[section];
 
   return (
     <div className="relative z-[60] flex h-full flex-col bg-bg text-txt md:flex-row">
       {/* Beside the page on a computer; along the bottom on a phone. */}
       <nav className="hidden w-60 shrink-0 flex-col border-r border-stroke bg-surface p-4 md:flex print:hidden">
-        <p className="text-xs font-semibold tracking-[0.2em] text-p1">JNRPRO</p>
+        <Brand place={me.place} />
         <p className="text-lg font-semibold">Tenant portal</p>
         <div className="mt-6 space-y-1">
           {SECTIONS.map(([k, l, Ico]) => (
-            <button key={k} onClick={() => go(k)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${section === k ? 'bg-p1/12 font-medium text-p1' : 'text-txt/80 hover:bg-black/5'}`}>
+            <button key={k} onClick={() => go(k)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${section === k ? 'bg-p1/12 font-medium text-p1' : 'text-txt/80 hover:bg-mute/10'}`}>
               <Ico size={18} /> {l}
               {k === 'messages' && unread > 0 && <span className="ml-auto rounded-full bg-p1 px-1.5 text-[11px] text-white">{unread}</span>}
             </button>
@@ -141,8 +150,8 @@ function Shell({ me, onOut }) {
         </div>
       </nav>
       <header className="flex items-center gap-2 border-b border-stroke bg-surface px-4 py-3 md:hidden print:hidden">
-        <span className="text-xs font-semibold tracking-[0.2em] text-p1">JNRPRO</span>
-        <span className="flex-1 truncate text-sm text-mute">{SECTIONS.find(([k]) => k === section)[1]}</span>
+        <Brand place={me.place} className="min-w-0" />
+        <span className="flex-1 shrink-0 text-sm text-mute">{SECTIONS.find(([k]) => k === section)?.[1] || 'Move-in inspection'}</span>
         <button onClick={() => go('account')} aria-label="Account" className="grid size-9 place-items-center rounded-full bg-p1/12 text-p1"><UserRound size={18} /></button>
       </header>
       <main id="portal-main" className="min-h-0 flex-1 overflow-y-auto">
@@ -163,9 +172,8 @@ function Shell({ me, onOut }) {
 export default function PortalApp() {
   const invite = /^\/portal\/invite\/([\w-]+)\/?$/.exec(window.location.pathname)?.[1];
   const [me, setMe] = useState(undefined);
-  const check = () => api.get('/portal/auth/me').then((r) => setMe(r.account)).catch(() => setMe(null));
+  const check = () => api.get('/portal/auth/me').then((r) => { if (r.account) { accountLook(r.account.look); keepPlace(r.account.place); } dictateTo(r.account?.voice ? '/portal/dictate' : null); setMe(r.account); }).catch(() => setMe(null));
   useEffect(() => {
-    Object.assign(document.documentElement.dataset, { theme: 'light', mode: 'light' });
     document.title = 'Tenant portal';
     if (!invite) check();
   }, []);

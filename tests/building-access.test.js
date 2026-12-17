@@ -283,6 +283,10 @@ test('a form with a file is limited too', async () => {
     assert.ok([400, 404].includes(r.status) && !/ZZ/.test(r.text), `${JSON.stringify(ids)} answered ${r.status} ${r.text.slice(0, 120)}`);
   }
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM lease_bookings').get()).n, before);
+  const soon = await call('POST', '/leasing/bookings', lease({ unit_id: mine.spare, tenant_id: mine.tenant }));
+  assert.deepEqual([soon.status, /has not been inspected/.test(soon.text)], [409, true], 'the unit is inspected first');
+  assert.equal((await call('POST', `/leasing/units/${other.spare}/inspections`, { kind: 'move_in' })).status, 404, 'and not the other property’s');
+  assert.equal((await call('POST', `/leasing/units/${mine.spare}/inspections`, { kind: 'move_in', items: [{ area: 'Kitchen', condition: 'good' }] })).status, 200);
   const fine = await call('POST', '/leasing/bookings', lease({ unit_id: mine.spare, tenant_id: mine.tenant }));
   assert.equal(fine.status, 200, fine.text);
 });

@@ -125,6 +125,18 @@ export async function fillsWorkOrder(id, body) {
 /** Whether these changes to a work order only move it on: work started, done (and what was done), or closed. */
 export const movesWorkOrderOn = (body) => ONWARD.includes(body?.status) && Object.keys(body).every((k) => FINISH.includes(k));
 
+// An inspection is written down walking through the unit: until it is finished it is still being added,
+// so whoever may add one fills it in, and takes off a picture that came out wrong.
+const INSPECTION = /^\/leasing\/inspections\/(\d+)$/;
+const PICTURE = /^\/leasing\/inspection-photos\/(\d+)$/;
+async function unfinishedInspection(req) {
+  const path = req.path.toLowerCase().replace(/\/$/, '');
+  const [one, photo] = [req.method === 'PUT' && INSPECTION.exec(path), req.method === 'DELETE' && PICTURE.exec(path)];
+  if (one) return (await db.prepare('SELECT complete FROM prop_inspections WHERE id = ?').get(Number(one[1])))?.complete === false;
+  if (photo) return (await db.prepare('SELECT i.complete FROM prop_inspections i JOIN prop_inspection_photos p ON p.inspection_id = i.id WHERE p.id = ?').get(Number(photo[1])))?.complete === false;
+  return false;
+}
+
 async function fillingIn(req) {
   if (req.method !== 'PUT') return false;
   const path = req.path.toLowerCase().replace(/\/$/, '');
@@ -141,7 +153,8 @@ export function actionGate(req, res, next) {
   if (!action || isMaster(req.user)) return next();
   (async () => {
     const have = await userActions(req.user);
-    if (have.includes(action) || (action === 'edit' && have.includes('add') && (await finishingDraft(req) || await fillingIn(req)))) return next();
+    if (have.includes(action) || (action === 'edit' && have.includes('add') && (await finishingDraft(req) || await fillingIn(req)))
+      || (have.includes('add') && await unfinishedInspection(req))) return next();
     res.status(403).json({ error: `You are not allowed to ${action} here. Ask the master.` });
   })().catch(next);
 }

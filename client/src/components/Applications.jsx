@@ -260,7 +260,8 @@ export default function Applications({ onProspects }) {
   const paged = usePaged(list, [q, filter].join('|'));
   if (open === 'settings') return <Settings onClose={() => setOpen(null)} />;
   if (open) return <Detail id={open} onClose={() => setOpen(null)} onProspects={onProspects} />;
-  const copy = async () => { try { await navigator.clipboard.writeText(`${window.location.origin}/apply`); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setError(`The link is ${window.location.origin}/apply`); } };
+  const link = `${window.location.origin}/apply`; // one for every property: people pick their city there
+  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setError(`The link is ${link}`); } };
   const check = (s) => (!s ? 'Not sent' : `${s.live ? '' : 'Practice: '}${RESULT[screeningResult(s)]}`);
 
   return (

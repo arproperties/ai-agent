@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { ArrowDown, Ban, Bug, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Refrigerator, Snowflake, Zap, Loader2, MessageSquarePlus, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, UserRound, Wrench, X } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -68,6 +69,7 @@ const Pill = ({ w }) => (
     <span className={`rounded-full px-2 py-0.5 text-[11px] ${WO_STATUS[w.status][1]}`}>{WO_STATUS[w.status][0]}</span>
     {w.priority === 'urgent' && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">Urgent</span>}
     {w.overdue && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">Overdue</span>}
+    {w.from_portal && <span className="rounded-full bg-p2/15 px-2 py-0.5 text-[11px] text-p2">{w.status === 'open' ? 'New from the tenant' : 'From the tenant'}</span>}
   </span>
 );
 
@@ -156,7 +158,7 @@ function WorkOrderForm({ start, preset, onDone, onCancel }) {
               {other && <input autoFocus value={v.category || ''} onChange={set('category')} maxLength={60} placeholder="Say what kind: Door, Window, Paint…" aria-label="Another type" className={`${FIELD} mt-2 max-w-md`} />}
             </div>
             <Label text="What is wrong" need wide>
-              <textarea value={v.detail || ''} onChange={set('detail')} required rows={4} maxLength={2000} className={`${FIELD} resize-none`} />
+              <TalkBox value={v.detail || ''} onChange={set('detail')} required rows={4} maxLength={2000} className={`${FIELD} resize-none`} />
             </Label>
             <div className="sm:col-span-2">
               <span className="mb-1 block text-xs text-txt/80">Photos and files</span>
@@ -251,7 +253,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
     ['Scheduled for', w.scheduled_on ? fmt(w.scheduled_on) : 'Not scheduled'],
     w.done_on && ['Done', `${fmt(w.done_on)}${w.resolution ? `: ${w.resolution}` : ''}`],
     w.cancel_reason && ['Cancelled', w.cancel_reason],
-    ['Raised by', w.raised_by || '—'],
+    ['Raised by', w.from_portal ? 'The tenant, in their portal' : w.raised_by || '—'],
   ].filter(Boolean);
 
   return (
@@ -280,7 +282,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
             </form>
           ) : finishing ? (
             <form onSubmit={(e) => { e.preventDefault(); put({ status: 'done', ...done }); }} className="mt-4 space-y-2">
-              <textarea autoFocus required value={done.resolution} onChange={(e) => setDone({ ...done, resolution: e.target.value })} rows={3} maxLength={2000} placeholder="What was done" className={`${FIELD} resize-none text-sm`} />
+              <TalkBox autoFocus required value={done.resolution} onChange={(e) => setDone({ ...done, resolution: e.target.value })} rows={3} maxLength={2000} placeholder="What was done" className={`${FIELD} resize-none text-sm`} />
               <div className="flex flex-wrap items-center gap-2">
                 <DateField value={done.done_on} onChange={(e) => setDone({ ...done, done_on: e.target.value })} required className={`${FIELD} max-w-[12rem] py-2 text-sm`} />
                 <button className={PRIMARY}><Check size={15} /> Mark done</button>
@@ -338,7 +340,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
         <div className={CARD}>
           <p className="text-sm font-medium">History</p>
           <form onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post(`/leasing/work-orders/${w.id}/notes`, { note }); setNote(''); }); }} className="mt-2 flex gap-2">
-            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Add a note: tenant not home, coming back Thursday…" className={`${FIELD} min-w-0 flex-1 py-2 text-sm`} />
+            <TalkBox as="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Add a note: tenant not home, coming back Thursday…" wrap="min-w-0 flex-1" className={`${FIELD} py-2 text-sm`} />
             <button disabled={!note.trim()} className={OUTLINE}><MessageSquarePlus size={15} /> Add</button>
           </form>
           <ol className="mt-3 space-y-3 border-l border-stroke pl-4">
@@ -365,6 +367,7 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
   const [building, setBuilding] = useState('');
   const [urgent, setUrgent] = useState(false);
   const [overdue, setOverdue] = useState(false);
+  const [fromTenant, setFromTenant] = useState(false);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(openId); // the id being looked at
   const [form, setForm] = useState(startNew ? {} : null); // {} for a new one, or the work order being changed
@@ -374,10 +377,11 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
     if (building) p.set('building_id', building);
     if (urgent) p.set('priority', 'urgent');
     if (overdue) p.set('overdue', 'true');
+    if (fromTenant) p.set('from_tenant', 'true');
     if (q.trim()) p.set('q', q.trim());
     return api.get(`/leasing/work-orders?${p}`).then(setData).catch((e) => setError(e.message));
   };
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [status, building, urgent, overdue, q]);
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [status, building, urgent, overdue, fromTenant, q]);
 
   if (form) {
     const back = () => { setForm(null); load(); };
@@ -409,6 +413,7 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
           <span className="mx-1 w-px self-stretch bg-stroke" />
           <button onClick={() => setUrgent(!urgent)} aria-pressed={urgent} className={CHIP(urgent)}>Urgent</button>
           <button onClick={() => setOverdue(!overdue)} aria-pressed={overdue} className={CHIP(overdue)}>Overdue</button>
+          <button onClick={() => setFromTenant(!fromTenant)} aria-pressed={fromTenant} title="Sent by the tenant from their portal" className={CHIP(fromTenant)}>From tenants</button>
         </div>
         {error && <p className="text-sm text-bad">{error}</p>}
         {!rows ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />

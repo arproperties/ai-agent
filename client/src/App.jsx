@@ -29,6 +29,9 @@ import { setActions } from './lib/actions';
 import { NotifyPrompt } from './components/Notifications';
 import MessageToast from './components/MessageToast';
 import Orb from './components/Orb';
+import { dictateTo } from './lib/dictate';
+import { accountLook } from './lib/theme';
+import { keepPlace } from './lib/place';
 import VoiceControl from './components/VoiceControl';
 import { ChevronLeft } from 'lucide-react';
 
@@ -46,7 +49,7 @@ const outlookReturn = params.get('outlook') && { status: params.get('outlook'), 
 const notifiedChat = Number(params.get('chat')) || null;
 const notifiedTodos = params.get('todos') === '1';
 const notifiedDuties = params.get('responsibilities') === '1'; // the master gave them a new responsibility
-const NOTIFIED = ['alerts', 'workorders', 'sms', 'portal', 'bookings', 'prospects']; // the Leasing screens a notice can open
+const NOTIFIED = ['alerts', 'workorders', 'inspections', 'sms', 'portal', 'bookings', 'prospects']; // the Leasing screens a notice can open
 const notifiedLeasing = NOTIFIED.includes(params.get('leasing')) ? params.get('leasing') : null; // a leasing alert (rent due, overdue, a lease ending), an urgent work order, or a lease just signed
 const notifiedReminders = params.get('reminders') === '1'; // a reminder from someone else: it waits on the first screen of a new chat
 if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing) window.history.replaceState(null, '', '/');
@@ -80,7 +83,7 @@ export default function App() {
   useEffect(() => {
     // Staff start on the chat, the one screen everyone has; the master on the Overview; a notification's screen is
     // kept (the guard below still closes one they do not hold). Set with the person, so nothing is drawn in between.
-    api.get('/auth/me').then((r) => { setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') setPanel((p) => (p === 'leasing' && !notifiedLeasing ? null : p)); }).catch(() => setMe(null));
+    api.get('/auth/me').then((r) => { if (r.user) { accountLook(r.user.look); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') setPanel((p) => (p === 'leasing' && !notifiedLeasing ? null : p)); }).catch(() => setMe(null));
     const out = () => setMe(null);
     window.addEventListener('jarvis:signedout', out);
     return () => window.removeEventListener('jarvis:signedout', out);
@@ -138,7 +141,7 @@ export default function App() {
 
   useEffect(() => {
     if (!me) return;
-    api.get('/config').then(setConfig);
+    api.get('/config').then((c) => { setConfig(c); dictateTo(c.voice ? '/voice/dictate' : null); });
     loadAgents();
     loadConvs();
     loadExpiring();
@@ -182,6 +185,7 @@ export default function App() {
   if (me === undefined) return null;
   const resetting = new URLSearchParams(window.location.search).has('reset'); // opened a password-reset link
   if (!me || resetting) return <Auth onAuthed={(u) => {
+    accountLook(u.look); keepPlace(u.place);
     setMe(u); setChat({ key: Date.now(), id: null });
     // Nobody inherits the screen the last person left open. The first sign-in on a page has no last person: the
     // screen it loaded with (a tapped notification's) stays, with only the staff default applied.

@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { Check, Loader2, Mail, MessageSquareText, Phone, Send } from 'lucide-react';
 import { usPhone } from '../lib/usFormat';
@@ -92,7 +93,7 @@ export default function TellPeople({ people, ways, scope = '', initial, fill, su
         })}
       </ul>
       <label className="block"><span className="mb-1 block text-xs text-txt/80">The message</span>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={1000} className={`${FIELD} resize-none text-sm`} />
+        <TalkBox value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={1000} className={`${FIELD} resize-none text-sm`} />
       </label>
       <p className="text-xs text-mute">{hint} Texts wait out the quiet hours at night.{ways.email_from && ` Emails come from ${ways.email_from}.`}</p>
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}

@@ -6,6 +6,8 @@ import { sendPasswordReset } from './mailer.js';
 import { userModules } from './modules.js';
 import { userActions } from './actions.js';
 import { limitOf } from './buildingAccess.js';
+import { cardOfLimit } from './places.js';
+import { lookFor, lookOf } from './look.js';
 
 const scryptAsync = promisify(scrypt);
 const SESSION_DAYS = 60;
@@ -51,7 +53,10 @@ const fail = (key) => {
 // `modules` is what the menu is drawn from (server/modules.js), `actions` which buttons it
 // offers (server/actions.js), `limited` whether they work with some properties only
 // (server/buildingAccess.js); the server checks each request again.
-const publicUser = async (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, modules: await userModules(u), actions: await userActions(u), limited: !!(await limitOf(u)) });
+const publicUser = async (u) => {
+  const limit = await limitOf(u);
+  return { id: u.id, name: u.name, email: u.email, role: u.role, modules: await userModules(u), actions: await userActions(u), limited: !!limit, place: await cardOfLimit(limit), look: lookOf(u.look) };
+};
 
 export async function currentUser(req) {
   const token = readCookie(req, COOKIE);
@@ -110,6 +115,17 @@ authRoutes.get('/me', async (req, res, next) => {
   try {
     const user = await currentUser(req);
     res.json({ user: user && await publicUser(user) });
+  } catch (e) { next(e); }
+});
+
+// Their own colours for the app (client/src/lib/theme.js), on every device they sign in on.
+authRoutes.put('/look', async (req, res, next) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'Not signed in' });
+    const look = lookFor(req.body?.look);
+    await db.prepare('UPDATE users SET look = ? WHERE id = ?').run(look, user.id);
+    res.json({ look: lookOf(look) });
   } catch (e) { next(e); }
 });
 

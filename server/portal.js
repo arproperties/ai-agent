@@ -12,6 +12,10 @@ import { holders } from './modules.js';
 import { allLimits, myLimit, myPortalTenants, myTenants, onlyMine, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
 import { hasAgreed } from './textConsent.js';
+import { lookFor, lookOf } from './look.js';
+import { cardOfBuilding } from './places.js';
+import { dictationRoute } from './dictation.js';
+import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, sendTenantInspection, tenantInspection, tenantPhoto } from './tenantInspection.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
 // they owe and have paid, their repairs, their documents, the office's notices, and can write to
@@ -151,7 +155,7 @@ async function startSession(req, res, accountId) {
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/api/portal', maxAge: SESSION_DAYS * 86400 * 1000 });
 }
 
-const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, t.full_name, t.phone, t.email AS contact_email
+const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, a.look, t.full_name, t.phone, t.email AS contact_email
   FROM portal_accounts a JOIN lease_tenants t ON t.id = a.tenant_id`;
 
 export async function currentAccount(req) {
@@ -202,7 +206,7 @@ async function byInvite(token) {
 /** What the invite page shows before a password is chosen. */
 export async function invitePage(token) {
   const a = await byInvite(token);
-  return { name: a.full_name, email: a.email, again: a.status === 'active' };
+  return { name: a.full_name, email: a.email, again: a.status === 'active', place: await placeFor(a.tenant_id) };
 }
 
 /** The tenant chooses their password from the invite link; the link is then used up. */
@@ -239,6 +243,9 @@ async function placeOf(bookingId) {
     FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id JOIN prop_companies c ON c.id = bl.company_id
     WHERE b.id = ?`).get(bookingId);
 }
+
+/** The property a tenant lives in, by its own name (server/places.js). */
+const placeFor = async (tenantId) => cardOfBuilding((await leasesOf(tenantId))[0]?.building_id);
 
 /** A lease as the tenant sees it: no notes, no office fields. */
 const leaseCard = (b) => ({
@@ -288,6 +295,7 @@ export async function home(account, today = todayHere()) {
     repairs: (await repairsOf(account, today)).filter((w) => LIVE.includes(w.status)).length,
     unread: await unreadOf(account),
     signing: await signingFor(account, today),
+    inspection: await inspectionDue(account, today),
     currency: region().currency,
     payments_online: false, // Zego is not connected yet
   };
@@ -508,7 +516,8 @@ export async function officeMessage(workOrderId, text, by, today = todayHere()) 
 export async function tellOffice(buildingId, title, body, url, module, always = true, also = []) {
   if (!always) return;
   try {
-    const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ? UNION SELECT id FROM users WHERE role = 'master'`).all(buildingId || 0);
+    const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ? UNION SELECT user_id FROM building_limits WHERE ?::int = ANY(building_ids)
+      UNION SELECT id FROM users WHERE role = 'master'`).all(buildingId || 0, buildingId || 0); // the property's own account too
     const may = await holders(module);
     const limits = await allLimits(); // somebody who works with other properties is not told
     const to = [...new Set([...people.map((p) => p.id), ...also])].filter((id) => may.has(id) && sees(limits.get(id), buildingId ?? null));
@@ -796,11 +805,17 @@ portalRoutes.post('/auth/invite/:token', wrap(async (req, res) => {
 }));
 portalRoutes.get('/auth/me', wrap(async (req, res) => {
   const a = await currentAccount(req);
-  res.json({ account: a && { name: a.full_name, email: a.email } });
+  res.json({ account: a && { name: a.full_name, email: a.email, look: lookOf(a.look), place: await placeFor(a.tenant_id), voice: !!process.env.OPENAI_API_KEY } });
 }));
 
 portalRoutes.use(requireTenant); // everything below is the signed-in tenant's own
 portalRoutes.post('/auth/password', wrap(async (req, res) => res.json(await changePassword(req.account, req.body?.current, req.body?.password))));
+portalRoutes.post('/dictate', ...dictationRoute({ who: (req) => `tenant:${req.account.id}`, most: 80 })); // the microphone on a box
+portalRoutes.put('/look', wrap(async (req, res) => {
+  const look = lookFor(req.body?.look);
+  await db.prepare('UPDATE portal_accounts SET look = ? WHERE id = ?').run(look, req.account.id);
+  res.json({ look: lookOf(look) });
+}));
 portalRoutes.get('/home', wrap(async (req, res) => res.json(await home(req.account))));
 portalRoutes.get('/payments', wrap(async (req, res) => res.json(await payments(req.account))));
 portalRoutes.get('/receipts/:id', wrap(async (req, res) => {
@@ -808,6 +823,17 @@ portalRoutes.get('/receipts/:id', wrap(async (req, res) => {
   res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${name}"`);
   res.type('application/pdf').send(bytes);
 }));
+// Their own move-in inspection (server/tenantInspection.js).
+portalRoutes.get('/inspection', wrap(async (req, res) => res.json({ inspection: await tenantInspection(req.account) })));
+portalRoutes.put('/inspection', wrap(async (req, res) => res.json({ inspection: await saveTenantInspection(req.account, req.body) })));
+portalRoutes.post('/inspection/photos', upload.array('photos', 6), wrap(async (req, res) => res.json({ photos: await addTenantPhotos(req.account, req.body?.area, tooBig(req.files)) })));
+portalRoutes.delete('/inspection/photos/:id', wrap(async (req, res) => res.json({ photos: await dropTenantPhoto(req.account, req.params.id) })));
+portalRoutes.get('/inspection/photos/:id', wrap(async (req, res) => {
+  const p = await tenantPhoto(req.account, req.params.id);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.type(p.file_mime).sendFile(p.file_path);
+}));
+portalRoutes.post('/inspection/send', wrap(async (req, res) => res.json({ inspection: await sendTenantInspection(req.account, req.body) })));
 portalRoutes.get('/repairs', wrap(async (req, res) => res.json({ repairs: await listRepairs(req.account), kinds: REPAIR_KINDS })));
 portalRoutes.post('/repairs', upload.array('files', 6), wrap(async (req, res) => res.json(await reportRepair(req.account, req.body, tooBig(req.files)))));
 portalRoutes.get('/repairs/files/:id', wrap(async (req, res) => sendDoc(req, res, await repairFile(req.account, req.params.id))));

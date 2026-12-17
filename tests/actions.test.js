@@ -115,7 +115,7 @@ const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', planRou
 // The POSTs that make something new. Any other POST must be in OVERRIDES (server/actions.js).
 const CREATES = ['/leasing/tenants', '/leasing/services', '/leasing/sources', '/leasing/bookings', '/leasing/bookings/1/docs', '/leasing/bookings/1/renew',
   '/leasing/bookings/1/payments', '/leasing/bookings/1/charges', '/leasing/installments/1/payments', '/leasing/tenants/1/log', '/leasing/log/1/files',
-  '/leasing/units/1/inspections', '/leasing/inspections/1/photos', '/leasing/work-orders', '/leasing/work-orders/1/notes', '/leasing/work-orders/1/files',
+  '/leasing/units/1/inspections', '/leasing/inspections/1/photos', '/leasing/inspections/1/review', '/leasing/work-orders', '/leasing/work-orders/1/notes', '/leasing/work-orders/1/files',
   '/leasing/archive', '/leasing/archive/1/payments', '/leasing/archive/1/work-orders', '/leasing/archive/1/files',
   '/properties/companies/1/docs', '/properties/documents', '/properties/units/1/photos', '/properties/companies', '/properties/companies/1/buildings',
   '/properties/buildings/1/units', '/properties/renewals', '/properties/renewals/1/suppliers', '/properties/renewals/1/requests', '/properties/renewals/1/quotes',
@@ -334,19 +334,21 @@ test('with Properties and Add, Riley adds a company the way the screen now lets 
   assert.ok(!r.is_error, r.content);
 });
 
-test('with add but no edit, Riley starts an inspection but does not change one already begun', async () => {
+test('with add but no edit, Riley starts an inspection and carries it on, but does not change a finished one', async () => {
   const { d } = await diana();
   const c = await create('company', { name: 'ACE' });
   const b = await create('building', { name: 'Tower' }, c.id);
   await create('unit', { unit_no: '101' }, b.id);
   const kit = leasingKit(d, { modules: ['leasing', 'properties'], actions: ['add'] });
-  const record = () => kit.run({ id: 't', name: 'leasing_record_inspection', input: { building: 'Tower', unit_no: '101', kind: 'make_ready', notes: 'Started' } });
-  const first = await record();
+  const record = (input) => kit.run({ id: 't', name: 'leasing_record_inspection', input: { building: 'Tower', unit_no: '101', kind: 'move_in', ...input } });
+  const first = await record({ notes: 'Started' });
   assert.ok(!first.is_error, first.content);
-  const again = await record();
+  const rest = await record({ everything_else: 'good' });
+  assert.ok(!rest.is_error, rest.content);
+  const again = await record({ areas: [{ area: 'Kitchen · Sink', condition: 'damaged' }] });
   assert.deepEqual([again.is_error, again.content], [true, 'This person is not allowed to edit here. Tell them to ask the master.']);
   const withEdit = await leasingKit(d, { modules: ['leasing', 'properties'], actions: ['add', 'edit'] })
-    .run({ id: 't', name: 'leasing_record_inspection', input: { building: 'Tower', unit_no: '101', kind: 'make_ready', notes: 'Carried on' } });
+    .run({ id: 't', name: 'leasing_record_inspection', input: { building: 'Tower', unit_no: '101', kind: 'move_in', notes: 'Carried on' } });
   assert.ok(!withEdit.is_error, withEdit.content);
 });
 

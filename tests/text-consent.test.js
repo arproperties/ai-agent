@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { GIVEN } from '../server/placeGiven.js';
 import { CONSENTS, TEXT_CONSENT, OFFER_CONSENT, agreedToTexts, agreedToOffers } from '../server/applicationForm.js';
 
 const read = (path) => readFileSync(new URL(`../client/${path}`, import.meta.url), 'utf8');
@@ -65,6 +66,12 @@ test('both pages are linked beside the box, and from the page the site opens on,
   const apply = read('src/components/ApplyPage.jsx');
   const beside = apply.slice(apply.indexOf('{TEXT_CONSENT}'), apply.indexOf('Sign by typing'));
   const front = read('src/components/Auth.jsx');
-  for (const at of [beside, front]) for (const link of ['/terms.html', '/privacy.html']) assert.ok(at.includes(`href="${link}"`), link);
-  for (const said of ['The Gates at Sour Lake', 'Houston Commercial Investments LLC', '409-287-0000', 'href="/apply"']) assert.ok(front.includes(said), said);
+  const place = read('src/lib/place.js');
+  for (const link of ['/terms.html', '/privacy.html']) assert.ok(beside.includes(`href="${link}"`), link);
+  // The sign-in page shows the property it is for (client/src/lib/place.js): this one, until the server says which there are.
+  for (const said of ['usePlaces()', 'href={privacyOf(shown[0])}', 'href="/terms.html"', 'href="/apply"', '{p.name}', '{p.about}', '{p.address}', '{p.phone}']) assert.ok(front.includes(said), said);
+  assert.ok(place.includes("'/privacy.html'") && place.includes('[GIVEN]'));
+  assert.deepEqual([GIVEN.name, GIVEN.about, GIVEN.address, GIVEN.phone, GIVEN.texts],
+    ['The Gates at Sour Lake', 'Apartments in Sour Lake, Texas, operated by Houston Commercial Investments LLC', '2440 Highway 326 South, Sour Lake, Texas 77659', '409-287-0000', true]);
+  for (const said of [GIVEN.name, GIVEN.address, GIVEN.phone]) assert.ok(words.includes(said) && plain(terms).includes(said), said);
 });

@@ -1,7 +1,8 @@
 import { db } from './db.js';
 import { create, listCompanies, listUnits, HELD } from './properties.js';
-import { availability, todayHere, listServices, addService, listSources, addSource, addTenant, createBooking, updateBooking, getBooking, listBookings, bookingPayments, total, REQUIRED_DOCS } from './leasing.js';
+import { availability, todayHere, listServices, addService, listSources, addSource, addTenant, createInspected, inspectFirst, updateBooking, getBooking, listBookings, bookingPayments, total, REQUIRED_DOCS } from './leasing.js';
 import { unitInspections, confirmInspected, addInspection, updateInspection, KINDS, USUAL_AREAS } from './inspections.js';
+import { areasFor, formOf, lineOf, roomOf } from './inspectionForm.js';
 import { report } from './leasingReports.js';
 import { keepContract } from './leaseContract.js';
 import { tenantHistory } from './leasingHistory.js';
@@ -26,7 +27,7 @@ import { fillsWorkOrder, movesWorkOrderOn } from './actions.js';
 
 const REPORT = { rent_roll: 'rent-roll', delinquency: 'delinquency', overdue: 'aging', former_tenants_debt: 'former', collections: 'collections', expiring_leases: 'expiring', vacant_units: 'vacancy' };
 const ASK = 'Use only what the user has told you: ask for anything missing, and never invent a name, a phone number, a price or a date.';
-const INSPECT_FIRST = 'Ask the user how they found the unit and write it down with leasing_record_inspection (or they can do it on the screens: Leasing, the lease, Move-in inspection), then confirm the lease.';
+const INSPECT_FIRST = 'Ask the user how they found the unit and write it down with leasing_record_inspection (or they can do it on the screens: Inspections, the unit), then go on with the lease.';
 const str = { type: 'string' };
 // A lease's discounts off the monthly rent, each between dates of its own (leasing.js bookingFields).
 const DISCOUNTS = { type: 'array', maxItems: 10, items: { type: 'object', properties: { amount: { type: 'number', description: 'Off the rent each month.' },
@@ -79,8 +80,8 @@ export const LEASING_TOOLS = [
   },
   {
     name: 'leasing_unit_inspections',
-    description: "One unit's condition over time and what comes next for it: the make-ready (the work on the empty unit before it is let), each tenant's move-in inspection "
-      + 'and their move-out inspection, area by area, with the notes. Use it when asked whether a unit is ready, why a lease cannot be confirmed yet, '
+    description: "One unit's condition over time and what comes next for it: the make-ready (the work on the empty unit before it is let), the move-in inspection done before each lease, the tenant's own move-in inspection, "
+      + 'full inspections while somebody lives there, and the move-out inspection, with the notes. Use it when asked whether a unit is ready, why a lease cannot be confirmed yet, '
       + 'or how a tenant left a unit compared with how they found it. Read-only.',
     input_schema: { type: 'object', properties: { building: str, unit_no: str }, required: ['building', 'unit_no'] },
   },
@@ -162,7 +163,8 @@ export const LEASING_TOOLS = [
     description: 'Make a NEW lease of a unit for a tenant. To change a lease that already exists, a draft included (add a charge, new dates, another rent), '
       + 'use leasing_change_booking: never make it again. The building, the unit and the tenant must exist: add them first in this same turn if they do not. '
       + "A charge whose name is not yet in the building's services is added to that list as it is used. "
-      + "It is always saved as a DRAFT, as on the lease form: a lease is confirmed (leasing_confirm_booking) only once the tenant's move-in inspection is done (leasing_record_inspection). "
+      + "It is always saved as a DRAFT, as on the lease form: confirm it (leasing_confirm_booking) when the user says so. "
+      + "The EMPTY UNIT IS INSPECTED FIRST (leasing_record_inspection, move_in): without that the lease is refused. A renewal needs none. "
       + 'A draft does not hold the unit. To hold one for somebody who paid the deposit and signs later, the user presses Reserve a unit in Leasing, or Reserve on the draft. '
       + `Afterwards say that it is a draft, with its reference, and what is still to do. ${ASK}`,
     input_schema: {
@@ -185,19 +187,20 @@ export const LEASING_TOOLS = [
   },
   {
     name: 'leasing_record_inspection',
-    description: "Write down a unit's condition, as the user who looked at it tells it: the make-ready (the work on the empty unit: each job done or pending), a tenant's move-in inspection, "
-      + 'or their move-out inspection (each area good, fair or damaged). It starts with the usual list '
-      + `(make-ready: ${USUAL_AREAS.make_ready.join(', ')}; inspections: ${USUAL_AREAS.inspect.join(', ')}); another area named is added. `
+    description: "Write down a unit's condition, as the user who looked at it tells it: the make-ready (the work on the empty unit: each job done or pending), the move-in inspection of the empty unit (done before its lease is made), "
+      + 'the move-out inspection, or a full inspection of a unit somebody lives in (full: any day, no schedule). Each line is good, fair, damaged, or none when the unit has no such thing. It starts with the usual list: '
+      + `for a make-ready ${USUAL_AREAS.make_ready.join(', ')}; for an inspection the lines of the lease's form, by room (${formOf().map((r) => r.room).join(', ')}, as many as the unit has). `
+      + 'An area can be a whole room ("Kitchen": every line of it not rated yet), or a line of it ("Kitchen · Countertops"); anything else named is added to the list. '
       + 'Called again for the same inspection it carries on with it: only the areas given change, so it can be done in parts. It is finished once every area is rated; '
-      + 'a finished move-in lets the lease be confirmed, and a finished move-out makes the unit vacant. '
+      + 'a finished move-in lets the lease be made and confirmed, and a finished move-out makes the unit vacant. '
       + 'Rate only what the user has said: use everything_else only when they say so ("all good", "the rest is fine"), and never guess a condition. Photos are added on the screens.',
     input_schema: {
       type: 'object',
       properties: {
         building: str, unit_no: str,
-        kind: { type: 'string', enum: ['make_ready', 'move_in', 'move_out'] },
+        kind: { type: 'string', enum: ['make_ready', 'move_in', 'move_out', 'full'] },
         booking: { ...str, description: "move_in and move_out: the lease's reference, like LS-2026-0007. Left out, it is the unit's own lease, as leasing_unit_inspections has it." },
-        areas: { type: 'array', maxItems: 40, items: { type: 'object', properties: { area: str, condition: { type: 'string', enum: ['good', 'fair', 'damaged', 'done', 'pending'], description: 'make_ready: done or pending. move_in and move_out: good, fair or damaged.' },
+        areas: { type: 'array', maxItems: 40, items: { type: 'object', properties: { area: str, condition: { type: 'string', enum: ['good', 'fair', 'damaged', 'none', 'done', 'pending'], description: 'make_ready: done or pending. The others: good, fair, damaged, or none (the unit has no such thing).' },
           note: { ...str, description: 'What was seen or done there.' } }, required: ['area'] } },
         everything_else: { type: 'string', enum: ['good', 'fair', 'damaged', 'done'], description: 'The rating of every area not rated yet, only when the user has said it for all of them.' },
         notes: { ...str, description: 'A note on the whole of it (keys handed over, meter readings…).' },
@@ -235,7 +238,7 @@ export const LEASING_TOOLS = [
   {
     name: 'leasing_confirm_booking',
     description: 'Confirm a draft lease, by its reference (LS-2026-0007). Only when the user has said to. It takes the unit for those dates and writes the payment schedule. '
-      + "It is refused until the tenant's move-in inspection is done (a renewal needs none: the tenant is already in), and while the unit's last tenant has not been inspected out.",
+      + "It is refused until the unit's move-in inspection is done (a renewal needs none: the tenant is already in), and while the unit's last tenant has not been inspected out.",
     input_schema: { type: 'object', properties: { booking: { ...str, description: 'The reference, like LS-2026-0007.' } }, required: ['booking'] },
   },
   {
@@ -298,7 +301,7 @@ async function find(table, what, q) {
 }
 
 /** The unit of this number in a building, if it has one. */
-const unitOf = (b, unitNo) => db.prepare('SELECT id, unit_no FROM prop_units WHERE building_id = ? AND lower(unit_no) = lower(?)').get(b.id, String(unitNo || '').trim());
+const unitOf = (b, unitNo) => db.prepare('SELECT id, unit_no, type FROM prop_units WHERE building_id = ? AND lower(unit_no) = lower(?)').get(b.id, String(unitNo || '').trim());
 
 /** A booking's id from its reference (LS-2026-0007). */
 function bookingId(ref) {
@@ -375,13 +378,23 @@ async function heldUnits({ building_id, company_id }, today = todayHere()) {
   return rows.filter((r) => sees(myLimit(), r.building_id) && (!building_id || r.building_id === building_id) && (!company_id || r.company_id === company_id));
 }
 
-const KIND = { make_ready: 'Make-ready', move_in: 'Move-in inspection', move_out: 'Move-out inspection' };
+const KIND = { make_ready: 'Make-ready', move_in: 'Move-in inspection', move_out: 'Move-out inspection', full: 'Full inspection', tenant: "Tenant's own move-in inspection" };
+
+/** The lines not looked at yet; many of them are counted by room. */
+function stillTo(left) {
+  if (left.length <= 12) return left.join(', ');
+  const rooms = new Map();
+  for (const area of left) rooms.set(roomOf(area) || area, (rooms.get(roomOf(area) || area) || 0) + 1);
+  return [...rooms].map(([room, n]) => (n > 1 ? `${room} (${n} lines)` : room)).join(', ');
+}
 
 /** What comes next for a unit, in words (nextStep in server/inspections.js). */
 function nextLine(next, lease) {
   if (!next) return 'nothing: it is made ready, and waits for a lease';
   const whose = lease ? `${lease.ref} (${lease.tenant})` : '';
-  if (next.kind === 'make_ready') return `the make-ready: the work on the empty unit before it is let${next.also ? `. The move-in inspection of ${whose} can be done as well` : ''}`;
+  if (next.kind === 'make_ready') return `the make-ready: the work on the empty unit before it is let${next.also ? `. The move-in inspection${whose ? ` of ${whose}` : ', which comes before its next lease is made,'} can be done as well` : ''}`;
+  if (next.kind === 'lease') return 'its next lease: the empty unit is inspected and ready';
+  if (next.kind === 'move_in' && (!lease || lease.moved_out || lease.status === 'cancelled')) return 'the move-in inspection of the empty unit, which comes before its next lease is made';
   if (next.kind === 'move_in') return `the move-in inspection of ${whose}${next.late ? ', which is late: the lease has started' : ''}${lease.status === 'draft' ? '. The lease is confirmed after it' : ''}`;
   if (next.kind === 'confirm') return `confirming ${whose}: the move-in inspection is done`;
   return next.late ? `the move-out inspection of ${whose}, which is late: the lease ended ${lease.end_date}, and the unit is not vacant until it is done`
@@ -406,8 +419,10 @@ const reads = {
     if (!unit) throw new Error(`${b.name} has no unit "${input.unit_no}". Look at leasing_list units.`);
     const { lease, next, list } = await unitInspections(unit.id);
     const item = (it) => `${it.area}: ${it.condition || 'not looked at yet'}${it.note ? ` (${it.note})` : ''}`;
+    // What is good is only counted: an inspection has sixty lines and more.
+    const found = (i) => { const good = i.items.filter((it) => ['good', 'done', 'none'].includes(it.condition) && !it.note); return [good.length && `${good.length} of ${i.items.length} ${i.kind === 'make_ready' ? 'done' : 'good'}`, ...i.items.filter((it) => !good.includes(it)).slice(0, 40).map(item)].filter(Boolean).join('; '); };
     const line = (i) => `- ${i.date} ${KIND[i.kind]}${i.tenant ? `, ${i.tenant}` : ''}${i.ref ? ` [${i.ref}]` : ''}, ${i.complete ? 'finished' : 'NOT finished'}${i.done_by ? `, by ${i.done_by}` : ''}`
-      + `${i.photos.length ? `, ${i.photos.length} photo${i.photos.length === 1 ? '' : 's'}` : ''}: ${i.items.map(item).join('; ')}${i.notes ? `. Notes: ${i.notes}` : ''}`;
+      + `${i.photos.length ? `, ${i.photos.length} photo${i.photos.length === 1 ? '' : 's'}` : ''}: ${i.items.length > 15 ? found(i) : i.items.map(item).join('; ')}${i.notes ? `. Notes: ${i.notes}` : ''}`;
     return [
       `Unit ${unit.unit_no}, ${b.name} (today is ${todayHere()}). ${lease ? `Its lease: ${bookingLine(lease)}.` : 'No lease now or to come.'}`,
       `Next: ${nextLine(next, lease)}.`,
@@ -556,6 +571,7 @@ const writes = (user, actions) => {
         throw new Error(`There is already a draft for this tenant and unit: ${bookingLine(draft)}. Do not make it again: `
           + 'change it with leasing_change_booking, or confirm it with leasing_confirm_booking.');
       }
+      await inspectFirst(unit, tenant, input.start_date).catch((e) => { throw new Error(/has not been inspected/.test(e.message) ? `${e.message} ${INSPECT_FIRST}` : e.message); });
       // A charge the building does not list yet is added to its list on the way, so the chat never has to stop for it.
       const known = new Set((await listServices(b.id)).map((s) => s.name.toLowerCase()));
       const charges = Array.isArray(input.charges) ? input.charges : [];
@@ -565,12 +581,12 @@ const writes = (user, actions) => {
         added.push((await addService({ name: c.name, amount: c.amount, repeats: !!c.repeats, building_id: b.id }, user.id)).name);
       }
       const source = input.source != null ? await sourceOf(input.source) : null;
-      const made = await createBooking({
+      const made = await createInspected({
         unit_id: unit.id, tenant_id: tenant.id, start_date: input.start_date, end_date: input.end_date, rent_amount: input.rent_amount,
         rent_period: input.rent_period || 'month', payment_frequency: input.payment_frequency || 'monthly', security_deposit: input.security_deposit ?? null,
         fees: charges.map((c) => ({ label: c.name, amount: c.amount, repeats: !!c.repeats, from: c.from, until: c.until })), contract_no: input.contract_no, notes: input.notes, tenant_energy_account: input.tenant_energy_account === true,
         // Like the lease form, a new lease starts with the region's usual tax unless another rate, or none, is given,
-        // and is a draft: it is confirmed after the move-in inspection.
+        // and is a draft of a unit that was inspected: it is confirmed after that.
         tax_percent: region().tax_percent, ...terms(input), ...(source ? { source: source.name } : {}), status: 'draft',
       }, user.id);
       await keepContract(made.id, user.id); // as on the lease form, a new lease gets its contract
@@ -581,7 +597,7 @@ const writes = (user, actions) => {
         added.length ? `Added to ${b.name}'s services: ${added.join(', ')}.` : '',
         source?.fresh ? `Added to the sources list: ${source.name}.` : '',
         'The lease contract (with the Bed Bug Addendum) was made and is with the lease\'s documents, ready to print and sign.',
-        `Still to do: the move-in inspection, after which the lease is confirmed; and, on the screens, attach the tenant's ${REQUIRED_DOCS.map(([, name]) => name).join(' and ')} (the lease form asks for both).`,
+        `${made.renewed_from ? 'The tenant is already in the unit' : 'The unit was inspected'}, so it can be confirmed when the user says so. Still to do on the screens: attach the tenant's ${REQUIRED_DOCS.map(([, name]) => name).join(' and ')} (the lease form asks for both).`,
       ].filter(Boolean).join('\n');
     },
     leasing_record_inspection: async (input) => {
@@ -589,31 +605,47 @@ const writes = (user, actions) => {
       const unit = await unitOf(b, input.unit_no);
       if (!unit) throw new Error(`${b.name} has no unit "${input.unit_no}". Look at leasing_list units.`);
       const kind = input.kind;
-      if (!KINDS[kind]) throw new Error('An inspection is a make_ready, a move_in or a move_out.');
-      const { lease, list } = await unitInspections(unit.id, kind !== 'make_ready' && input.booking ? bookingId(input.booking) : null);
-      if (kind !== 'make_ready' && !lease) throw new Error(`Unit ${unit.unit_no} has no lease to inspect for. Make the lease first, or give its reference.`);
+      if (!KINDS[kind] || kind === 'tenant') throw new Error('An inspection is a make_ready, a move_in, a move_out or a full one.');
+      const { lease: theirs, list, waiting } = await unitInspections(unit.id, kind !== 'make_ready' && input.booking ? bookingId(input.booking) : null);
+      const lease = kind === 'move_in' && (theirs?.moved_out || theirs?.status === 'cancelled') ? null : theirs; // the empty unit, for a lease to come
+      if (!['make_ready', 'move_in'].includes(kind) && !lease) throw new Error(`Unit ${unit.unit_no} has no lease to inspect for. Make the lease first, or give its reference.`);
       // The one already begun is carried on: a lease has one move-in and one move-out; a make-ready is carried on until it is finished.
-      const begun = kind === 'make_ready' ? [list.find((i) => i.kind === kind)].find((i) => i && !i.complete) : list.find((i) => i.kind === kind && i.booking_id === lease.id);
+      const begun = kind === 'make_ready' ? [list.find((i) => i.kind === kind)].find((i) => i && !i.complete)
+        : kind === 'full' ? list.find((i) => i.kind === kind && !i.complete) : lease ? list.find((i) => i.kind === kind && i.booking_id === lease.id)
+          : list.find((i) => i.kind === kind && !i.booking_id && (!i.complete || i.id === waiting));
       // A new move-out looks at what the move-in looked at, so the two can be set side by side.
       const before = kind === 'move_out' && list.find((i) => i.kind === 'move_in' && i.booking_id === lease.id);
-      const items = begun ? begun.items.map((it) => ({ ...it })) : (before ? before.items.map((it) => it.area) : USUAL_AREAS[kind === 'make_ready' ? 'make_ready' : 'inspect']).map((area) => ({ area, condition: null, note: null }));
+      const items = begun ? begun.items.map((it) => ({ ...it })) : (before ? before.items.map((it) => it.area) : kind === 'make_ready' ? USUAL_AREAS.make_ready : areasFor(unit.type)).map((area) => ({ area, condition: null, note: null }));
       const rating = (c) => { if (c != null && !KINDS[kind].includes(c)) throw new Error(`A ${KIND[kind].toLowerCase()} is rated ${KINDS[kind].join(' or ')}, not "${c}".`); return c; };
       for (const a of Array.isArray(input.areas) ? input.areas : []) {
         const name = String(a?.area || '').trim();
         if (!name) continue;
-        const at = items.find((it) => it.area.toLowerCase() === name.toLowerCase()) || items[items.push({ area: name, condition: null, note: null }) - 1];
+        // A whole room: every line of it not rated yet. A note on it goes to the notes, as it has no one line.
+        const same = (x) => String(x ?? '').toLowerCase() === name.toLowerCase();
+        const inRoom = items.filter((it) => same(roomOf(it.area)));
+        if (inRoom.length) {
+          for (const it of inRoom) if (a.condition != null && !it.condition) it.condition = rating(a.condition);
+          if (a.note) input.notes = [input.notes ?? begun?.notes, `${name}: ${a.note}`].filter(Boolean).join('\n');
+          continue;
+        }
+        // "Sink" is the line "Sink, faucet, disposal", and "Kitchen · Sink" that one of the kitchen.
+        const [room, word] = name.includes('·') ? name.split('·').map((x) => x.trim().toLowerCase()) : [null, name.toLowerCase()];
+        const said = items.filter((it) => (!room || String(roomOf(it.area)).toLowerCase() === room) && (lineOf(it.area).toLowerCase() === word || lineOf(it.area).toLowerCase().split(/, | and |\//).includes(word)));
+        const lines = said.some((it) => lineOf(it.area).toLowerCase() === word) ? said.filter((it) => lineOf(it.area).toLowerCase() === word) : said;
+        if (lines.length > 1 && !items.some((it) => same(it.area))) throw new Error(`"${name}" is in more than one room: ${lines.map((it) => it.area).join(', ')}. Say which.`);
+        const at = items.find((it) => same(it.area)) || lines[0] || items[items.push({ area: name, condition: null, note: null }) - 1];
         if (a.condition != null) at.condition = rating(a.condition);
         if (a.note != null) at.note = a.note;
       }
       if (input.everything_else != null) for (const it of items) if (!it.condition || it.condition === 'pending') it.condition = rating(input.everything_else);
       const body = { items, ...(input.notes != null ? { notes: input.notes } : {}), ...(input.date ? { date: input.date } : {}) };
-      if (begun && actions && !actions.includes('edit')) throw new Error(NOT_ALLOWED('edit')); // carrying one on changes it
-      const now = begun ? await updateInspection(begun.id, body) : await addInspection(unit.id, { ...body, kind, ...(kind === 'make_ready' ? {} : { booking_id: lease.id }) }, user.id);
+      if (begun?.complete && actions && !actions.includes('edit')) throw new Error(NOT_ALLOWED('edit')); // carrying one on changes it
+      const now = begun ? await updateInspection(begun.id, body, undefined, user.id) : await addInspection(unit.id, { ...body, kind, ...(kind === 'make_ready' || !lease ? {} : { booking_id: lease.id }) }, user.id);
       const left = now.items.filter((it) => !it.condition || it.condition === 'pending').map((it) => it.area);
       const after = await unitInspections(unit.id, lease?.id);
       return [
-        `${KIND[kind]} of unit ${unit.unit_no}, ${b.name}${now.ref ? ` for ${now.ref} (${now.tenant})` : ''}, dated ${now.date}: ${left.length ? `NOT finished. Still to ${kind === 'make_ready' ? 'do' : 'look at'}: ${left.join(', ')}` : 'finished'}.`,
-        `It says: ${now.items.filter((it) => it.condition).map((it) => `${it.area}: ${it.condition}${it.note ? ` (${it.note})` : ''}`).join('; ') || 'nothing rated yet'}.`,
+        `${KIND[kind]} of unit ${unit.unit_no}, ${b.name}${now.ref ? ` for ${now.ref} (${now.tenant})` : ''}, dated ${now.date}: ${left.length ? `NOT finished. Still to ${kind === 'make_ready' ? 'do' : 'look at'}: ${stillTo(left)}` : 'finished'}.`,
+        `It says: ${now.items.filter((it) => it.condition && (now.items.length <= 15 || it.condition !== 'good' || it.note)).map((it) => `${it.area}: ${it.condition}${it.note ? ` (${it.note})` : ''}`).join('; ') || (now.items.some((it) => it.condition) ? 'what was looked at is good' : 'nothing rated yet')}.`,
         `Next: ${nextLine(after.next, after.lease)}.${after.next?.kind === 'confirm' ? ' Confirm it only when the user says to.' : ''}`,
         'Photos can be added on the screens.',
       ].join('\n');
@@ -657,7 +689,7 @@ const writes = (user, actions) => {
     },
     leasing_confirm_booking: async (input) => {
       // As on the screens: not before the tenant is inspected in.
-      const made = await confirmInspected(bookingId(input.booking), user.id).catch((e) => { throw /move-in inspection/.test(e.message) ? new Error(`${e.message} ${INSPECT_FIRST}`) : e; });
+      const made = await confirmInspected(bookingId(input.booking), user.id).catch((e) => { throw /inspection/.test(e.message) ? new Error(`${e.message} ${INSPECT_FIRST}`) : e; });
       return `Lease ${made.ref} is confirmed: ${made.tenant}, unit ${made.unit_no}, ${made.building}, ${made.start_date} to ${made.end_date}.\n${await scheduleLine(made.id)}`;
     },
     leasing_add_work_order: async (input) => {

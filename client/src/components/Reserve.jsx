@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { Banknote, CalendarCheck, Loader2, Paperclip, X } from 'lucide-react';
 import { api } from '../lib/api';
@@ -86,13 +87,13 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
   };
 
   const picked = free?.find((u) => String(u.id) === v.unit_id);
-  const open = (free || []).filter((u) => u.free);
+  const open = (free || []).filter((u) => u.reservable);
   const by = picked?.taken_by;
-  const taken = picked && !picked.free && (picked.blocked ? 'It is blocked: not being let.'
+  const taken = picked && !picked.reservable && (picked.blocked ? 'It is blocked: not being let.'
     : by ? `It is ${by.reserved ? 'reserved for' : 'leased by'} ${by.tenant}, ${fmt(by.start_date)} to ${fmt(by.end_date)}.` : 'It is taken.');
   const left = Math.round((Number(v.security_deposit) - Number(v.paid_amount)) * 100) / 100;
   const ready = Number(v.security_deposit) > 0 && Number(v.paid_amount) > 0 && left >= 0 && v.received_on && slip !== 'reading'
-    && (b || (picked?.free && datesOk && Number(v.rent_amount) > 0 && (mode === 'existing' ? tenantId : tenant.full_name.trim() && tenant.phone)));
+    && (b || (picked?.reservable && datesOk && Number(v.rent_amount) > 0 && (mode === 'existing' ? tenantId : tenant.full_name.trim() && tenant.phone)));
   const start = b?.start_date || v.start_date;
 
   const save = async (e) => {
@@ -141,11 +142,12 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
                 {/* Those free for the dates; one that was chosen and is not free stays in view, with why under it. */}
                 <Select value={v.unit_id} onChange={set('unit_id')} disabled={!free} aria-label="Unit" className={FIELD}
                   placeholder={!v.building_id ? 'Pick the building first' : !datesOk ? 'Pick the move-in date first' : !free ? 'Looking…' : open.length ? 'Choose a unit' : 'No unit is free for these dates'}
-                  options={(free || places?.units || []).filter((u) => u.free || String(u.id) === v.unit_id).map((u) => [String(u.id), [`Unit ${u.unit_no}`, u.type].filter(Boolean).join(' · ')])} />
+                  options={(free || places?.units || []).filter((u) => u.reservable || String(u.id) === v.unit_id).map((u) => [String(u.id), [`Unit ${u.unit_no}`, u.type].filter(Boolean).join(' · ')])} />
               </Label>
             </div>
             {taken ? <p className="text-sm text-bad">Unit {picked.unit_no} is not free for these dates. {taken}</p>
-              : free && <p className="text-xs text-mute">{open.length} of {free.length} units are free for these dates.</p>}
+              : picked?.living && !picked.free ? <p className="text-sm text-warn">{picked.living.tenant} is still in unit {picked.unit_no}, lease to {fmt(picked.living.end_date)}. You can reserve it now; the lease comes after they leave and the unit is inspected.</p>
+              : free && <p className="text-xs text-mute">{open.length} of {free.length} units can be reserved for these dates.</p>}
           </div>
 
           <div className={CARD}>
@@ -204,7 +206,7 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
           {file && slip !== 'reading' && <button type="button" onClick={() => choose(null)} aria-label="Take the slip off" className="grid size-9 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><X size={15} /></button>}
         </div>
         {slip?.amount > 0 && <p className="text-xs text-mute">The slip shows {money(slip.amount)}{slip.received_on && ` paid ${fmt(slip.received_on)}`}. No more than this can be recorded with it.</p>}
-        {!b && <Label text="Notes"><textarea value={v.notes} onChange={set('notes')} rows={2} placeholder="Why they come later, what was agreed" className={`${FIELD} resize-none`} /></Label>}
+        {!b && <Label text="Notes"><TalkBox value={v.notes} onChange={set('notes')} rows={2} placeholder="Why they come later, what was agreed" className={`${FIELD} resize-none`} /></Label>}
       </div>
 
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -240,13 +242,13 @@ export function CancelReservation({ booking: b, onDone, onCancel }) {
   return (
     <form onSubmit={save} className={`mx-auto max-w-xl ${CARD}`}>
       <p className="text-sm text-mute">Once cancelled, unit {b.unit_no} is free for anyone else.</p>
-      <Label text="Why is it cancelled?" need><input value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus placeholder="e.g. They found another place" className={FIELD} /></Label>
+      <Label text="Why is it cancelled?" need><TalkBox as="input" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus placeholder="e.g. They found another place" className={FIELD} /></Label>
       {paid > 0 && (
         <div className="space-y-3">
           <span className="block text-xs text-txt/80">The {money(paid)} deposit they paid</span>
           <div className="flex flex-wrap gap-1.5">{SETTLE.map(([k, l]) => <button key={k} type="button" aria-pressed={how === k} onClick={() => setHow(k)} className={CHIP(how === k)}>{l}</button>)}</div>
           {how === 'part' && <Label text={`Given back (${currency()})`} need><input type="number" min="0" max={paid} step="any" value={back} onChange={(e) => setBack(e.target.value)} className={FIELD} /></Label>}
-          {kept && <Label text="Why it is kept" need><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Unit held off the market for a month" className={FIELD} /></Label>}
+          {kept && <Label text="Why it is kept" need><TalkBox as="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Unit held off the market for a month" className={FIELD} /></Label>}
           <p className="flex items-start gap-1.5 text-xs text-mute"><Banknote size={14} className="mt-px shrink-0" /> {how === 'later' ? 'It stays held for them. Settle it later from Payments on this lease.' : 'This only writes it down. The app does not move the money.'}</p>
         </div>
       )}

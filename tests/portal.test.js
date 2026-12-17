@@ -4,7 +4,7 @@ import express from 'express';
 import { reset, closeDb, db, makeUser } from './helpers/db.js';
 import { create } from '../server/properties.js';
 import { createBooking, recordPayment, bookingPayments, addBookingDoc } from '../server/leasing.js';
-import { getWorkOrder, updateWorkOrder } from '../server/workOrders.js';
+import { getWorkOrder, listWorkOrders, updateWorkOrder } from '../server/workOrders.js';
 import {
   portalRoutes, inviteTenant, setAccess, portalTenants, portalTenant, home, payments, listRepairs, reportRepair, repair, repairMessage, reopenRepair, officeMessage,
   documents, shareDocument, documentFile, sendRequest, myRequest, officeReply, recordNotice, listRequests, waiting, addAnnouncement, tenantReceipt,
@@ -69,7 +69,9 @@ test('a tenant is invited, chooses a password and signs in; nothing works before
     assert.equal(made.email, 'ann@example.com', 'the email on the tenant is used');
     const token = made.link.split('/').pop();
     assert.ok(!(await db.prepare('SELECT 1 FROM portal_accounts WHERE invite_hash = ?').get(token)), 'only the hash of the link is kept');
-    assert.deepEqual((await ann1.get(`/auth/invite/${token}`)).body, { name: 'Ann Lee', email: 'ann@example.com', again: false });
+    const { place: home1, ...invited } = (await ann1.get(`/auth/invite/${token}`)).body;
+    assert.deepEqual(invited, { name: 'Ann Lee', email: 'ann@example.com', again: false });
+    assert.equal(home1.name, 'The Gates', 'the page is in their own property’s name');
     assert.equal((await ann1.post('/auth/login', { email: 'ann@example.com', password: 'whatever1' })).status, 401, 'no password chosen yet');
     assert.equal((await ann1.post(`/auth/invite/${token}`, { password: 'short' })).status, 400);
     assert.equal((await ann1.post(`/auth/invite/${token}`, { password: 'garden-gate-7' })).status, 200);
@@ -166,6 +168,10 @@ test('a repair: reported with the entry permission, the office writes back, the 
   assert.equal(w.tenant_id, ann.tenant_id);
   assert.equal(w.reported_by, 'Ann Lee (tenant portal)');
   assert.equal((await db.prepare('SELECT from_portal FROM lease_work_orders WHERE id = ?').get(r.id)).from_portal, true);
+
+  // It is on the office's own list at once, marked as the tenant's, with nothing to type again.
+  const [mine] = await listWorkOrders({ status: 'open', from_tenant: 'true' }, TODAY);
+  assert.deepEqual([mine.id, mine.from_portal, mine.unit_no, mine.tenant], [r.id, true, '101', 'Ann Lee']);
 
   // The office: an internal note, an assignment, a message to the tenant.
   await updateWorkOrder(r.id, { assigned_to: 'Mike (plumber)', scheduled_on: '2027-03-12' }, staff, TODAY);

@@ -27,7 +27,7 @@ const day = (col) => `to_char(${col}, 'YYYY-MM-DD')`;
 export const workOrderRef = (w) => `WO-${w.reported_on.slice(0, 4)}-${String(w.id).padStart(4, '0')}`;
 
 const SELECT = `SELECT w.id, w.unit_id, w.booking_id, w.tenant_id, w.tenant, w.category, w.priority, w.detail, w.reported_by, w.status, w.assigned_to,
-    w.resolution, w.cancel_reason, w.created_by, w.created_at, ${day('w.reported_on')} AS reported_on, ${day('w.scheduled_on')} AS scheduled_on, ${day('w.done_on')} AS done_on,
+    w.resolution, w.cancel_reason, w.from_portal, w.created_by, w.created_at, ${day('w.reported_on')} AS reported_on, ${day('w.scheduled_on')} AS scheduled_on, ${day('w.done_on')} AS done_on,
     u.unit_no, bl.id AS building_id, bl.name AS building, r.name AS raised_by, ${day('b.start_date')} AS lease_start
   FROM lease_work_orders w
   JOIN prop_units u ON u.id = w.unit_id
@@ -94,7 +94,8 @@ async function tellUrgent(w, by, push) {
   const { getSettings } = await import('./leasingAlerts.js');
   if (!(await getSettings()).workorder.on) return;
   const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ?
-    UNION SELECT id FROM users WHERE role = 'master'`).all(w.building_id);
+    UNION SELECT user_id FROM building_limits WHERE ?::int = ANY(building_ids)
+    UNION SELECT id FROM users WHERE role = 'master'`).all(w.building_id, w.building_id);
   const may = await holders('workorders'); // it opens Work orders, so it goes only to people who have it
   const limits = await allLimits(); // and never to somebody who works with other properties
   const to = people.map((p) => p.id).filter((id) => id !== by && may.has(id) && sees(limits.get(id), w.building_id));
@@ -125,7 +126,7 @@ export async function createWorkOrder(body = {}, by, today = todayHere(), { push
 }
 
 /** The list, newest first. `status: 'active'` is everything not closed or cancelled. */
-export async function listWorkOrders({ status, building_id, unit_id, booking_id, tenant_id, priority, overdue, q, from, to } = {}, today = todayHere()) {
+export async function listWorkOrders({ status, building_id, unit_id, booking_id, tenant_id, priority, overdue, from_tenant, q, from, to } = {}, today = todayHere()) {
   const where = [];
   const args = [];
   const add = (sql, ...v) => { where.push(sql); args.push(...v); };
@@ -138,6 +139,7 @@ export async function listWorkOrders({ status, building_id, unit_id, booking_id,
   if (Number(booking_id)) add('w.booking_id = ?', Number(booking_id));
   if (Number(tenant_id)) add('w.tenant_id = ?', Number(tenant_id));
   if (PRIORITIES.includes(priority)) add('w.priority = ?', priority);
+  if (from_tenant === true || from_tenant === 'true' || from_tenant === '1') add('w.from_portal'); // sent by the tenant from their portal
   if (isDate(from || '')) add('w.reported_on >= ?::date', from);
   if (isDate(to || '')) add('w.reported_on <= ?::date', to);
   if (overdue === true || overdue === 'true' || overdue === '1') add("w.status IN ('open', 'assigned', 'in_progress') AND w.scheduled_on < ?::date", today);
