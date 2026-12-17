@@ -33,5 +33,7 @@ export async function sendPasswordReset(user, link) {
 
 /** Whether this server can send email at all. */
 export const mailReady = () => !!transport;
+/** The address it comes from, for the screens that send one. */
+export const mailFrom = () => (/([^<>\s"]+@[^<>\s"]+)/.exec(MAIL_FROM || SMTP_USER || '') || [])[1] || null;
 /** A plain message to one address (the automatic rent reminder to a tenant). */
 export const sendPlain = (to, subject, text) => transport.sendMail({ from: MAIL_FROM || SMTP_USER, to, subject, text });

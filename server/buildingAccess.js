@@ -165,7 +165,8 @@ const ROUTES = [
   ['*', '/leasing/work-orders(?:/units|/link)?', OPEN],
   ['*', '/leasing/work-orders/files/:id(?:/file)?', 'workorderfile'],
   ['*', '/leasing/work-orders/:id(?:/[^/]+)?', 'workorder'],
-  ['*', '/leasing/prospects/:id', 'prospect'],
+  ['*', '/leasing/prospects/waitlist(?:/tell)?', OPEN], // who is told is checked one by one in server/waitlist.js
+  ['*', '/leasing/prospects/:id(?:/waitlist)?', 'prospect'],
   ['GET', '/leasing/applications(?:/settings)?', OPEN],
   ['GET', '/leasing/applications/files/:id', 'applicationfile'],
   ['*', '/leasing/applications/settings(?:/[^/]+)?', null], // the rules of every property

@@ -34,6 +34,7 @@ import { inspectionRoutes } from './inspections.js';
 import { workOrderRoutes, moveMaintenanceNotes } from './workOrders.js';
 import { archiveRoutes } from './leaseArchive.js';
 import { prospectRoutes } from './prospects.js';
+import { waitlistRoutes } from './waitlist.js';
 import { applyRoutes, applicationRoutes } from './applications.js';
 import { smsRoutes, webhookRoute, linkRoutes, startSms } from './sms.js';
 import { startSmsAuto } from './smsAuto.js';
@@ -113,6 +114,7 @@ app.use('/api/leasing', inspectionRoutes); // a unit's condition over time: make
 app.use('/api/leasing', historyRoutes); // a tenant's history: late rent, complaints, maintenance
 app.use('/api/leasing', workOrderRoutes); // repairs to a unit, linked to its lease and tenant, each with its history
 app.use('/api/leasing', archiveRoutes); // old Rent Manager leases kept as history, apart from live money
+app.use('/api/leasing', waitlistRoutes); // who is waiting for a unit, and telling them it is open
 app.use('/api/leasing', prospectRoutes); // people interested in a unit, before they are tenants
 app.use('/api/leasing', portalStaffRoutes); // the tenant portal's office side: accounts, requests, notices (server/portal.js)
 app.use('/api/leasing', signingRoutes);
