@@ -11,6 +11,7 @@ import DraftCard from './DraftCard';
 import TeamReminderCard from './TeamReminderCard';
 import ResponsibilityCard from './ResponsibilityCard';
 import AddressCard from './AddressCard';
+import MyAgentCard from './MyAgentCard';
 import LessonCard from './LessonCard';
 import PlanCard from './PlanCard';
 import InventoryCard from './InventoryCard';
@@ -83,6 +84,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [mailbox, setMailbox] = useState(null); // the address a draft would be sent from
   const [reminders, setReminders] = useState([]); // reminders for other people got ready in this chat
   const [duties, setDuties] = useState([]); // responsibility changes got ready in this chat (master only)
+  const [myAgents, setMyAgents] = useState([]); // their own agents, or changes to one, waiting for Save
   const [addresses, setAddresses] = useState([]); // company addresses waiting for Add (master only)
   const [lessons, setLessons] = useState([]); // rules Reem offers to learn from a correction (master only)
   const [stock, setStock] = useState([]); // inventory items got ready in this chat, waiting for Add
@@ -148,6 +150,8 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
     if (user.role === 'master') api.get(`/lessons/proposals?conversation=${id}`).then(setLessons).catch(() => {});
     if (user.role === 'master') api.get(`/plans?conversation=${id}`).then(setPlans).catch(() => {});
     api.get(`/saifsys/ars/bookings?conversation=${id}`).then(setBookings).catch(() => {});
+    // Refused without the My agents module: then there are none.
+    api.get(`/my-agents/proposals?conversation=${id}`).then(setMyAgents).catch(() => {});
     api.get(`/inventory/proposals?conversation=${id}`).then(setStock).catch(() => {});
     if (!user.external) api.get(`/projects/proposals?conversation=${id}`).then(setSite).catch(() => {});
     if (user.external) api.get(`/cases/proposals?conversation=${id}`).then(setCases).catch(() => {});
@@ -287,6 +291,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
           }
           else if (event === 'teamReminder') { acted = true; setReminders((rs) => [...rs.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'responsibility') { acted = true; setDuties((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
+          else if (event === 'myAgent') { acted = true; setMyAgents((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'companyAddress') { acted = true; setAddresses((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'lesson') { acted = true; setLessons((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'inventoryAdd') { acted = true; setStock((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
@@ -654,6 +659,11 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             {duties.map((p) => (
               <ResponsibilityCard key={p.id} proposal={p}
                 onChanged={(u) => setDuties((ps) => ps.map((x) => (x.id === u.id ? u : x)))} />
+            ))}
+            {myAgents.map((p) => (
+              <MyAgentCard key={p.id} proposal={p}
+                onChanged={(u) => setMyAgents((ps) => ps.map((x) => (x.id === u.id ? u : x)))}
+                onSaved={(a) => send(`I saved ${a.name}. Carry on.`, [])} />
             ))}
             {addresses.map((p) => (
               <AddressCard key={p.id} proposal={p}

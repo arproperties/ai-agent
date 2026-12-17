@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink, Loader2, AlertTriangle, Send, Check, X, Mail, Inbox, FileText, ShieldCheck, ShieldAlert, Scale,
-  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil, BookOpen, ChevronDown,
+  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil, BookOpen, ChevronDown, Bot,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { parseRuleBook, unitKey, underAmount, withVat } from '../lib/ruleBook';
@@ -179,6 +179,8 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
     // A month after they left, a closed one is only under Done.
     ['all', 'All', leases.filter((l) => !leftAsAgreed(l) || l.days_left >= -30)],
     ['you', 'Needs you', leases.filter(needsYou).sort(byUrgency)],
+    // Something happened on it since this person last opened it (the plan, 2026-12-17).
+    ['changed', 'Changed', leases.filter((l) => l.changed && l.renewal && !DONE.includes(l.renewal.status)).sort(byUrgency)],
     ['going', 'In progress', leases.filter((l) => l.renewal && !DONE.includes(l.renewal.status) && l.renewal.status !== 'notice')],
     ['new', 'Not started', leases.filter((l) => !l.renewal && !l.saifsys_renewal && !l.saifsys_rejected && !l.hold)],
     // Staff stopped these from starting, with the reason (the user, 2026-11-28).
@@ -308,7 +310,10 @@ function LeaseCard({ l, onOpen, onHold, onQuick }) {
             <p className="truncate font-medium">{l.building}</p>
             <p className="text-sm text-mute">Unit {l.unit} · {l.unit_type || (l.bedrooms ? `${l.bedrooms} bed` : 'unit')}</p>
           </div>
-          <Chip c={chipOf(l)} />
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <Chip c={chipOf(l)} />
+            {l.changed && live && <span className="rounded-full bg-p1/20 px-2 py-0.5 text-[11px] text-txt">Changed</span>}
+          </div>
         </div>
         <p className="truncate text-sm">{l.tenant}</p>
         <div className="mt-auto flex w-full items-baseline justify-between gap-2 border-t border-stroke pt-2">
@@ -319,6 +324,11 @@ function LeaseCard({ l, onOpen, onHold, onQuick }) {
         </div>
         {waitLine(l) && <p className={`flex items-center gap-1.5 text-xs font-medium ${waitLine(l)[1]}`}><Clock size={13} className="shrink-0" /> {waitLine(l)[0]}</p>}
         {r?.dispute && live && <p className="flex items-start gap-1.5 text-xs text-bad"><Scale size={13} className="mt-0.5 shrink-0" /> {r.dispute}</p>}
+        {l.agent_note && live && (
+          <p className={`line-clamp-4 rounded-xl px-3 py-2 text-xs ${l.agent_note.needs_you ? 'bg-warn/10' : 'bg-white/[0.04]'}`}>
+            <Bot size={12} className="mr-1 inline text-p1" /><span className="text-txt/80">{l.agent_note.by}: </span><span className="text-mute">{l.agent_note.text}</span>
+          </p>
+        )}
         {l.hold && <HoldLine hold={l.hold} />}
         {quick && l.ready_reply && (
           <p className="line-clamp-3 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-mute">
@@ -1566,6 +1576,14 @@ function Renewal({ id, onBack, chat = null }) {
             {chat && !side && <Btn primary busy={busy === 'chat'} onClick={openTalk} className="shrink-0 lg:hidden"><Sparkles size={14} /> Ask AI</Btn>}
           </div>
         </div>
+
+        {/* A person's Renewal Officer: where it stands and how the figures were worked out. */}
+        {r.agent_note && (
+          <div className={`rounded-3xl border px-5 py-4 text-sm ${r.agent_note.needs_you ? 'border-warn/40 bg-warn/[0.06]' : 'border-stroke bg-white/[0.04]'}`}>
+            <p className="mb-1 flex items-center gap-1.5 text-xs text-mute"><Bot size={13} className="text-p1" /> {r.agent_note.by}{r.agent_note.owner ? ` (${r.agent_note.owner}'s agent)` : ''} · {new Date(r.agent_note.at * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+            <p className="whitespace-pre-wrap">{r.agent_note.text}</p>
+          </div>
+        )}
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
           {/* What now, then the story */}

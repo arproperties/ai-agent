@@ -24,6 +24,7 @@ import { caseMailbox } from './caseMail.js';
 import { leaseFile, leaseText } from './leases.js';
 import { cleanAddresses, createDraft, decideDraft, logAction, MAX_RECIPIENTS } from './drafts.js';
 import { kick as outboxKick } from './outbox.js';
+import { cardExtras, markSeen } from './myAgentRenewals.js';
 import { loadAddresses, isKnown, PEOPLE, SHARED, listAddresses } from './addressBook.js';
 
 // Lease renewals: whoever has the module renews each lease with its tenant by email, from
@@ -2622,6 +2623,9 @@ leaseRenewalRoutes.get('/', wrap(async (req, res) => {
   const ready = await readyReplies(rows);
   const list = leases.map((l) => { const k = `${l.lease_id}:${l.end_date}`; const r = byLease.get(k); byLease.delete(k); return card(l, r, holds.get(k), checks.get(k), r && ready.get(r.id)); });
   for (const r of byLease.values()) { const k = `${r.lease_id}:${r.end_date}`; list.push(card(r.lease, r, holds.get(k), checks.get(k), ready.get(r.id))); } // renewed or ended since: still shown a while
+  // A person's Renewal Officer's summary on the card, and whether it changed since this person last opened it.
+  const extras = await cardExtras(req.user.id, list.filter((l) => l.renewal).map((l) => l.renewal.id));
+  for (const l of list) if (l.renewal) Object.assign(l, extras.get(l.renewal.id) || {});
   const s = await settings();
   const acc = await inbox();
   res.json({
@@ -2660,6 +2664,9 @@ leaseRenewalRoutes.post('/:id/past-emails', wrap(async (req, res) => { const { n
 leaseRenewalRoutes.get('/:id', wrap(async (req, res) => {
   const r = await getRenewal(req.params.id);
   if (!r) return res.status(404).json({ error: 'Not found' });
+  // Opened: what happened on it so far is no longer "changed" for this person. The summary is read first.
+  const extra = (await cardExtras(req.user.id, [r.id])).get(r.id);
+  await markSeen(req.user.id, r.id);
   const events = await db.prepare(`SELECT e.id, e.kind, e.title, e.body, e.subject, e.status, e.error, e.reading, e.data, e.at, e.user_id, u.name AS by
     FROM lease_renewal_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.renewal_id = ? ORDER BY e.at DESC, e.id DESC`).all(r.id);
   const files = await db.prepare('SELECT id, event_id, name, mime FROM lease_renewal_files WHERE renewal_id = ? ORDER BY id').all(r.id);
@@ -2673,7 +2680,7 @@ leaseRenewalRoutes.get('/:id', wrap(async (req, res) => {
     e.error = d?.status === 'failed' ? d.error || 'It could not be sent.' : null;
   }
   res.json({
-    ...card(r.lease, r, await holdOf(r.lease_id, r.end_date)), legal: await isNotice(r), legalFrom: LEGAL_ADDRESS, ruleBook: (await settings()).rule_book, advisors: (await advisors(await settings())).length, paused: !!(await settings()).paused,
+    ...card(r.lease, r, await holdOf(r.lease_id, r.end_date)), agent_note: extra?.agent_note || null, legal: await isNotice(r), legalFrom: LEGAL_ADDRESS, ruleBook: (await settings()).rule_book, advisors: (await advisors(await settings())).length, paused: !!(await settings()).paused,
     // Who "Ask advisors" offers: the picked advisors (ticked), then the person's own agents.
     askable: (await askable(req.user, await settings())).map(({ id, name, icon, color, picked }) => ({ id, name, icon, color, picked })),
     events: events.map(({ user_id: by, ...e }) => ({
