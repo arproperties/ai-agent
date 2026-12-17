@@ -106,10 +106,10 @@ export function PortalHome({ go, onUnread }) {
           <ul className="divide-y divide-stroke/70 text-sm">
             {h.due.slice(0, 6).map((r) => (
               <li key={r.id} className="flex items-center gap-3 py-2">
-                <span className="w-24 shrink-0 text-mute">{date(r.due_date)}</span>
-                <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                <span className="hidden w-24 shrink-0 text-mute sm:block">{date(r.due_date)}</span>
+                <span className="min-w-0 flex-1">{r.name}<span className="block text-xs text-mute sm:hidden">{date(r.due_date)}</span></span>
                 <DueBadge status={r.status} />
-                <span className="w-24 shrink-0 text-right font-medium">{money(r.left)}</span>
+                <span className="shrink-0 text-right font-medium sm:w-24">{money(r.left)}</span>
               </li>
             ))}
           </ul>
@@ -190,11 +190,11 @@ export function Payments() {
           <p className="mb-2 text-sm text-mute">Every charge on your lease: rent, deposit, utilities and other fees.{unpaid.length ? ` ${unpaid.length} not fully paid.` : ''}</p>
           <ul className="divide-y divide-stroke/70 text-sm">
             {l.charges.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-                <span className="w-24 shrink-0 text-mute">{date(r.due_date)}</span>
-                <span className="min-w-0 flex-1">{r.name}{r.agency && <span className="ml-1 text-xs text-mute">(paid by the housing authority)</span>}</span>
+              <li key={r.id} className="flex items-center gap-x-3 py-2.5">
+                <span className="hidden w-24 shrink-0 text-mute sm:block">{date(r.due_date)}</span>
+                <span className="min-w-0 flex-1">{r.name}{r.agency && <span className="ml-1 text-xs text-mute">(paid by the housing authority)</span>}<span className="block text-xs text-mute sm:hidden">{date(r.due_date)}</span></span>
                 <DueBadge status={r.status} />
-                <span className="w-28 shrink-0 text-right"><b>{money(r.amount)}</b>{r.left > 0 && r.left < r.amount && <span className="block text-xs text-mute">{money(r.left)} left</span>}</span>
+                <span className="shrink-0 text-right sm:w-28"><b>{money(r.amount)}</b>{r.left > 0 && r.left < r.amount && <span className="block text-xs text-mute">{money(r.left)} left</span>}</span>
               </li>
             ))}
           </ul>
@@ -206,11 +206,11 @@ export function Payments() {
           {l.history.length === 0 ? <p className="text-sm text-mute">No payments yet.</p> : (
             <ul className="divide-y divide-stroke/70 text-sm">
               {l.history.map((x) => (
-                <li key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-                  <span className="w-24 shrink-0 text-mute">{date(x.date)}</span>
-                  <span className="min-w-0 flex-1">{x.for}<span className="block text-xs text-mute">{x.method}{x.reference ? ` · ${x.reference}` : ''}</span></span>
-                  <span className="w-24 shrink-0 text-right font-medium">{money(x.amount)}</span>
-                  {x.receipt ? <a href={`/api/portal/receipts/${x.id}`} target="_blank" rel="noreferrer" className={`${LINK} flex w-24 items-center justify-end gap-1 text-xs`}><Download size={13} /> Receipt</a> : <span className="w-24" />}
+                <li key={x.id} className="flex items-center gap-x-3 py-2.5">
+                  <span className="hidden w-24 shrink-0 text-mute sm:block">{date(x.date)}</span>
+                  <span className="min-w-0 flex-1">{x.for}<span className="block text-xs text-mute"><span className="sm:hidden">{date(x.date)} · </span>{x.method}{x.reference ? ` · ${x.reference}` : ''}</span></span>
+                  <span className="shrink-0 text-right font-medium sm:w-24">{money(x.amount)}</span>
+                  {x.receipt ? <a href={`/api/portal/receipts/${x.id}`} target="_blank" rel="noreferrer" className={`${LINK} flex shrink-0 items-center justify-end gap-1 text-xs sm:w-24`}><Download size={13} /> Receipt</a> : <span className="hidden w-24 sm:block" />}
                 </li>
               ))}
             </ul>
@@ -220,20 +220,20 @@ export function Payments() {
 
       {view === 'statement' && (
         <div className={CARD}>
-          <div className="mb-3 flex items-center gap-2 print:hidden">
-            <p className="flex-1 text-sm text-mute">Charges and payments in date order, with the running balance.</p>
+          <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
+            <p className="flex-1 basis-60 text-sm text-mute">Charges and payments in date order, with the running balance.</p>
             <button onClick={() => window.print()} className={PLAIN}><Printer size={15} /> Print or save as PDF</button>
           </div>
           <p className="mb-2 hidden text-sm print:block">Statement · Unit {l.lease.unit_no}, {l.lease.building} · {l.lease.ref} · printed {new Date().toLocaleDateString('en-US')}</p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[34rem] text-sm">
-              <thead className="text-left text-xs text-mute"><tr><th className="py-1.5 font-normal">Date</th><th className="font-normal">Description</th><th className="text-right font-normal">Amount</th><th className="text-right font-normal">Balance</th></tr></thead>
+            <table className="w-full text-sm sm:min-w-[34rem]">
+              <thead className="text-left text-xs text-mute"><tr><th className="hidden py-1.5 font-normal sm:table-cell print:table-cell">Date</th><th className="py-1.5 font-normal">Description</th><th className="pr-3 text-right font-normal">Amount</th><th className="text-right font-normal">Balance</th></tr></thead>
               <tbody className="divide-y divide-stroke/70">
                 {l.statement.map((r, n) => (
                   <tr key={n}>
-                    <td className="py-2 pr-3 text-mute">{date(r.date)}</td>
-                    <td className="pr-3">{r.description}</td>
-                    <td className={`text-right ${r.amount < 0 ? 'text-ok' : ''}`}>{money(r.amount)}</td>
+                    <td className="hidden py-2 pr-3 text-mute sm:table-cell print:table-cell">{date(r.date)}</td>
+                    <td className="py-2 pr-3">{r.description}<span className="block text-xs text-mute sm:hidden print:hidden">{date(r.date)}</span></td>
+                    <td className={`pr-3 text-right ${r.amount < 0 ? 'text-ok' : ''}`}>{money(r.amount)}</td>
                     <td className="text-right font-medium">{money(r.balance)}</td>
                   </tr>
                 ))}
