@@ -204,14 +204,16 @@ test('when the month is over the app sends it to the admin by itself, once', asy
 test('the report: the year month by month, what it was for, and what is still to earn', async () => {
   const p = await place();
   await p.lease('101', 'Ann', '2026-12-01', '2027-11-30');
-  const going = await p.lease('102', 'Hud', '2026-01-01', '2027-01-15');
+  const going = await p.lease('102', 'Hud', '2026-01-01', '2026-12-20');
   await db.prepare('UPDATE lease_tenants SET housing = true WHERE id = (SELECT tenant_id FROM lease_bookings WHERE id = ?)').run(going);
   let r = await bonusReport(null, MID);
   assert.deepEqual([r.year, r.total, r.properties.map((x) => x.name)], ['2026', 50, ['Oak Court', 'Elm Court']], 'most earned first');
   const oak = r.properties[0];
   assert.deepEqual([oak.months.map((m) => [m.name, m.total, m.status]), oak.by.new], [[['December', 50, 'open']], { label: 'New lease', n: 1, amount: 50 }]);
-  assert.deepEqual(oak.can.slice(0, 3).map((c) => [c.kind, c.n, c.each, c.say]), [['renewal', 1, 50, '1 lease ends in the next 60 days. Renew it'], ['new', 1, 50, '1 empty unit to lease'], ['hud', 1, 25, '1 Housing unit to inspect']]);
+  assert.deepEqual(oak.can.slice(0, 3).map((c) => [c.kind, c.n, c.each, c.say]), [['renewal', 1, 50, '1 lease ends this month. Renew it'], ['new', 1, 50, '1 empty unit to lease'], ['hud', 1, 25, '1 Housing unit to inspect']]);
   assert.deepEqual(oak.can.slice(3).map((c) => [c.kind, c.each]), [['vacant', 500], ['debt', 500]]);
+  await db.prepare("UPDATE lease_bookings SET end_date = '2026-12-31' WHERE id = ?").run(going);
+  assert.ok(!(await bonusReport(null, MID)).properties[0].can.some((c) => c.kind === 'renewal'), 'renewed from January 1: that is January’s sheet');
   await sendSheet(p.oak, M, {}, p.manager.id, MID);
   await decideSheet(p.oak, M, { ok: true }, p.master.id, MID);
   r = await bonusReport('2026', '2027-02-03');

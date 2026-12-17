@@ -224,18 +224,16 @@ export async function listSheets(asked, today = todayHere()) {
 
 // ---------- the report, for the managers and the admin ----------
 
-const SOON = 60; // days in which a lease that ends can be renewed
-
-/** What can still be earned at a property this month, and what is in the way. */
+/** What can still go on this month's sheet at a property, and what is in the way. A lease that ends on the last day is renewed from the next month, so it is not this month's. */
 function chances(placeBuildings, bk, rates, lines) {
   const here = bk.leases.filter((b) => placeBuildings.has(b.building_id) && b.start_date <= bk.at && b.end_date >= bk.at);
-  const ending = here.filter((b) => dayNo(b.end_date) - dayNo(bk.at) <= SOON && !bk.leases.some((x) => x.id !== b.id && x.unit_id === b.unit_id && x.start_date > b.start_date));
+  const ending = here.filter((b) => iso(dayNo(b.end_date) + 1).startsWith(bk.month) && !bk.leases.some((x) => x.id !== b.id && x.unit_id === b.unit_id && x.start_date > b.start_date));
   const empty = bk.s.rows.filter((u) => placeBuildings.has(u.building_id) && u.status === 'vacant').length;
   const passed = new Set(bk.inspections.filter((i) => i.housing && !i.damaged).map((i) => i.unit_id));
   const housing = here.filter((b) => bk.housing.has(b.tenant_id) && !passed.has(b.unit_id));
   const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const out = [
-    ending.length && { kind: 'renewal', n: ending.length, each: rates.renewal, say: `${s(ending.length, 'lease ends', 'leases end')} in the next ${SOON} days. Renew ${ending.length === 1 ? 'it' : 'them'}` },
+    ending.length && { kind: 'renewal', n: ending.length, each: rates.renewal, say: `${s(ending.length, 'lease ends', 'leases end')} this month. Renew ${ending.length === 1 ? 'it' : 'them'}` },
     empty && { kind: 'new', n: empty, each: rates.new, say: `${s(empty, 'empty unit')} to lease` },
     housing.length && { kind: 'hud', n: housing.length, each: rates.hud, say: `${s(housing.length, 'Housing unit')} to inspect` },
   ].filter(Boolean);
