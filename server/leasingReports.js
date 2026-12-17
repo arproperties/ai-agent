@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from './db.js';
-import { snapshot, bookingRef, dayNo, total, todayHere, isDate, bad, dueName, monthlyRent, METHODS, AGING } from './leasing.js';
+import { snapshot, bookingRef, dayNo, total, todayHere, isDate, bad, dueName, isRent, monthlyRent, METHODS, AGING } from './leasing.js';
 import { region, dayOf, cash } from './leasingRegion.js';
 import { usDate, usPhone } from './usFormat.js';
 import { mustBeMine } from './buildingAccess.js';
@@ -101,11 +101,24 @@ function aging(s, q) {
 }
 
 const AGENCY = dueName({ kind: 'rent', label: 'HUD/Agency' });
+/**
+ * What an unpaid charge is, for the columns of the delinquency list. Charges brought over from Rent Manager, or added by
+ * hand, only have their name to go by ("Rent - HUD portion", "Late Charge", "Court Cost - …"), so the name decides.
+ */
+const SORTS = [['late', /^late\b/i], ['utilities', /^(water|trash|electric|gas|sewer|energy|utilit)/i], ['court', /^(court|eviction)\b/i]];
+function sortOf(p) {
+  if (p.name === AGENCY || (isRent(p) && /\b(hud|agency)\b/i.test(p.name))) return 'agency';
+  if (isRent(p)) return 'rent_due';
+  if (p.kind === 'late') return 'late';
+  return SORTS.find(([, is]) => is.test(String(p.name).trim()))?.[0] || 'other';
+}
+/** The names of these charges, each once, without what was written after them: "Pet Rent, Washer/Dryer". */
+const named = (list) => [...new Map(list.map((p) => String(p.name).split(' - ')[0].trim()).map((n) => [n.toLowerCase(), n])).values()].join(', ');
 const WHO = { current: 'current tenants', former: 'moved out', all: 'current and moved out' };
 
 /**
  * The delinquency list: everyone who is behind, one line per lease, biggest first. How to reach them, what they owe
- * split into rent, the agency's share, late fees and the rest, since when, and the last time they paid. Each line
+ * split into rent, the agency's share, late fees, utilities, court costs and the rest (by name), since when, and the last time they paid. Each line
  * carries every unpaid charge behind it (`lines`, drawn by `details`), so the list alone is enough to call a tenant.
  * `who`: 'current' (as it opens), 'former' or 'all'. The amounts are those of 'aging' and 'former'.
  */
@@ -118,25 +131,26 @@ function delinquency(s, { who, ...q }) {
   const rows = all.filter((o) => pick === 'all' || o.current === (pick === 'current')).sort((a, b) => b.owed - a.owed).map((o) => {
     const b = s.bookingOf.get(o.booking_id);
     const mine = charges.get(o.booking_id);
-    const sum = (test) => total(mine.filter(test), (p) => p.left) || null;
+    const sum = (sort) => total(mine.filter((p) => sortOf(p) === sort), (p) => p.left) || null;
     const paid = s.pays.filter((p) => p.booking_id === o.booking_id);
     const last = paid.reduce((d, p) => (p.received_on > d ? p.received_on : d), '');
     return { tenant: o.tenant, tenant_id: o.tenant_id, status: s.isActive(b.id) ? 'Current' : o.current ? 'Current, earlier lease' : 'Moved out', company: o.company, building: o.building, unit_no: o.unit_no,
-      phone: usPhone(b.tenant_phone), email: b.tenant_email, end_date: b.end_date, rent_due: sum((p) => p.kind === 'rent' && p.name !== AGENCY), agency: sum((p) => p.name === AGENCY),
-      late: sum((p) => p.kind === 'late'), other: sum((p) => p.kind !== 'rent' && p.kind !== 'late'), owed: o.owed, since: mine[0].due, days: s.T - dayNo(mine[0].due),
+      phone: usPhone(b.tenant_phone), email: b.tenant_email, end_date: b.end_date, rent_due: sum('rent_due'), agency: sum('agency'), late: sum('late'), utilities: sum('utilities'), court: sum('court'),
+      other: sum('other'), other_what: named(mine.filter((p) => sortOf(p) === 'other')) || null, owed: o.owed, since: mine[0].due, days: s.T - dayNo(mine[0].due),
       paid_on: last || null, paid: last ? total(paid.filter((p) => p.received_on === last)) : null, credit: credit.get(b.id) || null, booking_id: b.id,
       method: last ? [...new Set(paid.filter((p) => p.received_on === last).map((p) => METHOD[p.method]))].join(', ') : null, rent: monthlyRent(b), start_date: b.start_date, ref: bookingRef(b),
       deposit: b.security_deposit == null ? null : Number(b.security_deposit),
       lines: mine.map((p) => ({ what: p.name.replace(/\d{4}-\d\d-\d\d/g, usDate), due: p.due, amount: p.amount, paid: p.paid || null, left: p.left, days: s.T - dayNo(p.due) })) };
   });
-  const sums = Object.fromEntries(['rent_due', 'agency', 'late', 'other', 'owed'].map((k) => [k, total(rows, (r) => r[k] || 0)]));
+  const sums = Object.fromEntries(['rent_due', 'agency', 'late', 'utilities', 'court', 'other', 'owed'].map((k) => [k, total(rows, (r) => r[k] || 0)]));
   const some = (key, label) => more(key, label, 'money', !rows.some((r) => r[key])); // a column nobody has anything in starts hidden
   const aged = (from, to) => total(rows.flatMap((r) => r.lines).filter((l) => l.days >= from && l.days <= to), (l) => l.left);
   const gone = total(all.filter((o) => !o.current), (o) => o.owed);
   return {
     title: 'Delinquency list', period: [WHO[pick], period].filter(Boolean).join(', '), who: pick,
     columns: [col('tenant', 'Tenant'), col('status', 'Status'), more('company', 'Company', 'text', new Set(rows.map((r) => r.company)).size < 2), ...PLACE.slice(1), col('phone', 'Phone'), col('email', 'Email'),
-      col('rent_due', 'Rent owed', 'money'), some('agency', 'HUD/Agency owed'), some('late', 'Late fees'), some('other', 'Other charges'),
+      col('rent_due', 'Rent owed', 'money'), some('agency', 'HUD/Agency owed'), some('late', 'Late fees'), some('utilities', 'Water, trash, electric'), some('court', 'Court costs'),
+      some('other', 'Other charges'), more('other_what', 'What the other charges are', 'text', !rows.some((r) => r.other)),
       col('owed', 'Total owed', 'money'), some('credit', 'Credit held'), col('since', 'Owes since', 'date'), col('days', 'Days late', 'int'),
       col('paid_on', 'Last payment', 'date'), col('paid', 'Last amount', 'money'), col('end_date', 'Lease ends', 'date'),
       more('method', 'Paid by'), more('rent', 'Rent / month', 'money'), more('deposit', 'Deposit', 'money'), more('start_date', 'Lease began', 'date'), more('ref', 'Lease')],

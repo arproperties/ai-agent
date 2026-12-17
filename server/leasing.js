@@ -1687,6 +1687,12 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
   return { today, T, every, list, units, rows, bookings, bookingOf, confirmed, pays, dues, overdue, isCurrent, isActive, refunds, staffOf, where, letOn };
 }
 
+/**
+ * Whether a payment due is rent. Rent brought over from Rent Manager is in as charges named "Rent…" or "Prorated
+ * rent…" (Rent - HUD portion, Rent - JAN…): they count too. Pet Rent and rentals of machines do not (Francis, 2026-12-04).
+ */
+export const isRent = (p) => p.kind === 'rent' || (p.kind === 'charge' && /^(prorated\s+)?rent\b/i.test(String(p.name || '').trim()));
+
 // ---------- overview ----------
 
 /** Two dates chosen for the Overview, checked: null when none are given. Over two years apart, the chart goes by quarter. */
@@ -1720,9 +1726,6 @@ export async function overview({ company_id, building_id, months, from, to } = {
   // Twelve months ending this month: the rent falling due in each and how much of it has come in,
   // then how full the buildings were, and what was owed, at each month's end.
   // Money paid in Rent Manager counts as collected too (the boss, 2026-12-04); it shows as its own method.
-  // Rent brought over from Rent Manager is in as charges named "Rent…" or "Prorated rent…" (Rent - HUD portion,
-  // Rent - JAN…): they count as rent here too. Pet Rent and rentals of machines do not (Francis, 2026-12-04).
-  const isRent = (p) => p.kind === 'rent' || (p.kind === 'charge' && /^(prorated\s+)?rent\b/i.test(String(p.name || '').trim()));
   const first = `${today.slice(0, 7)}-01`;
   const range = rangeOf(from, to);
   let monthly;
