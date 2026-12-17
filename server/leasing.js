@@ -10,6 +10,7 @@ import { todayHere, cash } from './leasingRegion.js';
 import { usPhone } from './usFormat.js';
 import { readSlip } from './slipReader.js';
 import { userActions } from './actions.js';
+import { agreedNumbers } from './textConsent.js';
 import { myLimit, myTenants, mustBeMine, onlyMine, sees } from './buildingAccess.js';
 import { fixedName, lookalike } from './chargeNames.js';
 import { cleanTerms, getDefaults, saveDefaults, DEFAULT_FIELDS, termsOf } from './leaseTerms.js';
@@ -35,7 +36,7 @@ const DISCOUNTS = new Set(['percent', 'amount']);
 
 // ---------- tenants ----------
 
-const TENANT_COLS = `id, kind, full_name, nationality, ssn, housing, housing_authority, housing_detail, emirates_id_no, passport_no, phone, email, notes, old_account, created_at,
+const TENANT_COLS = `id, kind, full_name, nationality, ssn, housing, housing_authority, housing_detail, emirates_id_no, passport_no, phone, email, notes, old_account, texts_ok, created_at,
   to_char(emirates_id_expiry, 'YYYY-MM-DD') AS emirates_id_expiry`;
 export const HOUSING_AUTHORITIES = ['Beaumont', 'Port Arthur', 'Orange', 'Legacy', 'Detcog', 'Louisiana'];
 
@@ -46,6 +47,7 @@ function tenantFields(body = {}, { partial = false } = {}) {
   if ('kind' in body) out.kind = body.kind === 'company' ? 'company' : 'person';
   // Not a housing tenant: no authority kept, so a tick taken off clears it too.
   if ('housing' in body) out.housing = isTrue(body.housing);
+  if ('texts_ok' in body) out.texts_ok = isTrue(body.texts_ok);
   if (out.housing === false) Object.assign(out, { housing_authority: null, housing_detail: null });
   if (out.housing_authority) {
     const known = HOUSING_AUTHORITIES.find((a) => a.toLowerCase() === out.housing_authority.toLowerCase());
@@ -66,14 +68,16 @@ function tenantFields(body = {}, { partial = false } = {}) {
 }
 
 /** Tenants, newest first, with how many bookings each has; `q` matches name, phone, email, ID, passport, notes, or the Rent Manager account no. and name (so LEGACY or HUD finds those tenants). */
-export function listTenants(q = '') {
+export async function listTenants(q = '') {
   const like = `%${String(q).trim().toLowerCase()}%`;
   const mine = myTenants('t');
   // A whole imported tenant list is a few hundred, so the cap sits well above that; the page shows them a page at a time.
-  return db.prepare(`SELECT ${TENANT_COLS}, (SELECT count(*)::int FROM lease_bookings b WHERE b.tenant_id = t.id AND b.status <> 'cancelled') AS bookings
+  const agreed = await agreedNumbers(); // their own yes counts as well: on an application, or while they were a prospect
+  const rows = await db.prepare(`SELECT ${TENANT_COLS}, (SELECT count(*)::int FROM lease_bookings b WHERE b.tenant_id = t.id AND b.status <> 'cancelled') AS bookings
     FROM lease_tenants t
     WHERE lower(concat_ws(' ', full_name, phone, email, emirates_id_no, passport_no, ssn, housing_authority, housing_detail, notes, old_account, old_name)) LIKE ?${mine ? ` AND ${mine.sql}` : ''}
     ORDER BY id DESC LIMIT 5000`).all(like, ...(mine?.args || []));
+  return rows.map((t) => ({ ...t, texts_agreed: agreed.has(t.phone) }));
 }
 
 const getTenant = async (id) => {

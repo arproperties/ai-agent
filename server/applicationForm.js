@@ -146,10 +146,14 @@ export const CONSENTS = [
 // does the campaign the phone companies approve, so change them all together.
 export const TEXT_CONSENT = 'I agree to receive text messages from The Gates at Sour Lake (Houston Commercial Investments LLC) about my application, viewing, lease, rent, payments, repairs, move-in and move-out, and building notices. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Agreeing is not a condition of renting.';
 
-/** Whether an applicant ticked it. `agreed` is the application's own, as kept (text) or as read. */
-export function agreedToTexts(agreed) {
-  try { return !!(typeof agreed === 'string' ? JSON.parse(agreed) : agreed)?.texts; } catch { return false; }
-}
+// A second optional box, apart from that one as the phone companies ask: texts about open apartments and
+// discounts, which is advertising (agreed.offers). It is on the page to ask about an apartment too (server/interest.js).
+export const OFFER_CONSENT = 'I agree to receive marketing text messages from The Gates at Sour Lake (Houston Commercial Investments LLC) about open apartments, tours, prices and discounts, at the phone number I gave. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help. Agreeing is not a condition of renting or buying anything.';
+
+const ticked = (agreed, what) => { try { return !!(typeof agreed === 'string' ? JSON.parse(agreed) : agreed)?.[what]; } catch { return false; } };
+/** Whether an applicant ticked each box. `agreed` is the application's own, as kept (text) or as read. */
+export const agreedToTexts = (agreed) => ticked(agreed, 'texts');
+export const agreedToOffers = (agreed) => ticked(agreed, 'offers');
 
 /** Whether a field (or a list) is asked, given the answers so far. */
 export const asked = (x, a) => !x.when || a[x.when[0]] === x.when[1];

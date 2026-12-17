@@ -124,12 +124,12 @@ test('email: sent to who was picked, in their own name, and written down', async
 
 test('texts: only to people who agreed and did not stop them, and only once texting is on', async () => {
   const { u1 } = await tower();
-  const yes = await wait('Yes', 1, { phone: '4095550101', unit_id: u1, texts_ok: true });
-  const no = await wait('No', 2, { phone: '4095550102', unit_id: u1 });
-  const stop = await wait('Stop', 3, { phone: '4095550103', unit_id: u1, texts_ok: true });
+  const yes = await wait('Yes', 1, { phone: '4095550101', unit_id: u1, offers_ok: true });
+  const no = await wait('No', 2, { phone: '4095550102', unit_id: u1, texts_ok: true }); // to texts about a home of their own, not to offers
+  const stop = await wait('Stop', 3, { phone: '4095550103', unit_id: u1, offers_ok: true });
   await addOptout({ phone: '4095550103' });
   const why = (await listWaitlist(TODAY)).lines[0].people.map((p) => p.no_text);
-  assert.deepEqual(why, [null, 'Has not agreed to texts', 'Stopped texts']);
+  assert.deepEqual(why, [null, 'Has not agreed to offers by text', 'Stopped texts']);
   const to = [yes, no, stop].map((p) => ({ id: p.id, text: true }));
   const off = await tellWaitlist({ unit_id: u1, to, body: WORDS }, null, TODAY);
   assert.deepEqual([off.told, off.people[0].problems], [0, ['Texts are not switched on yet']]);

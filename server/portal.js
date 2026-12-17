@@ -11,6 +11,7 @@ import { createWorkOrder, getWorkOrder, listWorkOrders, updateWorkOrder, addWork
 import { holders } from './modules.js';
 import { allLimits, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
+import { hasAgreed } from './textConsent.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
 // they owe and have paid, their repairs, their documents, the office's notices, and can write to
@@ -52,7 +53,7 @@ const inviteLink = (token) => `/portal/invite/${token}`;
 
 /** Current tenants (a lease that has not ended) and anyone who already has an account, with where they live and how their account stands. */
 export async function portalTenants({ q } = {}, today = todayHere()) {
-  const rows = await db.prepare(`SELECT t.id, t.full_name, t.email, t.phone, a.id AS account_id, a.email AS login, a.status, a.invite_expires, a.last_login_at, a.texts_ok,
+  const rows = await db.prepare(`SELECT t.id, t.full_name, t.email, t.phone, a.id AS account_id, a.email AS login, a.status, a.invite_expires, a.last_login_at,
       l.id AS booking_id, l.unit_no, l.building, l.start_date, l.end_date, ${day('i.expires_on')} AS insurance_until, i.provider AS insurance
     FROM lease_tenants t
     LEFT JOIN portal_accounts a ON a.tenant_id = t.id
@@ -74,10 +75,10 @@ export async function portalTenants({ q } = {}, today = todayHere()) {
 export async function portalTenant(tenantId, today = todayHere()) {
   const t = await db.prepare('SELECT id, full_name, email, phone FROM lease_tenants WHERE id = ?').get(Number(tenantId) || 0);
   if (!t) throw bad('Tenant not found', 404);
-  const account = await db.prepare('SELECT id, email, status, invite_expires, last_login_at, texts_ok, created_at FROM portal_accounts WHERE tenant_id = ?').get(t.id);
+  const account = await db.prepare('SELECT id, email, status, invite_expires, last_login_at, created_at FROM portal_accounts WHERE tenant_id = ?').get(t.id);
   const insurance = await insuranceOf(t.id);
   const requests = await db.prepare(`SELECT id, kind, subject, status, staff_unread, created_at, updated_at FROM portal_requests WHERE tenant_id = ? ORDER BY updated_at DESC`).all(t.id);
-  return { tenant: t, account, insurance, requests: requests.map((r) => ({ ...r, kind_name: REQUEST_KINDS[r.kind] })), leases: (await leasesOf(t.id, today)).map(leaseCard) };
+  return { tenant: { ...t, ...(await textsFor(t.phone)) }, account, insurance, requests: requests.map((r) => ({ ...r, kind_name: REQUEST_KINDS[r.kind] })), leases: (await leasesOf(t.id, today)).map(leaseCard) };
 }
 
 /**
@@ -96,8 +97,7 @@ export async function inviteTenant(tenantId, body = {}, by) {
   const expires = now() + INVITE_DAYS * 86400;
   try {
     if (had) await db.prepare('UPDATE portal_accounts SET email = ?, invite_hash = ?, invite_expires = ? WHERE id = ?').run(email, sha(token), expires, had.id);
-    // Texts are theirs to say yes to: the box on their Account page starts empty.
-    else await db.prepare('INSERT INTO portal_accounts (tenant_id, email, invite_hash, invite_expires, created_by, texts_ok) VALUES (?, ?, ?, ?, ?, false)').run(t.id, email, sha(token), expires, by ?? null);
+    else await db.prepare('INSERT INTO portal_accounts (tenant_id, email, invite_hash, invite_expires, created_by) VALUES (?, ?, ?, ?, ?)').run(t.id, email, sha(token), expires, by ?? null);
   } catch (e) {
     if (e.code === '23505') throw bad('Another tenant signs in to the portal with that email.', 409);
     throw e;
@@ -144,7 +144,7 @@ async function startSession(req, res, accountId) {
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/api/portal', maxAge: SESSION_DAYS * 86400 * 1000 });
 }
 
-const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, a.texts_ok, t.full_name, t.phone, t.email AS contact_email
+const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, t.full_name, t.phone, t.email AS contact_email
   FROM portal_accounts a JOIN lease_tenants t ON t.id = a.tenant_id`;
 
 export async function currentAccount(req) {
@@ -649,10 +649,18 @@ async function insuranceOf(tenantId) {
   return i ? { ...i, liability: i.liability == null ? null : Number(i.liability) } : null;
 }
 
+/** How texts stand for a number: texts_ok, they agreed and have not stopped them; texts_stopped, they replied STOP or the office put them on the list. */
+async function textsFor(phone) {
+  const { e164 } = await import('./sms.js');
+  const number = e164(phone);
+  const out = number && await db.prepare('SELECT source FROM sms_optouts WHERE phone = ?').get(number);
+  return { texts_ok: !!number && !out && await hasAgreed(phone), texts_stopped: !!out && out.source !== 'portal' };
+}
+
 export async function profile(account, today = todayHere()) {
   const leases = await leasesOf(account.tenant_id, today);
   return {
-    name: account.full_name, login: account.email, phone: account.phone, email: account.contact_email, texts_ok: account.texts_ok,
+    name: account.full_name, login: account.email, phone: account.phone, email: account.contact_email, ...(await textsFor(account.phone)),
     leases: leases.map(leaseCard), insurance: await insuranceOf(account.tenant_id),
   };
 }
@@ -663,19 +671,18 @@ export async function saveProfile(account, body = {}) {
   const email = clean(body.email, 200).toLowerCase();
   if (email && !emailOk(email)) throw bad('That email is not a full email address.');
   if (phone && phone.replace(/\D/g, '').length < 10) throw bad('Type your whole phone number, with the area code.');
-  const textsOk = body.texts_ok === undefined ? account.texts_ok : body.texts_ok === true;
-  await tx(async () => {
-    await db.prepare('UPDATE lease_tenants SET phone = ?, email = ? WHERE id = ?').run(phone || null, email || null, account.tenant_id);
-    await db.prepare('UPDATE portal_accounts SET texts_ok = ? WHERE id = ?').run(textsOk, account.id);
-  });
-  // Texts off: the number is put on the office's opt-out list, as a STOP reply would; back on takes it off, if it was put there from here.
+  const { texts_ok: was } = await textsFor(account.phone);
+  const textsOk = body.texts_ok === undefined ? was : body.texts_ok === true;
+  await db.prepare('UPDATE lease_tenants SET phone = ?, email = ?, texts_ok = ? WHERE id = ?').run(phone || null, email || null, textsOk, account.tenant_id);
+  // Texts turned off: the number is put on the office's opt-out list, as a STOP reply would; back on takes it off,
+  // if it was put there from here. A box that was never ticked is only no yes yet.
   const { e164 } = await import('./sms.js');
   const number = e164(phone);
   if (number) {
-    if (!textsOk) await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES (?, 'portal', 'Turned off in the tenant portal') ON CONFLICT (phone) DO NOTHING").run(number);
-    else await db.prepare("DELETE FROM sms_optouts WHERE phone = ? AND source = 'portal'").run(number);
+    if (!textsOk && (was || await hasAgreed(phone))) await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES (?, 'portal', 'Turned off in the tenant portal') ON CONFLICT (phone) DO NOTHING").run(number);
+    else if (textsOk) await db.prepare("DELETE FROM sms_optouts WHERE phone = ? AND source = 'portal'").run(number);
   }
-  return profile({ ...account, phone: phone || null, contact_email: email || null, texts_ok: textsOk });
+  return profile({ ...account, phone: phone || null, contact_email: email || null });
 }
 
 export async function saveInsurance(account, body = {}, file = null) {

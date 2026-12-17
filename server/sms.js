@@ -2,10 +2,10 @@ import { Router } from 'express';
 import { createPublicKey, randomBytes, verify } from 'node:crypto';
 import { db } from './db.js';
 import { requireMaster } from './auth.js';
-import { region, todayHere, hourHere, cash, msHere } from './leasingRegion.js';
+import { region, todayHere, hourHere, cash, msHere, clockHere } from './leasingRegion.js';
 import { holders } from './modules.js';
 import { EVENTS } from './smsEvents.js';
-import { agreedToTexts } from './applicationForm.js';
+import { agreedNumbers, hasAgreed, NOT_AGREED } from './textConsent.js';
 
 // Text messages (SMS), through Telnyx. Staff asked on 2026-12-15 for: texts to one person and to
 // many at once, automatic texts (server/smsAuto.js), texts set for later, tenants replying into
@@ -143,20 +143,47 @@ export async function companyName(bookingId) {
 }
 
 /**
+ * Whether this number may be texted. Automatic and bulk texts go only to somebody who agreed. One
+ * typed by a person may also answer somebody who wrote to us in the last 30 days, or go to a number
+ * that is nobody's here (the office's own phone, a plumber).
+ */
+async function mayText(phone, kind, known, needs) {
+  if (await hasAgreed(phone, needs)) return true;
+  if (kind === 'auto' || kind === 'bulk') return false;
+  if (!known.tenant_id && !known.prospect_id && !known.application_id) return true;
+  return !!(await db.prepare("SELECT 1 FROM sms_messages WHERE phone = ? AND direction = 'in' AND created_at > ? LIMIT 1").get(phone, nowMs() - 30 * 86400_000));
+}
+
+/** When a text that advertises may go next: 9 AM to 9 PM, on Sundays from noon (Texas law). Null: now. */
+export function offerTime(now = nowMs()) {
+  for (let ms = now, n = 0; n < 4; n += 1) {
+    const { date, time } = clockHere(ms);
+    const from = new Date(`${date}T12:00:00Z`).getUTCDay() === 0 ? '12:00' : '09:00';
+    if (time < from) return msHere(date, from);
+    if (time < '21:00') return ms === now ? null : ms;
+    ms = msHere(date, '21:00') + 4 * 3600_000; // past nine: look again from the next day's start
+  }
+  return null;
+}
+
+/**
  * Put one text in line. `to`: { phone, name?, tenant_id?, booking_id?, prospect_id?, application_id? }.
  * kind: manual | reply | bulk | auto. event_key: an automatic text is written once only; a second
  * try with the same key does nothing and returns null. send_at: unix ms to wait for (scheduled).
- * Throws for a bad number or an opted-out one, so a person sees why; the automatic texts skip those.
+ * needs: the yes it takes, 'texts' or 'offers' (server/textConsent.js); an offer also waits for the hours offers may go.
+ * Throws for a bad number, an opted-out one or somebody who never agreed, so a person sees why; the automatic texts skip those.
  */
-export async function queueSms(to, body, { kind = 'manual', event = null, event_key = null, batch_id = null, send_at = null, by = null } = {}) {
+export async function queueSms(to, body, { kind = 'manual', event = null, event_key = null, batch_id = null, send_at = null, by = null, needs = 'texts' } = {}) {
   const phone = e164(to.phone);
   if (!phone) throw bad(`${to.name ? `${to.name}: ` : ''}there is no phone number to text, or it is not a full number.`);
   const words = text(body, MAX);
   if (!words) throw bad('Write the text.');
   if (await optedOut(phone)) throw bad(`${to.name || phone} has opted out of texts (replied STOP).`, 409);
+  const known = to.tenant_id || to.prospect_id || to.application_id ? to : { ...(await whoIs(phone)), ...to };
+  if (!(await mayText(phone, kind, known, needs))) throw bad(`${known.name || phone} has not agreed to ${needs === 'offers' ? 'offers by text' : 'texts'} yet. When they say yes in writing, tick it on their page.`, 409);
+  if (needs === 'offers') send_at = offerTime(Math.max(nowMs(), Number(send_at) || 0)) ?? send_at;
   const s = await getSmsSettings();
   const footer = (kind === 'auto' || kind === 'bulk') && s.footer && !words.includes(s.footer) ? `\n${s.footer}` : '';
-  const known = to.tenant_id || to.prospect_id || to.application_id ? to : { ...(await whoIs(phone)), ...to };
   const later = send_at && Number(send_at) > nowMs() + 30_000;
   const r = await db.prepare(`INSERT INTO sms_messages (direction, phone, body, status, kind, event, event_key, batch_id, name, tenant_id, booking_id, prospect_id, application_id, send_at, created_by)
     VALUES ('out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING RETURNING id`)
@@ -378,7 +405,7 @@ function readWhen({ send_at: v, send_date, send_time } = {}) {
  * Who a bulk text goes to. audience.type:
  *   all: every current tenant · buildings: { ids } · floors: { building_id, floors } · units: { ids }
  *   owing: current tenants who are behind · tenants: { ids } · applicants: { statuses? } · prospects: open ones
- * Each person once, by number; who cannot be texted (no number, opted out) is listed with why.
+ * Each person once, by number; who cannot be texted (no number, opted out, never agreed) is listed with why.
  */
 export async function audienceOf(a = {}, today = todayHere()) {
   const ids = (v) => (Array.isArray(v) ? v : []).map(Number).filter(Boolean);
@@ -406,9 +433,8 @@ export async function audienceOf(a = {}, today = todayHere()) {
     }
     case 'applicants': {
       const st = (Array.isArray(a.statuses) && a.statuses.length ? a.statuses : ['new', 'approved', 'conditions']).map(String);
-      rows = (await db.prepare(`SELECT a.id AS application_id, a.full_name AS name, a.phone, a.agreed, bl.name AS building FROM lease_applications a
-        LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.status = ANY(?::text[]) ORDER BY a.id DESC`).all(st))
-        .map(({ agreed, ...r }) => (agreedToTexts(agreed) ? r : { ...r, not_agreed: true }));
+      rows = await db.prepare(`SELECT a.id AS application_id, a.full_name AS name, a.phone, bl.name AS building FROM lease_applications a
+        LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.status = ANY(?::text[]) ORDER BY a.id DESC`).all(st);
       break;
     }
     case 'prospects':
@@ -420,11 +446,13 @@ export async function audienceOf(a = {}, today = todayHere()) {
   }
   const out = await db.prepare('SELECT phone FROM sms_optouts').all();
   const stopped = new Set(out.map((o) => o.phone));
+  const needs = a.type === 'prospects' ? 'offers' : 'texts'; // what is sent to prospects together is about apartments
+  const agreed = await agreedNumbers(needs);
   const seen = new Set();
   const people = [];
-  for (const { not_agreed, ...r } of rows) {
+  for (const r of rows) {
     const phone = e164(r.phone);
-    const skip = !phone ? 'No phone number' : stopped.has(phone) ? 'Opted out' : not_agreed ? 'Has not agreed to texts' : seen.has(phone) ? 'Same number as someone above' : null;
+    const skip = !phone ? 'No phone number' : stopped.has(phone) ? 'Opted out' : !agreed.has(phone) ? NOT_AGREED[needs] : seen.has(phone) ? 'Same number as someone above' : null;
     if (phone) seen.add(phone);
     people.push({ ...r, phone: phone || r.phone || null, skip });
   }
@@ -448,7 +476,7 @@ export async function sendBulk(body = {}, by) {
   for (const p of people) {
     const msg = fill(words, { name: p.name, first: firstName(p.name), unit: p.unit_no, building: p.building, balance: p.balance, company });
     await queueSms({ phone: p.phone, name: p.name, tenant_id: p.tenant_id, booking_id: p.booking_id, prospect_id: p.prospect_id, application_id: p.application_id },
-      msg, { kind: 'bulk', batch_id: id, send_at, by }).then(() => n++).catch(() => {});
+      msg, { kind: 'bulk', batch_id: id, send_at, by, needs: body.audience?.type === 'prospects' ? 'offers' : 'texts' }).then(() => n++).catch(() => {});
   }
   await db.prepare('UPDATE sms_batches SET count = ? WHERE id = ?').run(n, id);
   return { batch_id: id, count: n };

@@ -23,6 +23,7 @@ function Business() {
       <p>2440 Highway 326 South, Sour Lake, Texas 77659 · <a href="tel:+14092870000" className={link}>409-287-0000</a></p>
       <p className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1">
         <a href="/apply" className={link}>Apply for an apartment</a>
+        <a href="/interest" className={link}>Ask about an apartment or a tour</a>
         <a href="/privacy.html" className={link}>Privacy policy</a>
         <a href="/terms.html" className={link}>Text message terms</a>
       </p>

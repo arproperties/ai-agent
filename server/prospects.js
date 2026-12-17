@@ -4,6 +4,7 @@ import { bad, isDate, bookingRef, todayHere } from './leasing.js';
 import { usPhone } from './usFormat.js';
 import { msHere, clockHere } from './leasingRegion.js';
 import { onlyMine } from './buildingAccess.js';
+import { agreedNumbers } from './textConsent.js';
 
 // Prospects: people interested in a unit, before they are tenants (Rent Manager's Prospects).
 // A prospect is a name and a way to reach them, what they want and when, and how far along
@@ -12,32 +13,36 @@ import { onlyMine } from './buildingAccess.js';
 // a prospect is leased while that lease is there and not cancelled, so a draft deleted or a
 // lease cancelled puts it back where it was.
 
-export const STATUSES = [['new', 'New'], ['viewing', 'Viewing booked'], ['applied', 'Applied'], ['lost', 'Lost']];
+export const STATUSES = [['new', 'New'], ['viewing', 'Tour booked'], ['applied', 'Applied'], ['lost', 'Lost']];
 const KEYS = STATUSES.map(([k]) => k);
 const text = (v, max = 300) => String(v ?? '').trim().slice(0, max) || null;
 const day = (col) => `to_char(${col}, 'YYYY-MM-DD')`;
 
 const SELECT = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source,
-    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.waitlist_at, p.texts_ok, p.booking_id, p.created_by, p.created_at,
-    bl.name AS building, bl.company_id, u.unit_no, b.status AS lease_status, ${day('b.start_date')} AS lease_start
+    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.waitlist_at, p.texts_ok, p.offers_ok, p.asked_at, p.asked_what, p.asked_how, p.booking_id, p.created_by, p.created_at,
+    bl.name AS building, bl.company_id, u.unit_no, b.status AS lease_status, ${day('b.start_date')} AS lease_start,
+    r.body AS reply, r.created_at AS reply_at
   FROM lease_prospects p
   LEFT JOIN prop_buildings bl ON bl.id = p.building_id
   LEFT JOIN prop_units u ON u.id = p.unit_id
-  LEFT JOIN lease_bookings b ON b.id = p.booking_id`;
-const shape = ({ lease_status, lease_start, ...p }, today) => {
+  LEFT JOIN lease_bookings b ON b.id = p.booking_id
+  LEFT JOIN LATERAL (SELECT m.body, m.created_at FROM sms_messages m WHERE m.prospect_id = p.id AND m.direction = 'in' ORDER BY m.id DESC LIMIT 1) r ON true`;
+const agreements = async () => ({ texts: await agreedNumbers('texts'), offers: await agreedNumbers('offers') });
+const shape = ({ lease_status, lease_start, ...p }, today, agreed) => {
   const leased = !!p.booking_id && lease_status !== 'cancelled';
   // The viewing as the clock there shows it, for the form and the card.
   if (p.viewing_at) { const c = clockHere(p.viewing_at); p.viewing_date = c.date; p.viewing_time = c.time; }
   const due = !leased && p.status !== 'lost' && !!p.follow_up && p.follow_up <= today;
   // overdue: the follow-up day is past, by the business's day (the browser's may differ).
   // waiting: on the waitlist (server/waitlist.js) until they are leased or lost.
-  return { ...p, leased, waiting: !!p.waitlist_at && !leased && p.status !== 'lost', lease_ref: leased ? bookingRef({ id: p.booking_id, start_date: lease_start }) : null, due, overdue: due && p.follow_up < today };
+  // texts_agreed, offers_agreed: a yes from this number anywhere, their own application included (server/textConsent.js).
+  return { ...p, texts_agreed: agreed.texts.has(p.phone), offers_agreed: agreed.offers.has(p.phone), leased, waiting: !!p.waitlist_at && !leased && p.status !== 'lost', lease_ref: leased ? bookingRef({ id: p.booking_id, start_date: lease_start }) : null, due, overdue: due && p.follow_up < today };
 };
 
 export async function getProspect(id, today = todayHere()) {
   const p = await db.prepare(`${SELECT} WHERE p.id = ?`).get(Number(id) || 0);
   if (!p) throw bad('Prospect not found', 404);
-  return shape(p, today);
+  return shape(p, today, await agreements());
 }
 
 /** The fields sent, checked against what the prospect has now (`was`; none for a new one). */
@@ -59,7 +64,7 @@ async function fields(body = {}, was = null) {
     if ('viewing_date' in body ? !date : v == null || v === '') out.viewing_at = null;
     else {
       const ms = 'viewing_date' in body ? msHere(date, String(body.viewing_time ?? '').trim()) : Number(v);
-      if (!Number.isFinite(ms) || !ms) throw bad('Give the viewing a date and a time.');
+      if (!Number.isFinite(ms) || !ms) throw bad('Give the tour a date and a time.');
       out.viewing_at = ms;
       if (!('status' in body) && (!was || was.status === 'new')) out.status = 'viewing';
     }
@@ -73,7 +78,7 @@ async function fields(body = {}, was = null) {
     if (!body.waitlist) Object.assign(out, { waitlist_at: null, told_at: null, told_unit_id: null, told_how: null });
     else if (!was?.waitlist_at) out.waitlist_at = Date.now();
   }
-  if ('texts_ok' in body) out.texts_ok = !!body.texts_ok;
+  for (const f of ['texts_ok', 'offers_ok']) if (f in body) out[f] = !!body[f];
   // The unit says the building; a building alone is fine, and a building changed drops a unit not in it.
   if ('unit_id' in body || 'building_id' in body) {
     const unitId = 'unit_id' in body ? Number(body.unit_id) || null : was?.unit_id ?? null;
@@ -107,7 +112,8 @@ export async function listProspects({ q, status } = {}, today = todayHere()) {
   if (mine) { where.push(mine.sql); args.push(...mine.args); }
   const words = String(q ?? '').trim().toLowerCase();
   if (words) { where.push(`lower(concat_ws(' ', p.full_name, p.phone, p.email, p.notes)) LIKE ?`); args.push(`%${words}%`); }
-  const rows = (await db.prepare(`${SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY p.id DESC`).all(...args)).map((p) => shape(p, today));
+  const agreed = await agreements();
+  const rows = (await db.prepare(`${SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY p.id DESC`).all(...args)).map((p) => shape(p, today, agreed));
   const at = (p) => p.follow_up || '9999-12-31';
   return rows.sort((a, b) => Number(b.due) - Number(a.due) || at(a).localeCompare(at(b)));
 }

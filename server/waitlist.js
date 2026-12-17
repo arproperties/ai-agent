@@ -4,11 +4,13 @@ import { bad, dayNo, iso } from './leasing.js';
 import { todayHere } from './leasingRegion.js';
 import { usDate } from './usFormat.js';
 import { HELD } from './properties.js';
-import { agreedToTexts } from './applicationForm.js';
 import { userActions } from './actions.js';
 import { mustBeMine, onlyMine } from './buildingAccess.js';
 import { getProspect, updateProspect } from './prospects.js';
-import { queueSms, getSmsSettings, connection, e164, fill, firstName, companyName } from './sms.js';
+import { getSmsSettings, fill, firstName, companyName } from './sms.js';
+import { reachable, picked, tellOne, ways } from './tellPeople.js';
+
+export { useMailer } from './tellPeople.js';
 
 // The waitlist: prospects (server/prospects.js) waiting for a unit that is taken, or for any
 // unit in a building, in the order they joined. When the unit opens, staff pick who to tell and
@@ -50,9 +52,8 @@ export async function unitStates(today = todayHere()) {
 }
 
 const WAITING = `p.waitlist_at IS NOT NULL AND p.status <> 'lost' AND (p.booking_id IS NULL OR b.status = 'cancelled' OR b.id IS NULL)`;
-const PEOPLE = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source, p.status, p.notes, p.waitlist_at, p.texts_ok,
-    p.told_at, p.told_unit_id, p.told_how, p.created_by, bl.name AS building, bl.company_id, u.unit_no, tu.unit_no AS told_unit_no,
-    (SELECT a.agreed FROM lease_applications a WHERE a.prospect_id = p.id ORDER BY a.id DESC LIMIT 1) AS agreed
+const PEOPLE = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source, p.status, p.notes, p.waitlist_at,
+    p.told_at, p.told_unit_id, p.told_how, p.created_by, bl.name AS building, bl.company_id, u.unit_no, tu.unit_no AS told_unit_no
   FROM lease_prospects p LEFT JOIN lease_bookings b ON b.id = p.booking_id LEFT JOIN prop_buildings bl ON bl.id = p.building_id
   LEFT JOIN prop_units u ON u.id = p.unit_id LEFT JOIN prop_units tu ON tu.id = p.told_unit_id WHERE ${WAITING}`;
 
@@ -60,15 +61,7 @@ const PEOPLE = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.uni
 async function waiting() {
   const mine = onlyMine('p.building_id', 'p.created_by');
   const rows = await db.prepare(`${PEOPLE}${mine ? ` AND ${mine.sql}` : ''} ORDER BY p.waitlist_at, p.id`).all(...(mine?.args || []));
-  const stopped = new Set((await db.prepare('SELECT phone FROM sms_optouts').all()).map((o) => o.phone));
-  return rows.map(({ agreed, ...p }) => {
-    const phone = e164(p.phone);
-    // What they ticked on their own application counts as well as what staff wrote down.
-    const texts_ok = p.texts_ok || agreedToTexts(agreed);
-    return { ...p, texts_ok, waitlist_at: Number(p.waitlist_at), told_at: p.told_at == null ? null : Number(p.told_at),
-      no_text: !phone ? 'No phone number' : stopped.has(phone) ? 'Stopped texts' : texts_ok ? null : 'Has not agreed to texts',
-      no_email: p.email ? null : 'No email' };
-  });
+  return (await reachable(rows)).map((p) => ({ ...p, waitlist_at: Number(p.waitlist_at), told_at: p.told_at == null ? null : Number(p.told_at) }));
 }
 
 /** Whether this person has already been told about this opening of the unit. */
@@ -85,7 +78,7 @@ const wording = (u, company) => `Hi {first}, this is ${company || 'the leasing o
  * will do. `units`: the ones of that line that can be offered today, with the message for each.
  */
 export async function listWaitlist(today = todayHere()) {
-  const [states, people, s, company, mail] = [await unitStates(today), await waiting(), await getSmsSettings(), await companyName(), await mailer()];
+  const [states, people, company] = [await unitStates(today), await waiting(), await companyName()];
   const unitOf = new Map(states.map((u) => [u.id, u]));
   const lines = new Map();
   for (const p of people) {
@@ -103,7 +96,7 @@ export async function listWaitlist(today = todayHere()) {
   const rank = { free: 0, soon: 1, held: 2, let: 3, blocked: 4 };
   const out = [...lines.values()].sort((a, b) => rank[a.state] - rank[b.state] || Number(!a.unit_id) - Number(!b.unit_id) || String(a.building || '').localeCompare(String(b.building || ''))
     || String(a.unit_no || '').localeCompare(String(b.unit_no || ''), undefined, { numeric: true }));
-  return { count: people.length, texts_live: connection(s).live, email_ready: !!mail, email_from: mail ? (await import('./mailer.js')).mailFrom() : null, lines: out };
+  return { count: people.length, ...(await ways(await getSmsSettings())), lines: out };
 }
 
 /** The openings to tell somebody about: lines with a unit empty now and people not told of one yet. */
@@ -130,20 +123,11 @@ export async function joinWaitlist(id, body = {}, { mayEdit = true } = {}, today
     if (was[f] && v !== was[f] && !mayEdit) throw bad('You are not allowed to change the unit they asked for. Ask the master.', 403);
     change[f] = v;
   }
-  if (body.texts_ok) change.texts_ok = true;
+  if (body.offers_ok) change.offers_ok = true; // an opening is an offer: server/textConsent.js
   return updateProspect(was.id, change, today);
 }
 
 // ---------- telling them ----------
-
-let sendMail = null;
-/** For the tests: email through something else. */
-export const useMailer = (fn) => { sendMail = fn; };
-async function mailer() {
-  if (sendMail) return sendMail;
-  const m = await import('./mailer.js');
-  return m.mailReady() ? m.sendPlain : null;
-}
 
 /**
  * Tell people on the waitlist that a unit is open. A person pressed Send.
@@ -157,46 +141,23 @@ export async function tellWaitlist({ unit_id, to, body, subject } = {}, by, toda
   if (!offered(unit)) throw bad(`Unit ${unit.unit_no} is not available, so there is nothing to tell them yet.`, 409);
   const words = String(body ?? '').replace(/\r\n/g, '\n').trim();
   if (words.length > 1000) throw bad('Keep the message under 1,000 characters.');
-  const picked = new Map((Array.isArray(to) ? to : []).filter((t) => t && (t.text || t.email || t.self || t.call)).map((t) => [Number(t.id), t]));
-  if (!picked.size) throw bad('Choose who to tell.');
-  if (words.length < 10 && [...picked.values()].some((t) => t.text || t.email)) throw bad('Write the message.');
-  if (picked.size > 200) throw bad('Tell at most 200 people at a time.');
-  for (const id of picked.keys()) await mustBeMine('prospect', id, 'Prospect not found');
-  const s = await getSmsSettings();
+  const who = picked(to, bad);
+  if (words.length < 10 && [...who.values()].some((t) => t.text || t.email)) throw bad('Write the message.');
+  for (const id of who.keys()) await mustBeMine('prospect', id, 'Prospect not found');
+  const settings = await getSmsSettings();
   const people = new Map((await waiting()).map((p) => [p.id, p]));
-  const mail = await mailer();
   const line = String(subject ?? '').replace(/\s+/g, ' ').trim().slice(0, 150) || `Unit ${unit.unit_no} at ${unit.building} is available`;
   const phone = (await db.prepare('SELECT phone FROM prop_companies WHERE id = ?').get(unit.company_id))?.phone;
   const foot = `\n\nYou asked us to tell you when an apartment opens. To come off the waitlist, tell the office${phone ? ` at ${phone}` : ''}.`;
 
   const out = [];
-  for (const [id, how] of picked) {
+  for (const [id, how] of who) {
     const p = people.get(id);
     if (!p || (p.unit_id ? p.unit_id !== unit.id : p.building_id !== unit.building_id)) { out.push({ id, name: p?.full_name || null, told: false, problems: ['Not on the waitlist for this unit'] }); continue; }
     const msg = fill(words, { first: firstName(p.full_name), name: p.full_name, unit: unit.unit_no, building: unit.building });
-    const went = [];
-    const problems = [];
-    if (how.text) {
-      if (p.no_text) problems.push(p.no_text);
-      else if (!connection(s).live) problems.push('Texts are not switched on yet');
-      else await queueSms({ phone: p.phone, name: p.full_name, prospect_id: p.id }, msg, { kind: 'bulk', by }).then(() => went.push('text'), (e) => problems.push(e.message));
-    }
-    if (how.email) {
-      if (p.no_email) problems.push(p.no_email);
-      else if (!mail) problems.push('Email is not set up on the server');
-      else {
-        try { await mail(p.email, line, `${msg}${foot}`); went.push('email'); } catch (e) {
-          console.error('[waitlist] email:', e.message);
-          problems.push('The email did not go');
-        }
-      }
-    }
-    if (how.self && !how.email && !p.no_email) went.push('email');
-    if (how.call) { if (p.phone) went.push('phone'); else problems.push('No phone number'); }
-    if (went.length) {
-      await db.prepare('UPDATE lease_prospects SET told_at = ?, told_unit_id = ?, told_how = ? WHERE id = ?').run(Date.now(), unit.id, went.join(', '), p.id);
-    }
-    out.push({ id, name: p.full_name, told: went.length > 0, how: went, problems });
+    const r = await tellOne(p, how, { msg, subject: line, foot, settings, by });
+    if (r.told) await db.prepare('UPDATE lease_prospects SET told_at = ?, told_unit_id = ?, told_how = ? WHERE id = ?').run(Date.now(), unit.id, r.how.join(', '), p.id);
+    out.push(r);
   }
   return { told: out.filter((r) => r.told).length, people: out };
 }

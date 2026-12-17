@@ -11,7 +11,7 @@ import { saveFile, sendDoc } from './properties.js';
 import { addProspect } from './prospects.js';
 import { getDefaults, saveDefaults } from './leaseTerms.js';
 import { usPhone } from './usFormat.js';
-import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, readSection } from './applicationForm.js';
+import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, readSection } from './applicationForm.js';
 import { CHECKS, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
 import { requireMaster } from './auth.js';
 import { isMaster } from './access.js';
@@ -120,7 +120,7 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
   const building = await db.prepare('SELECT id FROM prop_buildings WHERE id = ?').get(Number(answers.building_id) || 0);
   if (!building) throw bad('Please pick the property.');
   if (CONSENTS.some(([k]) => consents?.[k] !== true)) throw bad('Please tick each agreement before signing.');
-  if (consents?.texts === true && !answers.phone) throw bad('To get text messages, add your cell phone. Or untick the box about texts.');
+  if ((consents?.texts === true || consents?.offers === true) && !answers.phone) throw bad('To get text messages, add your cell phone. Or untick the boxes about texts.');
   const signed = text(signature, 150);
   if (!signed) throw bad('Please sign with your full name.');
 
@@ -134,7 +134,7 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
 
   // The fees and rules as they were when it was signed are kept with it, and the words about texts if they agreed to them.
   const agreed = { owner: s.owner, criteria: s.criteria, application_fee: s.application_fee, application_deposit: s.application_deposit, returned_fee: s.returned_fee,
-    texts: consents.texts === true ? TEXT_CONSENT : null };
+    texts: consents.texts === true ? TEXT_CONSENT : null, offers: consents.offers === true ? OFFER_CONSENT : null };
   const saved = [];
   try {
     return await tx(async () => {
@@ -301,8 +301,8 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 // A few from one place in an hour is a family applying together; more is not. The count for
 // everyone together is there because the files are held in memory while they arrive.
 const HOUR = 3600000;
-const tries = new Map();
-export function limit(ip, now = Date.now(), { each = 12, all = 60 } = {}) {
+const applied = new Map();
+export function limit(ip, now = Date.now(), { each = 12, all = 60, from: tries = applied } = {}) {
   for (const [k, times] of tries) { const left = times.filter((t) => now - t < HOUR); if (left.length) tries.set(k, left); else tries.delete(k); }
   const mine = tries.get(ip) || [];
   if (mine.length >= each || [...tries.values()].reduce((n, t) => n + t.length, 0) >= all) return false;

@@ -40,7 +40,7 @@ const { create } = await import('../server/properties.js');
 const { saveDefaults, getDefaults } = await import('../server/leaseTerms.js');
 const { listProspects } = await import('../server/prospects.js');
 const { applyRoutes, applicationRoutes, saveSettings, getApplication, listApplications, decide, startScreening, refreshScreening, removeApplication, limit, fileKind } = await import('../server/applications.js');
-const { TEXT_CONSENT } = await import('../server/applicationForm.js');
+const { TEXT_CONSENT, OFFER_CONSENT } = await import('../server/applicationForm.js');
 const { checkrMode, saveCheckrKey, removeCheckrKey, getOrder } = await import('../server/checkr.js');
 const { DATA_DIR } = await import('../server/config.js');
 const { saveSmsSettings, audienceOf } = await import('../server/sms.js');
@@ -126,10 +126,11 @@ test('the box about texts is optional: ticked, its words are kept; not ticked, n
   const texts = async () => (await db.prepare('SELECT application_id, event FROM sms_messages ORDER BY id').all()).map((m) => [m.application_id, m.event]);
   const no = await one(b);
   assert.equal((await getApplication(no)).agreed.texts, null);
-  const r = await send({ answers: { ...good(b), phone: '409-555-0199' }, consents: { ...ALL, texts: true } });
+  const r = await send({ answers: { ...good(b), phone: '409-555-0199' }, consents: { ...ALL, texts: true, offers: true } });
   assert.equal(r.status, 200, r.body.error);
   const yes = (await listApplications())[0].id;
-  assert.equal((await getApplication(yes)).agreed.texts, TEXT_CONSENT);
+  const { agreed } = await getApplication(yes);
+  assert.deepEqual([agreed.texts, agreed.offers], [TEXT_CONSENT, OFFER_CONSENT]);
   await onApplication('APP-00001');
   await onApplication('APP-00002');
   assert.deepEqual(await texts(), [[yes, 'application_received']], 'only the one who ticked it');
@@ -145,9 +146,11 @@ test('the phone is optional, and asked for only by somebody who wants texts', as
   const b = await ready();
   const { phone, ...answers } = good(b);
   assert.ok(phone);
-  const refused = await send({ answers, consents: { ...ALL, texts: true } });
-  assert.equal(refused.status, 400);
-  assert.match(refused.body.error, /add your cell phone/);
+  for (const box of ['texts', 'offers']) {
+    const refused = await send({ answers, consents: { ...ALL, [box]: true } });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error, /add your cell phone/);
+  }
   const r = await send({ answers });
   assert.equal(r.status, 200, r.body.error);
   const a = (await listApplications())[0];

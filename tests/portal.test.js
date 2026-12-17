@@ -6,7 +6,7 @@ import { create } from '../server/properties.js';
 import { createBooking, recordPayment, bookingPayments, addBookingDoc } from '../server/leasing.js';
 import { getWorkOrder, updateWorkOrder } from '../server/workOrders.js';
 import {
-  portalRoutes, inviteTenant, setAccess, portalTenants, home, payments, listRepairs, reportRepair, repair, repairMessage, reopenRepair, officeMessage,
+  portalRoutes, inviteTenant, setAccess, portalTenants, portalTenant, home, payments, listRepairs, reportRepair, repair, repairMessage, reopenRepair, officeMessage,
   documents, shareDocument, documentFile, sendRequest, myRequest, officeReply, recordNotice, listRequests, waiting, addAnnouncement, tenantReceipt,
   saveProfile, profile, saveInsurance, leasesOf,
 } from '../server/portal.js';
@@ -34,7 +34,7 @@ async function place() {
   const cal = await lease(u3, 'Cal Moe', '');
   return { staff, ann, bob, cal, b1, b2, u1, u2, u3 };
 }
-const accountOf = async (tenantId) => db.prepare(`SELECT a.id, a.tenant_id, a.email, a.status, a.texts_ok, t.full_name, t.phone, t.email AS contact_email
+const accountOf = async (tenantId) => db.prepare(`SELECT a.id, a.tenant_id, a.email, a.status, t.full_name, t.phone, t.email AS contact_email
   FROM portal_accounts a JOIN lease_tenants t ON t.id = a.tenant_id WHERE a.tenant_id = ?`).get(tenantId);
 
 // A small server with the portal mounted as in server/index.js, and a browser that keeps its cookie.
@@ -262,18 +262,24 @@ test('their details: phone and email, texts on or off, and renters insurance', a
   await inviteTenant(ann.tenant_id, {}, staff);
   let a = await accountOf(ann.tenant_id);
   await assert.rejects(saveProfile(a, { phone: '555-1234' }), /whole phone number/);
-  assert.equal(a.texts_ok, false, 'texts are theirs to say yes to');
-  const p = await saveProfile(a, { phone: '(409) 555-0199', email: 'ann.lee@example.com', texts_ok: false });
+  assert.equal((await profile(a, TODAY)).texts_ok, false, 'texts are theirs to say yes to');
+  const out = () => db.prepare("SELECT source FROM sms_optouts WHERE phone = '+14095550199'").get();
+  const save = async (texts_ok) => { a = await accountOf(ann.tenant_id); return saveProfile(a, { phone: '(409) 555-0199', email: 'ann.lee@example.com', texts_ok }); };
+  const p = await save(false);
   assert.equal(p.phone, '(409) 555-0199');
   assert.equal(p.login, 'ann@example.com', 'signing in keeps its own email');
-  assert.ok(await db.prepare("SELECT 1 FROM sms_optouts WHERE phone = '+14095550199' AND source = 'portal'").get(), 'texts off is an opt-out');
-  a = await accountOf(ann.tenant_id);
-  await saveProfile(a, { phone: '(409) 555-0199', email: 'ann.lee@example.com', texts_ok: true });
-  assert.ok(!(await db.prepare("SELECT 1 FROM sms_optouts WHERE phone = '+14095550199'").get()));
+  assert.ok(!(await out()), 'a box never ticked is no yes yet, not a STOP');
+  assert.equal((await save(true)).texts_ok, true);
+  assert.equal((await portalTenant(ann.tenant_id, TODAY)).tenant.texts_ok, true, 'and the office sees it');
+  assert.equal((await save(false)).texts_ok, false);
+  assert.equal((await out()).source, 'portal', 'turning texts off is an opt-out');
+  assert.equal((await save(true)).texts_ok, true);
+  assert.ok(!(await out()));
   // A STOP reply is not undone from here.
   await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES ('+14095550199', 'stop', 'Replied STOP')").run();
-  await saveProfile(a, { phone: '(409) 555-0199', texts_ok: true });
-  assert.ok(await db.prepare("SELECT 1 FROM sms_optouts WHERE phone = '+14095550199'").get());
+  const still = await save(true);
+  assert.deepEqual([still.texts_ok, still.texts_stopped], [false, true]);
+  assert.ok(await out());
 
   await assert.rejects(saveInsurance(a, {}), /insurance company/);
   const i = await saveInsurance(a, { provider: 'Lemonade', policy_no: 'LM-1', liability: '$100,000', expires_on: '2027-12-31' },

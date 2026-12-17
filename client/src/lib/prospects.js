@@ -1,6 +1,6 @@
 // Prospects (server/prospects.js): people interested in a unit, before they are tenants.
 
-export const STATUSES = [['new', 'New'], ['viewing', 'Viewing booked'], ['applied', 'Applied'], ['lost', 'Lost']];
+export const STATUSES = [['new', 'New'], ['viewing', 'Tour booked'], ['applied', 'Applied'], ['lost', 'Lost']];
 
 /** What the lease form starts from when Make lease is pressed: the prospect's details, and its id so the saved lease is tied to it. */
 export const leasePreset = (p) => ({
