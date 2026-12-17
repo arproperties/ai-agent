@@ -45,6 +45,7 @@ const FORMS = {
     ['Location', [['address', 'Address', 'text', '', true], ['city', 'City', 'text', 'e.g. Austin'], ['emirate', 'State', 'state'], ['zip', 'ZIP Code', 'text', 'e.g. 78701'], ['plot_no', 'Plot no.'], ['makani_no', 'Makani no.']]],
     // What its leases' Floodplain and Flood Notice says (server/leaseContract.js). Staff said every building is both (2026-12-12).
     ['Flood notice', [['flood_zone', 'In a 100-year floodplain', 'bool', '', true], ['flooded_recently', 'Flooded at least once in the last 5 years', 'bool', '', true]]],
+    ['Leases', [['signs_as', 'Name that signs its leases', 'text', 'e.g. The Gates at Sour Lake', true, 'The owner’s signature, printed name and initials on a lease signed online. Empty: the owner’s legal name.']]],
     ['Notes', [['notes', 'Notes', 'area', '', true]]],
   ],
   unit: [

@@ -360,8 +360,8 @@ function Templates() {
           {rows.map((t) => (
             <li key={t.id} className="flex items-start gap-3 px-4 py-3 text-sm">
               <div className="min-w-0 flex-1"><p className="font-medium">{t.name}</p><p className="whitespace-pre-wrap text-txt/80">{t.body}</p></div>
-              {canDo('edit') && <button onClick={() => setEdit(t)} className={TOOL} aria-label="Edit"><Pencil size={15} /></button>}
-              {canDo('delete') && <button onClick={() => remove(t)} className={`${TOOL} hover:text-bad`} aria-label="Delete"><Trash2 size={15} /></button>}
+              {!t.shared && canDo('edit') && <button onClick={() => setEdit(t)} className={TOOL} aria-label="Edit"><Pencil size={15} /></button>}
+              {!t.shared && canDo('delete') && <button onClick={() => remove(t)} className={`${TOOL} hover:text-bad`} aria-label="Delete"><Trash2 size={15} /></button>}
             </li>
           ))}
         </ul>
@@ -409,6 +409,19 @@ function OptOuts() {
 
 // ---------- automatic texts and the connection: the master's ----------
 
+/** How far the carriers' approval is, as Telnyx says right now. Nothing really goes before it is there. */
+function Approval({ tag: Tag = 'li', plain }) {
+  const [a, setA] = useState(null);
+  useEffect(() => { api.get('/leasing/sms/approval').then(setA).catch(() => setA({ state: 'unknown', words: 'Telnyx could not be asked just now' })); }, []);
+  if (!a) return <Tag className="text-mute">Checking the approval with Telnyx…</Tag>;
+  const ok = a.state === 'approved';
+  return (
+    <Tag className={plain ? '' : ok ? 'text-ok' : a.state === 'refused' ? 'text-bad' : 'text-warn'}>
+      {ok ? '✓' : '•'} Approval to text (10DLC): {a.words}{a.why ? `. ${a.why}` : ''}{ok && a.number && a.number !== 'ASSIGNED' ? '. The company number is still being added to it' : ok && !a.number ? '. The company number is not on it yet' : ''}
+    </Tag>
+  );
+}
+
 const HOURS = Array.from({ length: 24 }, (_, h) => [String(h), `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}`]);
 
 function Automatic() {
@@ -439,6 +452,7 @@ function Automatic() {
         </div>
         <ul className="space-y-1 text-xs">
           <li className={c.key ? 'text-ok' : 'text-warn'}>{c.key ? '✓ Telnyx key is on the server' : '• Telnyx key is not on the server yet'}</li>
+          <Approval />
           <li className={c.from ? 'text-ok' : 'text-warn'}>{c.from ? `✓ Company number ${phoneOf(c.from)}` : '• No company number yet'}</li>
           <li className={c.webhook_key ? 'text-ok' : 'text-warn'}>{c.webhook_key ? '✓ Replies and delivery reports are checked with Telnyx\'s key' : '• Telnyx\'s public key is not on the server: replies and delivery reports cannot come in yet'}</li>
         </ul>
@@ -496,7 +510,8 @@ export default function Texts({ start }) {
     <div className="space-y-4">
       {o && !o.connection.live && (
         <p className="flex items-start gap-2 rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn"><Settings2 size={16} className="mt-0.5 shrink-0" />
-          Texts are not switched on yet. Everything here works, but each text is kept as a test and nobody receives it.{o.master ? ' Switch on under Automatic once the number is approved.' : ''}</p>
+          <span>Texts are not switched on yet. Everything here works, but each text is kept as a test and nobody receives it.{o.master ? ' Switch on under Automatic once the number is approved.' : ''}
+            {o.master && <Approval tag="span" plain />}</span></p>
       )}
       <div className="flex flex-wrap gap-2">
         {tabs.map(([k, l, Ico, badge]) => (

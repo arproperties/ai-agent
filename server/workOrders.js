@@ -125,7 +125,7 @@ export async function createWorkOrder(body = {}, by, today = todayHere(), { push
 }
 
 /** The list, newest first. `status: 'active'` is everything not closed or cancelled. */
-export async function listWorkOrders({ status, building_id, unit_id, booking_id, tenant_id, priority, overdue, q } = {}, today = todayHere()) {
+export async function listWorkOrders({ status, building_id, unit_id, booking_id, tenant_id, priority, overdue, q, from, to } = {}, today = todayHere()) {
   const where = [];
   const args = [];
   const add = (sql, ...v) => { where.push(sql); args.push(...v); };
@@ -138,6 +138,8 @@ export async function listWorkOrders({ status, building_id, unit_id, booking_id,
   if (Number(booking_id)) add('w.booking_id = ?', Number(booking_id));
   if (Number(tenant_id)) add('w.tenant_id = ?', Number(tenant_id));
   if (PRIORITIES.includes(priority)) add('w.priority = ?', priority);
+  if (isDate(from || '')) add('w.reported_on >= ?::date', from);
+  if (isDate(to || '')) add('w.reported_on <= ?::date', to);
   if (overdue === true || overdue === 'true' || overdue === '1') add("w.status IN ('open', 'assigned', 'in_progress') AND w.scheduled_on < ?::date", today);
   const words = String(q ?? '').trim().toLowerCase();
   if (words) {

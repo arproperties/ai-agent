@@ -9,7 +9,7 @@ import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, bookingRef, listBookings, getBooking, bookingPayments, ledger, logEvent, monthlyRent, METHODS, todayHere, money } from './leasing.js';
 import { createWorkOrder, getWorkOrder, listWorkOrders, updateWorkOrder, addWorkOrderFiles, getWorkOrderFile, STATUS as WO_STATUS, LIVE } from './workOrders.js';
 import { holders } from './modules.js';
-import { allLimits, sees } from './buildingAccess.js';
+import { allLimits, myLimit, myPortalTenants, myTenants, onlyMine, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
 import { hasAgreed } from './textConsent.js';
 
@@ -27,6 +27,9 @@ import { hasAgreed } from './textConsent.js';
 // What a tenant does is written where staff already look: a repair is a work order (from_portal),
 // a message on a repair is a line of its history, and a question, a renewal request or a notice to
 // vacate is a request on the staff's Tenant portal page.
+//
+// Staff limited to some properties have that page for the tenants of those alone: its lists are cut
+// down here, and one account, request or notice is checked by the gate (server/buildingAccess.js).
 
 const COOKIE = 'jnr_portal';
 const SESSION_DAYS = 30;
@@ -53,6 +56,7 @@ const inviteLink = (token) => `/portal/invite/${token}`;
 
 /** Current tenants (a lease that has not ended) and anyone who already has an account, with where they live and how their account stands. */
 export async function portalTenants({ q } = {}, today = todayHere()) {
+  const [theirs, here] = [myPortalTenants('t', today), onlyMine('u.building_id')];
   const rows = await db.prepare(`SELECT t.id, t.full_name, t.email, t.phone, a.id AS account_id, a.email AS login, a.status, a.invite_expires, a.last_login_at,
       l.id AS booking_id, l.unit_no, l.building, l.start_date, l.end_date, ${day('i.expires_on')} AS insurance_until, i.provider AS insurance
     FROM lease_tenants t
@@ -60,9 +64,9 @@ export async function portalTenants({ q } = {}, today = todayHere()) {
     LEFT JOIN portal_insurance i ON i.tenant_id = t.id
     LEFT JOIN LATERAL (SELECT b.id, u.unit_no, bl.name AS building, ${day('b.start_date')} AS start_date, ${day('b.end_date')} AS end_date
       FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id
-      WHERE b.tenant_id = t.id AND b.status = 'confirmed' ORDER BY (b.end_date >= ?::date) DESC, b.start_date DESC LIMIT 1) l ON true
-    WHERE a.id IS NOT NULL OR EXISTS (SELECT 1 FROM lease_bookings b WHERE b.tenant_id = t.id AND b.status = 'confirmed' AND b.end_date >= ?::date)
-    ORDER BY lower(l.building) NULLS LAST, NULLIF(regexp_replace(l.unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, l.unit_no, lower(t.full_name)`).all(today, today);
+      WHERE b.tenant_id = t.id AND b.status = 'confirmed'${here ? ` AND ${here.sql}` : ''} ORDER BY (b.end_date >= ?::date) DESC, b.start_date DESC LIMIT 1) l ON true
+    WHERE (a.id IS NOT NULL OR EXISTS (SELECT 1 FROM lease_bookings b WHERE b.tenant_id = t.id AND b.status = 'confirmed' AND b.end_date >= ?::date))${theirs ? ` AND ${theirs.sql}` : ''}
+    ORDER BY lower(l.building) NULLS LAST, NULLIF(regexp_replace(l.unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, l.unit_no, lower(t.full_name)`).all(...(here?.args || []), today, today, ...(theirs?.args || []));
   const term = clean(q).toLowerCase();
   const out = rows.map((r) => ({
     ...r,
@@ -77,7 +81,8 @@ export async function portalTenant(tenantId, today = todayHere()) {
   if (!t) throw bad('Tenant not found', 404);
   const account = await db.prepare('SELECT id, email, status, invite_expires, last_login_at, created_at FROM portal_accounts WHERE tenant_id = ?').get(t.id);
   const insurance = await insuranceOf(t.id);
-  const requests = await db.prepare(`SELECT id, kind, subject, status, staff_unread, created_at, updated_at FROM portal_requests WHERE tenant_id = ? ORDER BY updated_at DESC`).all(t.id);
+  const mine = theirRequests();
+  const requests = await db.prepare(`SELECT r.id, r.kind, r.subject, r.status, r.staff_unread, r.created_at, r.updated_at ${REQUEST_FROM} WHERE r.tenant_id = ?${mine ? ` AND ${mine.sql}` : ''} ORDER BY r.updated_at DESC`).all(t.id, ...(mine?.args || []));
   return { tenant: { ...t, ...(await textsFor(t.phone)) }, account, insurance, requests: requests.map((r) => ({ ...r, kind_name: REQUEST_KINDS[r.kind] })), leases: (await leasesOf(t.id, today)).map(leaseCard) };
 }
 
@@ -110,7 +115,9 @@ export async function textInvite(tenantId, body, by, base) {
   const made = await inviteTenant(tenantId, body, by);
   const t = await db.prepare('SELECT id, full_name, phone FROM lease_tenants WHERE id = ?').get(Number(tenantId));
   const { queueSms, companyName, firstName } = await import('./sms.js');
-  const lease = await db.prepare("SELECT id FROM lease_bookings WHERE tenant_id = ? AND status = 'confirmed' ORDER BY start_date DESC LIMIT 1").get(t.id);
+  const here = onlyMine('u.building_id');
+  const lease = await db.prepare(`SELECT b.id FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id WHERE b.tenant_id = ? AND b.status = 'confirmed'${here ? ` AND ${here.sql}` : ''}
+    ORDER BY b.start_date DESC LIMIT 1`).get(t.id, ...(here?.args || []));
   const from = await companyName(lease?.id);
   const url = `${(process.env.APP_URL || base || '').replace(/\/$/, '')}${made.link}`;
   const text = made.again
@@ -335,26 +342,39 @@ async function announcementsFor(account, today) {
   const leases = (await leasesOf(account.tenant_id, today)).filter((b) => b.stage !== 'ended');
   const buildings = [...new Set(leases.map((b) => b.building_id))];
   const ids = leases.map((b) => b.id);
-  const rows = await db.prepare(`SELECT id, title, body, building_id, booking_id, ${day('until')} AS until, created_at FROM portal_announcements
+  const rows = await db.prepare(`SELECT id, title, body, building_id, booking_id, building_ids, ${day('until')} AS until, created_at FROM portal_announcements
     WHERE (until IS NULL OR until >= ?::date) ORDER BY created_at DESC, id DESC LIMIT 100`).all(today);
-  return rows.filter((a) => (!a.building_id && !a.booking_id) || (a.building_id && buildings.includes(a.building_id)) || (a.booking_id && ids.includes(a.booking_id)))
-    .map(({ building_id, booking_id, ...a }) => ({ ...a, personal: !!booking_id }));
+  const toAll = (a) => !a.building_id && !a.booking_id && !a.building_ids;
+  return rows.filter((a) => toAll(a) || (a.building_id && buildings.includes(a.building_id)) || (a.booking_id && ids.includes(a.booking_id)) || a.building_ids?.some((b) => buildings.includes(b)))
+    .map(({ building_id, booking_id, building_ids, ...a }) => ({ ...a, personal: !!booking_id }));
 }
 
+/** The notices as the office sees them. Somebody limited has those their own tenants see: to their buildings or leases, and to everyone (`shared`, not theirs to take down). */
 export async function listAnnouncements(today = todayHere()) {
-  return db.prepare(`SELECT a.id, a.title, a.body, a.building_id, a.booking_id, ${day('a.until')} AS until, a.created_at, bl.name AS building, u.name AS by,
+  const limit = myLimit();
+  const rows = await db.prepare(`SELECT a.id, a.title, a.body, a.building_id, a.booking_id, a.building_ids, un.building_id AS lease_building,
+      (SELECT string_agg(x.name, ', ' ORDER BY lower(x.name)) FROM prop_buildings x WHERE x.id = ANY(a.building_ids)) AS places, ${day('a.until')} AS until, a.created_at, bl.name AS building, u.name AS by,
       t.full_name AS tenant, un.unit_no, (a.until IS NOT NULL AND a.until < ?::date) AS past
     FROM portal_announcements a LEFT JOIN prop_buildings bl ON bl.id = a.building_id LEFT JOIN users u ON u.id = a.created_by
     LEFT JOIN lease_bookings b ON b.id = a.booking_id LEFT JOIN lease_tenants t ON t.id = b.tenant_id LEFT JOIN prop_units un ON un.id = b.unit_id
     ORDER BY a.created_at DESC, a.id DESC`).all(today);
+  const at = (a) => a.building_ids || [a.building_id ?? a.lease_building].filter(Boolean);
+  return rows.filter((a) => !limit || !at(a).length || at(a).some((b) => limit.ids.includes(b)))
+    .map(({ building_ids, lease_building, ...a }) => {
+      if (!limit) return a;
+      const on = building_ids || [a.building_id ?? lease_building].filter(Boolean);
+      const shared = !on.length || !on.every((b) => limit.ids.includes(b));
+      return { ...a, shared, ...(shared && building_ids ? { places: 'several buildings' } : {}) }; // another property is not named
+    });
 }
 
 /** Who a notice can go to: every building, and every lease that has not ended. */
 export async function noticePlaces(today = todayHere()) {
-  const buildings = await db.prepare('SELECT id, name FROM prop_buildings ORDER BY lower(name)').all();
+  const mine = onlyMine('id');
+  const buildings = await db.prepare(`SELECT id, name FROM prop_buildings${mine ? ` WHERE ${mine.sql}` : ''} ORDER BY lower(name)`).all(...(mine?.args || []));
   const leases = (await listBookings({}, today)).filter((b) => b.status === 'confirmed' && b.stage !== 'ended')
     .map((b) => ({ id: b.id, label: `${b.tenant} · Unit ${b.unit_no}, ${b.building}` })).sort((a, b) => a.label.localeCompare(b.label));
-  return { buildings, leases };
+  return { buildings, leases, limited: !!mine };
 }
 
 export async function addAnnouncement(body = {}, by) {
@@ -369,12 +389,21 @@ export async function addAnnouncement(body = {}, by) {
   if (booking) await getBooking(booking);
   const until = clean(body.until, 10) || null;
   if (until && !isDate(until)) throw bad('The last day is not a date.');
-  const { id } = await db.prepare('INSERT INTO portal_announcements (title, body, building_id, booking_id, until, created_by) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
-    .run(title, text, building, booking, until, by ?? null);
+  // "Every tenant" from somebody limited is every tenant of their own properties, as they are now.
+  const limit = myLimit();
+  const several = limit && !building && !booking ? limit.ids : null;
+  if (several && !several.length) throw bad('You have no property to send a notice to. Ask the master.', 403);
+  const { id } = await db.prepare('INSERT INTO portal_announcements (title, body, building_id, booking_id, building_ids, until, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id')
+    .run(title, text, building, booking, several, until, by ?? null);
   return (await listAnnouncements()).find((a) => a.id === id);
 }
 
 export async function removeAnnouncement(id) {
+  if (myLimit()) {
+    const a = (await listAnnouncements()).find((x) => x.id === Number(id));
+    if (!a) throw bad('Not found', 404);
+    if (a.shared) throw bad('This notice went to other properties too. Ask the master to take it down.', 403);
+  }
   const r = await db.prepare('DELETE FROM portal_announcements WHERE id = ?').run(Number(id) || 0);
   if (!r.changes) throw bad('Not found', 404);
   return { ok: true };
@@ -520,10 +549,15 @@ export async function shareDocument(id, visible, by) {
 
 // ---------- requests to the office ----------
 
-const REQUEST = `SELECT r.id, r.tenant_id, r.booking_id, r.kind, r.subject, ${day('r.move_out_date')} AS move_out_date, r.status, r.staff_unread, r.tenant_unread, r.created_at, r.updated_at,
-    t.full_name AS tenant, t.phone AS tenant_phone, u.unit_no, bl.name AS building, bl.id AS building_id, ${day('b.start_date')} AS lease_start, ${day('b.notice_date')} AS notice_date
-  FROM portal_requests r JOIN lease_tenants t ON t.id = r.tenant_id
+const REQUEST_FROM = `FROM portal_requests r JOIN lease_tenants t ON t.id = r.tenant_id
   LEFT JOIN lease_bookings b ON b.id = r.booking_id LEFT JOIN prop_units u ON u.id = b.unit_id LEFT JOIN prop_buildings bl ON bl.id = u.building_id`;
+const REQUEST = `SELECT r.id, r.tenant_id, r.booking_id, r.kind, r.subject, ${day('r.move_out_date')} AS move_out_date, r.status, r.staff_unread, r.tenant_unread, r.created_at, r.updated_at,
+    t.full_name AS tenant, t.phone AS tenant_phone, u.unit_no, bl.name AS building, bl.id AS building_id, ${day('b.start_date')} AS lease_start, ${day('b.notice_date')} AS notice_date ${REQUEST_FROM}`;
+/** The requests of somebody limited: about a lease of theirs, or about none from a tenant of theirs. Null when there is no limit. */
+function theirRequests() {
+  const [here, tenant] = [onlyMine('u.building_id'), myTenants('t')];
+  return here && { sql: `(${here.sql} OR (r.booking_id IS NULL AND ${tenant.sql}))`, args: [...here.args, ...tenant.args] };
+}
 const requestView = ({ lease_start, ...r }) => ({ ...r, kind_name: REQUEST_KINDS[r.kind], status_name: REQUEST_STATUS[r.status],
   lease_ref: r.booking_id && lease_start ? bookingRef({ id: r.booking_id, start_date: lease_start }) : null });
 
@@ -592,8 +626,9 @@ export async function tenantReply(account, id, text) {
 
 // Staff's side of the requests.
 export async function listRequests({ status } = {}) {
-  const rows = await db.prepare(`${REQUEST} ${REQUEST_STATUS[status] ? 'WHERE r.status = ?' : status === 'active' ? "WHERE r.status <> 'closed'" : ''}
-    ORDER BY r.staff_unread DESC, r.updated_at DESC, r.id DESC LIMIT 500`).all(...(REQUEST_STATUS[status] ? [status] : []));
+  const mine = theirRequests();
+  const rows = await db.prepare(`${REQUEST} WHERE ${REQUEST_STATUS[status] ? 'r.status = ?' : status === 'active' ? "r.status <> 'closed'" : 'true'}${mine ? ` AND ${mine.sql}` : ''}
+    ORDER BY r.staff_unread DESC, r.updated_at DESC, r.id DESC LIMIT 500`).all(...(REQUEST_STATUS[status] ? [status] : []), ...(mine?.args || []));
   return rows.map(requestView);
 }
 
@@ -632,7 +667,8 @@ export async function recordNotice(id, by) {
 
 /** How many requests wait for the office: the sidebar's badge. */
 export async function waiting() {
-  const r = await db.prepare("SELECT count(*)::int AS n FROM portal_requests WHERE staff_unread AND status <> 'closed'").get();
+  const mine = theirRequests();
+  const r = await db.prepare(`SELECT count(*)::int AS n ${REQUEST_FROM} WHERE r.staff_unread AND r.status <> 'closed'${mine ? ` AND ${mine.sql}` : ''}`).get(...(mine?.args || []));
   return { waiting: r.n };
 }
 

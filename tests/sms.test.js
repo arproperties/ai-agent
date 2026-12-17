@@ -6,7 +6,7 @@ import { create } from '../server/properties.js';
 import { createBooking, recordPayment, bookingPayments } from '../server/leasing.js';
 import {
   e164, queueSms, sendWaiting, useSender, saveSmsSettings, getSmsSettings, takeEvent, signedByTelnyx, thread, threads, tenantTexts,
-  audienceOf, sendBulk, sendOne, cancelMessage, addOptout, removeOptout, addTemplate, listTemplates, fill, isQuiet, whoIs,
+  audienceOf, sendBulk, sendOne, cancelMessage, addOptout, removeOptout, addTemplate, listTemplates, fill, isQuiet, whoIs, approval, setAsk,
 } from '../server/sms.js';
 import { runSmsAuto, onWorkOrder, onViewing, onPayment, whenText } from '../server/smsAuto.js';
 import { needed } from '../server/modules.js';
@@ -251,4 +251,37 @@ test('templates, settings and who may do what', async () => {
   assert.equal(actionFor('POST', '/leasing/sms/bulk/preview'), null);
   assert.equal(actionFor('POST', '/leasing/sms/messages/3/cancel'), 'edit');
   assert.equal(actionFor('POST', '/leasing/bookings/3/signing/text'), 'add');
+});
+
+test('the approval to text, as Telnyx says: waiting, approved with or without the number, refused and why', async () => {
+  await place();
+  const key = process.env.TELNYX_API_KEY;
+  try {
+    delete process.env.TELNYX_API_KEY;
+    assert.equal((await approval()).state, 'none');
+    process.env.TELNYX_API_KEY = 'test';
+    const asked = [];
+    let campaigns = [];
+    let number = null;
+    setAsk(async (path) => {
+      asked.push(path);
+      if (path.startsWith('/10dlc/brand')) return { records: [{ brandId: 'b 1', companyName: 'Gates Holdings LLC', displayName: 'The Gates' }] };
+      return path.startsWith('/10dlc/campaign') ? { records: campaigns } : number;
+    });
+    assert.deepEqual([(await approval()).state, (await approval()).words], ['none', 'No campaign has been sent for approval']);
+    campaigns = [{ campaignId: 'x', tcrCampaignId: 'C1', usecase: 'MIXED', campaignStatus: 'TCR_ACCEPTED' }];
+    const waiting = await approval();
+    assert.deepEqual([waiting.state, waiting.words, waiting.number], ['waiting', 'Waiting for Telnyx to review it', null]);
+    assert.ok(asked.some((p) => p.endsWith('brandId=b%201')) && !asked.some((p) => p.includes('phone_number')));
+    assert.ok(!JSON.stringify(waiting).includes('Holdings'), 'nothing of the business is passed on');
+    campaigns = [{ campaignId: 'x', campaignStatus: 'TELNYX_FAILED', failureReasons: 'Website unclear, tax ID 12-3456789' }];
+    assert.deepEqual([(await approval()).state, (await approval()).why], ['refused', 'Website unclear, tax ID …']);
+    campaigns = [...campaigns, { campaignId: 'y', campaignStatus: 'MNO_PROVISIONED', assignedPhoneNumbersCount: 1 }]; // sent again, and approved
+    await saveSmsSettings({ from: '+14095551234' });
+    assert.deepEqual([(await approval()).state, (await approval()).number], ['approved', null]);
+    number = { phoneNumber: '+14095551234', assignmentStatus: 'ASSIGNED' };
+    assert.equal((await approval()).number, 'ASSIGNED');
+    campaigns = [{ campaignId: 'z', campaignStatus: 'SOMETHING_NEW' }];
+    assert.equal((await approval()).state, 'waiting');
+  } finally { if (key === undefined) delete process.env.TELNYX_API_KEY; else process.env.TELNYX_API_KEY = key; }
 });

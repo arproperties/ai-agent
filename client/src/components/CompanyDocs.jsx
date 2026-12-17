@@ -38,7 +38,7 @@ function Card({ c, master, onOpen, onDoc }) {
       </div>
 
       <div className="mt-3 flex gap-5 border-b border-stroke px-4 text-sm">
-        {TABS.map(([k, l]) => (
+        {TABS.filter(([k]) => k !== 'docs' || c.papers !== false).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`-mb-px flex items-center gap-1.5 border-b-2 pb-2 pt-1 transition ${tab === k ? 'border-p1 text-txt' : 'border-transparent text-mute hover:text-txt'}`}>
             {l}

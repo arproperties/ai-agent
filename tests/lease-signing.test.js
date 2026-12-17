@@ -84,6 +84,25 @@ test('sending and cancelling are an Edit; the owner initials come from the owner
   assert.equal(actionFor('POST', '/leasing/bookings/5/signing'), 'edit');
   assert.equal(actionFor('POST', '/leasing/bookings/5/signing/cancel'), 'edit');
   assert.equal(initialsOf('GSL Owner LLC'), 'GOL');
+  assert.equal(initialsOf('The Gates at Sour Lake'), 'GSL');
+});
+
+test('a building with a name that signs its leases: that name alone signs, the legal owner stays on the first pages', async () => {
+  const bk = await lease();
+  await db.prepare("UPDATE prop_buildings SET signs_as = 'The Gates at Sour Lake'").run();
+  assert.equal((await sendForSigning(bk.id)).owner_name, 'The Gates at Sour Lake');
+  const token = await tokenOf(bk.id);
+  assert.equal((await signingPage(token)).owner, 'The Gates at Sour Lake');
+  await signLease(token, { name: 'Jane Example', initials: 'JE', agree: true });
+  const { extractText } = await import('unpdf');
+  const { text } = await extractText(new Uint8Array(readFileSync((await signingPdf(token)).path)), { mergePages: false });
+  assert.match(text[1], /GSL Owner LLC[\s\S]*The Gates at Sour Lake|The Gates at Sour Lake[\s\S]*GSL Owner LLC/, 'page 2 says who the owner is and what name it goes by');
+  assert.match(text[8], /The Gates at Sour Lake/);
+  for (const p of [8, 16, 17, 21]) assert.ok(!/GSL Owner LLC/.test(text[p]), `page ${p + 1} is signed with the one name`);
+  assert.match(text[21], /The Gates at Sour Lake, signed by the owner's representative/);
+  // another building has its own, or the legal name
+  await db.prepare('UPDATE prop_buildings SET signs_as = NULL').run();
+  assert.equal((await sendForSigning(bk.id)).owner_name, 'GSL Owner LLC');
 });
 
 test('the list says who signed: never sent, sent, opened, run out, signed online', async () => {

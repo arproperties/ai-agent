@@ -18,8 +18,9 @@ import { usDate } from './usFormat.js';
 //   2. The tenant opens the link, reads every page, types their initials and their full name, ticks
 //      that they agree to sign electronically, and signs.
 //   3. Their initials go at the foot of every page and their signature and the date on every
-//      signature line; the owner's signature, made from the owner's legal name in the lease defaults,
-//      goes on the owner's lines at the same moment, as staff asked. A last page records who signed,
+//      signature line; the owner's signature goes on the owner's lines at the same moment, as staff
+//      asked. It is the name set on the building ("Name that signs its leases"), or the owner's legal
+//      name from the lease defaults when the building has none. A last page records who signed,
 //      when, from where, and the fingerprint of what they read. The signed copy joins the lease's
 //      documents as "Signed Lease Contract", and the lease's sign date is set if it had none.
 //
@@ -36,7 +37,9 @@ const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, m
 const nameKey = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
 const plain = (v) => String(v ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
-export const initialsOf = (name) => String(name ?? '').split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 3).map((w) => w[0].toUpperCase()).join('');
+// The small words of a name are left out: The Gates at Sour Lake is GSL.
+const SMALL = /^(the|a|an|at|of|on|in|and|for|by)$/i;
+export const initialsOf = (name) => String(name ?? '').split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !SMALL.test(w)).slice(0, 3).map((w) => w[0].toUpperCase()).join('');
 
 // ---------- where each signature goes ----------
 
@@ -160,7 +163,7 @@ export async function sendForSigning(bookingId, by) {
   const b = await getBooking(bookingId);
   if (b.status === 'cancelled') throw bad('A cancelled lease cannot be signed.', 409);
   const p = await contractRow(b.id);
-  const owner = clean(p.defaults.owner_name || p.company, 200);
+  const owner = clean(p.signs_as || p.defaults.owner_name || p.company, 200);
   if (!owner) throw bad("Type the owner's legal name first (Applications → Settings), so the owner's signature can be made.");
   const { bytes } = await renderContract(p);
   mkdirSync(DIR, { recursive: true });

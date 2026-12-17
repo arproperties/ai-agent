@@ -22,7 +22,7 @@ const plain = (v) => String(v ?? '').replace(/[–—]/g, '-').replace(/[‘’]
 /** Everything the contract says, read from the lease, its unit, building, company and tenant, and the lease defaults. */
 export async function contractRow(bookingId) {
   const b = await getBooking(bookingId);
-  const place = await db.prepare(`SELECT bl.address, bl.city, bl.emirate AS state, bl.zip, bl.flood_zone, bl.flooded_recently,
+  const place = await db.prepare(`SELECT bl.address, bl.city, bl.emirate AS state, bl.zip, bl.flood_zone, bl.flooded_recently, bl.signs_as,
       c.address AS c_address, c.city AS c_city, c.state AS c_state, c.zip AS c_zip, c.phone AS c_phone, c.email AS c_email
     FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id JOIN prop_companies c ON c.id = bl.company_id WHERE u.id = ?`).get(b.unit_id);
   const terms = { ...termsOf(b) };
@@ -139,7 +139,8 @@ export async function renderContract(p) {
   // ---- page 2: the Lease Summary ----
   put(1, 50, 122, p.tenant, { w: 195 });
   put(1, 125, 177, owner, { w: 130 });
-  put(1, 120, 191, d.dba || (d.owner_name && d.owner_name !== p.company ? p.company : ''), { w: 130 });
+  // The name the owner signs with is said here beside the legal one, so the signature is a name the lease knows.
+  put(1, 120, 191, d.dba || p.signs_as || (d.owner_name && d.owner_name !== p.company ? p.company : ''), { w: 130 });
   put(1, 168, 204, d.manager, { w: 86 });
   put(1, 166, 217, ownerAddress, { w: 140 });
   put(1, 347, 177, p.building, { w: 135 });

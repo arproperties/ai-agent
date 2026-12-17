@@ -6,6 +6,7 @@ import { region, todayHere, hourHere, cash, msHere, clockHere } from './leasingR
 import { holders } from './modules.js';
 import { EVENTS } from './smsEvents.js';
 import { agreedNumbers, hasAgreed, NOT_AGREED } from './textConsent.js';
+import { allLimits, isMine, myBatches, myLimit, myTenants, myTexts, onlyMine, whoseNumber } from './buildingAccess.js';
 
 // Text messages (SMS), through Telnyx. Staff asked on 2026-12-15 for: texts to one person and to
 // many at once, automatic texts (server/smsAuto.js), texts set for later, tenants replying into
@@ -17,6 +18,9 @@ import { agreedNumbers, hasAgreed, NOT_AGREED } from './textConsent.js';
 // TELNYX_API_KEY in .env and the company number set: until then each text is written as a test,
 // marked so, and nobody receives anything. Automatic and bulk texts wait out the quiet hours
 // (9 p.m. to 8 a.m. where the business is, by default); one typed to one person goes at once.
+//
+// Somebody limited to some properties sees and texts only their own people here (myTexts and
+// whoseNumber in server/buildingAccess.js): every list below is cut down to them.
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const API = 'https://api.telnyx.com/v2';
@@ -51,6 +55,42 @@ const list = (v, max, name) => {
 /** What the page shows about the connection: never the key itself. */
 export const connection = (s) => ({ key: !!process.env.TELNYX_API_KEY, webhook_key: !!process.env.TELNYX_PUBLIC_KEY, from: s.from, live: sending(s) });
 const sending = (s) => !!(s.live && process.env.TELNYX_API_KEY && s.from);
+
+let ask = async (path) => {
+  const r = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}` }, signal: AbortSignal.timeout(10_000) });
+  if (r.status === 404) return null;
+  if (!r.ok) throw bad(`Telnyx answered ${r.status}.`, 502);
+  return r.json();
+};
+/** For the tests: who answers in place of Telnyx. */
+export const setAsk = (f) => { ask = f; };
+
+// How far a campaign is (Telnyx's own words for it): waiting, approved or refused.
+const STAGE = {
+  TCR_PENDING: ['waiting', 'Being registered'], TCR_ACCEPTED: ['waiting', 'Waiting for Telnyx to review it'], TELNYX_ACCEPTED: ['waiting', 'Telnyx approved it, waiting for the phone carriers'],
+  MNO_PENDING: ['waiting', 'Waiting for the phone carriers'], MNO_ACCEPTED: ['waiting', 'The phone carriers approved it, being set up'], MNO_PROVISIONED: ['approved', 'Approved'],
+  TCR_FAILED: ['refused', 'Not accepted'], TELNYX_FAILED: ['refused', 'Telnyx did not approve it'], MNO_REJECTED: ['refused', 'The phone carriers did not approve it'],
+  MNO_PROVISIONING_FAILED: ['refused', 'The carriers could not set it up'], TCR_SUSPENDED: ['refused', 'Suspended'], TCR_EXPIRED: ['refused', 'Expired'],
+};
+/**
+ * Whether the carriers have approved the office's texts (10DLC), asked of Telnyx with the server's key, and whether
+ * the company number is on an approved campaign. Only what the screen needs is passed on: nothing of the business's papers.
+ */
+export async function approval() {
+  if (!process.env.TELNYX_API_KEY) return { state: 'none', words: 'The Telnyx key is not on the server', campaigns: [] };
+  const { from } = await getSmsSettings();
+  const campaigns = [];
+  for (const b of (await ask('/10dlc/brand?recordsPerPage=50'))?.records || []) {
+    for (const c of (await ask(`/10dlc/campaign?recordsPerPage=50&brandId=${encodeURIComponent(b.brandId)}`))?.records || []) {
+      const [state, words] = STAGE[c.campaignStatus] || (c.submissionStatus === 'FAILED' ? ['refused', 'Not accepted'] : ['waiting', 'Waiting']);
+      campaigns.push({ id: c.tcrCampaignId || c.campaignId, use: c.usecase || '', state, words, numbers: Number(c.assignedPhoneNumbersCount) || 0,
+        why: state === 'refused' ? text(typeof c.failureReasons === 'string' ? c.failureReasons : c.failureReasons ? JSON.stringify(c.failureReasons) : '', 600).replace(/\b\d{2}-?\d{7}\b/g, '…') : '' });
+    }
+  }
+  const best = ['approved', 'waiting', 'refused'].map((k) => campaigns.find((c) => c.state === k)).find(Boolean);
+  const on = from && best?.state === 'approved' ? await ask(`/10dlc/phone_number_campaigns/${encodeURIComponent(from)}`) : null;
+  return { state: best?.state || 'none', words: best?.words || 'No campaign has been sent for approval', why: best?.why || '', campaigns, number: on?.assignmentStatus || null };
+}
 
 export async function saveSmsSettings(body = {}) {
   const now = await getSmsSettings();
@@ -109,19 +149,29 @@ export function e164(phone) {
 const last10 = (p) => String(p ?? '').replace(/\D/g, '').slice(-10);
 const PHONE_SQL = (col) => `right(regexp_replace(coalesce(${col}, ''), '\\D', '', 'g'), 10)`;
 
-/** Who a number belongs to: a tenant (with their current lease), else a prospect, else an applicant. */
+/** A condition to add after a WHERE, from what onlyMine and its like give: nothing when there is no limit. */
+const also = (c) => (c ? ` AND ${c.sql}` : '');
+const argsOf = (c) => c?.args || [];
+
+/** Who a number belongs to: a tenant (with their current lease), else a prospect, else an applicant. Somebody limited is told only of their own. */
 export async function whoIs(phone) {
   const k = last10(phone);
   if (k.length < 10) return {};
-  const t = await db.prepare(`SELECT t.id, t.full_name, (SELECT b.id FROM lease_bookings b WHERE b.tenant_id = t.id AND b.status = 'confirmed'
+  const [lease, mt, mp, ma] = [onlyMine('u.building_id'), myTenants('t'), onlyMine('building_id', 'created_by'), onlyMine('building_id', 'NULL::int')];
+  const t = await db.prepare(`SELECT t.id, t.full_name, (SELECT b.id FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id WHERE b.tenant_id = t.id AND b.status = 'confirmed'${also(lease)}
       ORDER BY (b.end_date >= current_date) DESC, b.start_date DESC LIMIT 1) AS booking_id
-    FROM lease_tenants t WHERE ${PHONE_SQL('t.phone')} = ? ORDER BY t.id DESC LIMIT 1`).get(k);
+    FROM lease_tenants t WHERE ${PHONE_SQL('t.phone')} = ?${also(mt)} ORDER BY t.id DESC LIMIT 1`).get(...argsOf(lease), k, ...argsOf(mt));
   if (t) return { name: t.full_name, tenant_id: t.id, booking_id: t.booking_id };
-  const p = await db.prepare(`SELECT id, full_name FROM lease_prospects WHERE ${PHONE_SQL('phone')} = ? ORDER BY id DESC LIMIT 1`).get(k);
+  const p = await db.prepare(`SELECT id, full_name FROM lease_prospects WHERE ${PHONE_SQL('phone')} = ?${also(mp)} ORDER BY id DESC LIMIT 1`).get(k, ...argsOf(mp));
   if (p) return { name: p.full_name, prospect_id: p.id };
-  const a = await db.prepare(`SELECT id, full_name FROM lease_applications WHERE ${PHONE_SQL('phone')} = ? ORDER BY id DESC LIMIT 1`).get(k);
+  const a = await db.prepare(`SELECT id, full_name FROM lease_applications WHERE ${PHONE_SQL('phone')} = ?${also(ma)} ORDER BY id DESC LIMIT 1`).get(k, ...argsOf(ma));
   if (a) return { name: a.full_name, application_id: a.id };
   return {};
+}
+
+/** Stops somebody limited from texting, or stopping texts to, a person of another property. A number that is nobody's here is fine. */
+async function notAnothers(phone) {
+  if (myLimit() && (await whoseNumber(phone)) === 'other') throw bad('That number is not one of your properties’.', 404);
 }
 
 export const optedOut = async (phone) => !!(await db.prepare('SELECT 1 FROM sms_optouts WHERE phone = ?').get(phone));
@@ -178,6 +228,7 @@ export async function queueSms(to, body, { kind = 'manual', event = null, event_
   if (!phone) throw bad(`${to.name ? `${to.name}: ` : ''}there is no phone number to text, or it is not a full number.`);
   const words = text(body, MAX);
   if (!words) throw bad('Write the text.');
+  await notAnothers(phone);
   if (await optedOut(phone)) throw bad(`${to.name || phone} has opted out of texts (replied STOP).`, 409);
   const known = to.tenant_id || to.prospect_id || to.application_id ? to : { ...(await whoIs(phone)), ...to };
   if (!(await mayText(phone, kind, known, needs))) throw bad(`${known.name || phone} has not agreed to ${needs === 'offers' ? 'offers by text' : 'texts'} yet. When they say yes in writing, tick it on their page.`, 409);
@@ -311,8 +362,10 @@ export async function takeEvent(event) {
   const word = body.trim();
   if (STOP.test(word)) await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES (?, 'stop', ?) ON CONFLICT (phone) DO NOTHING").run(phone, `Replied "${word}"`);
   else if (START.test(word)) await db.prepare("DELETE FROM sms_optouts WHERE phone = ? AND source = 'stop'").run(phone);
-  // The office hears of it on their phones: whoever holds Text messages.
-  const people = [...(await holders('sms'))];
+  // The office hears of it on their phones: whoever holds Text messages, and works with that person's property.
+  const limits = await allLimits();
+  const people = [];
+  for (const u of await holders('sms')) if (!limits.has(u) || await isMine('text', id, limits.get(u))) people.push(u);
   import('./push.js').then((m) => m.sendPush(people, { title: `Text from ${who.name || phone}`, body, url: '/?leasing=sms', tag: `sms-${phone}` }))
     .catch((e) => console.error('[sms] push:', e.message));
   return { id };
@@ -322,10 +375,11 @@ export async function takeEvent(event) {
 
 /** One line per number: the last text either way, who it is, and how many replies are unread. */
 export async function threads({ q } = {}) {
+  const [m, r] = [await myTexts('m'), await myTexts('r')];
   const rows = await db.prepare(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.direction, m.status, m.created_at, m.name, m.tenant_id, m.prospect_id, m.application_id,
-      (SELECT count(*)::int FROM sms_messages r WHERE r.phone = m.phone AND r.direction = 'in' AND r.read_at IS NULL) AS unread,
+      (SELECT count(*)::int FROM sms_messages r WHERE r.phone = m.phone AND r.direction = 'in' AND r.read_at IS NULL${also(r)}) AS unread,
       EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone = m.phone) AS opted_out
-    FROM sms_messages m WHERE m.status <> 'cancelled' ORDER BY m.phone, m.created_at DESC, m.id DESC`).all();
+    FROM sms_messages m WHERE m.status <> 'cancelled'${also(m)} ORDER BY m.phone, m.created_at DESC, m.id DESC`).all(...argsOf(r), ...argsOf(m));
   const words = String(q ?? '').trim().toLowerCase();
   return rows.filter((r) => !words || `${r.name || ''} ${r.phone} ${r.body}`.toLowerCase().includes(words))
     .sort((a, b) => (b.unread > 0) - (a.unread > 0) || Number(b.created_at) - Number(a.created_at));
@@ -335,8 +389,10 @@ export async function threads({ q } = {}) {
 export async function thread(phone, { read = true } = {}) {
   const p = e164(phone);
   if (!p) throw bad('Not a phone number');
-  const messages = await db.prepare(`${SELECT} WHERE m.phone = ? ORDER BY m.created_at, m.id`).all(p);
-  if (read) await db.prepare("UPDATE sms_messages SET read_at = ? WHERE phone = ? AND direction = 'in' AND read_at IS NULL").run(nowMs(), p);
+  const mine = await myTexts('m');
+  const messages = await db.prepare(`${SELECT} WHERE m.phone = ?${also(mine)} ORDER BY m.created_at, m.id`).all(p, ...argsOf(mine));
+  if (mine && !messages.length && (await whoseNumber(p)) !== 'mine') throw bad('Not found', 404);
+  if (read) await db.prepare(`UPDATE sms_messages m SET read_at = ? WHERE m.phone = ? AND m.direction = 'in' AND m.read_at IS NULL${also(mine)}`).run(nowMs(), p, ...argsOf(mine));
   return { phone: p, ...(await whoIs(p)), opted_out: await optedOut(p), messages };
 }
 
@@ -345,7 +401,8 @@ export async function tenantTexts(tenantId) {
   const t = await db.prepare('SELECT id, full_name, phone FROM lease_tenants WHERE id = ?').get(Number(tenantId) || 0);
   if (!t) throw bad('Tenant not found', 404);
   const phone = e164(t.phone);
-  const messages = await db.prepare(`${SELECT} WHERE m.tenant_id = ? OR m.phone = ? ORDER BY m.created_at DESC, m.id DESC LIMIT 300`).all(t.id, phone || '-');
+  const mine = await myTexts('m');
+  const messages = await db.prepare(`${SELECT} WHERE (m.tenant_id = ? OR m.phone = ?)${also(mine)} ORDER BY m.created_at DESC, m.id DESC LIMIT 300`).all(t.id, phone || '-', ...argsOf(mine));
   return { phone, opted_out: phone ? await optedOut(phone) : false, messages };
 }
 
@@ -356,6 +413,8 @@ export async function sentList({ status, kind, q, limit = 200 } = {}) {
   if (status === 'scheduled') where.push("m.status IN ('scheduled', 'queued') AND m.send_at IS NOT NULL");
   else if (['sent', 'delivered', 'failed', 'cancelled', 'queued'].includes(status)) { where.push('m.status = ?'); args.push(status); }
   if (['manual', 'bulk', 'auto', 'reply'].includes(kind)) { where.push('m.kind = ?'); args.push(kind); }
+  const mine = await myTexts('m');
+  if (mine) { where.push(mine.sql); args.push(...mine.args); }
   const words = String(q ?? '').trim().toLowerCase();
   if (words) { where.push("lower(concat_ws(' ', m.name, m.phone, m.body)) LIKE ?"); args.push(`%${words}%`); }
   return db.prepare(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY ${status === 'scheduled' ? 'm.send_at, m.id' : 'm.created_at DESC, m.id DESC'} LIMIT ?`).all(...args, Math.min(Number(limit) || 200, 1000));
@@ -380,6 +439,12 @@ export async function sendOne(body = {}, by) {
   const to = { phone: body.phone, name: text(body.name, 120) || undefined };
   for (const k of ['tenant_id', 'booking_id', 'prospect_id', 'application_id']) if (Number(body[k])) to[k] = Number(body[k]);
   if (to.tenant_id && !to.phone) to.phone = (await db.prepare('SELECT phone FROM lease_tenants WHERE id = ?').get(to.tenant_id))?.phone;
+  // The lease it is about, so the text is that property's: their latest one, of this person's own properties.
+  if (to.tenant_id && !to.booking_id) {
+    const u = onlyMine('u.building_id');
+    to.booking_id = (await db.prepare(`SELECT b.id FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id WHERE b.tenant_id = ? AND b.status = 'confirmed'${also(u)}
+      ORDER BY (b.end_date >= current_date) DESC, b.start_date DESC LIMIT 1`).get(to.tenant_id, ...argsOf(u)))?.id;
+  }
   if (to.tenant_id && !to.name) to.name = (await db.prepare('SELECT full_name FROM lease_tenants WHERE id = ?').get(to.tenant_id))?.full_name;
   const send_at = readWhen(body);
   return queueSms(to, body.body, { kind: body.reply ? 'reply' : 'manual', send_at, by });
@@ -406,42 +471,48 @@ function readWhen({ send_at: v, send_date, send_time } = {}) {
  *   all: every current tenant · buildings: { ids } · floors: { building_id, floors } · units: { ids }
  *   owing: current tenants who are behind · tenants: { ids } · applicants: { statuses? } · prospects: open ones
  * Each person once, by number; who cannot be texted (no number, opted out, never agreed) is listed with why.
+ * Somebody limited to some properties reaches only the people of those, and {balance} is what is owed there.
  */
 export async function audienceOf(a = {}, today = todayHere()) {
   const ids = (v) => (Array.isArray(v) ? v : []).map(Number).filter(Boolean);
+  const here = onlyMine('u.building_id'); // theirs, for somebody limited
   const current = `b.status = 'confirmed' AND b.end_date >= ?::date`;
   const TENANTS = `SELECT DISTINCT ON (t.id) t.id AS tenant_id, b.id AS booking_id, t.full_name AS name, t.phone, u.unit_no, u.floor, bl.name AS building
     FROM lease_bookings b JOIN lease_tenants t ON t.id = b.tenant_id JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id`;
-  const order = ' ORDER BY t.id, b.start_date';
+  const order = `${also(here)} ORDER BY t.id, b.start_date`;
+  const mine = argsOf(here);
   let rows;
   switch (a.type) {
-    case 'all': rows = await db.prepare(`${TENANTS} WHERE ${current}${order}`).all(today); break;
-    case 'buildings': rows = await db.prepare(`${TENANTS} WHERE ${current} AND bl.id = ANY(?::int[])${order}`).all(today, ids(a.ids)); break;
+    case 'all': rows = await db.prepare(`${TENANTS} WHERE ${current}${order}`).all(today, ...mine); break;
+    case 'buildings': rows = await db.prepare(`${TENANTS} WHERE ${current} AND bl.id = ANY(?::int[])${order}`).all(today, ids(a.ids), ...mine); break;
     case 'floors': rows = await db.prepare(`${TENANTS} WHERE ${current} AND bl.id = ? AND coalesce(u.floor, '') = ANY(?::text[])${order}`)
-      .all(today, Number(a.building_id) || 0, (Array.isArray(a.floors) ? a.floors : []).map(String)); break;
-    case 'units': rows = await db.prepare(`${TENANTS} WHERE ${current} AND u.id = ANY(?::int[])${order}`).all(today, ids(a.ids)); break;
-    case 'tenants': rows = await db.prepare(`${TENANTS} WHERE t.id = ANY(?::int[]) ORDER BY t.id, (b.end_date >= ?::date) DESC, b.start_date DESC`).all(ids(a.ids), today); break;
+      .all(today, Number(a.building_id) || 0, (Array.isArray(a.floors) ? a.floors : []).map(String), ...mine); break;
+    case 'units': rows = await db.prepare(`${TENANTS} WHERE ${current} AND u.id = ANY(?::int[])${order}`).all(today, ids(a.ids), ...mine); break;
+    case 'tenants': rows = await db.prepare(`${TENANTS} WHERE t.id = ANY(?::int[])${also(here)} ORDER BY t.id, (b.end_date >= ?::date) DESC, b.start_date DESC`).all(ids(a.ids), ...mine, today); break;
     case 'owing': {
       const owed = await db.prepare(`SELECT b.tenant_id, sum(i.amount - (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p WHERE p.installment_id = i.id)) AS owed
-        FROM lease_installments i JOIN lease_bookings b ON b.id = i.booking_id
-        WHERE b.status <> 'draft' AND i.kind <> 'credit' AND i.label <> 'HUD/Agency' AND i.due_date < ?::date GROUP BY b.tenant_id`).all(today);
+        FROM lease_installments i JOIN lease_bookings b ON b.id = i.booking_id JOIN prop_units u ON u.id = b.unit_id
+        WHERE b.status <> 'draft' AND i.kind <> 'credit' AND i.label <> 'HUD/Agency' AND i.due_date < ?::date${also(here)} GROUP BY b.tenant_id`).all(today, ...mine);
       const behind = owed.filter((o) => Number(o.owed) > 0.004);
       const of = new Map(behind.map((o) => [o.tenant_id, Number(o.owed)]));
-      rows = (await db.prepare(`${TENANTS} WHERE ${current} AND t.id = ANY(?::int[])${order}`).all(today, [...of.keys()]))
+      rows = (await db.prepare(`${TENANTS} WHERE ${current} AND t.id = ANY(?::int[])${order}`).all(today, [...of.keys()], ...mine))
         .map((r) => ({ ...r, balance: cash(of.get(r.tenant_id), { exact: true }) }));
       break;
     }
     case 'applicants': {
       const st = (Array.isArray(a.statuses) && a.statuses.length ? a.statuses : ['new', 'approved', 'conditions']).map(String);
+      const own = onlyMine('a.building_id', 'NULL::int');
       rows = await db.prepare(`SELECT a.id AS application_id, a.full_name AS name, a.phone, bl.name AS building FROM lease_applications a
-        LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.status = ANY(?::text[]) ORDER BY a.id DESC`).all(st);
+        LEFT JOIN prop_buildings bl ON bl.id = a.building_id WHERE a.status = ANY(?::text[])${also(own)} ORDER BY a.id DESC`).all(st, ...argsOf(own));
       break;
     }
-    case 'prospects':
+    case 'prospects': {
+      const own = onlyMine('p.building_id', 'p.created_by');
       rows = await db.prepare(`SELECT p.id AS prospect_id, p.full_name AS name, p.phone, bl.name AS building, u.unit_no FROM lease_prospects p
         LEFT JOIN prop_buildings bl ON bl.id = p.building_id LEFT JOIN prop_units u ON u.id = p.unit_id LEFT JOIN lease_bookings b ON b.id = p.booking_id
-        WHERE p.status <> 'lost' AND (p.booking_id IS NULL OR b.status = 'cancelled') ORDER BY p.id DESC`).all();
+        WHERE p.status <> 'lost' AND (p.booking_id IS NULL OR b.status = 'cancelled')${also(own)} ORDER BY p.id DESC`).all(...argsOf(own));
       break;
+    }
     default: throw bad('Choose who the text goes to.');
   }
   const out = await db.prepare('SELECT phone FROM sms_optouts').all();
@@ -484,28 +555,41 @@ export async function sendBulk(body = {}, by) {
 
 /** For the pickers: the buildings, their units and floors, and the current tenants with their numbers. */
 export async function pickList(today = todayHere()) {
+  const [b, u, here] = [onlyMine('id'), onlyMine('building_id'), onlyMine('u.building_id')];
   return {
-    buildings: await db.prepare('SELECT id, name FROM prop_buildings ORDER BY name').all(),
-    units: await db.prepare(`SELECT id, unit_no, coalesce(floor, '') AS floor, building_id FROM prop_units
-      ORDER BY NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(),
+    buildings: await db.prepare(`SELECT id, name FROM prop_buildings${b ? ` WHERE ${b.sql}` : ''} ORDER BY name`).all(...argsOf(b)),
+    units: await db.prepare(`SELECT id, unit_no, coalesce(floor, '') AS floor, building_id FROM prop_units${u ? ` WHERE ${u.sql}` : ''}
+      ORDER BY NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(...argsOf(u)),
     tenants: await db.prepare(`SELECT DISTINCT ON (t.id) t.id, t.full_name AS name, t.phone, u.unit_no, bl.name AS building, (b.end_date >= ?::date) AS current
-      FROM lease_tenants t JOIN lease_bookings b ON b.tenant_id = t.id AND b.status = 'confirmed' JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id
-      ORDER BY t.id, (b.end_date >= ?::date) DESC, b.start_date DESC`).all(today, today),
+      FROM lease_tenants t JOIN lease_bookings b ON b.tenant_id = t.id AND b.status = 'confirmed' JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id${here ? ` WHERE ${here.sql}` : ''}
+      ORDER BY t.id, (b.end_date >= ?::date) DESC, b.start_date DESC`).all(today, ...argsOf(here), today),
   };
 }
 
 export async function batches() {
+  const mine = await myBatches('s');
   return db.prepare(`SELECT s.id, s.body, s.label, s.count, s.send_at, s.created_at, u.name AS sent_by,
       (SELECT count(*)::int FROM sms_messages m WHERE m.batch_id = s.id AND m.status = 'delivered') AS delivered,
       (SELECT count(*)::int FROM sms_messages m WHERE m.batch_id = s.id AND m.status = 'failed') AS failed,
       (SELECT count(*)::int FROM sms_messages m WHERE m.batch_id = s.id AND m.status IN ('queued', 'scheduled', 'sending')) AS waiting,
       (SELECT count(*)::int FROM sms_messages m WHERE m.batch_id = s.id AND m.test) AS test
-    FROM sms_batches s LEFT JOIN users u ON u.id = s.created_by ORDER BY s.id DESC LIMIT 100`).all();
+    FROM sms_batches s LEFT JOIN users u ON u.id = s.created_by${mine ? ` WHERE ${mine.sql}` : ''} ORDER BY s.id DESC LIMIT 100`).all(...argsOf(mine));
 }
 
 // ---------- templates and opt-outs ----------
 
-export const listTemplates = () => db.prepare('SELECT id, name, body FROM sms_templates ORDER BY lower(name)').all();
+// The wording is every property's. Somebody limited reads what the whole office keeps, adds their own,
+// and changes or deletes only those; what a limited person added shows to them and the office alone.
+export async function listTemplates() {
+  const limit = myLimit();
+  if (!limit) return db.prepare('SELECT id, name, body FROM sms_templates ORDER BY lower(name)').all();
+  return db.prepare(`SELECT t.id, t.name, t.body, (t.created_by IS DISTINCT FROM ?::int) AS shared FROM sms_templates t
+    WHERE t.created_by = ?::int OR NOT EXISTS (SELECT 1 FROM building_limits l WHERE l.user_id = t.created_by) ORDER BY lower(t.name)`).all(limit.user_id, limit.user_id);
+}
+async function ownTemplate(id) {
+  const limit = myLimit();
+  if (limit && !(await db.prepare('SELECT 1 FROM sms_templates WHERE id = ? AND created_by = ?').get(Number(id) || 0, limit.user_id))) throw bad('This template is every property’s. Add your own instead.', 403);
+}
 function readTemplate(body = {}) {
   const name = text(body.name, 80);
   const words = text(body.body, MAX);
@@ -519,25 +603,35 @@ export async function addTemplate(body, by) {
   return { id, name, body: words };
 }
 export async function updateTemplate(id, body) {
+  await ownTemplate(id);
   const { name, words } = readTemplate(body);
   const r = await db.prepare('UPDATE sms_templates SET name = ?, body = ? WHERE id = ?').run(name, words, Number(id) || 0);
   if (!r.changes) throw bad('Template not found', 404);
   return { id: Number(id), name, body: words };
 }
 export async function removeTemplate(id) {
+  await ownTemplate(id);
   const r = await db.prepare('DELETE FROM sms_templates WHERE id = ?').run(Number(id) || 0);
   if (!r.changes) throw bad('Template not found', 404);
   return { ok: true };
 }
 
+/** Whether a number on the opt-out list is theirs to see: their person's, or nobody's that they put there. */
+const myOptout = (whose, by) => whose === 'mine' || (whose === 'nobody' && by === myLimit().user_id);
 export async function listOptouts() {
-  const rows = await db.prepare('SELECT o.phone, o.source, o.note, o.created_at, u.name AS added_by FROM sms_optouts o LEFT JOIN users u ON u.id = o.created_by ORDER BY o.created_at DESC').all();
+  let rows = await db.prepare('SELECT o.phone, o.source, o.note, o.created_at, o.created_by, u.name AS added_by FROM sms_optouts o LEFT JOIN users u ON u.id = o.created_by ORDER BY o.created_at DESC').all();
+  if (myLimit()) {
+    const kept = [];
+    for (const r of rows) if (myOptout(await whoseNumber(r.phone), r.created_by)) kept.push(r);
+    rows = kept;
+  }
   for (const r of rows) r.name = (await whoIs(r.phone)).name || null;
-  return rows;
+  return rows.map(({ created_by, ...r }) => r);
 }
 export async function addOptout(body = {}, by) {
   const phone = e164(body.phone);
   if (!phone) throw bad('Give a full phone number.');
+  await notAnothers(phone);
   await db.prepare("INSERT INTO sms_optouts (phone, source, note, created_by) VALUES (?, 'staff', ?, ?) ON CONFLICT (phone) DO UPDATE SET note = EXCLUDED.note")
     .run(phone, text(body.note, 300) || null, by ?? null);
   // What was waiting for them does not go.
@@ -546,6 +640,10 @@ export async function addOptout(body = {}, by) {
 }
 export async function removeOptout(phone) {
   const p = e164(phone);
+  if (myLimit()) {
+    const o = await db.prepare('SELECT created_by FROM sms_optouts WHERE phone = ?').get(p || '-');
+    if (!o || !myOptout(await whoseNumber(p), o.created_by)) throw bad('That number is not on the list.', 404);
+  }
   const r = await db.prepare('DELETE FROM sms_optouts WHERE phone = ?').run(p || '-');
   if (!r.changes) throw bad('That number is not on the list.', 404);
   return { ok: true };
@@ -591,13 +689,18 @@ export const webhookRoute = wrap(async (req, res) => {
 export const smsRoutes = Router();
 const r = smsRoutes;
 const master = (req) => req.user.role === 'master';
+/** How many replies nobody has read: of theirs, for somebody limited. */
+async function unreadReplies() {
+  const mine = await myTexts('m');
+  return (await db.prepare(`SELECT count(*)::int AS n FROM sms_messages m WHERE m.direction = 'in' AND m.read_at IS NULL${also(mine)}`).get(...argsOf(mine))).n;
+}
 r.get('/sms/overview', wrap(async (req, res) => {
   const s = await getSmsSettings();
-  const unread = (await db.prepare("SELECT count(*)::int AS n FROM sms_messages WHERE direction = 'in' AND read_at IS NULL").get()).n;
+  const unread = await unreadReplies();
   const has = await (await import('./modules.js')).userModules(req.user);
   res.json({ connection: connection(s), unread, master: master(req), bulk: has.includes('smsbulk'), sender: s.sender, footer: s.footer, quiet: s.quiet });
 }));
-r.get('/sms/unread', wrap(async (req, res) => res.json({ unread: (await db.prepare("SELECT count(*)::int AS n FROM sms_messages WHERE direction = 'in' AND read_at IS NULL").get()).n })));
+r.get('/sms/unread', wrap(async (req, res) => res.json({ unread: await unreadReplies() })));
 r.get('/sms/people', wrap(async (req, res) => res.json(await pickList())));
 r.get('/sms/threads', wrap(async (req, res) => res.json(await threads(req.query))));
 r.get('/sms/thread', wrap(async (req, res) => res.json(await thread(req.query.phone))));
@@ -621,6 +724,7 @@ r.get('/sms/settings', requireMaster, wrap(async (req, res) => {
   const s = await getSmsSettings();
   res.json({ ...s, connection: connection(s), events_list: EVENTS });
 }));
+r.get('/sms/approval', requireMaster, wrap(async (req, res) => res.json(await approval())));
 r.put('/sms/settings', requireMaster, wrap(async (req, res) => {
   const s = await saveSmsSettings(req.body);
   res.json({ ...s, connection: connection(s), events_list: EVENTS });

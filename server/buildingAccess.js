@@ -14,7 +14,7 @@ import { isMaster } from './access.js';
 //   2. buildingGate looks at every request that names a record (its address, or an id sent
 //      with it) and answers "not found" when the record is another property's.
 //   3. A route with no line in ROUTES is refused to a limited person. A new one under
-//      /leasing, /properties or /accounts needs its line there (tests/building-access.test.js).
+//      /leasing, /properties, /accounts or /activity needs its line there (tests/building-access.test.js).
 //
 // `whole`: a record with no property chosen (a bill for the whole place, a prospect wanting
 // any unit) is nobody's in particular. They see it when this is on, or when they added it.
@@ -72,6 +72,70 @@ export function myTenants(t, limit = myLimit()) {
   };
 }
 
+/**
+ * A tenant's portal account is their landlord's of today: theirs when the tenant lives with them now,
+ * or lived with them last and lives nowhere else. `today` as YYYY-MM-DD.
+ */
+export function myPortalTenants(t, today, limit = myLimit()) {
+  if (!limit) return null;
+  const mine = myTenants(t, limit);
+  const now = (which) => `EXISTS (SELECT 1 FROM lease_bookings nb JOIN prop_units nu ON nu.id = nb.unit_id
+    WHERE nb.tenant_id = ${t}.id AND nb.status = 'confirmed' AND nb.end_date >= ?::date AND ${which})`;
+  return { sql: `(${now('nu.building_id = ANY(?::int[])')} OR (${mine.sql} AND NOT ${now('true')}))`, args: [today, limit.ids, ...mine.args, today] };
+}
+
+// A number's last ten digits: how it is told whose it is, however it was typed.
+const TEN = (col) => `right(regexp_replace(coalesce(${col}, ''), '\\D', '', 'g'), 10)`;
+
+/** The numbers (last ten digits) of the people this person works with, and those that are only other properties'. */
+async function numbers(limit) {
+  const [t, p, a] = [myTenants('t', limit), onlyMine('p.building_id', 'p.created_by', limit), onlyMine('a.building_id', 'NULL::int', limit)];
+  const rows = await db.prepare(`SELECT ${TEN('t.phone')} AS n, ${t.sql} AS mine FROM lease_tenants t
+    UNION ALL SELECT ${TEN('p.phone')}, ${p.sql} FROM lease_prospects p
+    UNION ALL SELECT ${TEN('a.phone')}, ${a.sql} FROM lease_applications a`).all(...t.args, ...p.args, ...a.args);
+  const known = rows.filter((r) => r.n.length === 10);
+  const mine = new Set(known.filter((r) => r.mine).map((r) => r.n));
+  return { mine, other: new Set(known.filter((r) => !r.mine && !mine.has(r.n)).map((r) => r.n)) };
+}
+
+/** Whose a phone number is, for a limited person: 'mine', 'other' (another property's person), or 'nobody' here. No limit: 'mine'. */
+export async function whoseNumber(phone, limit = myLimit()) {
+  if (!limit) return 'mine';
+  const n = String(phone ?? '').replace(/\D/g, '').slice(-10);
+  const { mine, other } = await numbers(limit);
+  return mine.has(n) ? 'mine' : other.has(n) ? 'other' : 'nobody';
+}
+
+/**
+ * A text message is whose its lease, tenant, prospect or applicant is. One with nobody on it is whose its
+ * number is now; a number that is nobody's here is seen as anything without a property is, and by whoever wrote to it.
+ */
+export async function myTexts(m, limit = myLimit()) {
+  if (!limit) return null;
+  const { mine, other } = await numbers(limit);
+  const [t, p, a] = [myTenants('mt', limit), onlyMine('mp.building_id', 'mp.created_by', limit), onlyMine('ma.building_id', 'NULL::int', limit)];
+  return {
+    sql: `coalesce(CASE
+      WHEN ${m}.booking_id IS NOT NULL THEN EXISTS (SELECT 1 FROM lease_bookings mb JOIN prop_units mu ON mu.id = mb.unit_id WHERE mb.id = ${m}.booking_id AND mu.building_id = ANY(?::int[]))
+      WHEN ${m}.tenant_id IS NOT NULL THEN EXISTS (SELECT 1 FROM lease_tenants mt WHERE mt.id = ${m}.tenant_id AND ${t.sql})
+      WHEN ${m}.prospect_id IS NOT NULL THEN EXISTS (SELECT 1 FROM lease_prospects mp WHERE mp.id = ${m}.prospect_id AND ${p.sql})
+      WHEN ${m}.application_id IS NOT NULL THEN EXISTS (SELECT 1 FROM lease_applications ma WHERE ma.id = ${m}.application_id AND ${a.sql})
+      WHEN ${TEN(`${m}.phone`)} = ANY(?::text[]) THEN true
+      WHEN ${TEN(`${m}.phone`)} = ANY(?::text[]) THEN false
+      ELSE ?::boolean OR EXISTS (SELECT 1 FROM sms_messages ms WHERE ms.phone = ${m}.phone AND ms.created_by = ?::int)
+    END, false)`,
+    args: [limit.ids, ...t.args, ...p.args, ...a.args, [...mine], [...other], limit.whole, limit.user_id],
+  };
+}
+
+/** A bulk send is theirs when they sent it, or when everyone it went to is theirs. */
+export async function myBatches(s, limit = myLimit()) {
+  if (!limit) return null;
+  const m = await myTexts('bm', limit);
+  return { sql: `(${s}.created_by = ?::int OR (EXISTS (SELECT 1 FROM sms_messages bm WHERE bm.batch_id = ${s}.id) AND NOT EXISTS (SELECT 1 FROM sms_messages bm WHERE bm.batch_id = ${s}.id AND NOT ${m.sql})))`,
+    args: [limit.user_id, ...m.args] };
+}
+
 // ---------- one record ----------
 
 // Where each kind of record is: its building, and who added it when it may have none.
@@ -100,9 +164,12 @@ const WHERE = {
   service: 'SELECT x.building_id, x.created_by FROM lease_services x WHERE x.id = ?',
   expense: 'SELECT x.building_id, x.created_by FROM expenses x WHERE x.id = ?',
   repeat: 'SELECT x.building_id, x.created_by FROM expense_repeats x WHERE x.id = ?',
+  // a company's own papers are every property's: only a building's or a unit's is anybody's in particular
+  document: 'SELECT coalesce(x.building_id, u.building_id) AS building_id FROM prop_documents x LEFT JOIN prop_units u ON u.id = x.unit_id WHERE x.id = ? AND x.company_id IS NULL',
 };
 // These belong to something else: whose that is, is whose they are.
 const OWNER = {
+  request: ['tenant', 'SELECT x.tenant_id AS id, u.building_id FROM portal_requests x LEFT JOIN lease_bookings b ON b.id = x.booking_id LEFT JOIN prop_units u ON u.id = b.unit_id WHERE x.id = ?'],
   log: ['tenant', 'SELECT x.tenant_id AS id, u.building_id FROM lease_tenant_log x LEFT JOIN lease_bookings b ON b.id = x.booking_id LEFT JOIN prop_units u ON u.id = b.unit_id WHERE x.id = ?'],
   logfile: ['tenant', `SELECT l.tenant_id AS id, u.building_id FROM lease_tenant_log_files x JOIN lease_tenant_log l ON l.id = x.log_id
     LEFT JOIN lease_bookings b ON b.id = l.booking_id LEFT JOIN prop_units u ON u.id = b.unit_id WHERE x.id = ?`],
@@ -116,6 +183,19 @@ export async function isMine(kind, id, limit = myLimit()) {
   if (kind === 'tenant') {
     const mine = myTenants('t', limit);
     return !!(await db.prepare(`SELECT 1 FROM lease_tenants t WHERE t.id = ? AND ${mine.sql}`).get(n, ...mine.args));
+  }
+  if (kind === 'portaltenant') {
+    const { todayHere } = await import('./leasingRegion.js'); // when used: it is loaded after this file
+    const mine = myPortalTenants('t', todayHere(), limit);
+    return !!(await db.prepare(`SELECT 1 FROM lease_tenants t WHERE t.id = ? AND ${mine.sql}`).get(n, ...mine.args));
+  }
+  if (kind === 'text') {
+    const mine = await myTexts('m', limit);
+    return !!(await db.prepare(`SELECT 1 FROM sms_messages m WHERE m.id = ? AND ${mine.sql}`).get(n, ...mine.args));
+  }
+  if (kind === 'batch') {
+    const mine = await myBatches('s', limit);
+    return !!(await db.prepare(`SELECT 1 FROM sms_batches s WHERE s.id = ? AND ${mine.sql}`).get(n, ...mine.args));
   }
   if (kind === 'company') return !!(await db.prepare('SELECT 1 FROM prop_buildings WHERE company_id = ? AND id = ANY(?::int[])').get(n, limit.ids));
   if (OWNER[kind]) {
@@ -147,7 +227,7 @@ export function buildingContext(req, res, next) {
   }, next);
 }
 
-const COVERED = /^\/(leasing|properties|accounts)(\/|$)/;
+const COVERED = /^\/(leasing|properties|accounts|activity)(\/|$)/;
 const OPEN = 'open'; // a list that shows only theirs, or something with no property in it
 const ONE = '([^/]+)'; // an id is whatever sits between the slashes, as Express reads it
 const at = (path) => new RegExp(`^${path.replace(/:id/g, ONE)}$`);
@@ -172,9 +252,20 @@ const ROUTES = [
   ['GET', '/leasing/applications/files/:id', 'applicationfile'],
   ['*', '/leasing/applications/settings(?:/[^/]+)?', null], // the rules of every property
   ['*', '/leasing/applications/:id(?:/.+)?', 'application'],
-  ['GET', '/leasing/sms/templates', OPEN],
-  ['POST', '/leasing/sms/send', 'person'], // to someone of theirs, never to a bare number
+  // Text messages: each list shows theirs (myTexts), and a number of another property's person is refused (server/sms.js).
+  ['GET', '/leasing/sms/(?:overview|unread|people|threads|thread|sent|bulk)', OPEN],
+  ['POST', '/leasing/sms/(?:send|bulk|bulk/preview)', OPEN],
+  ['*', '/leasing/sms/messages/:id/cancel', 'text'],
+  ['*', '/leasing/sms/bulk/:id/cancel', 'batch'],
+  ['*', '/leasing/sms/(?:templates|optouts)(?:/[^/]+)?', OPEN], // whose each one is, is checked there
   ['GET', '/leasing/sms/tenant/:id', 'tenant'],
+  ['*', '/leasing/sms/(?:settings|approval)', null], // every property's, and the master's alone
+  // The tenant portal's office side (server/portal.js).
+  ['GET', '/leasing/portal/(?:summary|accounts|requests|places|announcements)', OPEN],
+  ['POST', '/leasing/portal/announcements', OPEN], // to everyone: to everyone of theirs
+  ['DELETE', '/leasing/portal/announcements/:id', OPEN], // checked there: one to every tenant of every property is not theirs to take down
+  ['*', '/leasing/portal/accounts/:id(?:/.+)?', 'portaltenant'],
+  ['*', '/leasing/portal/requests/:id(?:/[^/]+)?', 'request'],
   ['*', '/leasing/(?:tenants|bookings)/import(?:/.*)?', null], // lists of every property
   ['*', '/leasing/tenants/:id(?:/[^/]+)?', 'tenant'],
   ['*', '/leasing/log/files/:id(?:/file)?', 'logfile'],
@@ -196,6 +287,13 @@ const ROUTES = [
   ['*', '/leasing/archive/work-orders/:id', 'archivework'],
   ['*', '/leasing/archive/:id(?:/[^/]+)?', 'archive'],
 
+  // Documents: a building's and a unit's. A company's own papers are every property's, and stay with the master.
+  ['*', '/properties/documents(?:/read)?', OPEN],
+  ['GET', '/properties/docs', OPEN],
+  ['GET', '/properties/documents/:id/history', 'document'],
+  ['*', '/properties/docs/:id(?:/file)?', 'document'],
+  ['GET', '/activity', OPEN],
+
   ['GET', '/properties/(?:places|companies|plans)', OPEN],
   ['GET', '/properties/companies/:id(?:/photo)?', 'company'], // read only: it is every property's company
   ['GET', '/properties/plan-readings/[^/]+', OPEN], // a drawing they just sent, by its own key
@@ -206,7 +304,6 @@ const ROUTES = [
 
 // Ids sent with a request, in its address or its body: each has to be theirs as well.
 const SENT = { building_id: 'building', unit_id: 'unit', booking_id: 'booking', tenant_id: 'tenant', prospect_id: 'prospect', application_id: 'application', work_order_id: 'workorder', company_id: 'company' };
-const PEOPLE = ['tenant_id', 'booking_id', 'prospect_id', 'application_id'];
 
 /** What a route asks for: { kind, id }, where kind null is refused, 'open' is a list of their own; null when no line matches. */
 export function routeFor(method, path) {
@@ -239,7 +336,6 @@ export function buildingGate(req, res, next) {
       for (const [key, kind] of Object.entries(SENT)) if (num(o[key]) && !(await isMine(kind, o[key], limit))) return missing();
     }
     if (to.kind === OPEN) return next();
-    if (to.kind === 'person') return PEOPLE.some((k) => num(req.body?.[k])) ? next() : closed();
     if (to.kind === 'inbuilding') return num(req.body?.building_id) ? next() : closed();
     if (to.kind === 'ownservice') {
       const s = await db.prepare(WHERE.service).get(num(to.id));
@@ -255,8 +351,9 @@ export function buildingGate(req, res, next) {
 // ---------- what the master sets ----------
 
 // Screens that show every property at once and cannot be cut down to some of them: they are
-// off for a limited person, whatever is ticked (server/modules.js).
-export const WHOLE_MODULES = ['sms', 'smsbulk', 'portal', 'documents', 'activity'];
+// off for a limited person, whatever is ticked (server/modules.js). None is like that now;
+// a new screen that is goes here until its lists obey myLimit().
+export const WHOLE_MODULES = [];
 
 /** Every building, and whether this person is limited to it: for their People profile. */
 export async function listBuildingAccess(userId) {

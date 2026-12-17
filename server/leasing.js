@@ -1587,10 +1587,12 @@ export async function renewBooking(id, by) {
  * Everything about one company, one building, or all of them, as it stands on `today`:
  * each unit and who is in it, every payment due with what has come in against it, and who
  * is behind. Nothing here is stored; it is worked out from the bookings and the payments.
+ * `as_of` (YYYY-MM-DD, not after `today`) gives it as it stood on an earlier day.
  */
-export async function snapshot({ company_id, building_id } = {}, today = todayHere()) {
+export async function snapshot({ company_id, building_id, as_of } = {}, today = todayHere()) {
   await backfillSchedules();
   await applyLateFees(today);
+  if (as_of) today = as_of; // an earlier day (the reports): the books as they stood then, without what was paid since
   const every = (await db.prepare(`SELECT bl.id, bl.name, bl.area, bl.city, bl.emirate, c.id AS company_id, c.name AS company
     FROM prop_buildings bl JOIN prop_companies c ON c.id = bl.company_id ORDER BY c.name, bl.name`).all()).filter((b) => sees(myLimit(), b.id)); // all the rest follows from these
   const list = every.filter((b) => (!company_id || b.company_id === Number(company_id)) && (!building_id || b.id === Number(building_id)));
@@ -1599,7 +1601,7 @@ export async function snapshot({ company_id, building_id } = {}, today = todayHe
     ORDER BY NULLIF(regexp_replace(floor, '\\D', '', 'g'), '')::int NULLS FIRST, floor,
       NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all()).filter((u) => buildingOf.has(u.building_id));
   const unitOf = new Map(units.map((u) => [u.id, u]));
-  const bookings = (await db.prepare(`SELECT b.id, b.unit_id, b.tenant_id, b.status, b.type, b.rent_amount, b.rent_period, b.payment_frequency, b.contract_no, b.discount_type, b.discount_value,
+  const bookings = (await db.prepare(`SELECT b.id, b.unit_id, b.tenant_id, b.status, b.type, b.rent_amount, b.rent_period, b.payment_frequency, b.contract_no, b.discount_type, b.discount_value, b.security_deposit,
       b.created_at, b.created_by, to_char(b.start_date, 'YYYY-MM-DD') AS start_date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date,
       b.deposit_refunded, b.deposit_note, to_char(b.deposit_settled_on, 'YYYY-MM-DD') AS deposit_settled_on,
       t.full_name AS tenant, t.email AS tenant_email, t.phone AS tenant_phone, w.name AS added_by, b.no_emails,
@@ -1619,7 +1621,7 @@ export async function snapshot({ company_id, building_id } = {}, today = todayHe
     FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id LEFT JOIN users w ON w.id = p.recorded_by
     ORDER BY p.received_on, p.id`).all())
     // `tax`: the part of each payment that is tax, the same share of it as of the row it pays.
-    .filter((p) => bookingOf.has(p.booking_id)).map(({ due_amount, due_tax, ...p }) => ({ ...p, amount: Number(p.amount), tax: Number(due_tax) > 0 ? money((Number(p.amount) * Number(due_tax)) / Number(due_amount)) : 0 }));
+    .filter((p) => bookingOf.has(p.booking_id) && (!as_of || p.received_on <= as_of)).map(({ due_amount, due_tax, ...p }) => ({ ...p, amount: Number(p.amount), tax: Number(due_tax) > 0 ? money((Number(p.amount) * Number(due_tax)) / Number(due_amount)) : 0 }));
   const paysOf = new Map();
   for (const p of pays) paysOf.set(p.installment_id, [...(paysOf.get(p.installment_id) || []), p]);
   const dues = (await db.prepare("SELECT id, booking_id, kind, label, to_char(due_date, 'YYYY-MM-DD') AS due, amount FROM lease_installments ORDER BY due_date, id").all())
