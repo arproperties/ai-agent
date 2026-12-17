@@ -316,10 +316,10 @@ async function emailLateFees(today, cfg, mail) {
   const T = dayNo(today);
   if (!mail) {
     const m = await import('./mailer.js');
-    if (!m.mailReady()) return;
+    if (!(await m.mailReady())) return;
     mail = m.sendPlain;
   }
-  const fees = await db.prepare(`SELECT f.id, f.booking_id, to_char(f.due_date, 'YYYY-MM-DD') AS on_day, t.email, u.unit_no, bl.name AS building,
+  const fees = await db.prepare(`SELECT f.id, f.booking_id, to_char(f.due_date, 'YYYY-MM-DD') AS on_day, t.email, u.unit_no, u.building_id, bl.name AS building,
       f.amount - (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p WHERE p.installment_id = f.id)
         + coalesce((SELECT r.amount - (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p WHERE p.installment_id = r.id)
            FROM lease_installments r WHERE r.booking_id = f.booking_id AND r.kind = 'rent' AND to_char(r.due_date, 'YYYY-MM-DD') = f.label), 0) AS owed
@@ -332,7 +332,7 @@ async function emailLateFees(today, cfg, mail) {
     if (!fresh.changes) continue;
     try {
       const r = await tenantReminder(f.id, today);
-      await mail(f.email, `Late fee: unit ${f.unit_no}, ${f.building}`, r.message);
+      await mail(f.email, `Late fee: unit ${f.unit_no}, ${f.building}`, r.message, f.building_id);
       await logEvent(f.booking_id, 'reminder', 'Late fee emailed to the tenant automatically', null);
     } catch (e) {
       await db.prepare('DELETE FROM lease_tenant_notices WHERE booking_id = ? AND day = ?').run(f.booking_id, today);
@@ -352,7 +352,7 @@ async function emailLateFees(today, cfg, mail) {
 async function emailTenants(s, cfg, mail) {
   if (!mail) {
     const m = await import('./mailer.js');
-    if (!m.mailReady()) return;
+    if (!(await m.mailReady())) return;
     mail = m.sendPlain;
   }
   const last = Math.max(...cfg.overdue.days);
@@ -367,7 +367,7 @@ async function emailTenants(s, cfg, mail) {
     if (!fresh.changes) continue;
     try {
       const r = await tenantReminder(p.id, s.today);
-      await mail(b.tenant_email, r.subject, r.message);
+      await mail(b.tenant_email, r.subject, r.message, s.where(b).building_id);
       await logEvent(bookingId, 'reminder', 'Emailed to the tenant automatically', null);
     } catch (e) {
       // Not sent: forget that it was tried, so the next round tries again.

@@ -83,7 +83,7 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
     ),
     living: (r) => (
       <Row key={r.unit_id} r={r} title={r.lease.tenant} note={r.last ? `last inspected ${fmt(r.last.date)}, ${ago(r.last.days)}${r.last.damaged ? ` · ${r.last.damaged} damaged` : ''}` : 'never inspected here'}
-        marks={r.begun && <Mark tone={WARN}>Started, {r.begun.left} lines left</Mark>}>
+        marks={<>{r.housing && <Mark tone={CALM}>Housing</Mark>}{r.begun && <Mark tone={WARN}>Started, {r.begun.left} lines left</Mark>}</>}>
         <button onClick={() => open(r, undefined, r.lease)} className={QUIET}>History</button>
         {add && <button onClick={() => open(r, 'full', r.lease)} className={r.begun ? GO : QUIET}><ClipboardList size={13} /> {r.begun ? 'Carry on' : 'Inspect now'}</button>}
       </Row>
@@ -105,7 +105,7 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
   const SAY = {
     before: ['The empty units. Inspect a unit first; its lease can be made after that, and the inspection goes in the lease with the pictures.', 'No empty units to inspect.'],
     residents: ['When a lease starts, the tenant does their own inspection in the tenant portal on their phone, with pictures. It comes here, and is kept with the lease’s documents.', 'No tenant has an inspection to do right now. It starts on the day a lease made here begins.'],
-    living: ['Go through a unit somebody lives in on any day you want. Each one is kept with that tenant’s lease documents, with the pictures. The ones not inspected for the longest are first.', 'Nobody lives in a unit yet.'],
+    living: ['Go through a unit somebody lives in on any day you want. Each one is kept with that tenant’s lease documents, with the pictures. The ones not inspected for the longest are first. One in a Housing tenant’s unit that finds nothing damaged goes on the bonuses by itself.', 'Nobody lives in a unit yet.'],
     move_out: ['Leases that end within two weeks, or ended. The unit is not vacant until this is done.', 'No move-outs coming up.'],
     recent: ['The last 60 finished.', 'Nothing finished yet.'],
   }[at];

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, BellRing, ClipboardCheck, MessageSquareText, ClipboardList, Compass, DoorOpen, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
+import { BarChart3, BellRing, CalendarDays, ClipboardCheck, HandCoins, Mail, MessageSquareText, ClipboardList, Compass, DoorOpen, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
 import Icon from './Icon';
@@ -86,6 +86,16 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
     return () => clearInterval(t);
   }, [leasingOpen, leasingTab]);
 
+  // Bonus sheets sent in that the admin has not answered yet.
+  const [sheets, setSheets] = useState(0);
+  useEffect(() => {
+    if (user.role !== 'master') return undefined;
+    const look = () => api.get('/leasing/bonuses/count').then((r) => setSheets(r.waiting)).catch(() => {});
+    look();
+    const t = setInterval(look, 60000);
+    return () => clearInterval(t);
+  }, [leasingOpen, leasingTab, user.role]);
+
   // The main places. What is inside each is chosen on its own page.
   const places = [
     { module: 'tour', Ico: Compass, color: 'from-fuchsia-400 to-violet-600 shadow-fuchsia-500/30', label: '3D Navigation', hint: 'Walk the whole app in 3D', here: tourOpen, onClick: onTour },
@@ -98,11 +108,14 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
     { module: 'tenants', Ico: Users, color: 'rose', label: 'Tenants', hint: 'The people and companies renting', here: leasingOpen && leasingTab === 'tenants', onClick: () => onLeasing('tenants') },
     { module: 'prospects', Ico: UserPlus, color: 'amber', label: 'Prospects', hint: 'People interested in a unit', here: leasingOpen && leasingTab === 'prospects', onClick: () => onLeasing('prospects') },
     { module: 'applications', Ico: ClipboardCheck, color: 'teal', label: 'Applications', hint: 'Rental applications and background checks', here: leasingOpen && leasingTab === 'applications', onClick: () => onLeasing('applications') },
+    { module: 'calendar', Ico: CalendarDays, color: 'from-violet-400 to-fuchsia-600 shadow-violet-500/30', label: 'Calendar', hint: 'Tours, notes, Airbnb and Vrbo, move-ins', here: leasingOpen && leasingTab === 'agenda', onClick: () => onLeasing('agenda') },
     { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: 'Work orders', hint: 'Repairs: what is open, and who has it', badge: asked, here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
     { module: can('sms') ? 'sms' : 'smsbulk', Ico: MessageSquareText, color: 'from-green-400 to-emerald-600 shadow-emerald-500/30', label: 'Text messages', hint: texts ? `${texts} new repl${texts === 1 ? 'y' : 'ies'}` : 'Texts to tenants, and their replies',
       here: leasingOpen && leasingTab === 'sms', onClick: () => onLeasing('sms'), badge: texts },
     { module: 'portal', Ico: DoorOpen, color: 'from-sky-400 to-indigo-600 shadow-indigo-500/30', label: 'Tenant portal', hint: portal ? `${portal} new from tenants` : 'Tenant accounts, their requests, notices',
       here: leasingOpen && leasingTab === 'portal', onClick: () => onLeasing('portal'), badge: portal },
+    { module: 'bonuses', Ico: HandCoins, color: 'from-yellow-400 to-amber-600 shadow-amber-500/30', label: 'Bonuses', hint: sheets ? `${sheets} to approve` : 'What the property managers earned',
+      here: leasingOpen && leasingTab === 'bonuses', onClick: () => onLeasing('bonuses'), badge: sheets },
     { module: 'reports', Ico: BarChart3, color: 'violet', label: 'Reports', hint: 'Daily, rent roll, overdue, collections', here: leasingOpen && leasingTab === 'reports', onClick: () => onLeasing('reports') },
     { module: 'alerts', Ico: BellRing, color: 'from-orange-400 to-red-500 shadow-red-500/30', label: 'Alerts', hint: alerts.count ? `${alerts.count} need${alerts.count === 1 ? 's' : ''} attention` : 'Nothing needs attention',
       here: leasingOpen && leasingTab === 'alerts', onClick: () => onLeasing('alerts'), badge: alerts.count },
@@ -114,6 +127,7 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
     { module: 'activity', Ico: History, color: 'slate', label: 'Activity log', hint: 'Who changed what, and when', here: activityLogOpen, onClick: onActivityLog },
     // The business's currency, time zone and phone country code: the master's to set.
     user.role === 'master' && { Ico: Globe, color: 'from-indigo-400 to-purple-600 shadow-indigo-500/30', label: 'Region', hint: 'Currency, time zone, phone code', here: regionOpen, onClick: onRegion },
+    user.role === 'master' && { Ico: Mail, color: 'from-red-400 to-rose-600 shadow-rose-500/30', label: 'Office email', hint: 'The Gmail the app sends from, and reads bookings in', here: leasingOpen && leasingTab === 'officemail', onClick: () => onLeasing('officemail') },
     // A place is shown to whoever holds its module (ticked on their People profile). Region has none: it is the master's.
   ].filter((p) => p && (!p.module || can(p.module)));
   // The box at the top narrows the rows to those whose name or line mentions what is typed.

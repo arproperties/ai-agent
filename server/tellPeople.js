@@ -13,7 +13,7 @@ export const useMailer = (fn) => { sendMail = fn; };
 export async function mailer() {
   if (sendMail) return sendMail;
   const m = await import('./mailer.js');
-  return m.mailReady() ? m.sendPlain : null;
+  return (await m.mailReady()) ? m.sendPlain : null;
 }
 
 /** What a screen needs to know before anybody presses Send. */
@@ -21,7 +21,7 @@ export async function ways(settings) {
   const mail = await mailer();
   const own = await ownPlace();
   const lines = await textLines(settings);
-  return { texts_live: own ? lines.ofPlace(own).live : lines.any, email_ready: !!mail, email_from: mail ? (await import('./mailer.js')).mailFrom() : null };
+  return { texts_live: own ? lines.ofPlace(own).live : lines.any, email_ready: !!mail, email_from: mail ? await (await import('./mailer.js')).mailFrom(own ? (await db.prepare('SELECT id FROM prop_buildings WHERE place_id = ? ORDER BY id LIMIT 1').get(own))?.id : null) : null };
 }
 
 /** When offers may go: Texas keeps advertising texts to these hours, and the quiet hours in Text messages come on top. */
@@ -62,7 +62,7 @@ export async function tellOne(p, how, { msg, subject, foot = '', settings, by, n
     if (p.no_email) problems.push(p.no_email);
     else if (!mail) problems.push('Email is not set up on the server');
     else {
-      try { await mail(p.email, subject, `${msg}${foot}`); went.push('email'); } catch (e) {
+      try { await mail(p.email, subject, `${msg}${foot}`, p.building_id); went.push('email'); } catch (e) {
         console.error('[tell] email:', e.message);
         problems.push('The email did not go');
       }

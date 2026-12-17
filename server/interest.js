@@ -48,6 +48,7 @@ export async function saveInterest(body = {}, { ip, now = Date.now(), today = to
     ? await updateProspect(was.id, { ...said, follow_up: today, notes: [was.notes, note].filter(Boolean).join('\n').slice(-4000), ...(was.phone || !phone ? {} : { phone }), ...(was.email || !email ? {} : { email }),
       ...(was.building_id || !building ? {} : { building_id: building.id }), ...(dates.move_in_date ? { move_in_date: dates.move_in_date } : {}) }, today)
     : await addProspect({ full_name: name, phone, email, building_id: building?.id || '', move_in_date: dates.move_in_date || '', source: 'Website', follow_up: today, notes: note, ...said }, null, today);
+  if (dates.tour_date) await db.prepare('UPDATE lease_prospects SET tour_wanted = ?, tour_time = ? WHERE id = ?').run(dates.tour_date, text(body.tour_time, 40) || null, p.id);
   if (yes.texts || yes.offers) {
     const kept = was?.agreed ? JSON.parse(was.agreed) : {};
     const place = await cardOfBuilding(building?.id);

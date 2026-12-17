@@ -20,6 +20,8 @@ import { workOrderRoutes, createWorkOrder } from '../server/workOrders.js';
 import { archiveRoutes } from '../server/leaseArchive.js';
 import { prospectRoutes, addProspect } from '../server/prospects.js';
 import { waitlistRoutes } from '../server/waitlist.js';
+import { calendarRoutes } from '../server/calendar.js';
+import { bonusRoutes } from '../server/bonuses.js';
 import { applicationRoutes } from '../server/applications.js';
 import { signingRoutes } from '../server/leaseSigning.js';
 import { receiptRoutes } from '../server/leasingReceipt.js';
@@ -131,7 +133,7 @@ async function seed({ whole = false, actions = ['add', 'edit', 'delete'] } = {})
 
 const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', siteRoutes], ['/properties', planRoutes], ['/properties', propertyRoutes], ['/leasing/reports', reportRoutes],
   ['/leasing/alerts', alertRoutes], ['/leasing/region', regionRoutes], ['/leasing/payments', receiptRoutes], ['/leasing', inspectionRoutes], ['/leasing', historyRoutes],
-  ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing', waitlistRoutes], ['/leasing', prospectRoutes], ['/leasing', portalStaffRoutes], ['/leasing', signingRoutes], ['/leasing', smsRoutes],
+  ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing', calendarRoutes], ['/leasing', bonusRoutes], ['/leasing', waitlistRoutes], ['/leasing', prospectRoutes], ['/leasing', portalStaffRoutes], ['/leasing', signingRoutes], ['/leasing', smsRoutes],
   ['/leasing', applicationRoutes], ['/leasing/tenants/import', tenantImportRoutes], ['/leasing/bookings/import', leaseImportRoutes], ['/leasing', leasingRoutes],
   ['/accounts/zego', zegoRoutes], ['/accounts/zego', zegoMailRoutes], ['/accounts', expenseRoutes], ['/activity', activityRoutes]];
 let caller = { id: 0, role: 'user' };

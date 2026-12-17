@@ -346,6 +346,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
     const n = (c) => items.filter((it) => it.condition === c).length;
     return { ...rest, lines: items.length, left: items.filter((it) => !it.condition || it.condition === 'pending').length, fair: n('fair'), damaged: n('damaged') };
   });
+  const housing = new Set((await db.prepare('SELECT id FROM lease_tenants WHERE housing').all()).map((t) => t.id));
   const held = new Set((await db.prepare(`SELECT b.id FROM lease_bookings b WHERE b.status = 'confirmed' AND b.end_date < ?::date AND ${HELD}`).all(today)).map((b) => b.id));
   const of = (u) => ({ unit_id: u.unit_id, unit_no: u.unit_no, type: u.type, building_id: u.building_id, company_id: u.company_id, building: u.building });
   const lease = (b) => b && { id: b.id, ref: b.ref, tenant: b.tenant, stage: b.stage, start_date: b.start_date, end_date: b.end_date };
@@ -361,7 +362,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
       const last = done(['full', 'move_in']);
       const leaves = [inside.end_date, inside.expected_move_out].filter(Boolean).sort()[0];
       const stays = own.some((b) => b.renewed_from === inside.id);
-      out.living.push({ ...of(u), lease: lease(inside), last: last ? { id: last.id, kind: last.kind, date: last.date, damaged: last.damaged, days: dayNo(today) - dayNo(last.date) } : null, begun: begun ? { id: begun.id, left: begun.left } : null });
+      out.living.push({ ...of(u), lease: lease(inside), housing: housing.has(inside.tenant_id), last: last ? { id: last.id, kind: last.kind, date: last.date, damaged: last.damaged, days: dayNo(today) - dayNo(last.date) } : null, begun: begun ? { id: begun.id, left: begun.left } : null });
       if (!stays && dayNo(leaves) - dayNo(today) <= SOON) {
         const i = its.find((x) => x.kind === 'move_out' && x.booking_id === inside.id);
         out.move_out.push({ ...of(u), lease: lease(inside), day: leaves, late: leaves < today, begun: i ? { id: i.id, left: i.left } : null });

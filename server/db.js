@@ -1704,6 +1704,103 @@ await db.exec(`
   UPDATE prop_buildings b SET place_id = p.id FROM prop_places p WHERE b.place_id IS NULL AND lower(trim(b.signs_as)) = lower(p.name);
 `);
 
+// Bonus sheets (server/bonuses.js): one a property a month. bonus_lines: what the admin decided about a line
+// the app found. kept: the sheet as it was approved.
+// The calendar (server/calendar.js): its notes, and the stays from Airbnb, Vrbo and the like (server/stays.js).
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS bonus_sheets (
+    id SERIAL PRIMARY KEY,
+    place_id INTEGER NOT NULL REFERENCES prop_places(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'sent', 'back', 'approved', 'paid')),
+    note TEXT,
+    answer TEXT,
+    sent_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    sent_at BIGINT,
+    decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    decided_at BIGINT,
+    paid_on DATE,
+    kept TEXT,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint,
+    UNIQUE (place_id, month)
+  );
+  CREATE TABLE IF NOT EXISTS bonus_lines (
+    id SERIAL PRIMARY KEY,
+    sheet_id INTEGER NOT NULL REFERENCES bonus_sheets(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    counted BOOLEAN,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint,
+    UNIQUE (sheet_id, key)
+  );
+  CREATE TABLE IF NOT EXISTS calendar_notes (
+    id SERIAL PRIMARY KEY,
+    title TEXT NOT NULL,
+    note TEXT,
+    on_date DATE NOT NULL,
+    until DATE,
+    at_time TEXT,
+    building_id INTEGER REFERENCES prop_buildings(id) ON DELETE CASCADE,
+    unit_id INTEGER REFERENCES prop_units(id) ON DELETE SET NULL,
+    tenant_id INTEGER REFERENCES lease_tenants(id) ON DELETE SET NULL,
+    done_at BIGINT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
+  );
+  CREATE INDEX IF NOT EXISTS calendar_notes_on ON calendar_notes (on_date);
+  CREATE TABLE IF NOT EXISTS stay_links (
+    id SERIAL PRIMARY KEY,
+    unit_id INTEGER NOT NULL REFERENCES prop_units(id) ON DELETE CASCADE,
+    site TEXT NOT NULL,
+    url_enc TEXT NOT NULL,
+    last_run_at BIGINT,
+    last_ok_at BIGINT,
+    last_error TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
+  );
+  CREATE TABLE IF NOT EXISTS stays (
+    id SERIAL PRIMARY KEY,
+    link_id INTEGER REFERENCES stay_links(id) ON DELETE SET NULL,
+    unit_id INTEGER REFERENCES prop_units(id) ON DELETE CASCADE, -- none: from a booking email, until somebody picks it
+    place_id INTEGER REFERENCES prop_places(id) ON DELETE SET NULL,
+    site TEXT NOT NULL,
+    uid TEXT,
+    code TEXT,
+    phone4 TEXT,
+    guest TEXT,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    blocked BOOLEAN NOT NULL DEFAULT false,
+    note TEXT,
+    gone_at BIGINT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint,
+    UNIQUE (link_id, uid)
+  );
+  CREATE INDEX IF NOT EXISTS stays_days ON stays (start_date, end_date);
+  -- the office's Gmail (server/officeMail.js): the one for every property has no place_id
+  CREATE TABLE IF NOT EXISTS office_mailboxes (
+    id SERIAL PRIMARY KEY,
+    place_id INTEGER REFERENCES prop_places(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    password_enc TEXT NOT NULL,
+    sends BOOLEAN NOT NULL DEFAULT true,
+    reads BOOLEAN NOT NULL DEFAULT true,
+    last_run_at BIGINT,
+    last_ok_at BIGINT,
+    last_error TEXT,
+    found INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS office_mailboxes_place ON office_mailboxes (coalesce(place_id, 0));
+  -- the tour somebody asked for on the website, until the office books it (viewing_at)
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS tour_wanted DATE;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS tour_time TEXT;
+`);
+
 // lease_bookings.reserved_on: the day its unit was reserved on a deposit, before the lease is signed (reserveUnit in
 // server/leasing.js). Empty: not a reservation. It stays on the lease once it is confirmed.
 await db.exec('ALTER TABLE lease_bookings ADD COLUMN IF NOT EXISTS reserved_on DATE');
