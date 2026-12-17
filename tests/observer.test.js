@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { reset, closeDb, db } from './helpers/db.js';
+import { reset, closeDb, db, makeUser } from './helpers/db.js';
+import { userModules } from '../server/modules.js';
 import { fromObserver, readMessage, keepMessage, observedChats, observedMessages } from '../server/observer.js';
 
 test.after(() => closeDb());
@@ -70,4 +71,16 @@ test("the master's screen lists chats newest first, and a chat's messages with t
   assert.equal(msgs[0].files.length, 0);
   assert.deepEqual(msgs[1].files.map((f) => [f.name, f.inline]), [['voice.ogg', true], ['page.html', false]]);
   assert.equal(msgs[1].files[0].path, undefined); // where it sits on disk never leaves the server
+});
+
+test('the screen is a company module: the master has it, ticked staff get it, external people never do', async () => {
+  await reset();
+  const rona = await makeUser('Rona');
+  const guest = await makeUser('Guest');
+  await db.prepare('UPDATE users SET external = true WHERE id = ?').run(guest);
+  assert.ok((await userModules({ role: 'master' })).includes('whatsapp_observer'));
+  assert.ok(!(await userModules({ id: rona, role: 'user' })).includes('whatsapp_observer'), 'not given until ticked');
+  for (const id of [rona, guest]) await db.prepare("INSERT INTO module_access (user_id, module) VALUES (?, 'whatsapp_observer')").run(id);
+  assert.ok((await userModules({ id: rona, role: 'user' })).includes('whatsapp_observer'));
+  assert.ok(!(await userModules({ id: guest, role: 'user', external: true })).includes('whatsapp_observer'));
 });

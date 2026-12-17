@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import Page from './Page';
 
 // What the WhatsApp observer sent in (server/observer.js): chats on the left, one chat's
-// messages and files on the right. Read only, the master's alone, no AI.
+// messages and files on the right. Read only, no AI: the master and whoever he ticks in People.
 
 const shown = (n) => {
   if (!n) return '';
