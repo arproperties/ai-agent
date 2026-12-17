@@ -18,7 +18,7 @@ const text = (v, max = 300) => String(v ?? '').trim().slice(0, max) || null;
 const day = (col) => `to_char(${col}, 'YYYY-MM-DD')`;
 
 const SELECT = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source,
-    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.booking_id, p.created_by, p.created_at,
+    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.waitlist_at, p.texts_ok, p.booking_id, p.created_by, p.created_at,
     bl.name AS building, bl.company_id, u.unit_no, b.status AS lease_status, ${day('b.start_date')} AS lease_start
   FROM lease_prospects p
   LEFT JOIN prop_buildings bl ON bl.id = p.building_id
@@ -30,10 +30,11 @@ const shape = ({ lease_status, lease_start, ...p }, today) => {
   if (p.viewing_at) { const c = clockHere(p.viewing_at); p.viewing_date = c.date; p.viewing_time = c.time; }
   const due = !leased && p.status !== 'lost' && !!p.follow_up && p.follow_up <= today;
   // overdue: the follow-up day is past, by the business's day (the browser's may differ).
-  return { ...p, leased, lease_ref: leased ? bookingRef({ id: p.booking_id, start_date: lease_start }) : null, due, overdue: due && p.follow_up < today };
+  // waiting: on the waitlist (server/waitlist.js) until they are leased or lost.
+  return { ...p, leased, waiting: !!p.waitlist_at && !leased && p.status !== 'lost', lease_ref: leased ? bookingRef({ id: p.booking_id, start_date: lease_start }) : null, due, overdue: due && p.follow_up < today };
 };
 
-async function getProspect(id, today = todayHere()) {
+export async function getProspect(id, today = todayHere()) {
   const p = await db.prepare(`${SELECT} WHERE p.id = ?`).get(Number(id) || 0);
   if (!p) throw bad('Prospect not found', 404);
   return shape(p, today);
@@ -67,6 +68,12 @@ async function fields(body = {}, was = null) {
     if (!KEYS.includes(body.status)) throw bad(`Unknown status: ${body.status}`);
     out.status = body.status;
   }
+  // On the waitlist from now, keeping the place of one already there; or off it.
+  if ('waitlist' in body) {
+    if (!body.waitlist) Object.assign(out, { waitlist_at: null, told_at: null, told_unit_id: null, told_how: null });
+    else if (!was?.waitlist_at) out.waitlist_at = Date.now();
+  }
+  if ('texts_ok' in body) out.texts_ok = !!body.texts_ok;
   // The unit says the building; a building alone is fine, and a building changed drops a unit not in it.
   if ('unit_id' in body || 'building_id' in body) {
     const unitId = 'unit_id' in body ? Number(body.unit_id) || null : was?.unit_id ?? null;
@@ -85,6 +92,7 @@ async function fields(body = {}, was = null) {
   const now = { ...was, ...out };
   if (!now.full_name) throw bad("Give the prospect's name.");
   if (!now.phone && !now.email) throw bad('Give a phone number or an email.');
+  if (now.waitlist_at && !now.building_id && ['waitlist', 'building_id', 'unit_id'].some((f) => f in body)) throw bad('Choose the building they are waiting for, and the unit if they want a certain one.');
   if ((now.status || 'new') === 'lost' && !now.lost_reason) throw bad('Say why the prospect was lost.');
   if (now.status && now.status !== 'lost' && now.lost_reason) out.lost_reason = null;
   return out;

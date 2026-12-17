@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing, ListOrdered } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
@@ -8,9 +8,11 @@ import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
 import Pager, { usePaged } from './Pager';
+import Waitlist from './Waitlist';
 
 // Prospects: people interested in a unit, before they are tenants (server/prospects.js).
 // Make lease opens the lease form filled in from one; the lease saved there marks it leased.
+// Those waiting for a unit that is taken are on the Waitlist tab too (Waitlist.jsx).
 
 const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-2.5 outline-none focus:border-p1/70';
 const PRIMARY = 'flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60';
@@ -33,7 +35,7 @@ function Label({ text, need, children, wide }) {
 }
 
 function ProspectForm({ start, places, sources, onDone, onCancel }) {
-  const [v, setV] = useState({ full_name: '', phone: '', email: '', building_id: '', unit_id: '', move_in_date: '', source: '', status: 'new', lost_reason: '', follow_up: '', notes: '', viewing_date: '', viewing_time: '10:00', ...start });
+  const [v, setV] = useState({ full_name: '', phone: '', email: '', building_id: '', unit_id: '', move_in_date: '', source: '', status: 'new', lost_reason: '', follow_up: '', notes: '', viewing_date: '', viewing_time: '10:00', waitlist: false, texts_ok: false, ...start, ...(start?.waitlist_at ? { waitlist: true } : {}) });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (f) => (e) => setV({ ...v, [f]: e.target.value });
@@ -43,7 +45,7 @@ function ProspectForm({ start, places, sources, onDone, onCancel }) {
     setBusy(true);
     const { viewing_at, viewing_text, ...rest } = v;
     const body = { ...rest, lost_reason: v.status === 'lost' ? v.lost_reason : '' };
-    try { await (start ? api.put(`/leasing/prospects/${start.id}`, body) : api.post('/leasing/prospects', body)); onDone(); } catch (err) { setError(err.message); setBusy(false); }
+    try { await (start?.id ? api.put(`/leasing/prospects/${start.id}`, body) : api.post('/leasing/prospects', body)); onDone(); } catch (err) { setError(err.message); setBusy(false); }
   };
   return (
     <form onSubmit={save} className="space-y-3 rounded-2xl border border-p1/40 p-4 md:col-span-2 xl:col-span-3">
@@ -69,6 +71,14 @@ function ProspectForm({ start, places, sources, onDone, onCancel }) {
         <Label text="Viewing on"><DateField value={v.viewing_date || ''} onChange={set('viewing_date')} className={FIELD} /></Label>
         <Label text="Viewing time"><input type="time" value={v.viewing_time || ''} onChange={set('viewing_time')} disabled={!v.viewing_date} className={FIELD} /></Label>
         {v.status === 'lost' && <Label text="Why lost" need wide><input value={v.lost_reason || ''} onChange={set('lost_reason')} required className={FIELD} /></Label>}
+        <div className="space-y-2 rounded-xl border border-stroke px-3.5 py-3 sm:col-span-2">
+          {[['waitlist', 'On the waitlist', 'They want this unit and it is taken. They keep their place in line.'], ['texts_ok', 'They said yes to text messages', 'Only tick it if they told you so. Without it they can be emailed or called.']].map(([k, label, hint]) => (
+            <label key={k} className="flex cursor-pointer items-start gap-2.5 text-sm">
+              <input type="checkbox" checked={!!v[k]} onChange={(e) => setV({ ...v, [k]: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-p1" />
+              <span>{label}<span className="block text-xs text-mute">{hint}</span></span>
+            </label>
+          ))}
+        </div>
         <Label text="Notes" wide><textarea value={v.notes || ''} onChange={set('notes')} rows={2} className={`${FIELD} resize-none`} /></Label>
       </div>
       <p className="text-xs text-mute">A phone number or an email is needed, so they can be reached.</p>
@@ -81,7 +91,33 @@ function ProspectForm({ start, places, sources, onDone, onCancel }) {
   );
 }
 
-export default function Prospects({ canLease, onLease }) {
+/** Putting a prospect already here on the waitlist: the unit they want, when none was given, and whether they may be texted. */
+function Join({ p, places, onDone, onCancel }) {
+  const [v, setV] = useState({ building_id: p.building_id ? String(p.building_id) : '', unit_id: p.unit_id ? String(p.unit_id) : '', texts_ok: !!p.texts_ok });
+  const [error, setError] = useState('');
+  const units = places.units.filter((u) => String(u.building_id) === v.building_id);
+  const fixed = !canDo('edit'); // with Add alone, only what was left empty is filled in (server/waitlist.js)
+  const save = async (e) => {
+    e.preventDefault();
+    try { await api.post(`/leasing/prospects/${p.id}/waitlist`, v); onDone(); } catch (err) { setError(err.message); }
+  };
+  return (
+    <form onSubmit={save} className="mx-4 mb-4 space-y-2 rounded-xl border border-p1/40 p-3">
+      <Select value={v.building_id} onChange={(e) => setV({ ...v, building_id: e.target.value, unit_id: '' })} disabled={fixed && !!p.building_id} placeholder="Which building" aria-label="Building wanted" className={FIELD} options={places.buildings.map((b) => [String(b.id), b.name])} />
+      <Select value={v.unit_id} onChange={(e) => setV({ ...v, unit_id: e.target.value })} disabled={!v.building_id || (fixed && !!p.unit_id)} placeholder="Any unit" aria-label="Unit wanted" className={FIELD} options={[['', 'Any unit'], ...units.map((u) => [String(u.id), `Unit ${u.unit_no}`])]} />
+      {p.phone && <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={v.texts_ok} onChange={(e) => setV({ ...v, texts_ok: e.target.checked })} className="size-4 accent-p1" /> They said yes to text messages</label>}
+      {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="rounded-full px-3 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
+        <button disabled={!v.building_id} className={PRIMARY}>Add to waitlist</button>
+      </div>
+    </form>
+  );
+}
+
+export default function Prospects({ canLease, onLease, waitlist = false }) {
+  const [tab, setTab] = useState(waitlist ? 'waitlist' : 'all');
+  const [joining, setJoining] = useState(null); // the prospect being put on the waitlist
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
@@ -103,12 +139,25 @@ export default function Prospects({ canLease, onLease }) {
   const count = (k) => (rows || []).filter((p) => !k || stage(p) === k).length;
   const shown = rows && rows.filter((p) => !filter || stage(p) === filter);
   const paged = usePaged(shown, [q, filter].join('|'));
-  const done = () => { setEditing(null); load(); };
-  const form = (start) => <ProspectForm key={start?.id || 'new'} start={start} places={places} sources={sources} onDone={done} onCancel={() => setEditing(null)} />;
+  const done = () => { setEditing(null); setJoining(null); load(); };
+  const form = (start, onDone = done, onCancel = () => setEditing(null)) => <ProspectForm key={start?.id || 'new'} start={start} places={places} sources={sources} onDone={onDone} onCancel={onCancel} />;
+  const waiting = (rows || []).filter((p) => p.waiting).length;
   const wanted = (p) => [p.building, p.unit_no && `Unit ${p.unit_no}`].filter(Boolean).join(' · ') || 'Any unit';
 
+  const tabs = (
+    <div role="tablist" className="flex gap-5 border-b border-stroke text-sm">
+      {[['all', 'Prospects'], ['waitlist', 'Waitlist']].map(([k, l]) => (
+        <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setEditing(null); if (k === 'waitlist') setQ(''); else load(); }}
+          className={`-mb-px border-b-2 pb-2 pt-1 transition ${tab === k ? 'border-p1 text-txt' : 'border-transparent text-mute hover:text-txt'}`}>{l}{k === 'waitlist' && !q && waiting > 0 && <span className="ml-1.5 tabular-nums text-mute">{waiting}</span>}</button>
+      ))}
+    </div>
+  );
+  // Someone on the list is edited from their whole record, as on their card.
+  const formOf = (start, onDone, onCancel) => (start.id ? (rows || []).some((r) => r.id === start.id) && form(rows.find((r) => r.id === start.id), onDone, onCancel) : form(start, onDone, onCancel));
+  if (tab === 'waitlist') return <div className="space-y-4">{tabs}<Waitlist form={formOf} canLease={canLease} onLease={onLease} onCount={load} /></div>;
   return (
     <div className="space-y-4">
+      {tabs}
       <label className="relative block">
         <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search prospects by name, phone, email or notes" className={`${FIELD} pl-10`} />
@@ -143,6 +192,7 @@ export default function Prospects({ canLease, onLease }) {
                       </div>
                     </div>
                     {p.due && <p className="mx-4 mt-2 flex items-center gap-1.5 text-xs text-warn"><BellRing size={13} /> Follow up {p.overdue ? `overdue (${fmt(p.follow_up)})` : 'today'}</p>}
+                    {p.waiting && <p className="mx-4 mt-2 flex items-center gap-1.5 text-xs text-p1"><ListOrdered size={13} /> On the waitlist</p>}
                     <dl className="mx-4 my-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
                       {[['Phone', usPhone(p.phone)], ['Email', p.email], ...(p.viewing_date ? [['Viewing', viewingText(p)]] : []), ['Move-in wanted', p.move_in_date && fmt(p.move_in_date)], ['Source', p.source],
                         ...(p.due || !p.follow_up ? [] : [['Follow up', fmt(p.follow_up)]]), ...(p.leased ? [['Lease', p.lease_ref]] : []),
@@ -151,9 +201,12 @@ export default function Prospects({ canLease, onLease }) {
                       ))}
                       {p.notes && <div className="py-2"><dt className="text-mute">Notes</dt><dd className="mt-0.5 line-clamp-2 text-xs text-txt/80" title={p.notes}>{p.notes}</dd></div>}
                     </dl>
-                    {/* The lease form asks for the documents; it is saved as a draft until the move-in inspection. */}
-                    {canLease && canDo('add') && !p.leased && p.status !== 'lost' && (
-                      <div className="px-4 pb-4"><button onClick={() => onLease(p)} className={`${PRIMARY} w-full justify-center`}><FileSignature size={16} /> Make lease</button></div>
+                    {joining === p.id ? <Join p={p} places={places} onDone={done} onCancel={() => setJoining(null)} /> : canDo('add') && !p.leased && p.status !== 'lost' && (canLease || !p.waiting) && (
+                      <div className="flex flex-wrap gap-2 px-4 pb-4">
+                        {/* The lease form asks for the documents; it is saved as a draft until the move-in inspection. */}
+                        {canLease && <button onClick={() => onLease(p)} className={`${PRIMARY} flex-1 justify-center`}><FileSignature size={16} /> Make lease</button>}
+                        {!p.waiting && <button onClick={() => setJoining(p.id)} className="flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><ListOrdered size={16} /> Waitlist</button>}
+                      </div>
                     )}
                   </div>
                 )))}

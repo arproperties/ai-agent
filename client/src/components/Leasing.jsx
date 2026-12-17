@@ -1489,12 +1489,13 @@ function Calendar({ onEdit, onNew }) {
 const BOOKING_TABS = [['bookings', 'Leasing'], ['vacant', 'Vacant'], ['3d', 'Building (3D view)'], ['calendar', 'Calendar'], ['archive', 'Archive']];
 
 // The module an alert's link leads into: the screen that deals with it.
-const alertModule = (a) => ({ documents: 'documents', tenants: 'tenants', workorder: 'workorders', prospects: 'prospects' }[a.open] || 'leasing');
+const alertModule = (a) => ({ documents: 'documents', tenants: 'tenants', workorder: 'workorders', prospects: 'prospects', waitlist: 'prospects' }[a.open] || 'leasing');
 
 export default function LeasingPage({ tab, onTab: setTab, report, onReport, alert, onAlert, onBack }) {
   const [form, setForm] = useState(null); // { preset } for a new booking, a booking being edited, { docsOf } for its documents, { payOf } for its payments, or null
   const [key, setKey] = useState(0); // bumped after a save, so the list reloads
   const [fresh, setFresh] = useState(null); // the id of the booking just made, picked out in the list
+  const [waitlist, setWaitlist] = useState(false); // an alert about the waitlist opens Prospects on it
   const [docOpen, setDocOpen] = useState(null); // the document an alert was about, opened on the Documents page
   const [renewalOpen, setRenewalOpen] = useState(null); // or its renewal, when one is under way
   const close = () => { setForm(null); setKey((k) => k + 1); };
@@ -1506,7 +1507,7 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
     if (!can(alertModule(a))) return;
     if (a.open === 'documents') { setDocOpen(a.document_id); setRenewalOpen(a.renewal_id || null); setTab('documents'); return; }
     if (a.open === 'tenants') { setTab('tenants'); return; }
-    if (a.open === 'prospects') { setTab('prospects'); return; }
+    if (a.open === 'prospects' || a.open === 'waitlist') { setWaitlist(a.open === 'waitlist'); setTab('prospects'); return; }
     if (a.open === 'workorder') { setForm({ workOf: { openId: a.work_order_id } }); return; }
     openBooking(a.booking_id, { pay: 'payOf', docs: 'docsOf' }[a.open]);
   };
@@ -1585,7 +1586,7 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
   );
   if (tab === 'workorders') return <WorkOrders key={key} onBack={onBack} />;
   if (tab === 'tenants') return <Page title="Tenants" onBack={onBack}><Tenants onHistory={(t) => setForm({ historyOf: t })} /></Page>;
-  if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} /></Page>;
+  if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} waitlist={waitlist} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} /></Page>;
   if (tab === 'sms') return <Page title="Text messages" onBack={onBack}><Texts key={key} /></Page>;
   if (tab === 'portal') return <Page title="Tenant portal" onBack={onBack}><TenantPortal key={key} /></Page>;
   if (tab === 'applications') return <Page title="Applications" onBack={onBack}><Applications key={key} onProspects={can('prospects') ? () => setTab('prospects') : undefined} /></Page>;

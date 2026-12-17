@@ -1567,6 +1567,15 @@ await db.exec(`
   );
   ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS viewing_at BIGINT;
 `);
+// The waitlist (server/waitlist.js). waitlist_at: when a prospect joined it, which is their place in
+// line. texts_ok: they said yes to texts. told_*: the last time they were told a unit is open.
+await db.exec(`
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS waitlist_at BIGINT;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS texts_ok BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS told_at BIGINT;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS told_unit_id INTEGER REFERENCES prop_units(id) ON DELETE SET NULL;
+  ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS told_how TEXT;
+`);
 // Who the energy (electricity and water) bill of a booked unit goes to. false: the company's
 // account, the one whose number is kept on the unit. true: the tenant has opened an account
 // of their own, so the unit's number is not shown while they are in it.

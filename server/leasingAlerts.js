@@ -7,6 +7,7 @@ import { usDate } from './usFormat.js';
 import { register } from './properties.js';
 import { listWorkOrders } from './workOrders.js';
 import { listProspects } from './prospects.js';
+import { openings } from './waitlist.js';
 import { openByDocument, notRenewing } from './renewals.js';
 import { userModules, holders } from './modules.js';
 import { allLimits, myLimit, sees } from './buildingAccess.js';
@@ -32,6 +33,7 @@ const DEFAULTS = {
   document: { on: true, days: [60, 30, 7], every: 7 },   // a document inside its renewal window: more days before it expires, then every so many after
   workorder: { on: true },                               // a work order past its scheduled day, and a new urgent one
   prospect: { on: true },                                // a prospect on their follow-up day, until leased or lost
+  waitlist: { on: true },                                // a unit somebody waits for is empty, until they are told
   summary: { on: true },                                 // the morning's one-line total, to the master
   quiet: { from: 22, to: 8 },                            // no buzz between these hours (the business's time zone)
   // A fee on rent still unpaid after the days of grace (weekdays): fixed or a share of the rent, then `daily` each day
@@ -39,7 +41,7 @@ const DEFAULTS = {
   latefee: { on: false, days: 3, amount: 50, percent: 0, daily: 5, cap: 100, email: 5 },
   tenant: { on: false, before: 3 },                      // email the tenant the reminder automatically: this many days before (0: not before), on the due day and the overdue days
 };
-export const RULES = ['overdue', 'due', 'upcoming', 'ending', 'contract', 'eid', 'document', 'workorder', 'prospect'];
+export const RULES = ['overdue', 'due', 'upcoming', 'ending', 'contract', 'eid', 'document', 'workorder', 'prospect', 'waitlist'];
 const aed = (n) => cash(Math.round(n));
 // Loaded when first needed, so the list and the rules still work where push was never set up.
 const sendPush = (userIds, note) => import('./push.js').then((m) => m.sendPush(userIds, note));
@@ -85,6 +87,7 @@ export async function saveSettings(body = {}, today = todayHere()) {
     document: { on: on('document'), days: pick('document', 'days', (v) => dayList(v, 'Days before a document expires')), every: pick('document', 'every', (v) => Math.max(1, whole(v, 90, 'Repeat every'))) },
     workorder: { on: on('workorder') },
     prospect: { on: on('prospect') },
+    waitlist: { on: on('waitlist') },
     summary: { on: on('summary') },
     quiet: { from: pick('quiet', 'from', (v) => whole(v, 23, 'Quiet from')), to: pick('quiet', 'to', (v) => whole(v, 23, 'Quiet until')) },
   };
@@ -212,6 +215,21 @@ export async function openAlerts(s, cfg, q = {}) {
         detail: `${[p.building, p.unit_no && `Unit ${p.unit_no}`].filter(Boolean).join(' · ') || 'Any unit'} · follow up ${usDate(p.follow_up)}`, fires: p.follow_up === s.today });
     }
   }
+  // A unit that people on the waitlist (server/waitlist.js) asked for is empty and some of them have
+  // not been told. The key has the day its last lease ended, so the next opening buzzes again.
+  if (cfg.waitlist.on) {
+    const here = new Map(s.list.map((b) => [b.id, b]));
+    for (const l of await openings(s.today)) {
+      const bl = here.get(l.building_id);
+      if (!bl) continue;
+      const who = `${l.left} ${l.left === 1 ? 'person is' : 'people are'} waiting`;
+      const names = l.free.map((u) => u.unit_no);
+      out.push({ rule: 'waitlist', key: `waitlist:${l.key}:${l.free.map((u) => u.since || 'new').sort().pop()}`, unit_no: l.unit_no, building: l.building, building_id: l.building_id, company: bl.company,
+        owner: null, staff: s.staffOf.get(l.building_id) || [], level: 'warn', open: 'waitlist',
+        title: l.unit_id ? `Unit ${l.unit_no} is open and ${who} for it` : `${l.building} has ${names.length === 1 ? 'a unit' : `${names.length} units`} open and ${who} for any`,
+        detail: `${l.building} · ${l.unit_id ? 'tell them from the waitlist' : `Unit ${names.slice(0, 5).join(', ')}${names.length > 5 ? ' and more' : ''}`}`, fires: false });
+    }
+  }
   const rank = { bad: 0, warn: 1, info: 2 };
   return out.sort((a, b) => rank[a.level] - rank[b.level] || RULES.indexOf(a.rule) - RULES.indexOf(b.rule) || (b.amount || 0) - (a.amount || 0));
 }
@@ -246,9 +264,9 @@ export async function runAlerts(today = todayHere(), hour = hourHere(), { mail }
   // was down. After that it keeps to the rule's days.
   const told = async (userId, key) => !!(await db.prepare('SELECT 1 FROM lease_alerts_sent WHERE user_id = ? AND key = ? LIMIT 1').get(userId, key));
   for (const a of all) {
-    for (const userId of new Set([a.owner, ...a.staff, ...masters].filter((id) => id && may.has(id) && (a.rule !== 'prospect' || seesProspects.has(id)) && sees(limits.get(id), a.building_id, a.owner)))) {
+    for (const userId of new Set([a.owner, ...a.staff, ...masters].filter((id) => id && may.has(id) && (!['prospect', 'waitlist'].includes(a.rule) || seesProspects.has(id)) && sees(limits.get(id), a.building_id, a.owner)))) {
       // A prospect too: a follow-up day set in the quiet hours, or already past, still buzzes once.
-      const goes = a.fires || (['overdue', 'document', 'prospect'].includes(a.rule) && !(await told(userId, a.key)));
+      const goes = a.fires || (['overdue', 'document', 'prospect', 'waitlist'].includes(a.rule) && !(await told(userId, a.key)));
       if (goes && await fresh(userId, a.key)) give(userId, a);
     }
   }
