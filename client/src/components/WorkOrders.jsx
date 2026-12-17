@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { ArrowDown, Ban, Bug, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Refrigerator, Snowflake, Zap, Loader2, MessageSquarePlus, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, UserRound, Wrench, X } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -157,7 +158,7 @@ function WorkOrderForm({ start, preset, onDone, onCancel }) {
               {other && <input autoFocus value={v.category || ''} onChange={set('category')} maxLength={60} placeholder="Say what kind: Door, Window, Paint…" aria-label="Another type" className={`${FIELD} mt-2 max-w-md`} />}
             </div>
             <Label text="What is wrong" need wide>
-              <textarea value={v.detail || ''} onChange={set('detail')} required rows={4} maxLength={2000} className={`${FIELD} resize-none`} />
+              <TalkBox value={v.detail || ''} onChange={set('detail')} required rows={4} maxLength={2000} className={`${FIELD} resize-none`} />
             </Label>
             <div className="sm:col-span-2">
               <span className="mb-1 block text-xs text-txt/80">Photos and files</span>
@@ -281,7 +282,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
             </form>
           ) : finishing ? (
             <form onSubmit={(e) => { e.preventDefault(); put({ status: 'done', ...done }); }} className="mt-4 space-y-2">
-              <textarea autoFocus required value={done.resolution} onChange={(e) => setDone({ ...done, resolution: e.target.value })} rows={3} maxLength={2000} placeholder="What was done" className={`${FIELD} resize-none text-sm`} />
+              <TalkBox autoFocus required value={done.resolution} onChange={(e) => setDone({ ...done, resolution: e.target.value })} rows={3} maxLength={2000} placeholder="What was done" className={`${FIELD} resize-none text-sm`} />
               <div className="flex flex-wrap items-center gap-2">
                 <DateField value={done.done_on} onChange={(e) => setDone({ ...done, done_on: e.target.value })} required className={`${FIELD} max-w-[12rem] py-2 text-sm`} />
                 <button className={PRIMARY}><Check size={15} /> Mark done</button>
@@ -339,7 +340,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
         <div className={CARD}>
           <p className="text-sm font-medium">History</p>
           <form onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post(`/leasing/work-orders/${w.id}/notes`, { note }); setNote(''); }); }} className="mt-2 flex gap-2">
-            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Add a note: tenant not home, coming back Thursday…" className={`${FIELD} min-w-0 flex-1 py-2 text-sm`} />
+            <TalkBox as="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Add a note: tenant not home, coming back Thursday…" wrap="min-w-0 flex-1" className={`${FIELD} py-2 text-sm`} />
             <button disabled={!note.trim()} className={OUTLINE}><MessageSquarePlus size={15} /> Add</button>
           </form>
           <ol className="mt-3 space-y-3 border-l border-stroke pl-4">

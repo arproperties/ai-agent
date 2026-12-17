@@ -509,6 +509,7 @@ await db.exec(`
 //   dm_messages.user_id NULL is a system line ("Sara added Tom").
 await db.exec(`
   ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at BIGINT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS look TEXT; -- the colours they picked (look.js)
 
   CREATE TABLE IF NOT EXISTS dm_chats (
     id SERIAL PRIMARY KEY,
@@ -2186,6 +2187,7 @@ await db.exec(`
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at BIGINT DEFAULT ${NOW}
   );
+  ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS look TEXT; -- the colours they picked (look.js)
   CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_email ON portal_accounts(lower(email));
   CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_invite ON portal_accounts(invite_hash);
   CREATE TABLE IF NOT EXISTS portal_sessions (

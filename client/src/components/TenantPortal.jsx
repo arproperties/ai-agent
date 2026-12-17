@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Ban, CheckCircle2, Copy, FileText, Inbox, KeyRound, Loader2, Megaphone, MessageSquareText, Plus, RotateCcw, Search, Send, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -179,7 +180,7 @@ function Request({ id, onBack }) {
       {error && <p className="text-sm text-bad">{error}</p>}
       {canDo('add') && (
         <form onSubmit={(e) => { e.preventDefault(); act(async () => { const x = await api.post(`/leasing/portal/requests/${id}/reply`, { message: reply }); setReply(''); return x; }); }} className="space-y-2">
-          <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={4000} placeholder={`Reply to ${r.tenant}. They read it in their portal.`} className={`${FIELD} resize-none`} />
+          <TalkBox value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={4000} placeholder={`Reply to ${r.tenant}. They read it in their portal.`} className={`${FIELD} resize-none`} />
           <div className="flex flex-wrap justify-end gap-2">
             {canDo('edit') && <button type="button" disabled={busy} onClick={() => act(() => api.post(`/leasing/portal/requests/${id}/status`, { status: r.status === 'closed' ? 'open' : 'closed' }))} className={PLAIN}>{r.status === 'closed' ? 'Reopen' : 'Close'}</button>}
             <button disabled={busy || !reply.trim()} className={PRIMARY}><Send size={15} /> Send reply</button>
@@ -253,7 +254,7 @@ function Notices() {
           <p className="font-medium">New notice</p>
           <p className="text-xs text-mute">Shown on the home page of the tenant portal. To text people as well, use Text messages.</p>
           <input value={v.title} onChange={set('title')} maxLength={150} placeholder="Title, e.g. Water off on Tuesday" className={FIELD} />
-          <textarea value={v.body} onChange={set('body')} rows={4} maxLength={4000} placeholder="What tenants need to know" className={`${FIELD} resize-none`} />
+          <TalkBox value={v.body} onChange={set('body')} rows={4} maxLength={4000} placeholder="What tenants need to know" className={`${FIELD} resize-none`} />
           <div className="grid gap-2 sm:grid-cols-2">
             <Select value={v.to} onChange={set('to')} options={[['all', places.limited ? 'Every tenant of my properties' : 'Every tenant'], ['building', 'One building'], ['lease', 'One tenant']]} aria-label="Who sees it" className={FIELD} />
             {v.to === 'building' && <Select value={v.building_id} onChange={set('building_id')} options={places.buildings.map((b) => [String(b.id), b.name])} placeholder="Choose the building" aria-label="Building" className={FIELD} />}

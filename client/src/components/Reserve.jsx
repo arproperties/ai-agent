@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { Banknote, CalendarCheck, Loader2, Paperclip, X } from 'lucide-react';
 import { api } from '../lib/api';
@@ -205,7 +206,7 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
           {file && slip !== 'reading' && <button type="button" onClick={() => choose(null)} aria-label="Take the slip off" className="grid size-9 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><X size={15} /></button>}
         </div>
         {slip?.amount > 0 && <p className="text-xs text-mute">The slip shows {money(slip.amount)}{slip.received_on && ` paid ${fmt(slip.received_on)}`}. No more than this can be recorded with it.</p>}
-        {!b && <Label text="Notes"><textarea value={v.notes} onChange={set('notes')} rows={2} placeholder="Why they come later, what was agreed" className={`${FIELD} resize-none`} /></Label>}
+        {!b && <Label text="Notes"><TalkBox value={v.notes} onChange={set('notes')} rows={2} placeholder="Why they come later, what was agreed" className={`${FIELD} resize-none`} /></Label>}
       </div>
 
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -241,13 +242,13 @@ export function CancelReservation({ booking: b, onDone, onCancel }) {
   return (
     <form onSubmit={save} className={`mx-auto max-w-xl ${CARD}`}>
       <p className="text-sm text-mute">Once cancelled, unit {b.unit_no} is free for anyone else.</p>
-      <Label text="Why is it cancelled?" need><input value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus placeholder="e.g. They found another place" className={FIELD} /></Label>
+      <Label text="Why is it cancelled?" need><TalkBox as="input" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus placeholder="e.g. They found another place" className={FIELD} /></Label>
       {paid > 0 && (
         <div className="space-y-3">
           <span className="block text-xs text-txt/80">The {money(paid)} deposit they paid</span>
           <div className="flex flex-wrap gap-1.5">{SETTLE.map(([k, l]) => <button key={k} type="button" aria-pressed={how === k} onClick={() => setHow(k)} className={CHIP(how === k)}>{l}</button>)}</div>
           {how === 'part' && <Label text={`Given back (${currency()})`} need><input type="number" min="0" max={paid} step="any" value={back} onChange={(e) => setBack(e.target.value)} className={FIELD} /></Label>}
-          {kept && <Label text="Why it is kept" need><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Unit held off the market for a month" className={FIELD} /></Label>}
+          {kept && <Label text="Why it is kept" need><TalkBox as="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Unit held off the market for a month" className={FIELD} /></Label>}
           <p className="flex items-start gap-1.5 text-xs text-mute"><Banknote size={14} className="mt-px shrink-0" /> {how === 'later' ? 'It stays held for them. Settle it later from Payments on this lease.' : 'This only writes it down. The app does not move the money.'}</p>
         </div>
       )}

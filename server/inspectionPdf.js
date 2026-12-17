@@ -100,7 +100,8 @@ export async function addRecord(doc, { title, head, sheets, foot = false, all = 
 
   // A picture as the PDF can hold it: JPEG or PNG. Any other kind, or one that cannot be read, is left out and said so.
   const picture = async (p) => {
-    try { const bytes = readFileSync(p.file_path); return bytes[0] === 0xff ? await doc.embedJpg(bytes) : await doc.embedPng(bytes); } catch { return null; }
+    // A copy of its own: a small file can come back as a piece of a shared block, and the JPEG reader starts at the block.
+    try { const bytes = new Uint8Array(readFileSync(p.file_path)); return bytes[0] === 0xff ? await doc.embedJpg(bytes) : await doc.embedPng(bytes); } catch { return null; }
   };
   const COLS = 3, GAP = 8, W = (R - L - GAP * (COLS - 1)) / COLS, H = 128;
   const gallery = async (photos) => {

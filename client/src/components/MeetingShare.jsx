@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import Icon from './Icon';
@@ -68,7 +69,7 @@ function EmailSheet({ meeting, transcript, people, onClose }) {
           {people.filter((p) => p.email).map((p) => <option key={p.id} value={p.email}>{p.name}</option>)}
         </datalist>
         <input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!!draft} placeholder="Subject" className={field} />
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} disabled={!!draft} rows={10} className={`${field} resize-y leading-relaxed`} />
+        <TalkBox value={body} onChange={(e) => setBody(e.target.value)} disabled={!!draft} rows={10} className={`${field} resize-y leading-relaxed`} />
         <p className="flex items-center gap-1.5 text-xs text-mute">
           <Icon name="pdf" size={14} /> The PDF{transcript ? ', with the transcript,' : ''} is attached. It goes from your own mailbox.
         </p>

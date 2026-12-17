@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Loader2, Paperclip, Pencil, Plus, Search, Trash2, Archive as ArchiveIcon } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -105,7 +106,7 @@ function PaymentForm({ archiveId, start, methods, onDone, onCancel }) {
       <Label text="Amount" need><input type="number" step="0.01" min="0.01" value={v.amount ?? ''} onChange={set('amount')} required className={FIELD} /></Label>
       <Label text="Method" need><Select value={v.method} onChange={set('method')} className={FIELD} options={methods} /></Label>
       <Label text="Reference"><input value={v.reference || ''} onChange={set('reference')} maxLength={200} placeholder="Check number, slip number…" className={FIELD} /></Label>
-      <Label text="Notes" wide><input value={v.notes || ''} onChange={set('notes')} maxLength={1000} className={FIELD} /></Label>
+      <Label text="Notes" wide><TalkBox as="input" value={v.notes || ''} onChange={set('notes')} maxLength={1000} className={FIELD} /></Label>
       {!start && (
         <div className="sm:col-span-2">
           <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-stroke px-3.5 py-2.5 text-sm text-mute hover:bg-white/5">
@@ -132,8 +133,8 @@ function WorkOrderForm({ archiveId, start, onDone, onCancel }) {
     <Mini onSubmit={save} onCancel={onCancel} busy={busy} error={error}>
       <Label text="Reported" need><DateField value={v.reported_on || ''} onChange={set('reported_on')} required className={FIELD} /></Label>
       <Label text="Done on"><DateField value={v.done_on || ''} onChange={set('done_on')} className={FIELD} /></Label>
-      <Label text="What was wrong" need wide><textarea value={v.detail || ''} onChange={set('detail')} required rows={2} maxLength={2000} className={`${FIELD} resize-none`} /></Label>
-      <Label text="What was done" wide><textarea value={v.resolution || ''} onChange={set('resolution')} rows={2} maxLength={2000} className={`${FIELD} resize-none`} /></Label>
+      <Label text="What was wrong" need wide><TalkBox value={v.detail || ''} onChange={set('detail')} required rows={2} maxLength={2000} className={`${FIELD} resize-none`} /></Label>
+      <Label text="What was done" wide><TalkBox value={v.resolution || ''} onChange={set('resolution')} rows={2} maxLength={2000} className={`${FIELD} resize-none`} /></Label>
       <Label text="Cost"><input type="number" step="0.01" min="0" value={v.cost ?? ''} onChange={set('cost')} className={FIELD} /></Label>
       <Picker picked={picked} setPicked={setPicked} label="Add photos or files (as many as you need)" />
     </Mini>
@@ -186,7 +187,7 @@ function LeaseForm({ start, places, tenants, onDone, onCancel }) {
         <Label text="Deposit"><input type="number" step="0.01" min="0" value={v.security_deposit} onChange={set('security_deposit')} className={FIELD} /></Label>
         <Label text="How it ended" need><Select value={v.ended_how} onChange={set('ended_how')} placeholder="Choose" className={FIELD} options={Object.entries(ENDED)} /></Label>
         <Label text="Unpaid at end"><input type="number" step="0.01" min="0" value={v.unpaid_at_end} onChange={set('unpaid_at_end')} className={FIELD} /></Label>
-        <Label text="Notes" wide><textarea value={v.notes} onChange={set('notes')} rows={2} maxLength={4000} className={`${FIELD} resize-none`} /></Label>
+        <Label text="Notes" wide><TalkBox value={v.notes} onChange={set('notes')} rows={2} maxLength={4000} className={`${FIELD} resize-none`} /></Label>
       </div>
       <p className="text-xs text-mute">A record only: it charges nothing, and nothing is sent to anyone. “Unpaid at end” is a figure to read.</p>
       {error && <p className="text-sm text-bad">{error}</p>}

@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Ban, CalendarClock, Check, CircleAlert, Clock, Inbox, Loader2, MessageSquareText, Pencil, Plus, Search, Send, Settings2, Trash2, Users, X, Zap } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -101,7 +102,7 @@ function Thread({ phone, onBack, onChanged }) {
       {canDo('add') && !t?.opted_out && (
         <form onSubmit={send} className="space-y-2 border-t border-stroke pt-3">
           <TemplatePick onPick={setBody} />
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} placeholder="Write a reply" className={`${FIELD} resize-none`} />
+          <TalkBox value={body} onChange={(e) => setBody(e.target.value)} rows={3} placeholder="Write a reply" className={`${FIELD} resize-none`} />
           <div className="flex items-center justify-between gap-2"><Counter text={body} /><button disabled={busy || !body.trim()} className={PRIMARY}><Send size={15} /> Send</button></div>
         </form>
       )}
@@ -172,7 +173,7 @@ function NewText({ people, onSent }) {
       {!tenant && <label className="block"><span className="mb-1 block text-xs text-txt/80">Phone number</span><PhoneField value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} className={FIELD} /></label>}
       {tenant && <p className="text-xs text-mute">{tenant.phone ? `Goes to ${usPhone(tenant.phone)}.` : 'This tenant has no phone number. Add one on the tenant first.'}</p>}
       <TemplatePick onPick={(b) => setV({ ...v, body: b })} />
-      <textarea value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} rows={4} required placeholder="Write the text" className={`${FIELD} resize-none`} />
+      <TalkBox value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} rows={4} required placeholder="Write the text" className={`${FIELD} resize-none`} />
       <div className="flex items-center justify-between"><Counter text={v.body} /></div>
       <Later v={v} setV={setV} />
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -258,7 +259,7 @@ function Bulk({ people, onSent }) {
         <div className={`${CARD} space-y-3`}>
           <p className="text-sm font-medium">2. The text</p>
           <TemplatePick onPick={(b) => setV({ ...v, body: b })} />
-          <textarea value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} rows={5} placeholder="Hi {first}, the water in {building} will be off tomorrow from 9 to 11 am." className={`${FIELD} resize-none`} />
+          <TalkBox value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} rows={5} placeholder="Hi {first}, the water in {building} will be off tomorrow from 9 to 11 am." className={`${FIELD} resize-none`} />
           <p className="text-xs text-mute">Each person&apos;s own: {'{first}'} {'{name}'} {'{unit}'} {'{building}'} {'{balance}'} {'{company}'}. &ldquo;Reply STOP to opt out.&rdquo; is added at the end.</p>
           <Counter text={v.body} />
           <Later v={v} setV={setV} />
@@ -349,7 +350,7 @@ function Templates() {
       {edit && (
         <form onSubmit={save} className={`${CARD} space-y-3 border-p1/40`}>
           <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Name, like Water shut-off" required className={FIELD} />
-          <textarea value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} rows={4} required placeholder="Hi {first}, …" className={`${FIELD} resize-none`} />
+          <TalkBox value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} rows={4} required placeholder="Hi {first}, …" className={`${FIELD} resize-none`} />
           <p className="text-xs text-mute">In bulk texts, {'{first}'} {'{name}'} {'{unit}'} {'{building}'} {'{balance}'} become each person&apos;s own.</p>
           <div className="flex justify-end gap-2"><button type="button" onClick={() => setEdit(null)} className="rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button><button className={PRIMARY}>Save</button></div>
         </form>
@@ -387,7 +388,7 @@ function OptOuts() {
       {canDo('add') && (
         <form onSubmit={add} className={`${CARD} flex flex-wrap items-end gap-2`}>
           <label className="min-w-40 flex-1"><span className="mb-1 block text-xs text-txt/80">Phone number</span><PhoneField value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} className={FIELD} /></label>
-          <label className="min-w-40 flex-[2]"><span className="mb-1 block text-xs text-txt/80">Why (optional)</span><input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} className={FIELD} /></label>
+          <label className="min-w-40 flex-[2]"><span className="mb-1 block text-xs text-txt/80">Why (optional)</span><TalkBox as="input" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} className={FIELD} /></label>
           <button className={PRIMARY}><Ban size={15} /> Stop texts</button>
         </form>
       )}
@@ -477,7 +478,7 @@ function Automatic() {
               </label>
               {d.days && <label className="flex items-center gap-2 text-xs"><span className="text-mute">Days before</span><input value={String(e.days)} onChange={(x) => ev(d.key, { days: x.target.value })} className={`${FIELD} w-40 py-1.5 text-sm`} /></label>}
               {d.hours && <label className="flex items-center gap-2 text-xs"><span className="text-mute">Hours before</span><input value={String(e.hours)} onChange={(x) => ev(d.key, { hours: x.target.value })} className={`${FIELD} w-40 py-1.5 text-sm`} /></label>}
-              <textarea value={e.body} onChange={(x) => ev(d.key, { body: x.target.value })} rows={2} className={`${FIELD} resize-y text-sm`} />
+              <TalkBox value={e.body} onChange={(x) => ev(d.key, { body: x.target.value })} rows={2} className={`${FIELD} resize-y text-sm`} />
               <p className="text-[11px] text-mute">Words: {['company', 'first', 'name', ...d.words].map((w) => `{${w}}`).join(' ')}</p>
             </div>
           ); })}
@@ -559,7 +560,7 @@ export function TenantTexts({ tenant }) {
           {canDo('add') && t?.phone && !t.opted_out && (
             <form onSubmit={send} className="space-y-2">
               <TemplatePick onPick={setBody} />
-              <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} placeholder={`Text ${tenant.full_name}`} className={`${FIELD} resize-none text-sm`} />
+              <TalkBox value={body} onChange={(e) => setBody(e.target.value)} rows={2} placeholder={`Text ${tenant.full_name}`} className={`${FIELD} resize-none text-sm`} />
               <div className="flex items-center justify-between"><Counter text={body} /><button disabled={busy || !body.trim()} className={PRIMARY}><Send size={14} /> Send</button></div>
             </form>
           )}

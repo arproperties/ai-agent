@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useState } from 'react';
 import { FileUp, Loader2, Paperclip, Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
@@ -146,7 +147,7 @@ function Correct({ start, onDone, onCancel }) {
         <Paperclip size={15} /> <span className="truncate">{file ? file.name : start.has_file ? `Replace the PDF (${start.file_name})` : 'Attach the PDF'}</span>
         <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
       </label>
-      <textarea value={v.notes} onChange={set('notes')} rows={2} placeholder="Notes" className={`${FIELD} resize-none`} />
+      <TalkBox value={v.notes} onChange={set('notes')} rows={2} placeholder="Notes" className={`${FIELD} resize-none`} />
       {error && <p className="text-sm text-bad">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>

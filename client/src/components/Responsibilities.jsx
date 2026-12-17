@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, Pencil, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -18,7 +19,7 @@ function Grow({ value, onChange, ...rest }) {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [value]);
-  return <textarea ref={ref} value={value} onChange={onChange} rows={5} {...rest} />;
+  return <TalkBox ref={ref} value={value} onChange={onChange} rows={5} {...rest} />;
 }
 
 function Form({ start, onSave, onCancel }) {

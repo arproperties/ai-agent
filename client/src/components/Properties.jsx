@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, Pencil, Trash2, ChevronRight, Building2, Landmark, DoorOpen, Camera, X, FileText, Phone, MapPin, StickyNote, ImagePlus } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -45,7 +46,7 @@ const FORMS = {
     ['Location', [['address', 'Address', 'text', '', true], ['city', 'City', 'text', 'e.g. Austin'], ['emirate', 'State', 'state'], ['zip', 'ZIP Code', 'text', 'e.g. 78701'], ['plot_no', 'Plot no.'], ['makani_no', 'Makani no.']]],
     // What its leases' Floodplain and Flood Notice says (server/leaseContract.js). Staff said every building is both (2026-12-12).
     ['Flood notice', [['flood_zone', 'In a 100-year floodplain', 'bool', '', true], ['flooded_recently', 'Flooded at least once in the last 5 years', 'bool', '', true]]],
-    ['Leases', [['signs_as', 'Name that signs its leases', 'text', 'e.g. The Gates at Sour Lake', true, 'The owner’s signature, printed name and initials on a lease signed online. Empty: the owner’s legal name.']]],
+    ['Property', [['signs_as', 'Property name', 'text', 'e.g. The Gates at Sour Lake', true, 'The same on every building of one property. People see it on the sign-in page, the application and the tenant portal, and its leases are signed with it. Empty: the building’s name, and the owner’s legal name on leases.']], 'What people outside the office see.'],
     ['Notes', [['notes', 'Notes', 'area', '', true]]],
   ],
   unit: [
@@ -215,7 +216,7 @@ function Form({ kind, start, onSave, onCancel, bare, saveLabel = 'Save' }) {
     const wrong = wrongWith(f);
     const box = wrong ? `${FIELD} ring-1 ring-bad/70` : FIELD;
     let input;
-    if (t === 'area') input = <textarea value={v[f] ?? ''} onChange={set(f)} rows={3} placeholder={example} className={`${box} resize-none`} />;
+    if (t === 'area') input = <TalkBox value={v[f] ?? ''} onChange={set(f)} rows={3} placeholder={example} className={`${box} resize-none`} />;
     else if (t === 'state' || t === 'unittype') input = (
       <Select value={v[f] ?? ''} onChange={set(f)} className={`${box} bg-surface`} placeholder="Choose…"
         options={[['', 'None'], ...(t === 'state' ? STATES : UNIT_TYPES)]} />

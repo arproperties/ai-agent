@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { Banknote, BellRing, CalendarCheck, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Coins, CreditCard, FileClock, FileWarning, Loader2, Mail, MessageSquareText, ListOrdered, Minus, Moon, Plus, SlidersHorizontal, TriangleAlert, UserPlus, Wrench, X } from 'lucide-react';
 import { api } from '../lib/api';
@@ -224,7 +225,7 @@ function Wording({ start }) {
         {[['due', 'Before or on the due date · one amount'], ['overdue', 'When it is overdue · one amount'], ['list', 'More than one amount owed · all in one message']].map(([k, l]) => (
           <label key={k} className={`${CARD} block ${k === 'list' ? 'sm:col-span-2' : ''}`}>
             <span className="mb-2 block text-sm">{l}</span>
-            <textarea value={v[k]} onChange={(e) => { setNote(''); setV({ ...v, [k]: e.target.value }); }} rows={k === 'list' ? 6 : 4} className={`${FIELD} w-full resize-none`} />
+            <TalkBox value={v[k]} onChange={(e) => { setNote(''); setV({ ...v, [k]: e.target.value }); }} rows={k === 'list' ? 6 : 4} className={`${FIELD} w-full resize-none`} />
           </label>
         ))}
       </div>

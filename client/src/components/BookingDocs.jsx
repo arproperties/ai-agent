@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
 import { Eye, EyeOff, Loader2, Paperclip, Plus, Trash2, FileText } from 'lucide-react';
 import { canDo } from '../lib/actions';
@@ -146,7 +147,7 @@ export default function BookingDocs({ booking }) {
         </div>
         <div className="grid gap-2 sm:grid-cols-[12rem_1fr]">
           <Select value={category} onChange={(e) => setCategory(e.target.value)} options={[['', 'No category'], ...CATEGORIES]} placeholder="Category" aria-label="Category" className={FIELD} />
-          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" className={FIELD} />
+          <TalkBox as="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" className={FIELD} />
         </div>
         {error && <p className="text-sm text-bad">{error}</p>}
         <div className="flex justify-end">

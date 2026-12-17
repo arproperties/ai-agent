@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Repeat, Loader2, Plus, Pause, Play, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -197,7 +198,7 @@ function RoutineSheet({ r, onClose, onSaved }) {
           className="w-full rounded-xl border border-stroke bg-white/[0.04] px-3 py-2.5 text-[15px] outline-none focus:border-p1/60" />
         <label className="block space-y-1.5">
           <span className="text-xs text-mute">Notes</span>
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} placeholder="Anything worth keeping with it"
+          <TalkBox value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} placeholder="Anything worth keeping with it"
             className="w-full resize-none rounded-xl border border-stroke bg-white/[0.04] px-3 py-2 text-sm outline-none focus:border-p1/60 placeholder:text-mute/70" />
         </label>
         <div className="space-y-1.5">

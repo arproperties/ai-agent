@@ -1,11 +1,14 @@
+import TalkBox from '../TalkBox';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle, ArrowLeft, Bell, CalendarClock, CheckCircle2, ChevronRight, CreditCard, Download, FileSignature, FileText, Home, KeyRound, Loader2, LogOut,
-  Megaphone, MessageSquare, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Wrench,
+  ClipboardList, Megaphone, MessageSquare, Palette, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Wrench,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { myPlace, privacyOf } from '../../lib/place';
 import { usPhone } from '../../lib/usFormat';
 import DateField from '../DateField';
+import ColorPicker from '../ColorPicker';
 import { BOX, CARD, PRIMARY, PLAIN, LINK, money, date, when, ErrorLine, Title, DueBadge, setCurrency } from './ui';
 
 // The sections of the tenant portal. Every call goes to /api/portal (server/portal.js), which
@@ -61,6 +64,15 @@ export function PortalHome({ go, onUnread }) {
           <span className="flex-1"><b>Your lease is ready to sign.</b> <span className="text-sm text-mute">Read it and sign online.</span></span>
           <ChevronRight size={18} className="text-p1" />
         </a>
+      )}
+
+      {h.inspection && (
+        <button onClick={() => go('inspection')} className={`flex w-full items-center gap-3 rounded-2xl border p-4 text-left ${h.inspection.status === 'late' || h.inspection.sent_back ? 'border-warn/50 bg-warn/10' : 'border-p1/40 bg-p1/10'}`}>
+          <ClipboardList size={22} className="shrink-0 text-p1" />
+          <span className="flex-1"><b>{h.inspection.sent_back ? 'The office asks for more on your move-in inspection.' : h.inspection.status === 'open' || h.inspection.status === 'late' ? 'Do your move-in inspection.' : 'Finish your move-in inspection.'}</b>{' '}
+            <span className="text-sm text-mute">{h.inspection.sent_back || `Go through your home with your phone, take pictures, and send it ${h.inspection.status === 'late' ? `as soon as you can (it was due ${date(h.inspection.due)})` : `by ${date(h.inspection.due)}`}.`}</span></span>
+          <ChevronRight size={18} className="text-p1" />
+        </button>
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -133,7 +145,7 @@ export function PortalHome({ go, onUnread }) {
 
       <div className={`${CARD} flex flex-wrap items-center gap-3`}>
         <div className="min-w-0 flex-1"><p className="font-medium">Automatic payments</p><p className="text-sm text-mute">Saved cards, bank accounts and automatic monthly payments are coming with online payments.</p></div>
-        <span className="rounded-full bg-black/5 px-3 py-1 text-xs text-mute">Coming soon</span>
+        <span className="rounded-full bg-mute/10 px-3 py-1 text-xs text-mute">Coming soon</span>
       </div>
 
       {h.office?.phone && (
@@ -254,7 +266,7 @@ export function Payments() {
 
 // ---------- repairs ----------
 
-const STATUS_TONE = { open: 'bg-warn/15 text-warn', assigned: 'bg-p3/15 text-p3', in_progress: 'bg-p3/15 text-p3', done: 'bg-ok/15 text-ok', closed: 'bg-black/5 text-mute', cancelled: 'bg-black/5 text-mute' };
+const STATUS_TONE = { open: 'bg-warn/15 text-warn', assigned: 'bg-p3/15 text-p3', in_progress: 'bg-p3/15 text-p3', done: 'bg-ok/15 text-ok', closed: 'bg-mute/10 text-mute', cancelled: 'bg-mute/10 text-mute' };
 const StatusPill = ({ r }) => <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${STATUS_TONE[r.status]}`}>{r.status_name}</span>;
 
 function pickFiles(list, setError) {
@@ -291,12 +303,12 @@ function NewRepair({ kinds, onDone, onCancel }) {
         <div>
           <p className="mb-2 text-sm">What kind of problem?</p>
           <div className="flex flex-wrap gap-2">
-            {kinds.map((k) => <button type="button" key={k} onClick={() => set('category', v.category === k ? '' : k)} className={`rounded-full px-3 py-1.5 text-sm ${v.category === k ? 'bg-p1 text-white' : 'border border-stroke bg-white'}`}>{k}</button>)}
+            {kinds.map((k) => <button type="button" key={k} onClick={() => set('category', v.category === k ? '' : k)} className={`rounded-full px-3 py-1.5 text-sm ${v.category === k ? 'bg-p1 text-white' : 'border border-stroke bg-surface-2'}`}>{k}</button>)}
           </div>
         </div>
         <label className="block"><span className="mb-1.5 block text-sm">Describe the problem</span>
-          <textarea rows={4} value={v.detail} onChange={(e) => set('detail', e.target.value)} maxLength={1800} placeholder="Where it is, what happens, since when" className={`${BOX} resize-none`} /></label>
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stroke bg-white p-3 text-sm">
+          <TalkBox rows={4} value={v.detail} onChange={(e) => set('detail', e.target.value)} maxLength={1800} placeholder="Where it is, what happens, since when" className={`${BOX} resize-none`} /></label>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stroke bg-surface-2 p-3 text-sm">
           <input type="checkbox" checked={v.urgent} onChange={(e) => set('urgent', e.target.checked)} className="mt-0.5 size-4 accent-p1" />
           <span><b>It is urgent</b>: no water, no heat or AC in extreme weather, a big leak, no power, a door that will not lock.</span>
         </label>
@@ -305,13 +317,13 @@ function NewRepair({ kinds, onDone, onCancel }) {
           <p className="mb-2 text-sm">May staff enter if you are not home?</p>
           <div className="flex flex-wrap gap-2">
             {[['yes', 'Yes, they may enter'], ['no', 'No, call me first']].map(([k, l]) => (
-              <button type="button" key={k} onClick={() => set('entry', k)} className={`rounded-full px-4 py-2 text-sm ${v.entry === k ? 'bg-p1 text-white' : 'border border-stroke bg-white'}`}>{l}</button>
+              <button type="button" key={k} onClick={() => set('entry', k)} className={`rounded-full px-4 py-2 text-sm ${v.entry === k ? 'bg-p1 text-white' : 'border border-stroke bg-surface-2'}`}>{l}</button>
             ))}
           </div>
         </div>
         <label className="block"><span className="mb-1.5 block text-sm">Best time to come (optional)</span>
           <input value={v.best_time} onChange={(e) => set('best_time', e.target.value)} maxLength={200} placeholder="Weekday mornings" className={BOX} /></label>
-        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-stroke bg-white px-3.5 py-3 text-sm text-mute">
+        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-stroke bg-surface-2 px-3.5 py-3 text-sm text-mute">
           <Paperclip size={16} /> {files.length ? `${files.length} file${files.length > 1 ? 's' : ''} chosen` : 'Add photos or a video (up to 25 MB)'}
           <input type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { const f = pickFiles(e.target.files, setError); if (f) setFiles(f); e.target.value = ''; }} />
         </label>
@@ -367,7 +379,7 @@ function RepairView({ id, onBack }) {
             e.from === 'update'
               ? <li key={e.id} className="flex items-center gap-2 text-xs text-mute"><CheckCircle2 size={14} className="shrink-0 text-p1" /> {e.text} · {when(e.at)}</li>
               : (
-                <li key={e.id} className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${e.from === 'you' ? 'ml-auto bg-p1/12' : 'border border-stroke bg-white'}`}>
+                <li key={e.id} className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${e.from === 'you' ? 'ml-auto bg-p1/12' : 'border border-stroke bg-surface-2'}`}>
                   <p className="whitespace-pre-wrap">{e.text}</p>
                   <p className="mt-1 text-[11px] text-mute">{e.from === 'you' ? 'You' : 'Leasing office'} · {when(e.at)}</p>
                 </li>
@@ -376,7 +388,7 @@ function RepairView({ id, onBack }) {
         </ol>
         {r.can_message && (
           <form onSubmit={send} className="mt-4 space-y-2">
-            <textarea rows={2} value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={1000} placeholder="Write to the office about this repair" className={`${BOX} resize-none`} />
+            <TalkBox rows={2} value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={1000} placeholder="Write to the office about this repair" className={`${BOX} resize-none`} />
             <div className="flex flex-wrap items-center gap-2">
               {r.status !== 'closed' && (
                 <label className={`${PLAIN} cursor-pointer`}><Paperclip size={14} /> {files.length ? `${files.length} file${files.length > 1 ? 's' : ''}` : 'Photo or video'}
@@ -403,7 +415,7 @@ export function Repairs() {
   const live = d.repairs.filter((r) => ['open', 'assigned', 'in_progress'].includes(r.status));
   const past = d.repairs.filter((r) => !live.includes(r));
   const Row = ({ r }) => (
-    <button onClick={() => setOpen(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-black/[0.03]">
+    <button onClick={() => setOpen(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-mute/5">
       <Wrench size={17} className="shrink-0 text-p1" />
       <span className="min-w-0 flex-1"><span className="block truncate font-medium">{r.category || 'Repair'} · {r.detail.split('\n')[0]}</span><span className="text-xs text-mute">{r.ref} · {date(r.reported_on)}</span></span>
       <StatusPill r={r} />
@@ -447,7 +459,7 @@ export function Documents() {
                 <FileText size={18} className="shrink-0 text-p1" />
                 <span className="min-w-0 flex-1"><span className="block truncate font-medium">{x.title}</span><span className="text-xs text-mute">{x.lease} · {when(x.created_at)}</span></span>
                 <a href={`/api/portal/documents/${x.id}`} target="_blank" rel="noreferrer" className={`${LINK} text-sm`}>Open</a>
-                <a href={`/api/portal/documents/${x.id}?download=1`} aria-label={`Download ${x.title}`} className="grid size-9 place-items-center rounded-full text-mute hover:bg-black/5"><Download size={16} /></a>
+                <a href={`/api/portal/documents/${x.id}?download=1`} aria-label={`Download ${x.title}`} className="grid size-9 place-items-center rounded-full text-mute hover:bg-mute/10"><Download size={16} /></a>
               </li>
             ))}
           </ul>
@@ -460,7 +472,7 @@ export function Documents() {
 // ---------- messages (requests to the office) ----------
 
 const KIND = { question: 'Question', renewal: 'Lease renewal', move_out: 'Notice to vacate' };
-const REQ_TONE = { open: 'bg-warn/15 text-warn', answered: 'bg-ok/15 text-ok', closed: 'bg-black/5 text-mute' };
+const REQ_TONE = { open: 'bg-warn/15 text-warn', answered: 'bg-ok/15 text-ok', closed: 'bg-mute/10 text-mute' };
 
 function NewRequest({ onDone, onCancel }) {
   const [kind, setKind] = useState('question');
@@ -481,7 +493,7 @@ function NewRequest({ onDone, onCancel }) {
       <div className={`${CARD} space-y-4`}>
         <div className="grid gap-2 sm:grid-cols-3">
           {[['question', 'A question', 'Anything for the office'], ['renewal', 'Renew my lease', 'Ask about staying longer'], ['move_out', 'Notice to vacate', 'Tell us you are moving out']].map(([k, l, hint]) => (
-            <button type="button" key={k} onClick={() => setKind(k)} className={`rounded-xl border p-3 text-left ${kind === k ? 'border-p1 bg-p1/10' : 'border-stroke bg-white'}`}>
+            <button type="button" key={k} onClick={() => setKind(k)} className={`rounded-xl border p-3 text-left ${kind === k ? 'border-p1 bg-p1/10' : 'border-stroke bg-surface-2'}`}>
               <span className="block text-sm font-medium">{l}</span><span className="text-xs text-mute">{hint}</span>
             </button>
           ))}
@@ -494,9 +506,9 @@ function NewRequest({ onDone, onCancel }) {
           </>
         )}
         <label className="block"><span className="mb-1.5 block text-sm">{kind === 'question' ? 'Message' : 'Anything to add (optional)'}</span>
-          <textarea rows={5} value={v.message} onChange={set('message')} maxLength={4000} className={`${BOX} resize-none`} /></label>
+          <TalkBox rows={5} value={v.message} onChange={set('message')} maxLength={4000} className={`${BOX} resize-none`} /></label>
         {kind === 'move_out' && (
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stroke bg-white p-3 text-sm">
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stroke bg-surface-2 p-3 text-sm">
             <input type="checkbox" checked={v.confirm} onChange={set('confirm')} className="mt-0.5 size-4 accent-p1" />
             <span>I am giving notice that I will move out on the date above.</span>
           </label>
@@ -529,14 +541,14 @@ function RequestView({ id, onBack }) {
       </div>
       <div className="space-y-2">
         {r.messages.map((m) => (
-          <div key={m.id} className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${m.from_tenant ? 'ml-auto bg-p1/12' : 'border border-stroke bg-white'}`}>
+          <div key={m.id} className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${m.from_tenant ? 'ml-auto bg-p1/12' : 'border border-stroke bg-surface-2'}`}>
             <p className="whitespace-pre-wrap">{m.body}</p>
             <p className="mt-1 text-[11px] text-mute">{m.from_tenant ? 'You' : m.by} · {when(m.created_at)}</p>
           </div>
         ))}
       </div>
       <form onSubmit={send} className="space-y-2">
-        <textarea rows={3} value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={4000} placeholder="Write a reply" className={`${BOX} resize-none`} />
+        <TalkBox rows={3} value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={4000} placeholder="Write a reply" className={`${BOX} resize-none`} />
         <ErrorLine error={err} />
         <div className="flex justify-end"><button disabled={busy || !msg.trim()} className={PRIMARY}><Send size={15} /> Send</button></div>
       </form>
@@ -569,7 +581,7 @@ export function Messages() {
           <ul className="divide-y divide-stroke/70">
             {rows.map((r) => (
               <li key={r.id}>
-                <button onClick={() => setOpen(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-black/[0.03]">
+                <button onClick={() => setOpen(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-mute/5">
                   {r.tenant_unread ? <Bell size={16} className="shrink-0 text-p1" /> : <MessageSquare size={16} className="shrink-0 text-mute" />}
                   <span className="min-w-0 flex-1"><span className={`block truncate ${r.tenant_unread ? 'font-semibold' : 'font-medium'}`}>{r.subject}</span><span className="text-xs text-mute">{KIND[r.kind]} · {when(r.updated_at)}{r.tenant_unread ? ' · new reply' : ''}</span></span>
                   <span className={`rounded-full px-2 py-0.5 text-[11px] ${REQ_TONE[r.status]}`}>{r.status_name}</span>
@@ -633,7 +645,7 @@ export function Account({ onOut }) {
           <span>Send me text messages: payment reminders, repair updates and notices. Message and data rates may apply. You can also reply STOP to any text.</span>
         </label>
         {p.texts_stopped && <p className="text-sm text-mute">Texts to your number are stopped. Reply START to one of our texts, or ask the office, to get them again.</p>}
-        <p className="text-sm"><a href="/privacy.html#texts" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy policy and text message terms</a></p>
+        <p className="text-sm"><a href={`${privacyOf(myPlace())}#texts`} target="_blank" rel="noreferrer" className="text-p3 underline">Privacy policy and text message terms</a></p>
         <Note k="profile" />
         <button disabled={busy === 'profile'} className={PRIMARY}>Save</button>
       </form>
@@ -655,7 +667,7 @@ export function Account({ onOut }) {
           <label className="block"><span className="mb-1.5 block text-sm">Liability coverage ($)</span><input inputMode="decimal" value={ins.liability} onChange={(e) => setIns({ ...ins, liability: e.target.value })} className={BOX} /></label>
           <label className="block"><span className="mb-1.5 block text-sm">Policy ends</span><DateField value={ins.expires_on} onChange={(e) => setIns({ ...ins, expires_on: e.target.value })} className={BOX} /></label>
         </div>
-        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-stroke bg-white px-3.5 py-2.5 text-sm text-mute">
+        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-stroke bg-surface-2 px-3.5 py-2.5 text-sm text-mute">
           <Paperclip size={15} /> {file ? file.name : p.insurance?.has_file ? `Replace ${p.insurance.file_name}` : 'Attach the policy (PDF or photo)'}
           <input type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </label>
@@ -673,6 +685,11 @@ export function Account({ onOut }) {
         <Note k="password" />
         <button disabled={busy === 'password'} className={PLAIN}>Change password</button>
       </form>
+
+      <div className={`${CARD} space-y-3`}>
+        <p className="flex items-center gap-2 font-medium"><Palette size={17} className="text-p1" /> Your colors</p>
+        <div className="max-w-md"><ColorPicker /></div>
+      </div>
 
       <button onClick={onOut} className={`${PLAIN} w-full sm:w-auto`}><LogOut size={15} /> Sign out</button>
     </div>

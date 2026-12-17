@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ChevronDown, ClipboardCheck, Paperclip, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Paperclip, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { currency, region, today } from '../lib/region';
 import { usPhone } from '../lib/usFormat';
@@ -53,7 +53,8 @@ export default function QuickLease({ unit, where, preset, onSaved, onFull, onCan
   const ready = (tenantMode === 'existing' ? !!tenantId : !!tenant.full_name.trim() && !!tenant.phone.trim())
     && datesOk && Number(v.rent_amount) > 0 && REQUIRED.every(([f]) => files[f]);
 
-  const save = (inspect) => async () => {
+  const made = useRef(null); // the draft, when it was saved and only the confirming failed
+  const save = (sure) => async () => {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -62,7 +63,8 @@ export default function QuickLease({ unit, where, preset, onSaved, onFull, onCan
       form.append('booking', JSON.stringify({ ...v, unit_id: unit.unit_id, rent_period: 'month', fees: [], status: 'draft',
         ...(tenantMode === 'existing' ? { tenant_id: tenantId } : { tenant }) }));
       for (const [f] of REQUIRED) form.append(f, files[f]);
-      onSaved(await api.upload('/leasing/bookings', form), inspect);
+      made.current ||= await api.upload('/leasing/bookings', form);
+      onSaved(sure ? await api.post(`/leasing/bookings/${made.current.id}/confirm`) : made.current, sure);
     } catch (err) { setError(err.message); setBusy(false); }
   };
 
@@ -127,9 +129,9 @@ export default function QuickLease({ unit, where, preset, onSaved, onFull, onCan
 
       {error && <p className="text-xs text-bad">{error}</p>}
       <div className="space-y-2">
-        <button type="button" disabled={busy || !ready} onClick={save(true)} className={PRIMARY}><ClipboardCheck size={15} /> {busy ? 'Saving…' : 'Save and inspect'}</button>
+        <button type="button" disabled={busy || !ready} onClick={save(true)} className={PRIMARY}><Check size={15} /> {busy ? 'Saving…' : 'Save and confirm'}</button>
         <button type="button" disabled={busy || !ready} onClick={save(false)} className="w-full rounded-full border border-stroke px-4 py-2 text-sm hover:bg-white/5 disabled:opacity-50">Save as draft</button>
-        <p className="text-center text-xs text-mute">The unit shows as leased once its move-in inspection is done.</p>
+        <p className="text-center text-xs text-mute">The unit was inspected. Next are the documents: the lease to send for signing.</p>
         <button type="button" onClick={() => onFull({ ...preset, start_date: v.start_date, end_date: v.end_date })} className="w-full text-center text-xs text-mute underline-offset-2 hover:text-txt hover:underline">Discount or other charges? Open the full form</button>
       </div>
     </div>

@@ -61,7 +61,7 @@ const withFiles = async (i) => ({ ...shape(i, await db.prepare('SELECT id, inspe
   reviewed_on: i.reviewed_at ? new Date(Number(i.reviewed_at) * 1000).toISOString().slice(0, 10) : null });
 
 const mustBeUnit = async (id) => {
-  const u = await db.prepare(`SELECT u.id, u.unit_no, u.type, u.floor, bl.id AS building_id, bl.name AS building
+  const u = await db.prepare(`SELECT u.id, u.unit_no, u.type, u.floor, bl.id AS building_id, bl.company_id, bl.name AS building
     FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id WHERE u.id = ?`).get(Number(id) || 0);
   if (!u) throw bad('Unit not found', 404);
   return u;
@@ -82,12 +82,12 @@ function areas(kind, list) {
   });
 }
 
-function fields(kind, body, today) {
+function fields(kind, body, today, finished = false) { // `finished`: it was already, so a save on the way does not open it again
   const date = String(body.date ?? '').trim() || today;
   if (!isDate(date)) throw bad('The date is not a date.');
   if (date > today) throw bad('The date cannot be in the future.');
   const items = areas(kind, body.items);
-  return { inspected_on: date, notes: text(body.notes, 2000), items: JSON.stringify(items), complete: !body.draft && items.every((it) => it.condition && it.condition !== 'pending') };
+  return { inspected_on: date, notes: text(body.notes, 2000), items: JSON.stringify(items), complete: (!body.draft || finished) && items.every((it) => it.condition && it.condition !== 'pending') };
 }
 
 /**
@@ -131,7 +131,7 @@ export async function addInspectionRow(row) {
 export async function updateInspection(id, body = {}, today = todayHere(), by = null) {
   const now = await getInspection(id);
   if (now.kind === 'tenant') throw bad("This is the resident's own inspection, so the office cannot change it. Send it back to them instead.", 409);
-  const row = fields(now.kind, { date: now.date, notes: now.notes, items: now.items, ...body }, today);
+  const row = fields(now.kind, { date: now.date, notes: now.notes, items: now.items, ...body }, today, now.complete);
   await db.prepare('UPDATE prop_inspections SET inspected_on = ?, notes = ?, items = ?, complete = ? WHERE id = ?').run(row.inspected_on, row.notes, row.items, row.complete, now.id);
   const kept = places(JSON.parse(row.items));
   for (const p of now.photos.filter((p) => !kept.has(p.area))) await dropPhoto(p.id);
@@ -336,7 +336,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
   const cut = [mine, only].filter(Boolean);
   const also = cut.map((c) => ` AND ${c.sql}`).join('');
   const args = cut.flatMap((c) => c.args);
-  const units = await db.prepare(`SELECT u.id AS unit_id, u.unit_no, u.type, u.blocked, bl.id AS building_id, bl.name AS building, ${WAITING_INSPECTION('u.id')} AS waiting
+  const units = await db.prepare(`SELECT u.id AS unit_id, u.unit_no, u.type, u.blocked, bl.id AS building_id, bl.company_id, bl.name AS building, ${WAITING_INSPECTION('u.id')} AS waiting
     FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id WHERE NOT u.blocked${also}
     ORDER BY bl.name, NULLIF(regexp_replace(u.unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, u.unit_no`).all(today, ...args);
   const here = new Set(units.map((u) => u.unit_id));
@@ -347,7 +347,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
     return { ...rest, lines: items.length, left: items.filter((it) => !it.condition || it.condition === 'pending').length, fair: n('fair'), damaged: n('damaged') };
   });
   const held = new Set((await db.prepare(`SELECT b.id FROM lease_bookings b WHERE b.status = 'confirmed' AND b.end_date < ?::date AND ${HELD}`).all(today)).map((b) => b.id));
-  const of = (u) => ({ unit_id: u.unit_id, unit_no: u.unit_no, type: u.type, building_id: u.building_id, building: u.building });
+  const of = (u) => ({ unit_id: u.unit_id, unit_no: u.unit_no, type: u.type, building_id: u.building_id, company_id: u.company_id, building: u.building });
   const lease = (b) => b && { id: b.id, ref: b.ref, tenant: b.tenant, stage: b.stage, start_date: b.start_date, end_date: b.end_date };
   const out = { today, before: [], move_out: [], living: [], residents: [], recent: [] };
   for (const u of units) {

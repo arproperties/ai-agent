@@ -28,7 +28,7 @@ const KINDS = {
     fields: { name: 'text', emirate: 'text', city: 'text', zip: 'text', area: 'text', address: 'text', plot_no: 'text', makani_no: 'text', notes: 'text',
       // What the Floodplain and Flood Notice of its leases says (server/leasePackage.js).
       flood_zone: 'bool', flooded_recently: 'bool',
-      // The name its leases are signed with for the owner (server/leaseSigning.js).
+      // The name of the property it is part of: on the public pages (server/places.js), and its leases are signed with it (server/leaseSigning.js).
       signs_as: 'text' } },
   unit: { table: 'prop_units', parent: 'building_id', need: 'unit_no',
     fields: { unit_no: 'text', floor: 'text', type: 'text', size_sqft: 'number', furnished: 'bool',

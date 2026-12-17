@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Banknote, CalendarCheck, Check, ClipboardCheck, FileText, Layers, Loader2, Plus, RotateCw, ScanEye, Upload, Wrench, X } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useBeforeLease } from '../lib/beforeLease';
 import { can } from '../lib/modules';
 import { money } from '../lib/region';
 import { usDate } from '../lib/usFormat';
@@ -54,7 +55,8 @@ const placed = (at, r) => {
 
 let lastBuilding = ''; // the building last looked at, so coming back from a lease or a repair returns to it
 
-export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect, onWork }) {
+export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect, onLeased, onWork }) {
+  const before = useBeforeLease(); // which of the empty units are inspected for their next lease
   const [d, setD] = useState(null);
   const [repairs, setRepairs] = useState([]);
   const [plans, setPlans] = useState({});
@@ -73,7 +75,7 @@ export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect
   const [planError, setPlanError] = useState('');
   const [saving, setSaving] = useState(false);
   const [leasing, setLeasing] = useState(null); // the vacant unit a new lease is being written for
-  const [drafted, setDrafted] = useState({}); // leases drafted here and not yet inspected in, by unit: such a unit is still vacant
+  const [drafted, setDrafted] = useState({}); // leases drafted here and not yet confirmed, by unit: such a unit is still vacant
   const stage = useRef(null);
   const scene = useRef(null);
   const file = useRef(null);
@@ -293,7 +295,7 @@ export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect
         <div className={`${PANEL} absolute inset-x-3 bottom-3 max-h-[75%] overflow-y-auto p-4 md:inset-x-auto md:bottom-3 md:right-3 md:top-28 md:max-h-none md:w-80`}>
           <QuickLease key={unit.unit_id} unit={unit} where={[floorName(unit.floor), building.name].join(' · ')}
             preset={{ company_id: company, building_id: building.id, unit_id: unit.unit_id }}
-            onSaved={(made, inspect) => { if (inspect) return onInspect(made); setDrafted((now) => ({ ...now, [unit.unit_id]: made })); setLeasing(null); }}
+            onSaved={(made, sure) => { if (sure) return onLeased(made); setDrafted((now) => ({ ...now, [unit.unit_id]: made })); setLeasing(null); }}
             onFull={onNew} onCancel={() => setLeasing(null)} />
         </div>
       )}
@@ -319,7 +321,8 @@ export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect
           ) : (
             <p className="mt-3 text-xs text-mute">{unit.status === 'reserved' && <span className="mb-1 block text-txt">Kept for {unit.reserved.tenant}, who moves in {usDate(unit.reserved.start_date)}.</span>}
               {unit.status === 'blocked' ? 'Blocked: it is not being let.' : unit.days_vacant != null ? `Empty for ${days(unit.days_vacant)}.` : 'Never let.'}
-              {drafted[unit.unit_id] && <span className="mt-1 block text-txt">Lease {drafted[unit.unit_id].ref} is drafted for {drafted[unit.unit_id].tenant}. It is confirmed after the move-in inspection.</span>}</p>
+              {drafted[unit.unit_id] && <span className="mt-1 block text-txt">Lease {drafted[unit.unit_id].ref} is drafted for {drafted[unit.unit_id].tenant}. It is not confirmed yet.</span>}
+              {unit.status === 'vacant' && !drafted[unit.unit_id] && before && <span className={`mt-1 block ${before.get(unit.unit_id)?.state === 'ready' ? 'text-ok' : 'text-warn'}`}>{before.get(unit.unit_id)?.state === 'ready' ? `Inspected ${usDate(before.get(unit.unit_id).inspection.date)}: ready for its lease.` : 'Not inspected yet. The lease is made after that.'}</span>}</p>
           )}
           {(repairsOf.get(unit.unit_id) || []).map((w) => (
             <p key={w.id} className="mt-2 flex items-start gap-1.5 rounded-lg bg-p3/10 px-2.5 py-1.5 text-xs">
@@ -331,9 +334,11 @@ export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect
             {unit.booking_id && <button onClick={() => onPay(unit.booking_id)} className={toggle(true)}><Banknote size={14} /> Payments</button>}
             {unit.booking_id && <button onClick={() => onLease(unit.booking_id)} className={toggle(false)}><FileText size={14} /> Lease</button>}
             {unit.status === 'vacant' && (drafted[unit.unit_id]
-              ? <button onClick={() => onInspect(drafted[unit.unit_id])} className={toggle(true)}><ClipboardCheck size={14} /> Move-in inspection</button>
+              ? <button onClick={() => onLease(drafted[unit.unit_id].id)} className={toggle(true)}><FileText size={14} /> Open the draft</button>
               : canDo('add') && <>
-                <button onClick={() => { setLeasing(unit.unit_id); setSpin(false); }} className={toggle(true)}><Plus size={14} /> New lease</button>
+                {before && before.get(unit.unit_id)?.state !== 'ready'
+                  ? <button onClick={() => onInspect({ id: unit.unit_id, unit_no: unit.unit_no, building: building.name })} className={toggle(true)}><ClipboardCheck size={14} /> {before.get(unit.unit_id)?.state === 'begun' ? 'Carry on inspecting' : 'Inspect'}</button>
+                  : <button onClick={() => { setLeasing(unit.unit_id); setSpin(false); }} className={toggle(true)}><Plus size={14} /> New lease</button>}
                 <button onClick={() => onReserve({ company_id: company, building_id: building.id, unit_id: unit.unit_id })} className={toggle(false)}><CalendarCheck size={14} /> Reserve</button>
               </>)}
             {unit.status === 'reserved' && <button onClick={() => onPay(unit.reserved.booking_id)} className={toggle(true)}><Banknote size={14} /> Payments</button>}

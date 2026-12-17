@@ -1,3 +1,4 @@
+import TalkBox from './TalkBox';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -120,7 +121,7 @@ function NoteSheet({ onSave, onClose }) {
     <Sheet title="Write a note" onClose={onClose}
       icon={<span className="grid size-8 place-items-center rounded-full bg-amber-400/20 text-amber-300"><PenLine size={17} /></span>}>
       <form onSubmit={save} className="space-y-3">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} autoFocus required
+        <TalkBox value={text} onChange={(e) => setText(e.target.value)} rows={8} autoFocus required
           placeholder="Anything worth keeping — a policy, a decision, a number you keep looking up…"
           className="glass w-full resize-none rounded-2xl px-3.5 py-3 leading-relaxed outline-none focus:border-p1/70" />
         <p className="text-xs text-mute">It will be named, filed and made searchable just like an uploaded file.</p>

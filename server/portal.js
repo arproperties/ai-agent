@@ -12,6 +12,9 @@ import { holders } from './modules.js';
 import { allLimits, myLimit, myPortalTenants, myTenants, onlyMine, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
 import { hasAgreed } from './textConsent.js';
+import { lookFor, lookOf } from './look.js';
+import { cardOfBuilding } from './places.js';
+import { dictationRoute } from './dictation.js';
 import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, sendTenantInspection, tenantInspection, tenantPhoto } from './tenantInspection.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
@@ -152,7 +155,7 @@ async function startSession(req, res, accountId) {
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/api/portal', maxAge: SESSION_DAYS * 86400 * 1000 });
 }
 
-const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, t.full_name, t.phone, t.email AS contact_email
+const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, a.look, t.full_name, t.phone, t.email AS contact_email
   FROM portal_accounts a JOIN lease_tenants t ON t.id = a.tenant_id`;
 
 export async function currentAccount(req) {
@@ -203,7 +206,7 @@ async function byInvite(token) {
 /** What the invite page shows before a password is chosen. */
 export async function invitePage(token) {
   const a = await byInvite(token);
-  return { name: a.full_name, email: a.email, again: a.status === 'active' };
+  return { name: a.full_name, email: a.email, again: a.status === 'active', place: await placeFor(a.tenant_id) };
 }
 
 /** The tenant chooses their password from the invite link; the link is then used up. */
@@ -240,6 +243,9 @@ async function placeOf(bookingId) {
     FROM lease_bookings b JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id JOIN prop_companies c ON c.id = bl.company_id
     WHERE b.id = ?`).get(bookingId);
 }
+
+/** The property a tenant lives in, by its own name (server/places.js). */
+const placeFor = async (tenantId) => cardOfBuilding((await leasesOf(tenantId))[0]?.building_id);
 
 /** A lease as the tenant sees it: no notes, no office fields. */
 const leaseCard = (b) => ({
@@ -799,11 +805,17 @@ portalRoutes.post('/auth/invite/:token', wrap(async (req, res) => {
 }));
 portalRoutes.get('/auth/me', wrap(async (req, res) => {
   const a = await currentAccount(req);
-  res.json({ account: a && { name: a.full_name, email: a.email } });
+  res.json({ account: a && { name: a.full_name, email: a.email, look: lookOf(a.look), place: await placeFor(a.tenant_id), voice: !!process.env.OPENAI_API_KEY } });
 }));
 
 portalRoutes.use(requireTenant); // everything below is the signed-in tenant's own
 portalRoutes.post('/auth/password', wrap(async (req, res) => res.json(await changePassword(req.account, req.body?.current, req.body?.password))));
+portalRoutes.post('/dictate', ...dictationRoute({ who: (req) => `tenant:${req.account.id}`, most: 80 })); // the microphone on a box
+portalRoutes.put('/look', wrap(async (req, res) => {
+  const look = lookFor(req.body?.look);
+  await db.prepare('UPDATE portal_accounts SET look = ? WHERE id = ?').run(look, req.account.id);
+  res.json({ look: lookOf(look) });
+}));
 portalRoutes.get('/home', wrap(async (req, res) => res.json(await home(req.account))));
 portalRoutes.get('/payments', wrap(async (req, res) => res.json(await payments(req.account))));
 portalRoutes.get('/receipts/:id', wrap(async (req, res) => {

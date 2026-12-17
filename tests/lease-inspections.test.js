@@ -110,6 +110,16 @@ test('the move-in inspection fills the form in the lease, and its notes and pict
   assert.equal((await signingPage(token)).pages, made.pages.length);
 });
 
+// The smallest picture a phone could send: a JPEG of a few bytes, which is read from disk as a piece of a shared block.
+test('a small photo is in the PDF too, not left out', async () => {
+  const { u1, inspect } = await place();
+  const jpeg = Buffer.from('ffd8ffc0000b080001000101011100ffda0008010100003f00d2ffd9', 'hex');
+  const i = await inspect(u1);
+  const before = (await inspectionReport(i.id)).bytes.toString('latin1').split('/DCTDecode').length;
+  await addInspectionPhotos(i.id, 'Kitchen', [1, 2].map((n) => ({ originalname: `${n}.jpg`, mimetype: 'image/jpeg', buffer: jpeg })));
+  assert.equal((await inspectionReport(i.id)).bytes.toString('latin1').split('/DCTDecode').length, before + 2);
+});
+
 test('a full inspection on the tenant’s lease on any day, as often as wanted: each is filed with the lease’s documents', async () => {
   const { staff, u1, lease, inspect } = await place();
   await assert.rejects(addInspection(u1.id, { kind: 'tenant' }, staff, DAY), /make-ready, a move-in, a move-out or a full one/);

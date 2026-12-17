@@ -69,7 +69,9 @@ test('a tenant is invited, chooses a password and signs in; nothing works before
     assert.equal(made.email, 'ann@example.com', 'the email on the tenant is used');
     const token = made.link.split('/').pop();
     assert.ok(!(await db.prepare('SELECT 1 FROM portal_accounts WHERE invite_hash = ?').get(token)), 'only the hash of the link is kept');
-    assert.deepEqual((await ann1.get(`/auth/invite/${token}`)).body, { name: 'Ann Lee', email: 'ann@example.com', again: false });
+    const { place: home1, ...invited } = (await ann1.get(`/auth/invite/${token}`)).body;
+    assert.deepEqual(invited, { name: 'Ann Lee', email: 'ann@example.com', again: false });
+    assert.equal(home1.name, 'The Gates', 'the page is in their own property’s name');
     assert.equal((await ann1.post('/auth/login', { email: 'ann@example.com', password: 'whatever1' })).status, 401, 'no password chosen yet');
     assert.equal((await ann1.post(`/auth/invite/${token}`, { password: 'short' })).status, 400);
     assert.equal((await ann1.post(`/auth/invite/${token}`, { password: 'garden-gate-7' })).status, 200);

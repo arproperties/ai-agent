@@ -1,251 +1,151 @@
-import { useEffect, useState } from 'react';
-import { Camera, Check, ChevronLeft, ChevronRight, ClipboardCheck, GitCompareArrows, Loader2, LogIn, LogOut, Pencil, Plus, Sparkles, Trash2, Wrench, X } from 'lucide-react';
+import TalkBox from './TalkBox';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronRight, ClipboardCheck, ClipboardList, FileText, GitCompareArrows, Loader2, LogIn, LogOut, Pencil, Plus, Smartphone, Sparkles, Trash2, Undo2, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useAutosave } from '../lib/autosave';
+import { CHOICES, SEP, byRoom, lineOf } from '../lib/inspection';
 import { can } from '../lib/modules';
 import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
 import Select from './Select';
 import DateField from './DateField';
+import RoomByRoom, { Pill, Thumbs } from './RoomByRoom';
 import WorkOrders from './WorkOrders';
 
-// One unit's condition over time: the make-ready done before it is let, and the move-in and
-// move-out inspection of every lease it has had. Nothing here is replaced, so the list is the
-// unit's history, and any two of them can be set side by side (a year ago beside today).
-// They go in one order, lease after lease: the make-ready of the empty unit, the move-in, then
-// the move-out; the page offers the step that is next. A lease made on the form is a draft
-// until its move-in is done, and is confirmed here. Opened from the unit (Properties), where the
-// lease is the unit's lease of today, or from a lease. The server is server/inspections.js.
+// One unit's condition over time: the make-ready of the empty unit, the move-in inspection done before
+// each lease is made, the tenant's own (which they do on their phone), full inspections while somebody
+// lives there, on any day, and the move-out. Nothing here is replaced, so the list is the unit's history,
+// and any two of them can be set side by side (a year ago beside today).
+// The page offers the step that is next. Opened from Inspections (InspectionsBoard.jsx), from the unit
+// (Properties), or from a lease. The server is server/inspections.js.
 
 const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-2.5 outline-none focus:border-p1/70';
 const PRIMARY = 'flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60';
 const OUTLINE = 'flex shrink-0 items-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm hover:bg-white/5';
 const GHOST = 'flex items-center gap-1.5 rounded-full border border-stroke/70 px-3 py-1.5 text-xs text-mute hover:bg-white/5 hover:text-txt';
-const ROUND = 'grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10';
 
-const KIND = {
+export const KIND = {
   make_ready: ['Make ready', Sparkles, 'from-sky-400 to-blue-500'],
   move_in: ['Move-in inspection', LogIn, 'from-emerald-400 to-teal-600'],
+  tenant: ['Tenant’s own inspection', Smartphone, 'from-violet-400 to-indigo-600'],
+  full: ['Full inspection', ClipboardList, 'from-fuchsia-400 to-purple-600'],
   move_out: ['Move-out inspection', LogOut, 'from-amber-400 to-orange-500'],
 };
-// What each can be marked, in order: [value, label, its colours].
-const RATES = {
-  good: ['Good', 'bg-ok/15 text-ok'], fair: ['Fair', 'bg-warn/15 text-warn'], damaged: ['Damaged', 'bg-bad/15 text-bad'],
-  done: ['Done', 'bg-ok/15 text-ok'], pending: ['Pending', 'bg-warn/15 text-warn'],
-};
-// A rated area's card takes the colour of its rating, and each choice has its dot.
-const EDGE = { good: 'border-ok/40', fair: 'border-warn/40', damaged: 'border-bad/40', done: 'border-ok/40' };
-// The choices are buttons in their own colour: [waiting to be pressed, pressed].
-const TINT = { ok: ['border-ok/50 bg-ok/10 text-ok hover:bg-ok/20', 'border-ok bg-ok text-white shadow-sm'], warn: ['border-warn/50 bg-warn/10 text-warn hover:bg-warn/20', 'border-warn bg-warn text-white shadow-sm'],
-  bad: ['border-bad/50 bg-bad/10 text-bad hover:bg-bad/20', 'border-bad bg-bad text-white shadow-sm'] };
-const CHOICE = { good: TINT.ok, fair: TINT.warn, damaged: TINT.bad, done: TINT.ok, pending: TINT.warn };
-const CHOICES = { make_ready: ['done', 'pending'], move_in: ['good', 'fair', 'damaged'], move_out: ['good', 'fair', 'damaged'] };
-// The usual list, to start from; areas can be added and taken off.
-const AREAS = {
-  make_ready: ['Cleaning', 'Painting', 'Repairs', 'AC service', 'Pest control', 'Locks & keys'],
-  inspect: ['Entrance & doors', 'Living room', 'Kitchen', 'Bedrooms', 'Bathrooms', 'Walls & paint', 'Floors', 'Windows & blinds', 'AC & heating', 'Appliances', 'Lights & electrical', 'Plumbing', 'Keys & remotes'],
-};
-const PER = 6; // areas on the form at a time: three rows of two, so the page does not scroll
-const BATCH = 10; // photos the server takes in one go
+const WORK = ['Cleaning', 'Painting', 'Repairs', 'AC service', 'Pest control', 'Locks & keys']; // a make-ready, to start from
 const photoUrl = (p) => `/api/leasing/inspection-photos/${p.id}`;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const WORSE = { good: 0, fair: 1, damaged: 2 };
-const ORDER = ['make_ready', 'move_in', 'move_out']; // a lease's steps, in turn
+const ORDER = ['make_ready', 'move_in', 'lease', 'move_out']; // a unit's steps, in turn
 
-/** "11 good · 1 fair · 1 damaged", or "4 of 6 done" for a make-ready. */
+/** "58 good · 1 fair · 1 damaged", or "4 of 6 done" for a make-ready. */
 function tally(i) {
   const n = (c) => i.items.filter((it) => it.condition === c).length;
   if (i.kind === 'make_ready') return `${n('done')} of ${i.items.length} done`;
-  return [...['good', 'fair', 'damaged'].filter(n).map((c) => `${n(c)} ${c}`), n(null) && `${n(null)} not rated`].filter(Boolean).join(' · ');
+  return [...['good', 'fair', 'damaged'].filter(n).map((c) => `${n(c)} ${c}`), n(null) && `${n(null)} not marked`].filter(Boolean).join(' · ');
 }
 const who = (i) => [i.tenant, i.ref].filter(Boolean).join(' · ');
-const Pill = ({ rate }) => (rate ? <span className={`rounded-full px-2 py-0.5 text-[11px] ${RATES[rate][1]}`}>{RATES[rate][0]}</span> : <span className="text-xs text-mute/60">—</span>);
-const Thumbs = ({ photos, onRemove }) => photos.length > 0 && (
-  <div className="mt-2 flex flex-wrap gap-2">
-    {photos.map((p) => (
-      <span key={p.id} className="relative">
-        <a href={photoUrl(p)} target="_blank" rel="noreferrer"><img src={photoUrl(p)} alt={p.area} loading="lazy" className="size-16 rounded-lg border border-stroke object-cover" /></a>
-        {onRemove && <button type="button" onClick={() => onRemove(p)} aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-bad text-white"><X size={12} /></button>}
-      </span>
-    ))}
-  </div>
-);
 
-/** A new inspection (`kind`), or one being changed (`start`). `before` is the move-in a move-out is checked against. */
-function InspectionForm({ unit, booking, kind, start, before, onDone, onCancel }) {
-  const first = () => (start ? start.items : (before ? before.items.map((it) => it.area) : AREAS[kind === 'make_ready' ? 'make_ready' : 'inspect']).map((area) => ({ area, condition: '', note: '' })));
-  const [items, setItems] = useState(() => first().map((it) => ({ ...it, note: it.note || '' })));
+/** The lines a new one starts with: those of the inspection it is set beside, else the unit's own rooms. */
+const linesOf = (kind, other, form) => (kind === 'make_ready' ? WORK
+  : other ? other.items.filter((it) => it.condition !== 'none').map((it) => it.area)
+    : form.filter((r) => r.usual).flatMap((r) => r.lines.map((l) => `${r.room}${SEP}${l}`)));
+
+/**
+ * A new inspection (`kind`), or one carried on (`start`). It saves itself as it is filled in, so the phone can be
+ * put away half way; Finish is what makes it done. One that was finished is changed with Save.
+ * `other` is the inspection it is set beside: the move-in, for a move-out or a full one. `form`: the unit's rooms.
+ * `leave` (a ref) is given what keeps the last of it, for the page's back button.
+ */
+function InspectionForm({ unit, booking, kind, start, other, form, leave, onDone }) {
+  const work = kind === 'make_ready';
+  const [items, setItems] = useState(() => (start ? start.items : linesOf(kind, other, form).map((area) => ({ area, condition: work ? 'pending' : '' })))
+    .map((it) => ({ ...it, condition: it.condition || '', note: it.note || '' })));
   const [date, setDate] = useState(start?.date || today());
   const [notes, setNotes] = useState(start?.notes || '');
-  const [kept, setKept] = useState(start?.photos || []); // already saved
-  const [picked, setPicked] = useState({}); // area → files chosen here, sent on Save
-  const [extra, setExtra] = useState('');
-  const [page, setPage] = useState(0); // the areas are shown a screenful at a time
-  const [id, setId] = useState(start?.id || null); // set once saved, so a failed upload is tried again on the same inspection
+  const [photos, setPhotos] = useState(start?.photos || []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const choices = CHOICES[kind];
-  const set = (n, patch) => setItems(items.map((it, i) => (i === n ? { ...it, ...patch } : it)));
-  const addArea = () => {
-    const area = extra.trim();
-    if (!area) return;
-    if (items.some((it) => it.area.toLowerCase() === area.toLowerCase())) return setError(`${area} is already on the list.`);
-    setItems([...items, { area, condition: '', note: '' }]); setExtra(''); setError(''); setPage(Math.floor(items.length / PER));
-  };
-  const unrated = kind === 'make_ready' ? 0 : items.filter((it) => !it.condition).length;
-  const drop = async (p) => {
-    if (!confirm('Remove this photo?')) return;
-    try { await api.del(`/leasing/inspection-photos/${p.id}`); setKept(kept.filter((k) => k.id !== p.id)); } catch (e) { setError(e.message); }
-  };
+  const id = useRef(start?.id || null);
+  const finished = !!start?.complete;
+  const latest = useRef();
+  latest.current = { date, notes, items };
 
-  const save = async (e) => {
-    e.preventDefault();
+  const write = async (body) => {
+    const saved = await (id.current ? api.put(`/leasing/inspections/${id.current}`, body) : api.post(`/leasing/units/${unit.id}/inspections`, { kind, booking_id: booking?.id, ...body }));
+    id.current = saved.id;
+    return saved;
+  };
+  const auto = useAutosave((body) => write({ ...body, draft: true }));
+  leave.current = () => (finished ? null : auto.flush());
+  const was = useRef(JSON.stringify(latest.current)); // nothing is written down until something is changed
+  useEffect(() => {
+    const now = JSON.stringify(latest.current);
+    if (now === was.current) return;
+    was.current = now;
+    if (!finished) auto.later(latest.current);
+  }, [items, date, notes]);
+
+  // Pictures go to the inspection as it is kept: saved first, so a new one exists and a new line is on it.
+  const send = async (area, files) => {
+    if (finished) await write(latest.current);
+    else { auto.later(latest.current); await auto.flush(); }
+    for (let n = 0; n < files.length; n += 5) {
+      const body = new FormData();
+      body.append('area', area);
+      files.slice(n, n + 5).forEach((f) => body.append('photos', f));
+      setPhotos((await api.upload(`/leasing/inspections/${id.current}/photos`, body)).photos);
+    }
+  };
+  const drop = async (p) => { await api.del(`/leasing/inspection-photos/${p.id}`); setPhotos((now) => now.filter((x) => x.id !== p.id)); };
+  const save = async () => {
     setBusy(true); setError('');
-    const body = { kind, booking_id: booking?.id, date, notes, items: items.map((it) => ({ ...it, condition: it.condition || (kind === 'make_ready' ? 'pending' : '') })) };
-    try {
-      let saved = await (id ? api.put(`/leasing/inspections/${id}`, body) : api.post(`/leasing/units/${unit.id}/inspections`, body));
-      setId(saved.id);
-      const left = { ...picked };
-      for (const area of Object.keys(left)) {
-        while (left[area].length) {
-          const form = new FormData();
-          form.append('area', area);
-          left[area].slice(0, BATCH).forEach((f) => form.append('photos', f));
-          saved = await api.upload(`/leasing/inspections/${saved.id}/photos`, form);
-          left[area] = left[area].slice(BATCH);
-          setKept(saved.photos); setPicked({ ...left });
-        }
-      }
-      onDone(saved);
-    } catch (err) { setError(err.message); setBusy(false); }
+    try { await auto.flush().catch(() => {}); auto.stop(); onDone(await write(latest.current)); } catch (e) { setError(e.message); setBusy(false); }
   };
 
-  const pages = Math.ceil(items.length / PER);
-  const at = Math.max(0, Math.min(page, pages - 1)); // an area can be taken off while the last page is open
-  const from = at * PER;
-  // How far along it is: areas rated (jobs done, in a make-ready), and how many of each.
-  const settled = items.filter((it) => (kind === 'make_ready' ? it.condition === 'done' : it.condition)).length;
-  const counts = choices.map((c) => [c, items.filter((it) => (it.condition || (kind === 'make_ready' ? 'pending' : '')) === c).length]).filter(([, n]) => n);
+  const finish = (left) => (
+    <div className="space-y-4 rounded-2xl border border-stroke bg-surface p-4 text-sm">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block"><span className="mb-1 block text-xs text-txt/80">Date</span>
+          <DateField value={date} onChange={(e) => setDate(e.target.value)} max={today()} required className={FIELD} /></label>
+        <div><span className="mb-1 block text-xs text-txt/80">Pictures</span><p className="py-2.5">{photos.length || 'None yet'}</p></div>
+      </div>
+      <label className="block"><span className="mb-1 block text-xs text-txt/80">Notes</span>
+        <TalkBox value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={2000} placeholder="Meter readings, keys handed over, anything else" className={`${FIELD} resize-none`} /></label>
+      {error && <p className="text-bad">{error}</p>}
+      <button type="button" onClick={save} disabled={busy || !items.length || (!work && left > 0)} className={`${PRIMARY} w-full justify-center py-3`}><Check size={16} /> {busy ? 'Saving…' : finished ? 'Save changes' : work && left ? 'Save' : 'Finish'}</button>
+      {left > 0 && !work && <p className="text-center text-xs text-mute">It can be finished once every line is marked. What you did is kept, so you can leave and carry on later.</p>}
+    </div>
+  );
 
   return (
-    <form onSubmit={save} className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
-      <div className="min-w-0 space-y-3">
-        {before && <p className="text-xs text-mute">Under each area is how it was at move-in on {fmt(before.date)}.</p>}
-        <ul className="grid gap-3 xl:grid-cols-2">
-          {items.slice(from, from + PER).map((it, k) => {
-            const n = from + k;
-            const was = before?.items.find((b) => b.area === it.area);
-            const chosen = picked[it.area] || [];
-            const saved = kept.filter((p) => p.area === it.area);
-            const shots = saved.length + chosen.length;
-            const ok = kind === 'make_ready' ? it.condition === 'done' : !!it.condition;
-            return (
-              <li key={it.area} className={`rounded-2xl border bg-surface p-3.5 ${EDGE[it.condition] || 'border-stroke'}`}>
-                <div className="flex items-center gap-2.5">
-                  <span className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-medium ${ok ? RATES[it.condition][1] : 'border border-stroke/70 text-mute'}`}>{ok ? <Check size={13} /> : n + 1}</span>
-                  <p className="min-w-0 flex-1 truncate font-medium">{it.area}</p>
-                  <button type="button" onClick={() => setItems(items.filter((_, i) => i !== n))} aria-label={`Take ${it.area} off the list`} title="Take off the list" className={`${ROUND} size-7 hover:text-bad`}><X size={14} /></button>
-                </div>
-                <div className="mt-2.5 flex gap-2">
-                  {choices.map((c) => (
-                    <button key={c} type="button" onClick={() => set(n, { condition: it.condition === c && kind !== 'make_ready' ? '' : c })} aria-pressed={it.condition === c}
-                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-full border px-2 py-2 text-sm font-medium transition active:scale-95 ${CHOICE[c][it.condition === c ? 1 : 0]} ${it.condition && it.condition !== c ? 'opacity-50' : ''}`}>
-                      {it.condition === c && <Check size={14} />}{RATES[c][0]}
-                    </button>
-                  ))}
-                </div>
-                {was && <p className="mt-2 flex items-center gap-1.5 text-xs text-mute">At move-in: <Pill rate={was.condition} />{was.note && <span className="truncate">{was.note}</span>}</p>}
-                <div className="mt-2 flex gap-2">
-                  <input value={it.note} onChange={(e) => set(n, { note: e.target.value })} maxLength={500} placeholder={kind === 'make_ready' ? 'What was done (optional)' : 'What you see (optional)'} className={`${FIELD} min-w-0 flex-1 py-2 text-sm`} />
-                  <label className={`${GHOST} shrink-0 cursor-pointer self-center ${shots ? 'border-p1/50 text-p1' : ''}`} title="Add photos of this area">
-                    <Camera size={14} /> {shots || <span className="hidden sm:inline">Photos</span>}
-                    <input type="file" multiple accept="image/*" className="hidden" onChange={(e) => { setPicked({ ...picked, [it.area]: [...chosen, ...e.target.files] }); e.target.value = ''; }} />
-                  </label>
-                </div>
-                <Thumbs photos={saved} onRemove={drop} />
-                {chosen.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {chosen.map((f, i) => (
-                      <span key={`${f.name}-${i}`} className="relative">
-                        <img src={URL.createObjectURL(f)} alt={f.name} className="size-16 rounded-lg border border-dashed border-p1/60 object-cover opacity-80" />
-                        <button type="button" onClick={() => setPicked({ ...picked, [it.area]: chosen.filter((_, j) => j !== i) })} aria-label={`Take off ${f.name}`} className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white/25 text-txt"><X size={12} /></button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-          {/* A last page with fewer areas keeps the height of a full one, so Back and Next do not jump. */}
-          {pages > 1 && Array.from({ length: PER - items.slice(from, from + PER).length }, (_, i) => (
-            <li key={`empty-${i}`} aria-hidden className="invisible hidden rounded-2xl border p-3.5 xl:block">
-              <div className="size-7" />
-              <div className="mt-2.5 rounded-full border px-2 py-2 text-sm font-medium">&nbsp;</div>
-              <input disabled tabIndex={-1} className={`${FIELD} mt-2 py-2 text-sm`} />
-            </li>
-          ))}
-        </ul>
-        {pages > 1 && (
-          <div className="flex items-center justify-between gap-3">
-            <button type="button" onClick={() => setPage(at - 1)} disabled={at === 0} className={`${OUTLINE} disabled:opacity-40`}><ChevronLeft size={15} /> Back</button>
-            <div className="flex items-center gap-1.5" aria-label={`Areas ${from + 1} to ${Math.min(from + PER, items.length)} of ${items.length}`}>
-              {Array.from({ length: pages }, (_, i) => {
-                const left = items.slice(i * PER, i * PER + PER).filter((it) => !(kind === 'make_ready' ? it.condition === 'done' : it.condition)).length;
-                return <button key={i} type="button" onClick={() => setPage(i)} aria-current={i === at} title={left ? `${left} still to do` : 'All done'}
-                  className={`h-2 rounded-full transition-all ${i === at ? 'w-8 bg-p1' : left ? 'w-2 bg-stroke hover:bg-mute' : 'w-2 bg-ok'}`} />;
-              })}
-              <span className="ml-2 text-xs text-mute">{from + 1 < Math.min(from + PER, items.length) && `${from + 1}–`}{Math.min(from + PER, items.length)} of {items.length}</span>
-            </div>
-            <button type="button" onClick={() => setPage(at + 1)} disabled={at >= pages - 1} className={`${at >= pages - 1 ? OUTLINE : PRIMARY} disabled:opacity-40`}>Next <ChevronRight size={15} /></button>
-          </div>
-        )}
-        <div className="flex gap-2 rounded-2xl border border-dashed border-stroke p-2">
-          <input value={extra} onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addArea(); } }} maxLength={60} placeholder="Another area, e.g. Balcony" className={`${FIELD} min-w-0 flex-1 py-2 text-sm`} />
-          <button type="button" onClick={addArea} className={OUTLINE}><Plus size={15} /> Add area</button>
-        </div>
-      </div>
-
-      {/* Stays in view while the areas scroll: how far along it is, and Save. */}
-      <aside className="space-y-4 rounded-2xl border border-stroke bg-surface p-4 text-sm lg:sticky lg:top-2">
-        <div>
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="font-medium">{settled} of {items.length} {kind === 'make_ready' ? 'done' : 'rated'}</p>
-            <p className="text-xs text-mute">{items.length ? Math.round((settled / items.length) * 100) : 0}%</p>
-          </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-stroke/60"><div className="h-full rounded-full bg-gradient-to-r from-p1 to-p2 transition-[width]" style={{ width: `${items.length ? (settled / items.length) * 100 : 0}%` }} /></div>
-          {counts.length > 0 && <div className="mt-2.5 flex flex-wrap gap-1.5">{counts.map(([c, n]) => <span key={c} className={`rounded-full px-2 py-0.5 text-[11px] ${RATES[c][1]}`}>{n} {RATES[c][0].toLowerCase()}</span>)}</div>}
-          {unrated > 0 && <button type="button" onClick={() => setItems(items.map((it) => ({ ...it, condition: it.condition || 'good' })))} className={`${GHOST} mt-3 w-full justify-center`}><Check size={13} /> Mark the other {unrated} good</button>}
-        </div>
-        <label className="block border-t border-stroke/60 pt-4"><span className="mb-1 block text-xs text-txt/80">Date <span className="text-p2">*</span></span>
-          <DateField value={date} onChange={(e) => setDate(e.target.value)} max={today()} required className={FIELD} /></label>
-        <label className="block"><span className="mb-1 block text-xs text-txt/80">Notes</span>
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} maxLength={2000} placeholder="Meter readings, keys handed over, anything else" className={`${FIELD} resize-none`} /></label>
-
-        {error && <p className="text-bad">{error}</p>}
-        <div className="space-y-2 border-t border-stroke/60 pt-4">
-          <button disabled={busy || !items.length} className={`${PRIMARY} w-full justify-center`}>{busy ? 'Saving…' : unrated ? 'Save progress' : 'Save'}</button>
-          {unrated > 0 && <p className="text-center text-xs text-mute">{unrated} area{unrated === 1 ? '' : 's'} not rated yet. Save now and finish later.</p>}
-          <button type="button" onClick={onCancel} className="w-full rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
-        </div>
-      </aside>
-    </form>
+    <RoomByRoom items={items} onItems={setItems} photos={photos} url={photoUrl} onPhotos={send} onDrop={drop} choices={CHOICES(kind)} form={work ? [] : form}
+      finish={finish} state={finished ? undefined : auto.state} other={other && { name: 'At move-in', items: other.items, photos: other.photos, url: photoUrl }} />
   );
 }
 
-/** One inspection, read. With `versus`, the other one beside it, area by area. */
-function Sheet({ i, list, onEdit, onRemoved }) {
+/** One inspection, read, room by room; what is good is only counted until every line is asked for. With `versus`, the other one beside it. */
+function Sheet({ i, list, onEdit, onRemoved, onChanged }) {
   const others = list.filter((o) => o.id !== i.id);
-  // A move-out opens beside its own move-in: that is the question it answers.
-  const [versusId, setVersusId] = useState(() => (i.kind === 'move_out' && i.booking_id ? others.find((o) => o.kind === 'move_in' && o.booking_id === i.booking_id)?.id || '' : ''));
+  // A move-out and the tenant's own open beside the move-in of that lease: that is the question they answer.
+  const [versusId, setVersusId] = useState(() => (['move_out', 'tenant'].includes(i.kind) && i.booking_id ? others.find((o) => o.kind === 'move_in' && o.booking_id === i.booking_id)?.id || '' : ''));
+  const [every, setEvery] = useState(i.items.length <= 15);
+  const [ask, setAsk] = useState(null); // what the tenant is asked, when it is sent back
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const theirs = i.kind === 'tenant';
   const versus = others.find((o) => String(o.id) === String(versusId));
+  const of = (x, area) => x?.items.find((it) => it.area === area);
+  const shots = (x, area) => (x ? x.photos.filter((p) => p.area === area) : []);
+  const plain = (x, area) => { const it = of(x, area); return !it || (['good', 'done', 'none'].includes(it.condition) && !it.note && !shots(x, area).length); };
   const areas = [...new Set([...i.items, ...(versus?.items || [])].map((it) => it.area))];
-  const cell = (of, area) => {
-    const it = of.items.find((x) => x.area === area);
+  const quiet = (area) => plain(i, area) && (!versus || plain(versus, area));
+  const cell = (x, area) => {
+    const it = of(x, area);
     return (
       <div className="min-w-0">
         {it ? <><Pill rate={it.condition} />{it.note && <p className="mt-1 whitespace-pre-wrap text-sm text-txt/80">{it.note}</p>}</> : <span className="text-xs text-mute/60">Not looked at</span>}
-        <Thumbs photos={of.photos.filter((p) => p.area === area)} />
+        <Thumbs photos={shots(x, area)} url={photoUrl} />
       </div>
     );
   };
@@ -253,44 +153,84 @@ function Sheet({ i, list, onEdit, onRemoved }) {
     if (!confirm(`Delete this ${KIND[i.kind][0].toLowerCase()} and its photos? It cannot be brought back.`)) return;
     try { await api.del(`/leasing/inspections/${i.id}`); onRemoved(); } catch (e) { setError(e.message); }
   };
-  const head = (of) => <p className="text-xs text-mute">{KIND[of.kind][0]} · {fmt(of.date)}{who(of) && ` · ${who(of)}`}</p>;
+  const review = async (body) => {
+    setBusy(true); setError('');
+    try { await api.post(`/leasing/inspections/${i.id}/review`, body); setAsk(null); onChanged(); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const head = (x) => <p className="text-xs text-mute">{KIND[x.kind][0]} · {fmt(x.date)}{who(x) && ` · ${who(x)}`}</p>;
+  const more = areas.length > 15 && <button onClick={() => setEvery(!every)} className={`${GHOST} ${others.length ? 'ml-auto' : ''}`}>{every ? 'Only what stands out' : 'Show every line'}</button>;
 
   return (
     <div className="max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-sm text-mute">{[fmt(i.date), who(i), i.done_by && `By ${i.done_by}`, tally(i)].filter(Boolean).join(' · ')}</p>
-        {canDo('edit') && <button onClick={onEdit} className={GHOST}><Pencil size={13} /> Edit</button>}
+        <p className="min-w-0 flex-1 basis-full text-sm text-mute sm:basis-0">{[fmt(i.date), who(i), theirs ? i.signed_name && `Signed by ${i.signed_name}` : i.done_by && `By ${i.done_by}`, tally(i)].filter(Boolean).join(' · ')}</p>
+        {i.complete && <a href={`/api/leasing/inspections/${i.id}/report`} target="_blank" rel="noreferrer" className={GHOST}><FileText size={13} /> PDF</a>}
+        {!theirs && (canDo('edit') || (canDo('add') && !i.complete)) && <button onClick={onEdit} className={GHOST}><Pencil size={13} /> {i.complete ? 'Edit' : 'Carry on'}</button>}
         {canDo('delete') && <button onClick={remove} className={`${GHOST} hover:text-bad`}><Trash2 size={13} /> Delete</button>}
       </div>
-      {others.length > 0 && (
+      {theirs && i.complete && (
+        <div className="space-y-3 rounded-2xl border border-stroke bg-surface px-4 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="min-w-0 flex-1 basis-60">{i.reviewed_at ? `Accepted${i.reviewed_by ? ` by ${i.reviewed_by}` : ''}. It is kept with the lease’s documents.` : 'The tenant sent this from their phone. Look through it, then accept it, or send it back if something is missing.'}</p>
+            {canDo('add') && ask === null && <button onClick={() => setAsk('')} className={GHOST}><Undo2 size={13} /> Send it back</button>}
+            {canDo('add') && !i.reviewed_at && ask === null && <button onClick={() => review({})} disabled={busy} className={PRIMARY}><Check size={15} /> Accept</button>}
+          </div>
+          {ask !== null && (
+            <div className="flex flex-wrap gap-2">
+              <TalkBox rows={2} value={ask} onChange={(e) => setAsk(e.target.value)} autoFocus maxLength={500} placeholder="What is missing? They read this in their portal." aria-label="What is missing" wrap="min-w-0 flex-1 basis-60" className={`${FIELD} resize-none`} />
+              <button onClick={() => review({ send_back: ask })} disabled={busy || !ask.trim()} className={PRIMARY}>Send it back</button>
+              <button onClick={() => setAsk(null)} className={GHOST}>Cancel</button>
+            </div>
+          )}
+        </div>
+      )}
+      {theirs && !i.complete && <p className="rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">{i.sent_back ? `Sent back to the tenant: ${i.sent_back}` : 'The tenant is filling this in on their phone and has not sent it yet.'}</p>}
+      {others.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <GitCompareArrows size={15} className="shrink-0 text-mute" />
           <Select value={versusId} onChange={(e) => setVersusId(e.target.value)} placeholder="Compare with another inspection" aria-label="Compare with" className={`${FIELD} py-2 text-sm`} wrap="w-full sm:w-96"
             options={[['', 'Not compared'], ...others.map((o) => [o.id, `${KIND[o.kind][0]} · ${fmt(o.date)}${who(o) ? ` · ${who(o)}` : ''}`])]} />
+          {more}
         </div>
-      )}
+      ) : more}
       {error && <p className="text-sm text-bad">{error}</p>}
-      {i.kind !== 'make_ready' && !i.complete && <p className="rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">This inspection is not finished: some areas are not rated yet. Edit it to carry on.</p>}
+      {!theirs && i.kind !== 'make_ready' && !i.complete && <p className="rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">This inspection is not finished. Press Carry on to go on with it.</p>}
 
       <div className="overflow-hidden rounded-2xl border border-stroke">
-        {versus && (
-          <div className="grid grid-cols-2 gap-4 border-b border-stroke bg-white/[0.03] px-4 py-2.5">{head(i)}{head(versus)}</div>
-        )}
-        <ul className="divide-y divide-stroke/60">
-          {areas.map((area) => {
-            const a = i.items.find((x) => x.area === area)?.condition;
-            const b = versus?.items.find((x) => x.area === area)?.condition;
-            // Which way it went, read oldest to newest, whichever side the older one is on.
-            const [old, now] = versus && versus.date > i.date ? [a, b] : [b, a];
-            const turn = versus && old in WORSE && now in WORSE && WORSE[now] !== WORSE[old] ? (WORSE[now] > WORSE[old] ? ['Worse', 'text-bad'] : ['Better', 'text-ok']) : null;
-            return (
-              <li key={area} className="px-4 py-3">
-                <p className="mb-1.5 text-sm font-medium">{area}{turn && <span className={`ml-2 text-xs font-normal ${turn[1]}`}>{turn[0]}</span>}</p>
-                {versus ? <div className="grid grid-cols-2 gap-4">{cell(i, area)}{cell(versus, area)}</div> : cell(i, area)}
-              </li>
-            );
-          })}
-        </ul>
+        {versus && <div className="grid grid-cols-2 gap-4 border-b border-stroke bg-white/[0.03] px-4 py-2.5">{head(i)}{head(versus)}</div>}
+        {byRoom(areas.map((area) => ({ area }))).map(([room, lines]) => {
+          const seen = every ? lines : lines.filter((l) => !quiet(l.area));
+          const rest = lines.length - seen.length;
+          const pics = room ? [shots(i, room), shots(versus, room)] : [[], []];
+          return (
+            <section key={room} className="border-b border-stroke/60 last:border-0">
+              {room && <h3 className="flex items-baseline gap-2 bg-white/[0.03] px-4 py-2 text-sm font-medium">{room}{rest > 0 && <span className="text-xs font-normal text-mute">{seen.length ? `the other ${rest} good` : 'all good'}</span>}</h3>}
+              {(pics[0].length > 0 || pics[1].length > 0) && (
+                <div className={`px-4 pb-3 pt-1 ${versus ? 'grid grid-cols-2 gap-4' : ''}`}>
+                  <div><Thumbs photos={pics[0]} url={photoUrl} /></div>
+                  {versus && <div><Thumbs photos={pics[1]} url={photoUrl} /></div>}
+                </div>
+              )}
+              <ul className="divide-y divide-stroke/60">
+                {seen.map(({ area }) => {
+                  const a = of(i, area)?.condition;
+                  const b = of(versus, area)?.condition;
+                  // Which way it went, read oldest to newest, whichever side the older one is on.
+                  const [old, now] = versus && versus.date > i.date ? [a, b] : [b, a];
+                  const sameDay = versus && [i.kind, versus.kind].sort().join() === 'move_in,tenant'; // two people looking at one unit, not a change over time
+                  const turn = versus && old in WORSE && now in WORSE && WORSE[now] !== WORSE[old] ? (sameDay ? ['Different', 'text-warn'] : WORSE[now] > WORSE[old] ? ['Worse', 'text-bad'] : ['Better', 'text-ok']) : null;
+                  return (
+                    <li key={area} className="px-4 py-3">
+                      <p className="mb-1.5 text-sm font-medium">{lineOf(area)}{turn && <span className={`ml-2 text-xs font-normal ${turn[1]}`}>{turn[0]}</span>}</p>
+                      {versus ? <div className="grid grid-cols-2 gap-4">{cell(i, area)}{cell(versus, area)}</div> : cell(i, area)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
       </div>
       {i.notes && <p className="whitespace-pre-wrap rounded-2xl border border-stroke px-4 py-3 text-sm text-txt/80">{i.notes}</p>}
       {i.kind === 'move_out' && i.items.some((it) => it.condition === 'damaged') && <p className="text-xs text-mute">Damage was found: what is kept from the deposit is set in the lease’s Payments.</p>}
@@ -299,16 +239,18 @@ function Sheet({ i, list, onEdit, onRemoved }) {
 }
 
 /**
- * `unit` is { id, unit_no, building }. With `booking`, it is about that lease (else the unit's
- * lease of today), and `start` ('move_in') opens that step straight away, if it is the next one.
+ * `unit` is { id, unit_no, building }. With `booking`, it is about that lease (else the unit's lease of
+ * today). `start` opens a step straight away: a kind ('move_in', 'full', …), or { view: id }. `onLease`
+ * makes the lease of a unit that was inspected.
  */
-export default function Inspections({ unit, booking, start, onBack }) {
+export default function Inspections({ unit, booking, start, onBack, onLease }) {
   const [data, setData] = useState(null);
   const [mode, setMode] = useState(null); // { form: kind, editing? } | { view: id } | null
   const [asked, setAsked] = useState(start);
   const [orders, setOrders] = useState(false); // the unit's work orders are open
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const leave = useRef(null);
   const load = async () => {
     try { setData(await api.get(`/leasing/units/${unit.id}/inspections${booking ? `?booking=${booking.id}` : ''}`)); } catch (e) { setError(e.message); }
   };
@@ -318,81 +260,100 @@ export default function Inspections({ unit, booking, start, onBack }) {
   const list = data?.list || [];
   const lease = data?.lease;
   const next = data?.next;
-  const last = list.find((i) => i.kind !== 'move_in'); // the make-ready or move-out the unit last had
+  const gone = !lease || lease.moved_out || lease.status === 'cancelled'; // the unit is empty, and its next lease not made
+  const last = list.find((i) => ['make_ready', 'move_out'].includes(i.kind)); // what the empty unit last had
+  const inside = !gone && lease.status === 'confirmed' && lease.start_date <= today();
   // A step is one inspection: begun and not finished, it is carried on, not started twice.
-  const begun = (kind) => (kind === 'make_ready' ? (last?.kind === kind && !last.complete ? last : null) : lease && list.find((i) => i.kind === kind && i.booking_id === lease.id));
+  const begun = (kind) => {
+    if (kind === 'make_ready') return last?.kind === kind && !last.complete ? last : null;
+    if (kind === 'full') return list.find((i) => i.kind === kind && !i.complete && i.booking_id === lease?.id);
+    if (kind === 'move_in' && gone) return list.find((i) => i.kind === kind && !i.booking_id && !i.complete);
+    return lease && list.find((i) => i.kind === kind && i.booking_id === lease.id);
+  };
   const go = (kind) => { const have = begun(kind); setMode(have ? { form: kind, editing: have } : { form: kind }); };
   useEffect(() => {
     if (!data || !asked) return;
     setAsked(null);
-    if (next?.kind === asked || next?.also === asked) go(asked);
+    if (asked.view) setMode({ view: asked.view });
+    else if (asked === 'full' ? inside : next?.kind === asked || next?.also === asked) go(asked);
   }, [data]);
 
   if (mode?.form) {
     const editing = mode.editing;
     const kind = editing?.kind || mode.form;
-    const back = () => { setMode(null); load(); }; // reloaded even on Cancel: a photo may have been removed, or it was saved before an upload failed
+    const bookingOf = editing ? editing.booking_id : kind === 'make_ready' || (kind === 'move_in' && gone) ? null : lease?.id;
+    const back = async () => { // what was filled in is kept, and then read again
+      try { await leave.current?.(); } catch (e) { if (!confirm(`The last changes could not be saved (${e.message}). Leave anyway?`)) return; }
+      setMode(null); setData(null); load();
+    };
     return (
-      <Page title={`${editing ? 'Edit' : 'New'} ${KIND[kind][0].toLowerCase()} · ${place}`} onBack={back}>
-        {lease && kind !== 'make_ready' && <p className="mb-4 text-sm text-mute">{lease.tenant} · {lease.ref} · {fmt(lease.start_date)} → {fmt(lease.end_date)}</p>}
+      <Page title={`${KIND[kind][0]} · ${place}`} onBack={back}>
+        {bookingOf && lease?.id === bookingOf ? <p className="mb-4 text-sm text-mute">{lease.tenant} · {lease.ref} · {fmt(lease.start_date)} → {fmt(lease.end_date)}</p>
+          : kind === 'move_in' && <p className="mb-4 text-sm text-mute">Of the empty unit, before its lease is made. It goes in the lease, with the pictures.</p>}
         {!data ? <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
-          : <InspectionForm unit={unit} booking={editing ? null : lease} kind={kind} start={editing}
-              before={kind === 'move_out' ? list.find((i) => i.kind === 'move_in' && i.booking_id === (editing?.booking_id ?? lease?.id)) : null}
-              onDone={(saved) => { setMode({ view: saved.id }); load(); }} onCancel={back} />}
+          : <InspectionForm unit={unit} booking={bookingOf ? { id: bookingOf } : null} kind={kind} start={editing} form={data.form} leave={leave}
+              other={['move_out', 'full'].includes(kind) ? list.find((i) => i.kind === 'move_in' && i.complete && i.booking_id && i.booking_id === bookingOf) : null}
+              onDone={(saved) => { setMode({ view: saved.id }); load(); }} />}
       </Page>
     );
   }
 
   const open = mode?.view && list.find((i) => i.id === mode.view);
+  const toLease = next?.kind === 'lease' && onLease && can('leasing') && canDo('add') && <button onClick={() => onLease(data.unit)} className={PRIMARY}><Plus size={16} /> Make the lease</button>;
   if (open) return (
-    <Page title={`${KIND[open.kind][0]} · ${place}`} onBack={() => setMode(null)}>
-      <Sheet key={open.id} i={open} list={list} onEdit={() => setMode({ form: open.kind, editing: open })} onRemoved={() => { setMode(null); load(); }} />
+    <Page title={`${KIND[open.kind][0]} · ${place}`} onBack={() => setMode(null)} action={open.id === data.waiting && toLease}>
+      <Sheet key={`${open.id}-${open.reviewed_at}-${open.complete}`} i={open} list={list} onEdit={() => setMode({ form: open.kind, editing: open })} onRemoved={() => { setMode(null); load(); }} onChanged={load} />
     </Page>
   );
 
-  // Only the step that is next is offered, but for: a lease for a unit not made ready
-  // (the move-in as well), a lease that began with no move-in, an imported one say (its move-out
-  // as well), and a unit that is ready (it can be made ready again).
-  const step = next && next.kind !== 'confirm' ? next.kind : null;
-  const confirm = async () => {
+  // The step that is next is the main button. Beside it: the move-in of a unit not made ready yet, the
+  // move-out of a lease that began with no move-in, and, while somebody lives there, a full inspection
+  // on any day.
+  const step = next && !['confirm', 'lease'].includes(next.kind) ? next.kind : null;
+  const beside = next?.also || (next?.late && step === 'move_in' ? 'move_out' : null);
+  const soon = step === 'move_out' && !next.late; // the move-out is a long way off: the full one is what is done meanwhile
+  const confirmLease = async () => {
     setBusy(true); setError('');
     try { await api.post(`/leasing/bookings/${lease.id}/confirm`); onBack(); } catch (e) { setError(e.message); setBusy(false); }
   };
   const button = (kind, look) => {
     const [name, Ico] = KIND[kind];
-    const [head, ...rest] = name.split(' ');
-    return <button key={kind} onClick={() => go(kind)} className={look}><Ico size={16} /> {begun(kind) ? `Continue ${head.toLowerCase()}` : head}{rest.length > 0 && <span className={kind === 'make_ready' ? '' : 'hidden sm:inline'}> {rest.join(' ')}</span>}</button>;
+    return <button key={kind} onClick={() => go(kind)} className={look}><Ico size={16} /> {begun(kind) && !begun(kind).complete ? `Carry on the ${name.toLowerCase()}` : name}</button>;
   };
   const action = data && (
-    <div className="flex gap-2">
-      {can('workorders') && <button onClick={() => setOrders(true)} className={OUTLINE} title="Every repair done in this unit, whoever lived in it"><Wrench size={16} /> <span className="hidden sm:inline">Work orders</span></button>}
-      {next?.also ? button(next.also, OUTLINE) : next?.late && step === 'move_in' ? button('move_out', OUTLINE) : !next && button('make_ready', OUTLINE)}
-      {step && button(step, PRIMARY)}
+    <div className="flex flex-wrap gap-2">
+      {toLease}
+      {canDo('add') && inside && soon && button('full', PRIMARY)}
+      {canDo('add') && step && button(step, inside && soon ? OUTLINE : PRIMARY)}
+      {canDo('add') && beside && button(beside, OUTLINE)}
+      {canDo('add') && inside && !soon && button('full', OUTLINE)}
+      {can('workorders') && <button onClick={() => setOrders(true)} className={OUTLINE} title="Every repair done in this unit, whoever lived in it"><Wrench size={16} /> Work orders</button>}
     </div>
   );
   const tenant = lease?.tenant;
   const [say, warn] = !data ? []
-    : next?.kind === 'make_ready' ? [last?.kind === 'move_out' ? 'The tenant has left. Make the unit ready before it is leased again.'
-      : `First the unit is made ready: cleaning, painting, repairs.${next.also ? ` ${tenant}’s lease is waiting, so the move-in inspection can be done as well.` : ' The move-in inspection comes after it.'}`, true]
-    : next?.kind === 'move_in' ? [`${next.late ? `The lease started on ${fmt(lease.start_date)} and the move-in inspection is not done.` : `Next is ${tenant}’s move-in inspection.`}${lease.status === 'draft' ? ' The lease is confirmed after it.' : ''}`, next.late]
-    : next?.kind === 'confirm' ? []
-    : next?.kind === 'move_out' ? (next.late ? [`The lease ended on ${fmt(lease.end_date)} and the move-out inspection is not done. The unit is not vacant until it is.`, true] : [`${tenant}’s move-in is done. The move-out inspection comes when they leave.`])
-    : ['The unit is ready. Next is a new lease, and its move-in inspection.'];
+    : next?.kind === 'make_ready' ? [`${last?.kind === 'move_out' ? 'The tenant has left. Make the unit ready before it is leased again.' : 'First the unit is made ready: cleaning, painting, repairs.'} The move-in inspection can be done as well: no lease is made without it.`, true]
+    : next?.kind === 'move_in' && gone ? ['The unit is made ready. Inspect it now: the lease is made after that.']
+    : next?.kind === 'move_in' ? [next.late ? `The lease started on ${fmt(lease.start_date)} and the move-in inspection is not done.` : `Next is the inspection of the unit for ${tenant}. The lease is confirmed after it.`, next.late]
+    : next?.kind === 'lease' ? [`The unit is inspected and ready. Now its lease can be made${onLease ? '' : ', in Leasing'}.`]
+    : next?.kind === 'move_out' && next.late ? [`The lease ended on ${fmt(lease.end_date)} and the move-out inspection is not done. The unit is not vacant until it is.`, true]
+    : next?.kind === 'move_out' ? [inside ? `${tenant} lives here. A full inspection can be done on any day, as often as you want. It is kept with the lease’s documents.` : `Ready for ${tenant} on ${fmt(lease.start_date)}.`]
+    : [];
   if (orders) return <WorkOrders scope={{ unit_id: unit.id }} title={`Work orders · ${place}`} preset={{ unit_id: unit.id }} onBack={() => setOrders(false)} />;
   return (
-    <Page title={`Inspections · ${place}`} onBack={onBack} action={action}>
+    <Page title={`Inspections · ${place}`} onBack={onBack}>
       {error && <p className="mb-3 text-sm text-bad">{error}</p>}
       {!data ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" /> : (
         <div className="max-w-3xl space-y-4">
-          {lease && <p className="text-sm text-mute">{lease.tenant} · {lease.ref} · {fmt(lease.start_date)} → {fmt(lease.end_date)}</p>}
+          {!gone && <p className="text-sm text-mute">{lease.tenant} · {lease.ref} · {fmt(lease.start_date)} → {fmt(lease.end_date)}</p>}
           <ol className="flex flex-wrap items-center gap-1.5 text-xs">
             {ORDER.map((k, n) => {
-              const at = !next ? 1 : next.kind === 'confirm' ? 1.5 : ORDER.indexOf(next.kind); // nothing next: it is ready, and waits for a move-in; to confirm: between the move-in and the move-out
+              const now = next?.kind === 'confirm' ? 2 : ORDER.indexOf(next?.kind);
               return (
                 <li key={k} className="flex items-center gap-1.5">
                   {n > 0 && <ChevronRight size={13} className="text-mute/60" />}
-                  <span className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${n === at ? 'bg-p1/20 font-medium text-p1' : n < at ? 'bg-ok/10 text-ok' : 'border border-stroke/70 text-mute'}`}>
-                    {n < at && <Check size={12} />}{KIND[k][0]}
+                  <span className={`flex items-center gap-1 rounded-full px-2.5 py-1 ${n === now ? 'bg-p1/20 font-medium text-p1' : n < now ? 'bg-ok/10 text-ok' : 'border border-stroke/70 text-mute'}`}>
+                    {n < now && <Check size={12} />}{k === 'lease' ? 'Lease' : KIND[k][0]}
                   </span>
                 </li>
               );
@@ -400,10 +361,12 @@ export default function Inspections({ unit, booking, start, onBack }) {
           </ol>
           {next?.kind === 'confirm' ? (
             <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3">
-              <p className="min-w-0 flex-1 text-sm">{lease.import_batch ? 'Already living here (from Rent Manager): no move-in inspection needed.' : lease.renewed_from ? 'No move-in inspection: this lease follows on from the tenant\'s last one, so they are already in.' : 'The move-in inspection is done.'} The lease can be confirmed.</p>
-              <button onClick={confirm} disabled={busy} className={PRIMARY}><Check size={16} /> {busy ? 'Confirming…' : 'Confirm lease'}</button>
+              <p className="min-w-0 flex-1 text-sm">{lease.import_batch ? 'Already living here (from Rent Manager): no move-in inspection needed.' : lease.renewed_from ? 'No move-in inspection: this lease follows on from the tenant’s last one, and they are already in the unit.' : 'The unit is inspected.'} The lease can be confirmed now.</p>
+              <button onClick={confirmLease} disabled={busy} className={PRIMARY}><Check size={16} /> {busy ? 'Confirming…' : 'Confirm lease'}</button>
             </div>
-          ) : <p className={`rounded-2xl border px-4 py-3 text-sm ${warn ? 'border-warn/40 bg-warn/10' : 'border-stroke text-txt/80'}`}>{say}</p>}
+          ) : say && <p className={`rounded-2xl border px-4 py-3 text-sm ${warn ? 'border-warn/40 bg-warn/10' : 'border-stroke text-txt/80'}`}>{say}</p>}
+
+          {action}
 
           {list.length === 0 ? <p className="py-3 text-sm text-mute">Nothing on record for this unit yet.</p> : (
             <ul className="space-y-3">
@@ -417,7 +380,8 @@ export default function Inspections({ unit, booking, start, onBack }) {
                         <span className="flex flex-wrap items-center gap-x-2">
                           <span className="text-sm font-medium">{name}</span>
                           {!i.complete && (i.kind === 'make_ready' ? <Pill rate="pending" /> : <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Not finished</span>)}
-                          {lease && i.booking_id === lease.id && <span className="rounded-full bg-p1/15 px-2 py-0.5 text-[11px] text-p1">This lease</span>}
+                          {i.kind === 'tenant' && i.complete && !i.reviewed_at && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">To look through</span>}
+                          {!gone && i.booking_id === lease.id && <span className="rounded-full bg-p1/15 px-2 py-0.5 text-[11px] text-p1">This lease</span>}
                         </span>
                         <span className="block truncate text-xs text-mute">{[fmt(i.date), who(i), tally(i), i.photos.length && `${i.photos.length} photo${i.photos.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
                       </span>

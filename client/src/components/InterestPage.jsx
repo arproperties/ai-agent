@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
+import { linkTo, privacyOf, telOf, usePlaces } from '../lib/place';
 
 // Asking about an apartment or a tour (/interest, /tour): public, no sign-in (server/interest.js).
 // The two boxes about texts start empty and are apart from each other, as the phone companies ask.
@@ -19,20 +20,20 @@ function Field({ text, need, wide, children }) {
 }
 
 export default function InterestPage() {
-  const [buildings, setBuildings] = useState([]);
+  const { here, all, several, waiting, of } = usePlaces();
   const [v, setV] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
-  useEffect(() => {
-    document.title = 'Ask about an apartment | The Gates at Sour Lake';
-    api.get('/interest').then((x) => setBuildings(x.buildings)).catch(() => {});
-  }, []);
+  const buildings = here ? here.buildings || [] : all.flatMap((p) => p.buildings || []);
+  const place = here || of(v.building_id);
+  const texts = !place || place.texts; // another property's texts are not approved yet, so it does not ask
+  useEffect(() => { document.title = ['Ask about an apartment', here?.name].filter(Boolean).join(' | '); }, [here?.name]);
   const set = (f) => (e) => setV({ ...v, [f]: e.target.value });
   const send = async (e) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { await api.post('/interest', v); setDone(true); } catch (err) { setError(err.message); }
+    try { await api.post('/interest', { ...v, building_id: v.building_id || (here && several && buildings[0]?.id) || '', texts: texts && v.texts, offers: texts && v.offers }); setDone(true); } catch (err) { setError(err.message); }
     setBusy(false);
   };
   const box = (k, words) => (
@@ -44,13 +45,15 @@ export default function InterestPage() {
     <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-2xl px-4 pb-16 pt-8">
         <h1 className="text-2xl font-semibold">Ask about an apartment</h1>
-        <p className="mt-1 text-sm text-mute">The Gates at Sour Lake, 2440 Highway 326 South, Sour Lake, Texas 77659 · <a href="tel:+14092870000" className="underline">409-287-0000</a></p>
+        {!waiting && (here ? [here] : all).map((p) => (
+          <p key={p.slug} className="mt-1 text-sm text-mute">{[p.name, p.address].filter(Boolean).join(', ')}{p.phone && <> · <a href={telOf(p.phone)} className="whitespace-nowrap underline">{p.phone}</a></>}</p>
+        ))}
         {done ? (
           <div className={`${CARD} mt-6 text-center`}>
             <CheckCircle2 size={44} className="mx-auto text-ok" />
             <h2 className="mt-3 text-xl font-medium">Thank you</h2>
             <p className="mx-auto mt-2 max-w-md text-sm text-mute">We got your message and will contact you soon.{v.tour_date ? ' Your tour is booked once we confirm the day and time with you.' : ''}</p>
-            <p className="mt-4 text-sm"><a href="/apply" className="text-p3 underline">Apply for an apartment</a></p>
+            <p className="mt-4 text-sm"><a href={linkTo('/apply', place)} className="text-p3 underline">Apply for an apartment</a></p>
           </div>
         ) : (
           <form onSubmit={send} className={`${CARD} mt-6 space-y-5`}>
@@ -65,12 +68,12 @@ export default function InterestPage() {
               <Field text="What are you looking for?" wide><textarea value={v.message} onChange={set('message')} rows={3} maxLength={1000} placeholder="For example: 2 bedrooms, ground floor" className={`${BOX} resize-none`} /></Field>
             </div>
             <input value={v.company} onChange={set('company')} tabIndex={-1} autoComplete="off" aria-hidden="true" name="company" className="absolute -left-[9999px] size-px opacity-0" />
-            <div className="space-y-4 rounded-xl border border-stroke p-4">
+            {!texts ? <p className="text-sm"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p> : <div className="space-y-4 rounded-xl border border-stroke p-4">
               <p className="text-sm font-medium">Text messages (optional)</p>
               {box('offers', OFFER_CONSENT)}
               {box('texts', TEXT_CONSENT)}
               <p className="text-sm"><a href="/terms.html" target="_blank" rel="noreferrer" className="text-p3 underline">Terms and Conditions</a> · <a href="/privacy.html" target="_blank" rel="noreferrer" className="text-p3 underline">Privacy Policy</a></p>
-            </div>
+            </div>}
             <p className="text-xs text-mute">A phone number or an email is needed, so we can answer you.</p>
             {error && <p role="alert" className="text-sm text-bad">{error}</p>}
             <button disabled={busy} className="ml-auto flex items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Send</button>

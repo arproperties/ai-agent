@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import Orb from './Orb';
 import PasswordField from './PasswordField';
+import { linkTo, privacyOf, telOf, usePlaces } from '../lib/place';
 
 const field = 'glass w-full rounded-2xl px-4 py-3 outline-none placeholder:text-mute/70 focus:border-p1/70';
 
@@ -14,19 +15,26 @@ const COPY = {
 
 // Who this site belongs to, for anybody who opens it and is not staff: the phone companies that
 // approve our texts look here, and so do people looking for an apartment.
+// Each property by its own name: the one this device's account works with, or every one of them.
 function Business() {
+  const { here, all, waiting } = usePlaces();
+  if (waiting) return null;
   const link = 'underline hover:text-txt';
   return (
-    <footer className="mt-12 w-full max-w-md border-t border-stroke/60 pt-5 text-center text-xs leading-relaxed text-mute">
-      <p className="text-sm font-medium text-txt/85">The Gates at Sour Lake</p>
-      <p>Apartments in Sour Lake, Texas, operated by Houston Commercial Investments LLC</p>
-      <p>2440 Highway 326 South, Sour Lake, Texas 77659 · <a href="tel:+14092870000" className={link}>409-287-0000</a></p>
-      <p className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1">
-        <a href="/apply" className={link}>Apply for an apartment</a>
-        <a href="/interest" className={link}>Ask about an apartment or a tour</a>
-        <a href="/privacy.html" className={link}>Privacy policy</a>
-        <a href="/terms.html" className={link}>Text message terms</a>
-      </p>
+    <footer className="mt-12 w-full max-w-md space-y-6 border-t border-stroke/60 pt-5 text-center text-xs leading-relaxed text-mute">
+      {(here ? [here] : all).map((p) => (
+        <div key={p.slug}>
+          <p className="text-sm font-medium text-txt/85">{p.name}</p>
+          <p>{p.about}</p>
+          <p>{p.address}{p.address && p.phone && ' · '}{p.phone && <a href={telOf(p.phone)} className={`${link} whitespace-nowrap`}>{p.phone}</a>}</p>
+          <p className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1">
+            <a href={linkTo('/apply', p)} className={link}>Apply for an apartment</a>
+            <a href={linkTo('/interest', p)} className={link}>Ask about an apartment or a tour</a>
+            <a href={privacyOf(p)} className={link}>Privacy policy</a>
+            {p.texts && <a href="/terms.html" className={link}>Text message terms</a>}
+          </p>
+        </div>
+      ))}
     </footer>
   );
 }
