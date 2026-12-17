@@ -92,6 +92,7 @@ test('a lease from Rent Manager is a renewal only when there is a paper for the 
   assert.deepEqual(await of('Lease renewal offer (09/30/2026)', 'Signed contract - Lease (uploaded in RM 10/26/2026)'), ['renewal', '2026-12-01', '1 yr', true, 'Signed lease from 10/26/2026']);
   assert.deepEqual(await of('Lease (uploaded in RM 11/02/2026)', 'Signed contract - Lease 12/01/2023 - 11/30/2024'), ['renewal', '2026-12-01', '1 yr', false, 'A lease from 11/02/2026 is there, but nothing says it is signed'], 'an old signed lease does not sign the new one');
   assert.equal(await of('Lease renewal offer (09/30/2026)'), undefined, 'an offer is no lease');
+  assert.equal(await of('Original lease (uploaded in RM 10/28/2026)'), undefined, 'the first lease, filed late');
   assert.equal(await of('Signed contract - Lease 08/01/2026 - 07/31/2027'), undefined, 'its lease goes on until July');
   assert.equal(await of('Signed contract - Lease 03.01.26 - 02.28.27'), undefined);
   assert.equal(await of('Signed contract - Lease - e-signature'), undefined, 'kept with all the others, no day on it');
