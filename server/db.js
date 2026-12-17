@@ -1761,6 +1761,21 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS idx_prop_inspection_photos ON prop_inspection_photos(inspection_id);
 `);
 
+// Two more kinds (2026-12-17): full, the office going through a unit somebody lives in, whenever it wants to; and
+// tenant, the resident's own move-in inspection, done on their phone in the tenant portal (server/tenantInspection.js).
+//   A photo can also be under a room ("Kitchen"), not only under one of its lines.
+//   doc_id: its report among the lease's documents.
+//   sent_at, signed_name: when the resident sent theirs, and the name they signed it with.
+//   reviewed_by, reviewed_at: who in the office went through it. sent_back: what the office asked them to add.
+await db.exec(`
+  ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS doc_id INTEGER REFERENCES lease_documents(id) ON DELETE SET NULL;
+  ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS sent_at BIGINT;
+  ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS signed_name TEXT;
+  ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;
+  ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS sent_back TEXT;
+`);
+
 // A repair to a unit, from the day it is reported to the day it is fixed. It belongs to the
 // unit; the lease and tenant are the ones the unit had that day, filled in by the server
 // (workOrders.js), or none when it was empty. Nothing is charged: repairs are under the AMC.

@@ -8,9 +8,9 @@ import { inspectionRoutes } from '../server/inspections.js';
 
 test.after(() => closeDb());
 
-// The whole of a unit's round, over the same routes the screens call: it is made ready, a
-// lease is drafted, the tenant is inspected in and the lease confirmed, they are inspected out,
-// it is made ready again, and the next tenant moves in.
+// The whole of a unit's round, over the same routes the screens call: it is made ready and inspected,
+// a lease is made and confirmed, the tenant is inspected out, it is made ready and inspected again, and
+// the next tenant moves in.
 
 const plus = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const INSPECT = ['Kitchen', 'Bedrooms', 'Walls & paint'];
@@ -34,7 +34,7 @@ async function serve(userId) {
   return { close: () => server.close(), get: (p) => call('GET', p), post: (p, b) => call('POST', p, b), put: (p, b) => call('PUT', p, b) };
 }
 
-test('a unit goes round: made ready, a draft, move-in, confirmed, move-out, made ready again, and the next tenant', async () => {
+test('a unit goes round: made ready, inspected, leased, move-out, made ready again, and the next tenant', async () => {
   await reset();
   const staff = await makeUser('Staff');
   const building = await create('building', { name: 'Tower' }, (await create('company', { name: 'ACE' })).id);
@@ -55,36 +55,40 @@ test('a unit goes round: made ready, a draft, move-in, confirmed, move-out, made
 
   try {
     // 1. The unit is empty and new: the make-ready comes first. Begun, it is not done until every job is.
-    assert.deepEqual([(await state()).next, (await state()).list], [{ kind: 'make_ready' }, []]);
+    assert.deepEqual([(await state()).next, (await state()).list], [{ kind: 'make_ready', also: 'move_in' }, []]);
     const work = await api.post(`/units/${unit.id}/inspections`, { kind: 'make_ready', items: [{ area: 'Cleaning', condition: 'done' }, { area: 'Painting' }] });
-    assert.deepEqual([work.status, work.complete, (await state()).next, (await card()).needs_make_ready], [200, false, { kind: 'make_ready' }, true]);
+    assert.deepEqual([work.status, work.complete, (await state()).next, (await card()).needs_make_ready], [200, false, { kind: 'make_ready', also: 'move_in' }, true]);
     assert.equal((await api.put(`/inspections/${work.id}`, { items: all(WORK, 'done') })).complete, true);
-    assert.deepEqual([(await state()).next, (await card()).needs_make_ready], [null, false], 'ready, and waiting for a lease');
+    assert.deepEqual([(await state()).next, (await card()).needs_make_ready], [{ kind: 'move_in', late: false }, false], 'ready, and to be inspected before it is leased');
 
     // 2. Someone comes to see it and thinks it over: nothing is written down, and the unit still waits.
     assert.deepEqual([(await state()).lease, (await state()).list.length], [null, 1]);
 
-    // 3. Sara takes the unit. The form cannot confirm a lease: it is a draft until her move-in inspection is done.
+    // 3. Sara takes the unit. No lease is made before the unit is inspected, and the form makes a draft.
     const straight = await lease(unit.id, 'Sara', today, plus(today, 364), 'confirmed');
-    assert.deepEqual([straight.status, straight.error], [409, 'Save the lease as a draft, do the move-in inspection, then confirm it.']);
-    const sara = await lease(unit.id, 'Sara', today, plus(today, 364));
-    assert.deepEqual([sara.status, sara.moved_in, sara.docs], ['draft', false, 3], 'the driver license, the proof of employment, and the lease contract made for it');
-    assert.ok(Object.values(await api.get(`/bookings/${sara.id}/docs`)).some((d) => d.title === 'Lease Contract' && d.generated && d.has_file));
-    const tooSoon = await api.post(`/bookings/${sara.id}/confirm`);
-    assert.deepEqual([tooSoon.status, tooSoon.error], [409, 'Do the move-in inspection first, then confirm the lease.']);
-    assert.deepEqual([(await state()).lease.id, (await state()).next], [sara.id, { kind: 'move_in', late: false }]);
+    assert.deepEqual([straight.status, straight.error], [409, 'Save the lease as a draft first, then confirm it.']);
+    const early = await lease(unit.id, 'Sara', today, plus(today, 364));
+    assert.deepEqual([early.status, early.error], [409, 'Unit 101 has not been inspected. Do its move-in inspection first (Inspections), then make the lease.']);
+    assert.deepEqual([(await api.get('/bookings')).length ?? Object.keys(await api.get('/bookings')).filter((k) => k !== 'status').length, (await state()).next], [0, { kind: 'move_in', late: false }], 'nothing was kept of it');
 
-    // 4. The move-in, begun at the door and finished later, with a picture of the kitchen.
-    const moveIn = await api.post(`/units/${unit.id}/inspections`, { kind: 'move_in', booking_id: sara.id, notes: 'Keys: 2', items: [{ area: 'Kitchen', condition: 'good' }, { area: 'Bedrooms' }, { area: 'Walls & paint' }] });
-    assert.deepEqual([moveIn.status, moveIn.tenant, moveIn.ref, moveIn.complete, (await state()).next.kind], [200, 'Sara', sara.ref, false, 'move_in']);
+    // 4. The inspection of the empty unit, begun at the door and finished later, with a picture of the kitchen.
+    const moveIn = await api.post(`/units/${unit.id}/inspections`, { kind: 'move_in', draft: true, notes: 'Keys: 2', items: [{ area: 'Kitchen', condition: 'good' }, { area: 'Bedrooms' }, { area: 'Walls & paint' }] });
+    assert.deepEqual([moveIn.status, moveIn.tenant, moveIn.ref, moveIn.complete, (await state()).next.kind], [200, null, null, false, 'move_in']);
     const photo = new FormData();
     photo.append('area', 'Kitchen');
     photo.append('photos', new Blob(['jpg'], { type: 'image/jpeg' }), 'kitchen.jpg');
     assert.equal((await api.post(`/inspections/${moveIn.id}/photos`, photo)).photos.length, 1);
-    assert.equal((await api.post(`/units/${unit.id}/inspections`, { kind: 'move_in', booking_id: sara.id, items: all(INSPECT, 'good') })).status, 409, 'one move-in a lease');
-    assert.equal((await api.post(`/bookings/${sara.id}/confirm`)).status, 409, 'begun is not done');
+    assert.equal((await api.put(`/inspections/${moveIn.id}`, { draft: true, items: all(INSPECT, 'good') })).complete, false, 'all marked, and not finished until they say so');
+    assert.equal((await lease(unit.id, 'Sara', today, plus(today, 364))).status, 409, 'begun is not done');
     const found = await api.put(`/inspections/${moveIn.id}`, { items: all(INSPECT, 'good') });
-    assert.deepEqual([found.complete, found.photos.length, (await api.get(`/bookings/${sara.id}`)).moved_in, (await state()).next], [true, 1, true, { kind: 'confirm' }]);
+    assert.deepEqual([found.complete, found.photos.length, (await state()).next], [true, 1, { kind: 'lease' }]);
+    const sara = await lease(unit.id, 'Sara', today, plus(today, 364));
+    assert.deepEqual([sara.status, sara.moved_in, sara.docs], ['draft', true, 3], 'the driver license, the proof of employment, and the lease contract made for it');
+    assert.ok(Object.values(await api.get(`/bookings/${sara.id}/docs`)).some((d) => d.title === 'Lease Contract' && d.generated && d.has_file));
+    assert.deepEqual([(await state()).lease.id, (await state()).next, (await state()).list[0].ref, (await state()).list[0].tenant], [sara.id, { kind: 'confirm' }, sara.ref, 'Sara'], 'the inspection is now hers');
+    assert.equal((await lease(unit.id, 'Omar', plus(today, 400), plus(today, 700))).status, 409, 'and not the next one’s');
+
+    assert.equal((await api.post(`/units/${unit.id}/inspections`, { kind: 'move_in', booking_id: sara.id, items: all(INSPECT, 'good') })).status, 409, 'one move-in a lease');
     assert.equal((await api.post(`/bookings/${sara.id}/confirm`)).status, 'confirmed', 'inspected in, the lease is confirmed');
 
     // 5. Sara lives there: the only thing ahead is her move-out. The unit is not asked to be made ready.
@@ -105,14 +109,15 @@ test('a unit goes round: made ready, a draft, move-in, confirmed, move-out, made
     assert.deepEqual([kitchen('move_in'), kitchen('move_out'), after.lease.moved_out], ['good', 'damaged', true]);
 
     // 7. Empty again: it has to be made ready before it is let.
-    assert.deepEqual([(await state()).next, (await card()).needs_make_ready], [{ kind: 'make_ready' }, true]);
+    assert.deepEqual([(await state()).next, (await card()).needs_make_ready], [{ kind: 'make_ready', also: 'move_in' }, true]);
     const again = await api.post(`/units/${unit.id}/inspections`, { kind: 'make_ready', notes: 'Worktop replaced', items: all(WORK, 'done') });
-    assert.deepEqual([again.complete, again.tenant, (await state()).next, (await card()).needs_make_ready], [true, null, null, false]);
+    assert.deepEqual([again.complete, again.tenant, (await state()).next, (await card()).needs_make_ready], [true, null, { kind: 'move_in', late: false }, false]);
 
-    // 8. Omar is next, from tomorrow: drafted, inspected in today (any day will do), then confirmed.
+    // 8. Omar is next, from tomorrow. Sara's inspection is not his: the unit is inspected again, then leased.
+    assert.equal((await lease(unit.id, 'Omar', plus(today, 1), plus(today, 365))).status, 409);
+    assert.equal((await api.post(`/units/${unit.id}/inspections`, { kind: 'move_in', items: all(INSPECT, 'good') })).complete, true);
     const omar = await lease(unit.id, 'Omar', plus(today, 1), plus(today, 365));
-    assert.deepEqual([omar.status, (await state()).lease.id, (await state()).next], ['draft', omar.id, { kind: 'move_in', late: false }]);
-    assert.equal((await api.post(`/units/${unit.id}/inspections`, { kind: 'move_in', booking_id: omar.id, items: all(INSPECT, 'good') })).complete, true);
+    assert.deepEqual([omar.status, (await state()).lease.id, (await state()).next], ['draft', omar.id, { kind: 'confirm' }]);
     assert.deepEqual([(await state()).next, (await api.post(`/bookings/${omar.id}/confirm`)).status], [{ kind: 'confirm' }, 'confirmed']);
 
     // The unit's history is all of it, newest first, each inspection with its tenant.

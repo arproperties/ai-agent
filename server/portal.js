@@ -12,6 +12,7 @@ import { holders } from './modules.js';
 import { allLimits, myLimit, myPortalTenants, myTenants, onlyMine, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
 import { hasAgreed } from './textConsent.js';
+import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, sendTenantInspection, tenantInspection, tenantPhoto } from './tenantInspection.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
 // they owe and have paid, their repairs, their documents, the office's notices, and can write to
@@ -288,6 +289,7 @@ export async function home(account, today = todayHere()) {
     repairs: (await repairsOf(account, today)).filter((w) => LIVE.includes(w.status)).length,
     unread: await unreadOf(account),
     signing: await signingFor(account, today),
+    inspection: await inspectionDue(account, today),
     currency: region().currency,
     payments_online: false, // Zego is not connected yet
   };
@@ -809,6 +811,17 @@ portalRoutes.get('/receipts/:id', wrap(async (req, res) => {
   res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${name}"`);
   res.type('application/pdf').send(bytes);
 }));
+// Their own move-in inspection (server/tenantInspection.js).
+portalRoutes.get('/inspection', wrap(async (req, res) => res.json({ inspection: await tenantInspection(req.account) })));
+portalRoutes.put('/inspection', wrap(async (req, res) => res.json({ inspection: await saveTenantInspection(req.account, req.body) })));
+portalRoutes.post('/inspection/photos', upload.array('photos', 6), wrap(async (req, res) => res.json({ photos: await addTenantPhotos(req.account, req.body?.area, tooBig(req.files)) })));
+portalRoutes.delete('/inspection/photos/:id', wrap(async (req, res) => res.json({ photos: await dropTenantPhoto(req.account, req.params.id) })));
+portalRoutes.get('/inspection/photos/:id', wrap(async (req, res) => {
+  const p = await tenantPhoto(req.account, req.params.id);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.type(p.file_mime).sendFile(p.file_path);
+}));
+portalRoutes.post('/inspection/send', wrap(async (req, res) => res.json({ inspection: await sendTenantInspection(req.account, req.body) })));
 portalRoutes.get('/repairs', wrap(async (req, res) => res.json({ repairs: await listRepairs(req.account), kinds: REPAIR_KINDS })));
 portalRoutes.post('/repairs', upload.array('files', 6), wrap(async (req, res) => res.json(await reportRepair(req.account, req.body, tooBig(req.files)))));
 portalRoutes.get('/repairs/files/:id', wrap(async (req, res) => sendDoc(req, res, await repairFile(req.account, req.params.id))));

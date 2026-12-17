@@ -86,13 +86,13 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
   };
 
   const picked = free?.find((u) => String(u.id) === v.unit_id);
-  const open = (free || []).filter((u) => u.free);
+  const open = (free || []).filter((u) => u.reservable);
   const by = picked?.taken_by;
-  const taken = picked && !picked.free && (picked.blocked ? 'It is blocked: not being let.'
+  const taken = picked && !picked.reservable && (picked.blocked ? 'It is blocked: not being let.'
     : by ? `It is ${by.reserved ? 'reserved for' : 'leased by'} ${by.tenant}, ${fmt(by.start_date)} to ${fmt(by.end_date)}.` : 'It is taken.');
   const left = Math.round((Number(v.security_deposit) - Number(v.paid_amount)) * 100) / 100;
   const ready = Number(v.security_deposit) > 0 && Number(v.paid_amount) > 0 && left >= 0 && v.received_on && slip !== 'reading'
-    && (b || (picked?.free && datesOk && Number(v.rent_amount) > 0 && (mode === 'existing' ? tenantId : tenant.full_name.trim() && tenant.phone)));
+    && (b || (picked?.reservable && datesOk && Number(v.rent_amount) > 0 && (mode === 'existing' ? tenantId : tenant.full_name.trim() && tenant.phone)));
   const start = b?.start_date || v.start_date;
 
   const save = async (e) => {
@@ -141,11 +141,12 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
                 {/* Those free for the dates; one that was chosen and is not free stays in view, with why under it. */}
                 <Select value={v.unit_id} onChange={set('unit_id')} disabled={!free} aria-label="Unit" className={FIELD}
                   placeholder={!v.building_id ? 'Pick the building first' : !datesOk ? 'Pick the move-in date first' : !free ? 'Looking…' : open.length ? 'Choose a unit' : 'No unit is free for these dates'}
-                  options={(free || places?.units || []).filter((u) => u.free || String(u.id) === v.unit_id).map((u) => [String(u.id), [`Unit ${u.unit_no}`, u.type].filter(Boolean).join(' · ')])} />
+                  options={(free || places?.units || []).filter((u) => u.reservable || String(u.id) === v.unit_id).map((u) => [String(u.id), [`Unit ${u.unit_no}`, u.type].filter(Boolean).join(' · ')])} />
               </Label>
             </div>
             {taken ? <p className="text-sm text-bad">Unit {picked.unit_no} is not free for these dates. {taken}</p>
-              : free && <p className="text-xs text-mute">{open.length} of {free.length} units are free for these dates.</p>}
+              : picked?.living && !picked.free ? <p className="text-sm text-warn">{picked.living.tenant} is still in unit {picked.unit_no}, lease to {fmt(picked.living.end_date)}. You can reserve it now; the lease comes after they leave and the unit is inspected.</p>
+              : free && <p className="text-xs text-mute">{open.length} of {free.length} units can be reserved for these dates.</p>}
           </div>
 
           <div className={CARD}>
