@@ -68,6 +68,7 @@ const Pill = ({ w }) => (
     <span className={`rounded-full px-2 py-0.5 text-[11px] ${WO_STATUS[w.status][1]}`}>{WO_STATUS[w.status][0]}</span>
     {w.priority === 'urgent' && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">Urgent</span>}
     {w.overdue && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">Overdue</span>}
+    {w.from_portal && <span className="rounded-full bg-p2/15 px-2 py-0.5 text-[11px] text-p2">{w.status === 'open' ? 'New from the tenant' : 'From the tenant'}</span>}
   </span>
 );
 
@@ -251,7 +252,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
     ['Scheduled for', w.scheduled_on ? fmt(w.scheduled_on) : 'Not scheduled'],
     w.done_on && ['Done', `${fmt(w.done_on)}${w.resolution ? `: ${w.resolution}` : ''}`],
     w.cancel_reason && ['Cancelled', w.cancel_reason],
-    ['Raised by', w.raised_by || '—'],
+    ['Raised by', w.from_portal ? 'The tenant, in their portal' : w.raised_by || '—'],
   ].filter(Boolean);
 
   return (
@@ -365,6 +366,7 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
   const [building, setBuilding] = useState('');
   const [urgent, setUrgent] = useState(false);
   const [overdue, setOverdue] = useState(false);
+  const [fromTenant, setFromTenant] = useState(false);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(openId); // the id being looked at
   const [form, setForm] = useState(startNew ? {} : null); // {} for a new one, or the work order being changed
@@ -374,10 +376,11 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
     if (building) p.set('building_id', building);
     if (urgent) p.set('priority', 'urgent');
     if (overdue) p.set('overdue', 'true');
+    if (fromTenant) p.set('from_tenant', 'true');
     if (q.trim()) p.set('q', q.trim());
     return api.get(`/leasing/work-orders?${p}`).then(setData).catch((e) => setError(e.message));
   };
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [status, building, urgent, overdue, q]);
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [status, building, urgent, overdue, fromTenant, q]);
 
   if (form) {
     const back = () => { setForm(null); load(); };
@@ -409,6 +412,7 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
           <span className="mx-1 w-px self-stretch bg-stroke" />
           <button onClick={() => setUrgent(!urgent)} aria-pressed={urgent} className={CHIP(urgent)}>Urgent</button>
           <button onClick={() => setOverdue(!overdue)} aria-pressed={overdue} className={CHIP(overdue)}>Overdue</button>
+          <button onClick={() => setFromTenant(!fromTenant)} aria-pressed={fromTenant} title="Sent by the tenant from their portal" className={CHIP(fromTenant)}>From tenants</button>
         </div>
         {error && <p className="text-sm text-bad">{error}</p>}
         {!rows ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />

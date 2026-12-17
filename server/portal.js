@@ -508,7 +508,8 @@ export async function officeMessage(workOrderId, text, by, today = todayHere()) 
 export async function tellOffice(buildingId, title, body, url, module, always = true, also = []) {
   if (!always) return;
   try {
-    const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ? UNION SELECT id FROM users WHERE role = 'master'`).all(buildingId || 0);
+    const people = await db.prepare(`SELECT user_id AS id FROM prop_building_staff WHERE building_id = ? UNION SELECT user_id FROM building_limits WHERE ?::int = ANY(building_ids)
+      UNION SELECT id FROM users WHERE role = 'master'`).all(buildingId || 0, buildingId || 0); // the property's own account too
     const may = await holders(module);
     const limits = await allLimits(); // somebody who works with other properties is not told
     const to = [...new Set([...people.map((p) => p.id), ...also])].filter((id) => may.has(id) && sees(limits.get(id), buildingId ?? null));

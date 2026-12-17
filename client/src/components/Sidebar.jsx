@@ -65,6 +65,16 @@ export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodo
     return () => clearInterval(t);
   }, [leasingOpen, leasingTab]);
 
+  // Repairs tenants sent from their portal that nobody is on yet: each is already a work order.
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!can('workorders')) return undefined;
+    const look = () => api.get('/leasing/work-orders?status=open&from_tenant=true').then((r) => setAsked(r.work_orders.length)).catch(() => {});
+    look();
+    const t = setInterval(look, 60000);
+    return () => clearInterval(t);
+  }, [leasingOpen, leasingTab]);
+
   // The main places. What is inside each is chosen on its own page.
   const places = [
     { module: 'tour', Ico: Compass, color: 'from-fuchsia-400 to-violet-600 shadow-fuchsia-500/30', label: '3D Navigation', hint: 'Walk the whole app in 3D', here: tourOpen, onClick: onTour },
@@ -75,7 +85,7 @@ export default function Sidebar({ user, agents, filesOpen, expiring = 0, dueTodo
     { module: 'tenants', Ico: Users, color: 'rose', label: 'Tenants', hint: 'The people and companies renting', here: leasingOpen && leasingTab === 'tenants', onClick: () => onLeasing('tenants') },
     { module: 'prospects', Ico: UserPlus, color: 'amber', label: 'Prospects', hint: 'People interested in a unit', here: leasingOpen && leasingTab === 'prospects', onClick: () => onLeasing('prospects') },
     { module: 'applications', Ico: ClipboardCheck, color: 'teal', label: 'Applications', hint: 'Rental applications and background checks', here: leasingOpen && leasingTab === 'applications', onClick: () => onLeasing('applications') },
-    { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: 'Work orders', hint: 'Repairs: what is open, and who has it', here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
+    { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: 'Work orders', hint: 'Repairs: what is open, and who has it', badge: asked, here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
     { module: can('sms') ? 'sms' : 'smsbulk', Ico: MessageSquareText, color: 'from-green-400 to-emerald-600 shadow-emerald-500/30', label: 'Text messages', hint: texts ? `${texts} new repl${texts === 1 ? 'y' : 'ies'}` : 'Texts to tenants, and their replies',
       here: leasingOpen && leasingTab === 'sms', onClick: () => onLeasing('sms'), badge: texts },
     { module: 'portal', Ico: DoorOpen, color: 'from-sky-400 to-indigo-600 shadow-indigo-500/30', label: 'Tenant portal', hint: portal ? `${portal} new from tenants` : 'Tenant accounts, their requests, notices',

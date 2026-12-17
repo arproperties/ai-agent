@@ -4,7 +4,7 @@ import express from 'express';
 import { reset, closeDb, db, makeUser } from './helpers/db.js';
 import { create } from '../server/properties.js';
 import { createBooking, recordPayment, bookingPayments, addBookingDoc } from '../server/leasing.js';
-import { getWorkOrder, updateWorkOrder } from '../server/workOrders.js';
+import { getWorkOrder, listWorkOrders, updateWorkOrder } from '../server/workOrders.js';
 import {
   portalRoutes, inviteTenant, setAccess, portalTenants, portalTenant, home, payments, listRepairs, reportRepair, repair, repairMessage, reopenRepair, officeMessage,
   documents, shareDocument, documentFile, sendRequest, myRequest, officeReply, recordNotice, listRequests, waiting, addAnnouncement, tenantReceipt,
@@ -166,6 +166,10 @@ test('a repair: reported with the entry permission, the office writes back, the 
   assert.equal(w.tenant_id, ann.tenant_id);
   assert.equal(w.reported_by, 'Ann Lee (tenant portal)');
   assert.equal((await db.prepare('SELECT from_portal FROM lease_work_orders WHERE id = ?').get(r.id)).from_portal, true);
+
+  // It is on the office's own list at once, marked as the tenant's, with nothing to type again.
+  const [mine] = await listWorkOrders({ status: 'open', from_tenant: 'true' }, TODAY);
+  assert.deepEqual([mine.id, mine.from_portal, mine.unit_no, mine.tenant], [r.id, true, '101', 'Ann Lee']);
 
   // The office: an internal note, an assignment, a message to the tenant.
   await updateWorkOrder(r.id, { assigned_to: 'Mike (plumber)', scheduled_on: '2027-03-12' }, staff, TODAY);
