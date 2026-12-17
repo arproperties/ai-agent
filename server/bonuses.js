@@ -19,6 +19,9 @@ export const KINDS = { new: 'New lease', renewal: 'Lease renewal', hud: 'Passed 
 const RATES = { new: 50, renewal: 50, hud: 25, vacant: 500, debt: 500 };
 const DONE = ['approved', 'paid'];
 const FIRST = '2026-12'; // the first month the app sends by itself
+const NEAR = 120; // days before a term begins in which its lease paper is signed
+const LONG = 6; // months: anything shorter is a short stay, which the admin looks at
+const SINCE = '2026-12-17'; // papers kept before this came over from Rent Manager together, so the day they were kept says nothing
 const AGAIN = 90; // days in which one unit's inspections pay once
 const text = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || null;
 const usd = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 })}`;
@@ -56,13 +59,26 @@ export async function saveRates(body = {}) {
 
 const SIGNED = { signed: [true, 'Signed'], sent: [false, 'Sent to sign online, not signed yet'], check: [false, 'A lease paper is there, but nothing says it is signed'], none: [false, 'No signed lease in the app'] };
 
+// What a lease paper says about itself in its title: the term it is for ("Lease 12/01/2026 - 11/30/2027"), or the day it
+// was filed ("Lease (uploaded in RM 11/02/2026)").
+const DAY = String.raw`(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})`;
+const dayIn = (m, d, y) => { const v = `${y.length === 2 ? '20' : ''}${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; return isDate(v) ? v : null; };
+export function readTitle(title) {
+  const t = String(title);
+  const r = new RegExp(`${DAY}\\s*(?:-|–|to|through)\\s*${DAY}`, 'i').exec(t);
+  const one = new RegExp(`uploaded in RM ${DAY}`, 'i').exec(t) || new RegExp(DAY).exec(t);
+  const from = r && dayIn(r[1], r[2], r[3]), to = r && dayIn(r[4], r[5], r[6]);
+  return { from: from && to && from < to ? from : null, to: from && to && from < to ? to : null, on: one ? dayIn(one[1], one[2], one[3]) : null,
+    signed: /\b(signed|executed)\b/i.test(t) && !/\b(not|never|partly|partially|to be)( yet)* (signed|executed)\b/i.test(t) };
+}
+
 /** The books of that month, once for every property asked about. */
 async function books(month, today) {
   const end = lastDay(month);
   const over = end <= today;
   const at = over ? end : today;
   const s = await snapshot({ ...(at < today ? { as_of: at } : {}) }, today);
-  const leases = (await listBookings({}, today)).filter((b) => b.type === 'lease' && b.status === 'confirmed');
+  const leases = (await listBookings({}, today)).filter((b) => b.status === 'confirmed');
   const events = await db.prepare(`SELECT e.booking_id, e.detail, coalesce(w.name, '') AS who FROM lease_events e LEFT JOIN users w ON w.id = e.user_id WHERE e.kind = 'changed' AND e.detail LIKE 'Stay extended: end date %' ORDER BY e.id`).all();
   const extended = new Map();
   for (const e of events) {
@@ -75,35 +91,62 @@ async function books(month, today) {
     .map(({ items, ...i }) => ({ ...i, damaged: JSON.parse(items || '[]').filter((x) => x.condition === 'damaged').length }));
   const makers = new Map((await db.prepare('SELECT b.id, w.name FROM lease_bookings b JOIN users w ON w.id = b.created_by WHERE b.import_batch IS NULL').all()).map((r) => [r.id, r.name]));
   const housing = new Set((await db.prepare('SELECT id FROM lease_tenants WHERE housing').all()).map((t) => t.id));
-  return { s, leases, extended, housing, inspections, makers, over, at, today, month };
+  const papers = new Map();
+  for (const d of await db.prepare(`SELECT id, booking_id, title, created_at FROM lease_documents WHERE NOT generated AND coalesce(category, 'lease') = 'lease'
+    AND title ~* '(lease|contract|renewal)' AND title !~* '(offer|notice|violation|addendum|application)' ORDER BY id`).all()) {
+    const p = { id: d.id, ...readTitle(d.title) };
+    const kept = todayHere(new Date(Number(d.created_at) * 1000));
+    if (!p.on && kept >= SINCE) p.on = kept;
+    papers.set(d.booking_id, [...(papers.get(d.booking_id) || []), p]);
+  }
+  return { s, leases, papers, extended, housing, inspections, makers, over, at, today, month };
 }
 
-/** When a lease of theirs was renewed, as far as the app knows: the days each further term began. */
-function renewedOn(b, bk) {
-  const on = [...(bk.extended.get(b.id) || [])];
-  // A lease brought over from Rent Manager runs on in one piece: a term that ends a year from a day well after it
-  // began is a renewal of a year from that day.
-  if (b.import_batch) { const day = yearBegan(b.end_date); if (dayNo(day) - dayNo(b.start_date) >= 60) on.push(day); }
-  return on;
+/**
+ * A renewal of this lease that began in the month, with the paper that shows it, or null. The end day alone proves nothing:
+ * many leases from Rent Manager run to a day nobody signed for. So there is a paper for the new term, or somebody moved the
+ * end on in the app. An older signed lease does not make a renewal signed.
+ */
+function renewal(b, month, bk) {
+  const all = (bk.papers.get(b.id) || []);
+  const apart = (a, c) => dayNo(a) - dayNo(c);
+  const signedFirst = (list) => list.find((p) => p.signed) || list.at(-1);
+  const later = (day) => day.startsWith(month) && apart(day, b.start_date) >= 60;
+  // A paper for a term that begins this month, unless the next one took its place within two months.
+  const termed = all.filter((p) => p.from && later(p.from) && !all.some((x) => x.from && apart(x.from, p.from) > 0 && apart(x.from, p.from) <= 60));
+  if (termed.length) {
+    const p = signedFirst(termed);
+    return { on: p.from, to: p.to, paper: p.id, check: p.signed ? [true, `Signed lease ${usDate(p.from)} to ${usDate(p.to)}`] : [false, `The lease ${usDate(p.from)} to ${usDate(p.to)} is there, but nothing says it is signed`] };
+  }
+  const moved = (bk.extended.get(b.id) || []).find(later);
+  const began = moved || (b.import_batch && later(yearBegan(b.end_date)) ? yearBegan(b.end_date) : null);
+  if (!began) return null;
+  const near = all.filter((p) => !p.from && p.on && apart(began, p.on) <= NEAR && p.on <= bk.at);
+  const sig = b.signature?.state === 'signed' && b.signature.on && apart(began, b.signature.on) <= NEAR ? b.signature.on : null;
+  if (!moved && !sig && (!near.length || all.some((p) => p.from && p.from < began && apart(p.to, began) > 5))) return null; // no paper of it, or one that says the old term goes on
+  const p = near.length ? signedFirst(near) : null;
+  const check = sig ? [true, `Signed on ${usDate(sig)}`] : p?.signed ? [true, `Signed lease from ${usDate(p.on)}`] : p ? [false, `A lease from ${usDate(p.on)} is there, but nothing says it is signed`] : [false, 'No signed lease for the new term'];
+  return { on: began, to: b.end_date, paper: p?.id || null, check };
 }
 
 const rentIn = (b, month, bk) => money(bk.s.dues.filter((p) => p.booking_id === b.id && isRent(p) && p.due.startsWith(month)).reduce((t, p) => t + p.amount, 0)) || Number(b.rent_amount) || null;
 /** How long a term is, as people say it. */
-const termOf = (from, to) => { const n = Math.round((dayNo(to) + 1 - dayNo(from)) / 30.4375); return n % 12 === 0 && n ? `${n / 12} yr` : `${n} mo`; };
+const monthsIn = (from, to) => Math.round((dayNo(to) + 1 - dayNo(from)) / 30.4375);
+const termOf = (from, to) => { const n = monthsIn(from, to); return !n ? `${dayNo(to) + 1 - dayNo(from)} days` : n % 12 === 0 ? `${n / 12} yr` : `${n} mo`; };
 
 /** What was done at one property that month that the rules pay for: its leases, renewals and inspections, then the two for the whole property. */
 function found(placeBuildings, bk) {
   const { s, leases, month, over, at } = bk;
   const mine = leases.filter((b) => placeBuildings.has(b.building_id));
   const out = [];
-  const line = (kind, b, on) => out.push({ key: `${kind}:${b.id}:${month}`, kind, unit_id: b.unit_id, unit: b.unit_no, building: b.building, booking_id: b.id, on, tenant: b.tenant,
-    term: termOf(on, b.end_date), rent: rentIn(b, month, bk), who: b.leasing_agent || bk.makers.get(b.id) || null, checks: [SIGNED[b.signature?.state || 'none']] });
+  const line = (kind, b, { on, to, paper = null, check }) => out.push({ key: `${kind}:${b.id}:${month}`, kind, unit_id: b.unit_id, unit: b.unit_no, building: b.building, booking_id: b.id, on, tenant: b.tenant,
+    term: termOf(on, to), paper, rent: rentIn(b, month, bk), who: b.leasing_agent || bk.makers.get(b.id) || null, checks: [check, ...(monthsIn(on, to) < LONG ? [[false, `Short stay, ${termOf(on, to)}`]] : [])] });
   for (const b of mine) {
     const before = mine.filter((x) => x.id !== b.id && x.tenant_id === b.tenant_id && x.start_date < b.start_date);
     const follows = b.renewed_from || before.some((x) => dayNo(b.start_date) - dayNo(x.end_date) <= 60);
-    if (b.start_date.startsWith(month)) { line(follows ? 'renewal' : 'new', b, b.start_date); continue; }
-    const day = renewedOn(b, bk).find((d) => d.startsWith(month));
-    if (day) line('renewal', b, day);
+    if (b.start_date.startsWith(month)) { line(follows ? 'renewal' : 'new', b, { on: b.start_date, to: b.end_date, check: SIGNED[b.signature?.state || 'none'] }); continue; }
+    const r = renewal(b, month, bk);
+    if (r && !mine.some((x) => x.id !== b.id && x.unit_id === b.unit_id && x.tenant_id === b.tenant_id && Math.abs(dayNo(x.start_date) - dayNo(r.on)) <= 31)) line('renewal', b, r); // renewed in the app: that lease is the line
   }
   const looked = bk.inspections.filter((i) => placeBuildings.has(i.building_id) && i.housing);
   for (const i of looked.filter((x) => x.on.startsWith(month))) {
