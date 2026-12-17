@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, MessageCircle, BellRing, Radar, Users, ListTodo, AudioLines, Captions, Languages, Building2, ClipboardList, ListChecks, CalendarCheck, HardHat, Package, Split, Moon, Sun, FileSignature, Inbox, BookUser, Receipt, KeyRound, UsersRound, Activity, FileClock, ChevronRight, MailCheck, Search, NotebookPen, PencilRuler, PawPrint, Smile, Timer, Plug, DatabaseBackup, Newspaper, Box, Globe, Monitor, Bot } from 'lucide-react';
+import { ClipboardCheck, MessageCircle, BellRing, Radar, Users, ListTodo, AudioLines, Captions, Languages, Building2, ClipboardList, ListChecks, CalendarCheck, HardHat, Package, Split, Moon, Sun, FileSignature, Inbox, BookUser, Receipt, KeyRound, UsersRound, Activity, FileClock, ChevronRight, MailCheck, Search, NotebookPen, PencilRuler, PawPrint, Smile, Timer, Plug, DatabaseBackup, Newspaper, Box, Globe, Monitor, Bot, Eye } from 'lucide-react';
 import Icon from './Icon';
 import { CaseTimeSheet } from './CaseRails';
 import { Row, Count } from './NavRow';
@@ -43,7 +43,7 @@ function Group({ title, open, onToggle, count = 0, q = '', children }) {
   );
 }
 
-export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, waInboxOpen, onWaInbox, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, staffAuditOpen, onStaffAudit, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, trackerOpen, onTracker, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, myInboxOpen, onMyInbox, filesOpen, todosOpen, translateOpen, meetingsOpen, transcribeOpen, tenantCareOpen, dutiesOpen, checklistsOpen, diaryOpen, onDiary, drawingOpen, onDrawing, attendanceOpen, onAttendance, reportChecksOpen, onReportChecks, myAgentsOpen, onMyAgents, hasBuildings, buildingsOpen, inventoryOpen, buildings3dOpen, onBuildings3d, modules = [], petOn, onPet, faceOn, onFace, renewalsOpen, onRenewals, onFiles, onTodos, onTranslate, onMeetings, onTranscribe, onTenantCare, onDuties, onChecklists, onBuildings, onInventory, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople }) {
+export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, waInboxOpen, onWaInbox, observerOpen, onObserver, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, staffAuditOpen, onStaffAudit, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, trackerOpen, onTracker, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, myInboxOpen, onMyInbox, filesOpen, todosOpen, translateOpen, meetingsOpen, transcribeOpen, tenantCareOpen, dutiesOpen, checklistsOpen, diaryOpen, onDiary, drawingOpen, onDrawing, attendanceOpen, onAttendance, reportChecksOpen, onReportChecks, myAgentsOpen, onMyAgents, hasBuildings, buildingsOpen, inventoryOpen, buildings3dOpen, onBuildings3d, modules = [], petOn, onPet, faceOn, onFace, renewalsOpen, onRenewals, onFiles, onTodos, onTranslate, onMeetings, onTranscribe, onTenantCare, onDuties, onChecklists, onBuildings, onInventory, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople }) {
   const [open, setOpen] = useState(false);
   const [theme, setWorn] = useState(currentTheme);
   const wrap = useRef(null);
@@ -144,6 +144,8 @@ export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantC
             {/* The WhatsApp numbers Reem has for the people they message: their own list, edited by hand. */}
             {onWhatsApp && <Row role="menuitem" icon={<MessageCircle size={17} strokeWidth={1.75} />} label="WhatsApp contacts" active={whatsappOpen} onClick={go(onWhatsApp)} />}
             {user.role === 'master' && onWaInbox && <Row role="menuitem" icon={<MessageCircle size={17} strokeWidth={1.75} />} label="WhatsApp inbox" active={waInboxOpen} onClick={go(onWaInbox)} />}
+            {/* What the WhatsApp observer sent in: chats, messages and files, read only. The master's alone. */}
+            {user.role === 'master' && onObserver && <Row role="menuitem" icon={<Eye size={17} strokeWidth={1.75} />} label="WhatsApp observer" active={observerOpen} onClick={go(onObserver)} />}
             {/* Only the master manages people; the server refuses anyone else. */}
             {user.role === 'master' && <Row role="menuitem" icon={<Users size={17} />} label="People" onClick={go(onPeople)} />}
             {/* How each person is using Reem: questions, emails, files, to-dos. The master's alone. */}

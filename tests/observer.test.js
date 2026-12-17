@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { reset, closeDb, db } from './helpers/db.js';
-import { fromObserver, readMessage, keepMessage } from '../server/observer.js';
+import { fromObserver, readMessage, keepMessage, observedChats, observedMessages } from '../server/observer.js';
 
 test.after(() => closeDb());
 
@@ -48,4 +48,26 @@ test('a message and its file are kept once, however often it is sent', async () 
 test('a message with no id, or a file with no data, is refused', () => {
   assert.throws(() => readMessage({ text: 'hi' }, 0), /no "id"/);
   assert.throws(() => readMessage({ id: 'x', attachments: [{ name: 'a.pdf' }] }, 0), /no "data_base64"/);
+});
+
+test("the master's screen lists chats newest first, and a chat's messages with their files", async () => {
+  await reset();
+  const b64 = (t) => Buffer.from(t).toString('base64');
+  await keepMessage(readMessage({ id: 'a1', chat: 'Rentals', from_name: 'Ahmed', sent_at: 100, text: 'first' }, 0));
+  await keepMessage(readMessage({ id: 'a2', chat: 'Rentals', from_name: 'Sara', sent_at: 300, text: '',
+    attachments: [{ name: 'voice.ogg', mime: 'audio/ogg', data_base64: b64('ogg') }, { name: 'page.html', mime: 'text/html', data_base64: b64('<b>') }] }, 1));
+  await keepMessage(readMessage({ id: 'b1', chat: 'Accounting', from_name: 'Ali', sent_at: 200, text: 'invoice' }, 2));
+
+  const chats = await observedChats();
+  assert.deepEqual(chats.map((c) => c.chat), ['Rentals', 'Accounting']);
+  assert.equal(chats[0].count, 2);
+  assert.equal(chats[0].last_body, '[file]');
+  assert.equal(chats[0].last_from, 'Sara');
+  assert.deepEqual((await observedChats('invoice')).map((c) => c.chat), ['Accounting']);
+
+  const msgs = await observedMessages('Rentals');
+  assert.deepEqual(msgs.map((m) => m.body), ['first', '']);
+  assert.equal(msgs[0].files.length, 0);
+  assert.deepEqual(msgs[1].files.map((f) => [f.name, f.inline]), [['voice.ogg', true], ['page.html', false]]);
+  assert.equal(msgs[1].files[0].path, undefined); // where it sits on disk never leaves the server
 });

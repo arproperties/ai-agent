@@ -124,3 +124,54 @@ observerRoutes.use((err, req, res, next) => {
   if (err?.status && err.status < 500) return res.status(err.status).json({ error: err.message });
   next(err);
 });
+
+// ---- The master's screen (Settings → WhatsApp observer): read only. ----
+
+// Shown in the page (pictures, PDFs, voice notes, videos); anything else is downloaded,
+// so a file someone sent on WhatsApp never runs as a page on Reem's own address.
+const INLINE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/[\w.+-]+|video\/(mp4|webm|quicktime))$/;
+
+/** The chats the observer has sent, newest first, each with its last message. */
+export async function observedChats(q = '') {
+  const like = `%${q}%`;
+  return db.prepare(
+    `SELECT chat, MAX(sent_at) AS last_at, COUNT(*)::int AS count,
+            (ARRAY_AGG(CASE WHEN body = '' THEN '[file]' ELSE body END ORDER BY sent_at DESC, id DESC))[1] AS last_body,
+            (ARRAY_AGG(from_name ORDER BY sent_at DESC, id DESC))[1] AS last_from
+       FROM observer_messages
+      WHERE (? = '' OR chat ILIKE ? OR from_name ILIKE ? OR from_number LIKE ? OR body ILIKE ?)
+      GROUP BY chat ORDER BY MAX(sent_at) DESC LIMIT 300`,
+  ).all(q, like, like, like, like);
+}
+
+/** One chat's last 500 messages, oldest first, each with its files (never their path on disk). */
+export async function observedMessages(chat) {
+  const rows = await db.prepare(
+    `SELECT * FROM (SELECT id, from_name, from_number, sent_at, body FROM observer_messages
+                     WHERE chat = ? ORDER BY sent_at DESC, id DESC LIMIT 500) m ORDER BY sent_at, id`,
+  ).all(chat);
+  if (!rows.length) return [];
+  const files = await db.prepare(
+    `SELECT id, message_id, name, mime, size FROM observer_attachments WHERE message_id = ANY(?::int[]) ORDER BY id`,
+  ).all(rows.map((r) => r.id));
+  for (const r of rows) r.files = files.filter((f) => f.message_id === r.id).map(({ message_id, ...f }) => ({ ...f, inline: INLINE.test(f.mime) }));
+  return rows;
+}
+
+export const observerViewRoutes = Router();
+observerViewRoutes.get('/chats', wrap(async (req, res) => {
+  res.json({ chats: await observedChats(String(req.query.q || '').trim()) });
+}));
+observerViewRoutes.get('/messages', wrap(async (req, res) => {
+  res.json({ messages: await observedMessages(String(req.query.chat ?? '')) });
+}));
+observerViewRoutes.get('/files/:id', wrap(async (req, res) => {
+  const f = await db.prepare('SELECT name, mime, path FROM observer_attachments WHERE id = ?').get(Number(req.params.id) || 0);
+  if (!f) return res.status(404).json({ error: 'Not found' });
+  const inline = !req.query.download && INLINE.test(f.mime);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+  res.type(inline ? f.mime : 'application/octet-stream').sendFile(f.path, { dotfiles: 'allow' }, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'That file is no longer on the server.' });
+  });
+}));
