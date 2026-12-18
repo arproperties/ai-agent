@@ -464,7 +464,7 @@ const reads = {
     const b = await find('prop_buildings', 'building', input.building);
     const units = await availability(b.id, input.start_date, input.end_date);
     if (!units.length) return `${b.name} has no units yet.`;
-    const line = (u) => `- Unit ${u.unit_no}${u.type ? ` (${u.type})` : ''}: ${u.free ? 'free' : u.blocked ? 'blocked, not for rent'
+    const line = (u) => `- Unit ${u.unit_no}${u.type ? ` (${u.type})` : ''}: ${u.free ? 'free' : u.blocked ? 'blocked, not for rent' : u.airbnb && !u.taken_by ? 'an Airbnb unit, not for a lease'
       : u.taken_by.end_date < input.start_date ? `not vacant: ${u.taken_by.tenant}'s lease ended ${u.taken_by.end_date} and the move-out inspection is not done (${u.taken_by.ref})`
         : `${u.taken_by.reserved ? 'reserved for' : 'taken by'} ${u.taken_by.tenant}, ${u.taken_by.start_date} to ${u.taken_by.end_date}`}`;
     return `${b.name}, ${input.start_date} to ${input.end_date} (today is ${todayHere()}): ${units.filter((u) => u.free).length} of ${units.length} units free.\n${units.map(line).join('\n')}`;
@@ -509,7 +509,7 @@ const reads = {
       const state = (u) => (u.blocked ? 'blocked, not for rent'
         : u.move_out_due ? `lease ended ${u.current_until}, not vacant until ${u.current_tenant}'s move-out inspection is done`
           : u.current_tenant ? `leased to ${u.current_tenant} until ${u.current_until}${u.move_in_due ? ', move-in inspection not done' : ''}`
-            : u.needs_make_ready ? 'empty, to be made ready' : 'empty')
+            : u.airbnb ? 'an Airbnb unit' : u.needs_make_ready ? 'empty, to be made ready' : 'empty')
         + (u.reserved_for && !u.blocked ? `, reserved for ${u.reserved_for} from ${u.reserved_from}` : '');
       return rows.length ? `${b.name} has ${rows.length} unit${rows.length === 1 ? '' : 's'} (today is ${todayHere()}):\n${rows.map((u) => `- ${u.unit_no}${u.type ? ` (${u.type})` : ''}: ${state(u)}`).join('\n')}` : `${b.name} has no units yet.`;
     }

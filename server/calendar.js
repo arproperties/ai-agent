@@ -44,7 +44,7 @@ export async function between(from, to, user) {
     }
   }
   for (const s of await staysBetween(from, to)) {
-    add('stay', s, { date: s.start, until: s.end, title: s.blocked ? 'Closed nights' : s.guest || `${s.sites[0]} guest`, sub: [s.sites.join(' + '), s.code, s.phone4 && `phone ends ${s.phone4}`].filter(Boolean).join(' · '), note: s.note, blocked: s.blocked, clash: s.clash, by_hand: s.by_hand, no_unit: !s.unit_id });
+    add('stay', s, { date: s.start, until: s.end, title: s.blocked ? 'Closed nights' : s.guest || `${s.sites[0]} guest`, sub: [s.listing, s.sites.join(' + '), s.code, s.phone4 && `phone ends ${s.phone4}`].filter(Boolean).join(' · '), note: s.note, blocked: s.blocked, clash: s.clash, by_hand: s.by_hand, no_unit: !s.unit_id });
   }
   const notes = onlyMine('n.building_id', 'n.created_by');
   for (const n of await db.prepare(`${NOTE} WHERE n.on_date <= ?::date AND coalesce(n.until, n.on_date) >= ?::date${notes ? ` AND ${notes.sql}` : ''}`).all(to, from, ...(notes?.args || []))) {

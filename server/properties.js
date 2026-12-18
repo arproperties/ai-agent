@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { AIRBNB } from './stays.js';
 import { db } from './db.js';
 import { stillUsed } from './stillUsed.js';
 import { requireMaster } from './auth.js';
@@ -192,7 +193,7 @@ export const RESERVED = "(b.status = 'draft' AND b.reserved_on IS NOT NULL)";
 // reserved_for, reserved_from: who the unit is reserved for next, and the day they move in.
 // move_in_due: today's tenant has taken the unit (not by renewing) and their move-in inspection is not done.
 export const listUnits = (buildingId, today = todayHere()) => db.prepare(`
-  SELECT u.*, cur.tenant AS current_tenant, cur.end_date AS current_until, coalesce(cur.tenant_energy_account, false) AS energy_on_tenant, coalesce(cur.move_in_due, false) AS move_in_due, coalesce(cur.end_date < ?, false) AS move_out_due,
+  SELECT u.*, ${AIRBNB('u.id')} AS airbnb, cur.tenant AS current_tenant, cur.end_date AS current_until, coalesce(cur.tenant_energy_account, false) AS energy_on_tenant, coalesce(cur.move_in_due, false) AS move_in_due, coalesce(cur.end_date < ?, false) AS move_out_due,
     kept.tenant AS reserved_for, kept.start_date AS reserved_from,
     (SELECT coalesce(array_agg(p.id ORDER BY p.id), '{}') FROM prop_unit_photos p WHERE p.unit_id = u.id) AS photos,
     coalesce((SELECT (i.kind = 'move_out' AND i.complete) OR (i.kind = 'make_ready' AND NOT i.complete) FROM prop_inspections i WHERE i.unit_id = u.id AND i.kind NOT IN ('full', 'tenant') ORDER BY i.inspected_on DESC, i.id DESC LIMIT 1), false) AS needs_make_ready

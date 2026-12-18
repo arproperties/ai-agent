@@ -7,6 +7,7 @@ import { decrypt, encrypt } from './secrets.js';
 import { withMailbox } from './imap.js';
 import { todayHere } from './leasingRegion.js';
 import { mustPlace } from './placeStore.js';
+import { unitNamed } from './airbnb.js';
 
 // The office's own Gmail, one for every property or one of a property's own. Two things are done with it, each
 // switched on or off: the emails the app sends come from it (server/mailer.js), and the booking emails of Airbnb and
@@ -119,17 +120,19 @@ export function readBooking({ from = '', subject = '', text = '', date }) {
 }
 
 /** Put it on the calendar: the guest's name on the stay that is there, or a stay whose unit a person still has to pick. Says what it did. */
-async function keep(b, mailbox) {
+async function keep(b, mailbox, words = '') {
   if (b.gone) return (await db.prepare('UPDATE stays SET gone_at = ? WHERE code = ? AND link_id IS NULL AND gone_at IS NULL').run(Date.now(), b.code)).changes ? 'cancelled' : null;
   const there = (b.code && await db.prepare('SELECT id, guest FROM stays WHERE code = ? ORDER BY id LIMIT 1').get(b.code))
     || (b.start && b.end && await db.prepare('SELECT id, guest FROM stays WHERE site = ? AND start_date = ? AND end_date = ? AND NOT blocked AND guest IS NULL AND code IS NULL ORDER BY id LIMIT 1').get(b.site, b.start, b.end));
+  const unit = await unitNamed(words); // the listing's name in the email says whose it is
   if (there) {
+    if (unit) await db.prepare('UPDATE stays SET unit_id = ? WHERE id = ? AND unit_id IS NULL').run(unit, there.id);
     if (there.guest || !b.guest) return null;
     await db.prepare('UPDATE stays SET guest = ?, code = coalesce(code, ?) WHERE id = ?').run(b.guest, b.code, there.id);
     return 'named';
   }
   if (!b.code || !b.start || !b.end) return null;
-  await db.prepare('INSERT INTO stays (site, code, guest, start_date, end_date, place_id) VALUES (?, ?, ?, ?, ?, ?)').run(b.site, b.code, b.guest, b.start, b.end, mailbox.place_id);
+  await db.prepare('INSERT INTO stays (site, code, guest, start_date, end_date, place_id, unit_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(b.site, b.code, b.guest, b.start, b.end, mailbox.place_id, unit);
   return 'added';
 }
 
@@ -148,7 +151,7 @@ export async function readMailboxes(now = new Date()) {
           const b = readBooking(e);
           if (!b || (b.end && b.end < todayHere(now))) continue;
           found++;
-          if ((await keep(b, m)) === 'added') added++;
+          if ((await keep(b, m, `${e.subject}\n${e.text}`)) === 'added') added++;
         }
         await db.prepare('UPDATE office_mailboxes SET last_run_at = ?, last_ok_at = ?, last_error = NULL, found = found + ? WHERE id = ?').run(now.getTime(), now.getTime(), added, m.id);
         console.log(`[office-mail] ${emails.length} booking email(s) looked at, ${found} about a stay, ${added} new`);

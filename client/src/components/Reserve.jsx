@@ -103,7 +103,7 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
   const open = (free || []).filter((u) => u.reservable);
   const by = picked?.taken_by;
   const taken = picked && !picked.reservable && (picked.blocked ? 'It is blocked: not being let.'
-    : by ? `It is ${by.reserved ? 'reserved for' : 'leased by'} ${by.tenant}, ${fmt(by.start_date)} to ${fmt(by.end_date)}.` : 'It is taken.');
+    : by ? `It is ${by.reserved ? 'reserved for' : 'leased by'} ${by.tenant}, ${fmt(by.start_date)} to ${fmt(by.end_date)}.` : picked.airbnb ? 'It is an Airbnb unit. Change it to long-term on the Airbnb page first.' : 'It is taken.');
   const left = Math.round((Number(v.security_deposit) - Number(v.paid_amount)) * 100) / 100;
   const ready = Number(v.security_deposit) > 0 && Number(v.paid_amount) > 0 && left >= 0 && v.received_on && slip !== 'reading'
     && (b || (picked?.reservable && datesOk && Number(v.rent_amount) > 0 && (mode === 'existing' ? tenantId : tenant.full_name.trim() && tenant.phone)));

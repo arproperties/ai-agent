@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, BellRing, CalendarDays, ClipboardCheck, HandCoins, Mail, MessageSquareText, ClipboardList, Compass, DoorOpen, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
+import { BarChart3, BedDouble, BellRing, CalendarDays, ClipboardCheck, HandCoins, Mail, MessageSquareText, ClipboardList, Compass, DoorOpen, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
 import Icon from './Icon';
@@ -86,6 +86,16 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
     return () => clearInterval(t);
   }, [leasingOpen, leasingTab]);
 
+  // Airbnb units that need cleaning now.
+  const [dirty, setDirty] = useState(0);
+  useEffect(() => {
+    if (!can('airbnb')) return undefined;
+    const look = () => api.get('/leasing/airbnb/count').then((r) => setDirty(r.dirty)).catch(() => {});
+    look();
+    const t = setInterval(look, 60000);
+    return () => clearInterval(t);
+  }, [leasingOpen, leasingTab]);
+
   // Bonus sheets sent in that the admin has not answered yet.
   const [sheets, setSheets] = useState(0);
   useEffect(() => {
@@ -109,6 +119,7 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
     { module: 'prospects', Ico: UserPlus, color: 'amber', label: 'Prospects', hint: 'People interested in a unit', here: leasingOpen && leasingTab === 'prospects', onClick: () => onLeasing('prospects') },
     { module: 'applications', Ico: ClipboardCheck, color: 'teal', label: 'Applications', hint: 'Rental applications and background checks', here: leasingOpen && leasingTab === 'applications', onClick: () => onLeasing('applications') },
     { module: 'calendar', Ico: CalendarDays, color: 'from-violet-400 to-fuchsia-600 shadow-violet-500/30', label: 'Calendar', hint: 'Tours, notes, Airbnb and Vrbo, move-ins', here: leasingOpen && leasingTab === 'agenda', onClick: () => onLeasing('agenda') },
+    { module: 'airbnb', Ico: BedDouble, color: 'from-rose-400 to-red-600 shadow-rose-500/30', label: 'Airbnb', hint: dirty ? `${dirty} to clean` : 'Guests, clean or dirty, blocked nights', here: leasingOpen && leasingTab === 'airbnb', onClick: () => onLeasing('airbnb'), badge: dirty },
     { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: 'Work orders', hint: 'Repairs: what is open, and who has it', badge: asked, here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
     { module: can('sms') ? 'sms' : 'smsbulk', Ico: MessageSquareText, color: 'from-green-400 to-emerald-600 shadow-emerald-500/30', label: 'Text messages', hint: texts ? `${texts} new repl${texts === 1 ? 'y' : 'ies'}` : 'Texts to tenants, and their replies',
       here: leasingOpen && leasingTab === 'sms', onClick: () => onLeasing('sms'), badge: texts },

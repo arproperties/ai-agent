@@ -23,7 +23,7 @@ const METHOD_COLOR = { transfer: VIOLET, cash: '#e0509a', card: '#0e9bd8', money
 const HATCH = { backgroundImage: 'repeating-linear-gradient(45deg, transparent 0 3px, color-mix(in srgb, var(--color-white) 22%, transparent) 3px 4px)' };
 const UNIT = {
   occupied: ['Occupied', 'bg-chart/75'], ending: ['Ending soon', 'bg-warn/85'], overdue: ['Overdue', 'bg-bad/90'],
-  vacant: ['Vacant', 'border border-dashed border-white/30'], blocked: ['Blocked', 'bg-white/10', HATCH],
+  vacant: ['Vacant', 'border border-dashed border-white/30'], blocked: ['Blocked', 'bg-white/10', HATCH], airbnb: ['Airbnb', 'bg-rose-400/70'],
 };
 const monthName = (ym, opts) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-GB', opts);
 // A bar's names: "Sep" and "September 2026", or for a quarter "Q3 '26" and "Jul – Sep 2026".
@@ -305,7 +305,7 @@ export default function LeasingOverview({ onPay, onAlerts }) {
           <div className="flex flex-wrap items-center justify-center gap-5">
             <Ring value={d.occupancy} />
             <dl className="min-w-[9rem] flex-1 space-y-1.5 text-sm">
-              {Object.keys(UNIT).map((k) => (
+              {Object.keys(UNIT).filter((k) => k !== 'airbnb' || d.units.airbnb > 0).map((k) => (
                 <div key={k} className="flex items-center gap-2.5">
                   <span className={`size-3 shrink-0 rounded-[4px] ${UNIT[k][1]}`} style={UNIT[k][2]} />
                   <dt className="flex-1 text-mute">{UNIT[k][0]}{k === 'vacant' && d.units.reserved > 0 && <span className="text-ok"> · {d.units.reserved} reserved</span>}</dt><dd>{d.units[k]}</dd>

@@ -157,6 +157,9 @@ function mustBeOpen(w) {
   if (['closed', 'cancelled'].includes(w.status)) throw bad(`${w.ref} is ${STATUS[w.status].toLowerCase()}. Reopen it to change it.`, 409);
 }
 
+/** An Airbnb unit's cleaning goes with its work order (loaded when needed: airbnb.js reads this file too). */
+const followed = async (id, status, by) => (await import('./airbnb.js')).followWorkOrder(id, status, by);
+
 async function reopen(now, note, by, today) {
   if (LIVE.includes(now.status)) throw bad(`${now.ref} is not finished.`, 409);
   const status = now.assigned_to ? 'in_progress' : 'open';
@@ -165,6 +168,7 @@ async function reopen(now, note, by, today) {
     await db.prepare('UPDATE lease_work_orders SET status = ?, resolution = NULL, done_on = NULL, cancel_reason = NULL WHERE id = ?').run(status, now.id);
     await log(now.id, 'reopened', `${STATUS[now.status]} → ${STATUS[status]}${why ? `: ${why}` : ''}`, by);
   });
+  await followed(now.id, status, by);
   return getWorkOrder(now.id, today);
 }
 
@@ -235,6 +239,7 @@ export async function updateWorkOrder(id, body = {}, by, today = todayHere()) {
     await db.prepare(`UPDATE lease_work_orders SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((c) => set[c]), now.id);
     for (const [kind, detail] of events) await log(now.id, kind, detail, by);
   });
+  if (set.status) await followed(now.id, set.status, by);
   return getWorkOrder(now.id, today);
 }
 

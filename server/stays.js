@@ -16,6 +16,8 @@ const bad = (message, status = 400) => Object.assign(new Error(message), { statu
 const text = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || null;
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 export const SITES = ['Airbnb', 'Vrbo', 'Booking.com', 'Other'];
+/** SQL: whether a unit is let by the night now (server/airbnb.js). `unit` is the unit's column. */
+export const AIRBNB = (unit) => `EXISTS (SELECT 1 FROM airbnb_units au WHERE au.unit_id = ${unit} AND au.off_on IS NULL)`;
 
 /** Which site a link is from, by its address. */
 export function siteOf(url) {
@@ -215,12 +217,14 @@ export async function removeStay(id) {
  */
 export async function staysBetween(from, to) {
   const limit = myLimit();
-  // One with no unit yet is whose the mailbox it came to is.
-  const mine = limit && { sql: '(b.id = ANY(?::int[]) OR (s.unit_id IS NULL AND ((s.place_id IS NULL AND ?::boolean) OR EXISTS (SELECT 1 FROM prop_buildings pb WHERE pb.place_id = s.place_id AND pb.id = ANY(?::int[])))))', args: [limit.ids, limit.whole, limit.ids] };
-  const rows = await db.prepare(`SELECT s.id, s.unit_id, u.unit_no, b.id AS building_id, b.name AS building, s.site, s.guest, s.code, s.phone4, s.note, s.blocked, (s.link_id IS NULL) AS by_hand,
+  // One with no unit yet could be any property's (several can share one Airbnb account): only who sees them all sees it.
+  const mine = limit && { sql: 'b.id = ANY(?::int[])', args: [limit.ids] };
+  const rows = await db.prepare(`SELECT s.id, s.unit_id, u.unit_no, b.id AS building_id, b.name AS building, au.name AS listing, s.site, s.guest, s.code, s.phone4, s.note, s.blocked, (s.link_id IS NULL) AS by_hand,
       to_char(s.start_date, 'YYYY-MM-DD') AS start, to_char(s.end_date, 'YYYY-MM-DD') AS "end",
-      (SELECT t.full_name FROM lease_bookings l JOIN lease_tenants t ON t.id = l.tenant_id WHERE l.unit_id = s.unit_id AND l.status = 'confirmed' AND l.start_date < s.end_date AND l.end_date > s.start_date LIMIT 1) AS lease
-    FROM stays s LEFT JOIN prop_units u ON u.id = s.unit_id LEFT JOIN prop_buildings b ON b.id = u.building_id
+      -- a guest who books on Airbnb and signs a lease for the stay is one person: that lease begins with it
+      (SELECT t.full_name FROM lease_bookings l JOIN lease_tenants t ON t.id = l.tenant_id WHERE l.unit_id = s.unit_id AND l.status = 'confirmed' AND l.start_date < s.end_date AND l.end_date > s.start_date
+        AND abs(l.start_date - s.start_date) > 3 LIMIT 1) AS lease
+    FROM stays s LEFT JOIN prop_units u ON u.id = s.unit_id LEFT JOIN prop_buildings b ON b.id = u.building_id LEFT JOIN airbnb_units au ON au.unit_id = s.unit_id AND au.off_on IS NULL
     WHERE s.gone_at IS NULL AND s.start_date <= ?::date AND s.end_date >= ?::date${mine ? ` AND ${mine.sql}` : ''} ORDER BY s.start_date, s.blocked, (s.code IS NULL), (s.guest IS NULL), s.id`).all(to, from, ...(mine?.args || []));
   const out = [];
   for (const s of rows) {
