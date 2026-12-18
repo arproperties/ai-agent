@@ -6,6 +6,7 @@ import { DATA_DIR } from './config.js';
 import { saveFile, HELD } from './properties.js';
 import { bad, isDate, bookingRef, dayNo, todayHere, getBooking, confirmBooking, listBookings, logEvent, takeInspection, waitingInspection, WAITING_INSPECTION } from './leasing.js';
 import { onlyMine } from './buildingAccess.js';
+import { AIRBNB } from './stays.js';
 import { areasFor, formOf, roomOf } from './inspectionForm.js';
 
 // A unit's condition over time. Each inspection is a list of areas with photos: the make-ready (the work
@@ -336,7 +337,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
   const cut = [mine, only].filter(Boolean);
   const also = cut.map((c) => ` AND ${c.sql}`).join('');
   const args = cut.flatMap((c) => c.args);
-  const units = await db.prepare(`SELECT u.id AS unit_id, u.unit_no, u.type, u.blocked, bl.id AS building_id, bl.company_id, bl.name AS building, ${WAITING_INSPECTION('u.id')} AS waiting
+  const units = await db.prepare(`SELECT u.id AS unit_id, u.unit_no, u.type, u.blocked, ${AIRBNB('u.id')} AS airbnb, bl.id AS building_id, bl.company_id, bl.name AS building, ${WAITING_INSPECTION('u.id')} AS waiting
     FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id WHERE NOT u.blocked${also}
     ORDER BY bl.name, NULLIF(regexp_replace(u.unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, u.unit_no`).all(today, ...args);
   const here = new Set(units.map((u) => u.unit_id));
@@ -371,6 +372,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
       const i = coming ? its.find((x) => x.kind === 'move_in' && x.booking_id === coming.id) : null;
       const free = u.waiting ? its.find((x) => x.id === u.waiting) : its.find((x) => x.kind === 'move_in' && !x.booking_id && !x.complete);
       const sheet = i || free;
+      if (u.airbnb && !coming && !sheet) continue; // let by the night: not waiting for a lease
       const work = its.find((x) => ['make_ready', 'move_out'].includes(x.kind));
       out.before.push({ ...of(u), lease: lease(coming), state: coming?.status === 'confirmed' && (coming.moved_in || coming.renewed_from) ? 'leased' : sheet?.complete ? 'ready' : sheet ? 'begun' : 'todo',
         inspection: sheet ? { id: sheet.id, date: sheet.date, left: sheet.left, damaged: sheet.damaged } : null, make_ready: work ? (work.kind === 'make_ready' && work.complete ? 'done' : 'todo') : null });

@@ -24,7 +24,7 @@ const SELECT = 'glass rounded-xl bg-surface px-3.5 py-2 text-sm outline-none foc
 const CHIP = 'rounded-full border px-3 py-1.5 text-xs transition';
 const PANEL = 'rounded-2xl border border-stroke bg-surface/85 backdrop-blur';
 // The same colours the Overview gives each state.
-const STATUS = { occupied: ['Occupied', 'chart'], ending: ['Ending soon', 'warn'], overdue: ['Overdue', 'bad'], reserved: ['Reserved', 'ok'], vacant: ['Vacant', 'mute'], blocked: ['Blocked', 'mute'] };
+const STATUS = { occupied: ['Occupied', 'chart'], ending: ['Ending soon', 'warn'], overdue: ['Overdue', 'bad'], reserved: ['Reserved', 'ok'], vacant: ['Vacant', 'mute'], blocked: ['Blocked', 'mute'], airbnb: ['Airbnb', 'p3'] };
 /** An empty unit somebody paid a deposit for is reserved, not vacant. */
 const stateOf = (u) => (u.status === 'vacant' && u.reserved ? { ...u, status: 'reserved' } : u);
 // "Unit 601", but a room with no number (Laundry Room, Office) by its name alone (Francis, 2026-12-12).
@@ -320,7 +320,7 @@ export default function Building3D({ onPay, onLease, onNew, onReserve, onInspect
             </dl>
           ) : (
             <p className="mt-3 text-xs text-mute">{unit.status === 'reserved' && <span className="mb-1 block text-txt">Kept for {unit.reserved.tenant}, who moves in {usDate(unit.reserved.start_date)}.</span>}
-              {unit.status === 'blocked' ? 'Blocked: it is not being let.' : unit.days_vacant != null ? `Empty for ${days(unit.days_vacant)}.` : 'Never let.'}
+              {unit.status === 'blocked' ? 'Blocked: it is not being let.' : unit.status === 'airbnb' ? 'Let by the night. The Airbnb page has its guests and its cleaning.' : unit.days_vacant != null ? `Empty for ${days(unit.days_vacant)}.` : 'Never let.'}
               {drafted[unit.unit_id] && <span className="mt-1 block text-txt">Lease {drafted[unit.unit_id].ref} is drafted for {drafted[unit.unit_id].tenant}. It is not confirmed yet.</span>}
               {unit.status === 'vacant' && !drafted[unit.unit_id] && before && <span className={`mt-1 block ${before.get(unit.unit_id)?.state === 'ready' ? 'text-ok' : 'text-warn'}`}>{before.get(unit.unit_id)?.state === 'ready' ? `Inspected ${usDate(before.get(unit.unit_id).inspection.date)}: ready for its lease.` : 'Not inspected yet. The lease is made after that.'}</span>}</p>
           )}

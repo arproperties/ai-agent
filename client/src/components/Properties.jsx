@@ -552,7 +552,7 @@ export default function PropertiesPage({ me, onBack }) {
           <div className="flex min-w-0 items-center gap-2">
             {u.current_tenant
               ? <span className="truncate rounded-full bg-p1/15 px-2 py-0.5 text-[11px] text-p1" title={`Leased until ${u.current_until}`}>{u.current_tenant} · until {u.current_until}</span>
-              : !u.blocked && !u.reserved_for && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-[11px] text-ok">Vacant today</span>}
+              : u.airbnb ? <span className="rounded-full bg-p2/15 px-2 py-0.5 text-[11px] text-p2">Airbnb</span> : !u.blocked && !u.reserved_for && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-[11px] text-ok">Vacant today</span>}
             {oldLeases.building === data.id && oldLeases.byUnit[u.id]?.length > 0 && (
               <button onClick={(e) => { e.stopPropagation(); setOldFor(u); }} className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-mute hover:bg-white/10 hover:text-txt">
                 {oldLeases.byUnit[u.id].length} old {oldLeases.byUnit[u.id].length === 1 ? 'lease' : 'leases'}

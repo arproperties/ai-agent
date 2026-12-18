@@ -8,6 +8,7 @@ import { create } from '../server/properties.js';
 import { listMailboxes, officeMailRoutes, readBooking, readMailboxes, removeMailbox, saveMailbox, useOfficeMail } from '../server/officeMail.js';
 import { mailFrom, mailReady, sendPlain } from '../server/mailer.js';
 import { addLink, setStayUnit, staysBetween, useGet } from '../server/stays.js';
+import { addUnit } from '../server/airbnb.js';
 import { between } from '../server/calendar.js';
 import { moduleGate } from '../server/modules.js';
 import { actionGate } from '../server/actions.js';
@@ -112,14 +113,21 @@ test('booking emails go on the calendar once, name the stay from the link, and c
   } finally { back(); net(); }
 });
 
-test('a stay with no unit yet is seen by whoever the mailbox is for', async () => {
+test('one Airbnb account for several properties: the listing’s name says whose a booking is, and one nobody can tell is the admin’s', async () => {
   const p = await place();
-  const back = useOfficeMail({ check: async () => true, bookings: async () => [airbnb] });
+  let emails = [{ ...airbnb, text: airbnb.text.replace('Sam arrives Jan 5.', 'Sam arrives Jan 5.\n\nTHE GREEN  DOOR 1201\nEntire home') }];
+  const back = useOfficeMail({ check: async () => true, bookings: async () => emails });
+  const seen = (ids, whole) => withLimit({ ids, whole }, () => staysBetween('2026-12-20', '2027-01-31'));
   try {
-    await saveMailbox({ email: 'elm@example.com', app_password: PASS, place_id: p.elm }, p.master.id);
+    await addUnit({ unit_id: p.u1, name: 'The Blue Door 1101' }, p.master.id, '2026-12-01');
+    await addUnit({ unit_id: p.u2, name: 'The Green Door 1201' }, p.master.id, '2026-12-01');
+    await saveMailbox({ email: 'elm@example.com', app_password: PASS, place_id: p.oak }, p.master.id);
     await readMailboxes(NOW);
-    const seen = (ids, whole) => withLimit({ ids, whole }, () => staysBetween('2027-01-01', '2027-01-31'));
-    assert.deepEqual([(await seen([p.b.id], false)).length, (await seen([p.a.id], true)).length], [1, 0]);
+    assert.deepEqual((await seen([p.b.id], false)).map((s) => [s.unit_no, s.listing, s.guest]), [['201', 'The Green Door 1201', 'Sam Doe']]);
+    assert.equal((await seen([p.a.id], true)).length, 0);
+    emails = [vrbo];
+    await readMailboxes(NOW);
+    assert.deepEqual([(await seen([p.b.id], true)).length, (await seen([p.a.id], true)).length, (await staysBetween('2026-12-20', '2027-01-31')).length], [1, 0, 2], 'with no listing in it, only the admin sees it');
   } finally { back(); }
 });
 

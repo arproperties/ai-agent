@@ -10,6 +10,7 @@ import { getProspect, updateProspect } from './prospects.js';
 import { getSmsSettings, fill, firstName, companyName } from './sms.js';
 import { textLines } from './placeTexts.js';
 import { reachable, picked, tellOne, ways } from './tellPeople.js';
+import { AIRBNB } from './stays.js';
 
 export { useMailer } from './tellPeople.js';
 
@@ -31,7 +32,7 @@ const day = (col) => `to_char(${col}, 'YYYY-MM-DD')`;
  */
 export async function unitStates(today = todayHere()) {
   const mine = onlyMine('u.building_id');
-  const units = await db.prepare(`SELECT u.id, u.unit_no, u.type, u.blocked, u.building_id, bl.name AS building, bl.company_id FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id
+  const units = await db.prepare(`SELECT u.id, u.unit_no, u.type, (u.blocked OR ${AIRBNB('u.id')}) AS blocked, u.building_id, bl.name AS building, bl.company_id FROM prop_units u JOIN prop_buildings bl ON bl.id = u.building_id
     ${mine ? `WHERE ${mine.sql}` : ''} ORDER BY bl.name, NULLIF(regexp_replace(u.unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, u.unit_no`).all(...(mine?.args || []));
   const leases = await db.prepare(`SELECT b.unit_id, ${day('b.start_date')} AS s, ${day('b.end_date')} AS e, b.status, ${KEEPS} AS keeps, (b.status = 'confirmed' AND ${HELD}) AS held FROM lease_bookings b WHERE b.status IN ('confirmed', 'draft') ORDER BY b.start_date`).all();
   const of = new Map();

@@ -39,6 +39,7 @@ import { prospectRoutes } from './prospects.js';
 import { waitlistRoutes } from './waitlist.js';
 import { calendarRoutes } from './calendar.js';
 import { startStays } from './stays.js';
+import { airbnbRoutes, startAirbnb, stayFeedRoutes } from './airbnb.js';
 import { officeMailRoutes, startOfficeMail } from './officeMail.js';
 import { bonusRoutes, startBonuses } from './bonuses.js';
 import { prospectTextRoutes } from './prospectTexts.js';
@@ -91,6 +92,7 @@ app.use('/api/places', placeRoutes); // the properties' names and addresses, for
 app.use('/api/sign', signRoutes);
 app.use('/api/portal', portalRoutes); // the tenant portal: tenants' own accounts and sign-in, apart from staff (server/portal.js)
 app.use('/api/r', linkRoutes); // a private link a text carries, like a payment's receipt (server/sms.js) // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
+app.use('/api/stays', stayFeedRoutes); // a unit's taken nights, for Airbnb and Vrbo to read by its own private link (server/airbnb.js)
 app.use('/api', requireUser); // everything below needs a signed-in user
 app.use('/api', actorContext); // every change from here on is this person's, in the activity log
 app.use('/api', buildingContext); // whose properties they work with: every list below shows only those (server/buildingAccess.js)
@@ -128,6 +130,7 @@ app.use('/api/leasing', historyRoutes); // a tenant's history: late rent, compla
 app.use('/api/leasing', workOrderRoutes); // repairs to a unit, linked to its lease and tenant, each with its history
 app.use('/api/leasing', archiveRoutes); // old Rent Manager leases kept as history, apart from live money
 app.use('/api/leasing', calendarRoutes); // the office's calendar: tours, notes, Airbnb and Vrbo stays
+app.use('/api/leasing', airbnbRoutes); // the units let by the night, clean or dirty
 app.use('/api/leasing', officeMailRoutes); // the office's Gmail
 app.use('/api/leasing', bonusRoutes); // the property managers' bonus sheets
 app.use('/api/leasing', waitlistRoutes); // who is waiting for a unit, and telling them it is open
@@ -471,6 +474,7 @@ app.listen(PORT, '0.0.0.0', () => {
   startSmsAuto();
   startBonuses(); // last month's bonuses to the admin
   startOfficeMail(); // booking emails in the office's Gmail, when one is connected
+  startAirbnb(); // a cleaning for every Airbnb guest who leaves
   startStays(); // Airbnb's and Vrbo's calendar links, read every twenty minutes
   startRenewals();
   // Maintenance once typed into a tenant's history is a work order now; this moves what is left of it.

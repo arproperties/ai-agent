@@ -9,6 +9,7 @@ import { saveFile, sendDoc, upload, HELD, RESERVED } from './properties.js';
 import { todayHere, cash } from './leasingRegion.js';
 import { usDate, usPhone } from './usFormat.js';
 import { readSlip } from './slipReader.js';
+import { AIRBNB } from './stays.js';
 import { userActions } from './actions.js';
 import { agreedNumbers } from './textConsent.js';
 import { myLimit, myTenants, mustBeMine, onlyMine, sees } from './buildingAccess.js';
@@ -411,9 +412,16 @@ async function logFollowOn(priorId, next, by) {
 
 /** Fails unless the unit can be confirmed for these dates. Call inside tx(): it locks the unit. `followsId`: the booking it follows on from, which does not hold the unit against it. */
 async function mustBeFree(unitId, start, end, exceptId, followsId, left = start) {
-  const unit = await db.prepare('SELECT id, blocked FROM prop_units WHERE id = ? FOR UPDATE').get(Number(unitId));
+  const unit = await db.prepare(`SELECT id, unit_no, blocked, ${AIRBNB('prop_units.id')} AS airbnb FROM prop_units WHERE id = ? FOR UPDATE`).get(Number(unitId));
   if (!unit) throw bad('Unit not found', 404);
   if (unit.blocked) throw bad('This unit is blocked (not for rent). Unblock it on the building page first.', 409);
+  // A new lease, not a change to one that is there or somebody staying on.
+  if (!followsId && (!exceptId || (await db.prepare('SELECT status FROM lease_bookings WHERE id = ?').get(Number(exceptId)))?.status !== 'confirmed')) {
+    if (unit.airbnb) throw bad(`Unit ${unit.unit_no} is an Airbnb unit. Change it to long-term on the Airbnb page first.`, 409);
+    const guest = await db.prepare(`SELECT to_char(start_date, 'YYYY-MM-DD') AS s, to_char(end_date, 'YYYY-MM-DD') AS e, site FROM stays WHERE unit_id = ? AND gone_at IS NULL AND NOT blocked AND start_date <= ?::date AND end_date > ?::date
+      ORDER BY start_date LIMIT 1`).get(unit.id, end, start);
+    if (guest) throw bad(`Unit ${unit.unit_no} has a guest from ${guest.site} from ${usDate(guest.s)} to ${usDate(guest.e)}.`, 409);
+  }
   const other = await clash(unitId, start, end, exceptId, followsId, left);
   if (other && other.end_date < start) throw bad(`Unit ${other.unit_no} is not vacant: ${other.tenant}'s move-out inspection is not done (${bookingRef(other)}). Do it first.`, 409);
   if (other?.status === 'draft') throw bad(`Unit ${other.unit_no} is reserved for ${other.tenant} from ${usDate(other.start_date)} to ${usDate(other.end_date)} (${bookingRef(other)}).`, 409);
@@ -864,7 +872,7 @@ export async function removeBookingDoc(id, by) {
 /** The units of a building and whether each is free for these dates (and if not, who has it). */
 export async function availability(buildingId, start, end, today = todayHere()) {
   if (!isDate(start) || !isDate(end) || end < start) throw bad('Choose valid start and end dates.');
-  const units = await db.prepare(`SELECT id, unit_no, floor, type, size_sqft, furnished, blocked, (${WAITING_INSPECTION('prop_units.id')} IS NOT NULL) AS inspected FROM prop_units WHERE building_id = ?
+  const units = await db.prepare(`SELECT id, unit_no, floor, type, size_sqft, furnished, blocked, ${AIRBNB('prop_units.id')} AS airbnb, (${WAITING_INSPECTION('prop_units.id')} IS NOT NULL) AS inspected FROM prop_units WHERE building_id = ?
     ORDER BY NULLIF(regexp_replace(floor, '\\D', '', 'g'), '')::int NULLS FIRST, floor,
       NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all(today, Number(buildingId));
   const taken = await db.prepare(`${BOOKING_SELECT} WHERE bl.id = ? AND ${KEEPS} AND ((b.start_date <= ? AND b.end_date >= ?) OR (b.status = 'confirmed' AND b.end_date < ? AND ${HELD})) ORDER BY b.start_date DESC`)
@@ -876,7 +884,7 @@ export async function availability(buildingId, start, end, today = todayHere()) 
   return units.map((u) => {
     const t = taken.find((b) => b.unit_id === u.id);
     // Still lived in, by somebody whose lease ends before those dates: not to be leased yet, but it can be reserved.
-    return { ...u, living: inside.get(u.id) || null, reservable: !u.blocked && (!t || (t.status === 'confirmed' && t.end_date < start && t.end_date >= today)), free: !u.blocked && !t, taken_by: t ? { tenant: t.tenant, start_date: t.start_date, end_date: t.end_date, ref: bookingRef(t), reserved: t.status === 'draft' } : null };
+    return { ...u, living: inside.get(u.id) || null, reservable: !u.blocked && !u.airbnb && (!t || (t.status === 'confirmed' && t.end_date < start && t.end_date >= today)), free: !u.blocked && !u.airbnb && !t, taken_by: t ? { tenant: t.tenant, start_date: t.start_date, end_date: t.end_date, ref: bookingRef(t), reserved: t.status === 'draft' } : null };
   });
 }
 
@@ -1731,7 +1739,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
     FROM prop_buildings bl JOIN prop_companies c ON c.id = bl.company_id ORDER BY c.name, bl.name`).all()).filter((b) => sees(myLimit(), b.id)); // all the rest follows from these
   const list = every.filter((b) => (!company_id || b.company_id === Number(company_id)) && (!building_id || b.id === Number(building_id)));
   const buildingOf = new Map(list.map((b) => [b.id, b]));
-  const units = (await db.prepare(`SELECT id, building_id, unit_no, floor, type, blocked FROM prop_units
+  const units = (await db.prepare(`SELECT id, building_id, unit_no, floor, type, blocked, ${AIRBNB('prop_units.id')} AS airbnb FROM prop_units
     ORDER BY NULLIF(regexp_replace(floor, '\\D', '', 'g'), '')::int NULLS FIRST, floor,
       NULLIF(regexp_replace(unit_no, '\\D', '', 'g'), '')::bigint NULLS LAST, unit_no`).all()).filter((u) => buildingOf.has(u.building_id));
   const unitOf = new Map(units.map((u) => [u.id, u]));
@@ -1805,6 +1813,7 @@ export async function snapshot({ company_id, building_id, as_of } = {}, today = 
     // Who the unit is reserved for, if anyone: it is still empty, or somebody else's, until they move in.
     const kept = reserved.find((b) => b.unit_id === u.id && b.end_date >= today);
     if (kept) row.reserved = { booking_id: kept.id, tenant: kept.tenant, start_date: kept.start_date };
+    if (!cur && u.airbnb) return { ...row, status: 'airbnb' }; // let by the night: neither vacant nor leased
     if (!cur) {
       const last = leasesOf(u.id).filter((b) => b.end_date < today).map((b) => b.end_date).sort().pop();
       return { ...row, status: 'vacant', days_vacant: last ? T - dayNo(last) : null, vacant_since: last ? iso(dayNo(last) + 1) : null };
@@ -1863,7 +1872,8 @@ export async function overview({ company_id, building_id, months, from, to } = {
   const overdue = everyone.filter((o) => o.active);
   const past = everyone.filter((o) => !o.active).sort((a, b) => b.owed - a.owed);
   const count = (s) => rows.filter((u) => u.status === s).length;
-  const lettable = units.filter((u) => !u.blocked);
+  const nightly = new Set(rows.filter((u) => u.status === 'airbnb').map((u) => u.unit_id));
+  const lettable = units.filter((u) => !u.blocked && !nightly.has(u.id));
   const letCount = rows.filter((u) => u.tenant).length;
 
   // Twelve months ending this month: the rent falling due in each and how much of it has come in,
@@ -1905,7 +1915,7 @@ export async function overview({ company_id, building_id, months, from, to } = {
       companies: [...new Map(every.map((b) => [b.company_id, b.company]))].map(([id, name]) => ({ id, name })),
       buildings: every.map((b) => ({ id: b.id, name: b.name, company_id: b.company_id })),
     },
-    units: { total: units.length, let: letCount, occupied: count('occupied'), ending: count('ending'), overdue: count('overdue'), vacant: count('vacant'), blocked: count('blocked'), reserved: rows.filter((u) => u.status === 'vacant' && u.reserved).length },
+    units: { total: units.length, let: letCount, occupied: count('occupied'), ending: count('ending'), overdue: count('overdue'), vacant: count('vacant'), blocked: count('blocked'), airbnb: count('airbnb'), reserved: rows.filter((u) => u.status === 'vacant' && u.reserved).length },
     occupancy: lettable.length ? letCount / lettable.length : 0,
     range,
     collection: { due: total(monthly.filter((m) => m.inPeriod), (m) => m.due), collected: total(monthly.filter((m) => m.inPeriod), (m) => m.collected) },
@@ -1927,7 +1937,7 @@ export async function overview({ company_id, building_id, months, from, to } = {
     missingContracts: confirmed.filter((b) => b.end_date >= today && !b.has_contract).length,
     buildings: list.map((b) => {
       const mine = rows.filter((u) => u.building_id === b.id);
-      const open = mine.filter((u) => u.status !== 'blocked').length;
+      const open = mine.filter((u) => u.status !== 'blocked' && u.status !== 'airbnb').length;
       const floors = [...new Set(mine.map((u) => u.floor))].reverse(); // top floor first
       return { id: b.id, name: b.name, area: [b.area, b.city, b.emirate].filter(Boolean).join(', '), company: b.company, total: mine.length,
         vacant: mine.filter((u) => u.status === 'vacant').length,

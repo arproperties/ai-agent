@@ -22,7 +22,7 @@ import { listWorkOrders, STATUS as WORK } from './workOrders.js';
 /** What a unit is, in a word: an empty one somebody paid a deposit for is reserved. */
 const stateOf = (u) => (u.status === 'vacant' && u.reserved ? 'Reserved' : STATUS[u.status]);
 const FREQ = { monthly: 'Monthly', quarterly: 'Every 3 months', every_6_months: 'Every 6 months', yearly: 'Yearly', upfront: 'All upfront' };
-const STATUS = { occupied: 'Occupied', ending: 'Ending soon', overdue: 'Overdue', vacant: 'Vacant', blocked: 'Blocked' };
+const STATUS = { occupied: 'Occupied', ending: 'Ending soon', overdue: 'Overdue', vacant: 'Vacant', blocked: 'Blocked', airbnb: 'Airbnb' };
 const METHOD = Object.fromEntries(METHODS);
 const col = (key, label, kind = 'text') => ({ key, label, kind });
 /** A column that starts hidden: always, or when `off` says so (nobody has anything in it). */

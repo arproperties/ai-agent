@@ -35,6 +35,7 @@ import TenantPortal from './TenantPortal';
 import Reserve, { CancelReservation } from './Reserve';
 import Texts from './Texts';
 import Agenda from './Agenda';
+import Airbnb from './Airbnb';
 import Bonuses from './Bonuses';
 import OfficeMail from './OfficeMail';
 import Archive, { ArchiveSheet, archiveLine } from './Archive';
@@ -492,7 +493,7 @@ function BookingForm({ start, preset, onDone, onCancel, onInspect, onReserve }) 
   // The units left once the search box has narrowed them: by number, type, floor, or who is in it.
   const unitWords = unitQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shownUnits = (units || []).filter((u) => {
-    const text = [u.unit_no, u.type, u.floor && `fl ${u.floor}`, u.taken_by?.tenant, isFree(u) ? 'free' : u.blocked ? 'blocked' : 'taken'].filter(Boolean).join(' ').toLowerCase();
+    const text = [u.unit_no, u.type, u.floor && `fl ${u.floor}`, u.taken_by?.tenant, isFree(u) ? 'free' : u.blocked ? 'blocked' : u.airbnb ? 'airbnb' : 'taken'].filter(Boolean).join(' ').toLowerCase();
     return unitWords.every((w) => text.includes(w));
   });
 
@@ -607,12 +608,12 @@ function BookingForm({ start, preset, onDone, onCancel, onInspect, onReserve }) 
                       const Bed = u.blocked ? Lock : /studio|single/i.test(u.type || '') ? BedSingle : BedDouble;
                       return (
                         <button key={u.id} type="button" disabled={!free} onClick={() => setV({ ...v, unit_id: u.id })} aria-pressed={on}
-                          title={u.taken_by ? `${u.taken_by.reserved ? 'Reserved for' : 'Leased by'} ${u.taken_by.tenant}, ${fmt(u.taken_by.start_date)} to ${fmt(u.taken_by.end_date)}` : u.blocked ? 'Blocked' : ''}
+                          title={u.taken_by ? `${u.taken_by.reserved ? 'Reserved for' : 'Leased by'} ${u.taken_by.tenant}, ${fmt(u.taken_by.start_date)} to ${fmt(u.taken_by.end_date)}` : u.blocked ? 'Blocked' : u.airbnb ? 'An Airbnb unit. Change it to long-term on the Airbnb page to lease it' : ''}
                           className={`flex items-center gap-2.5 rounded-xl border bg-surface p-2.5 text-left text-sm transition ${on ? 'border-p1' : free ? 'border-stroke hover:border-p1/60' : 'cursor-not-allowed border-stroke/40 opacity-45'}`}>
                           <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${on ? 'bg-gradient-to-br from-p1 to-p2 text-white' : free ? 'bg-ok/10 text-ok' : 'bg-white/5 text-mute'}`}><Bed size={18} /></span>
                           <span className="min-w-0 flex-1">
                             <span className="block font-medium">{u.unit_no}</span>
-                            <span className="block truncate text-[11px] text-mute">{free ? [u.type, u.floor && `Fl ${u.floor}`].filter(Boolean).join(' · ') || 'Free' : u.blocked ? 'Blocked' : `${u.taken_by.reserved ? 'Reserved' : 'Taken'} · ${u.taken_by.tenant}`}</span>
+                            <span className="block truncate text-[11px] text-mute">{free ? [u.type, u.floor && `Fl ${u.floor}`].filter(Boolean).join(' · ') || 'Free' : u.blocked ? 'Blocked' : !u.taken_by ? 'Airbnb' : `${u.taken_by.reserved ? 'Reserved' : 'Taken'} · ${u.taken_by.tenant}`}</span>
                             {free && !start && <span className={`block truncate text-[11px] ${u.inspected ? 'text-ok' : u.living ? 'text-mute' : 'text-warn'}`}>{u.inspected ? 'Inspected' : u.living ? `Lived in to ${fmt(u.living.end_date)}` : 'Not inspected'}</span>}
                           </span>
                           {on && <Check size={15} className="shrink-0 text-p1" />}
@@ -1440,7 +1441,7 @@ function Calendar({ onEdit, onNew }) {
     : Array.from({ length: view }, (_, i) => ({ start: new Date(y, m + i, 1), days: new Date(y, m + i + 1, 0).getDate() }));
   const shown = bookings.filter((b) => b.start_date <= last && b.end_date >= first);
   const letNow = new Set(bookings.filter((b) => b.stage === 'active').map((b) => b.unit_id));
-  const freeNow = (units || []).filter((u) => !u.blocked && !letNow.has(u.id)).length;
+  const freeNow = (units || []).filter((u) => !u.blocked && !u.airbnb && !letNow.has(u.id)).length;
   const monthYear = (d, month) => d.toLocaleDateString('en-GB', { month, year: 'numeric' });
 
   // On a narrow screen the grid scrolls sideways; start it with today in view.
@@ -1502,7 +1503,7 @@ function Calendar({ onEdit, onNew }) {
                 {units.map((u) => (
                   <div key={u.id} className="flex border-b border-stroke/50 last:border-b-0">
                     <div className={`${UNIT_CELL} truncate py-2.5 text-sm`}>
-                      {u.unit_no}<span className="ml-1.5 text-[11px] text-mute">{u.blocked ? 'Blocked' : u.type}</span>
+                      {u.unit_no}<span className="ml-1.5 text-[11px] text-mute">{u.blocked ? 'Blocked' : u.airbnb ? 'Airbnb' : u.type}</span>
                     </div>
                     <div className="relative flex min-w-0 flex-1">
                       {segments.map((s, i) => (
@@ -1674,6 +1675,7 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
   if (tab === 'inspections') return <InspectionsBoard key={key} onBack={onBack} onLease={leaseOf} onBooking={(id) => openBooking(id)} onReserve={reserve} />;
   if (tab === 'tenants') return <Page title="Tenants" onBack={onBack}><Tenants onHistory={(t) => setForm({ historyOf: t })} /></Page>;
   if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} waitlist={waitlist} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} onReserve={(p) => reserve(leasePreset(p))} /></Page>;
+  if (tab === 'airbnb') return <Page title="Airbnb" onBack={onBack}><Airbnb key={key} onWork={can('workorders') ? (id) => setForm({ workOf: { openId: id } }) : undefined} /></Page>;
   if (tab === 'agenda') return <Page title="Calendar" onBack={onBack}><Agenda key={key} onGo={setTab} /></Page>;
   if (tab === 'officemail') return <Page title="Office email" onBack={onBack}><OfficeMail key={key} /></Page>;
   if (tab === 'bonuses') return <Page title="Bonuses" onBack={onBack}><Bonuses key={key} /></Page>;

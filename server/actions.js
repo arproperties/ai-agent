@@ -74,6 +74,7 @@ const OVERRIDES = [
   [/^\/leasing\/applications\/[^/]+\/screening\/refresh$/, null], // looking again at what Checkr says
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/send$/, 'add'], // a property manager sends their own sheet
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/(line|decide|paid)$/, 'edit'], // the master's, checked in the router
+  [/^\/leasing\/airbnb\/units\/[^/]+\/longterm$/, 'edit'], // an Airbnb unit put back among the units for rent; its cleaning and closed nights are an add
   [/^\/leasing\/calendar\/notes\/[^/]+\/done$/, 'add'], // a note ticked off by whoever may write one
   [/^\/leasing\/calendar\/stays\/[^/]+\/unit$/, 'add'], // the unit of a stay read from an email, which has none yet
   [/^\/leasing\/calendar\/tours\/[^/]+\/confirm$/, 'add'], // a tour somebody asked for, booked

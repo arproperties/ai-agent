@@ -166,7 +166,8 @@ const WHERE = {
   service: 'SELECT x.building_id, x.created_by FROM lease_services x WHERE x.id = ?',
   calendarnote: 'SELECT x.building_id, x.created_by FROM calendar_notes x WHERE x.id = ?',
   staylink: `SELECT u.building_id FROM stay_links x ${UNIT} x.unit_id WHERE x.id = ?`,
-  stay: 'SELECT coalesce(u.building_id, (SELECT min(b.id) FROM prop_buildings b WHERE b.place_id = x.place_id)) AS building_id FROM stays x LEFT JOIN prop_units u ON u.id = x.unit_id WHERE x.id = ?',
+  stay: 'SELECT coalesce(u.building_id, 0) AS building_id FROM stays x LEFT JOIN prop_units u ON u.id = x.unit_id WHERE x.id = ?', // 0: no unit yet, so nobody's who is limited
+  cleaning: `SELECT u.building_id FROM airbnb_cleanings x ${UNIT} x.unit_id WHERE x.id = ?`,
   expense: 'SELECT x.building_id, x.created_by FROM expenses x WHERE x.id = ?',
   repeat: 'SELECT x.building_id, x.created_by FROM expense_repeats x WHERE x.id = ?',
   // a company's own papers are every property's: only a building's or a unit's is anybody's in particular
@@ -272,6 +273,10 @@ const ROUTES = [
   ['POST', '/leasing/calendar/tours/:id/confirm', 'prospect'],
   ['DELETE', '/leasing/calendar/links/:id', 'staylink'],
   ['*', '/leasing/calendar/stays/:id(?:/unit)?', 'stay'],
+  ['*', '/leasing/airbnb(?:/count|/cleanings|/units)?', OPEN],
+  ['*', '/leasing/airbnb/units/:id(?:/[^/]+)?', 'unit'],
+  ['POST', '/leasing/airbnb/cleanings/:id/[^/]+', 'cleaning'],
+  ['POST', '/leasing/airbnb/nights/:id/open', 'stay'],
   ['*', '/leasing/office-mail(?:/.*)?', null],
   ['GET', '/leasing/bonuses(?:/count|/report)?', OPEN],
   ['*', '/leasing/bonuses/rates', null], // every property's amounts

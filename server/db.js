@@ -1796,6 +1796,40 @@ await db.exec(`
     created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
   );
   CREATE UNIQUE INDEX IF NOT EXISTS office_mailboxes_place ON office_mailboxes (coalesce(place_id, 0));
+  -- the units let by the night (server/airbnb.js): off_on, changed to long-term that day; share_token, its calendar's link for the sites to read
+  CREATE TABLE IF NOT EXISTS airbnb_units (
+    unit_id INTEGER PRIMARY KEY REFERENCES prop_units(id) ON DELETE CASCADE,
+    name TEXT,
+    cleaner TEXT,
+    on_since DATE NOT NULL,
+    off_on DATE,
+    held TEXT, -- somebody has it until the office marks it back: 'guest', 'weekly', 'monthly' or 'other'
+    held_who TEXT,
+    held_note TEXT,
+    held_on DATE,
+    share_token TEXT NOT NULL UNIQUE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
+  );
+  -- each time one has to be cleaned: from dirty_at (ms), until somebody says it is clean
+  CREATE TABLE IF NOT EXISTS airbnb_cleanings (
+    id SERIAL PRIMARY KEY,
+    unit_id INTEGER NOT NULL REFERENCES prop_units(id) ON DELETE CASCADE,
+    stay_id INTEGER REFERENCES stays(id) ON DELETE SET NULL,
+    booking_id INTEGER REFERENCES lease_bookings(id) ON DELETE SET NULL,
+    due_on DATE NOT NULL,
+    dirty_at BIGINT NOT NULL,
+    why TEXT,
+    work_order_id INTEGER,
+    started_at BIGINT,
+    cleaned_at BIGINT,
+    cleaned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    cleaner TEXT,
+    note TEXT,
+    created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
+  );
+  CREATE INDEX IF NOT EXISTS airbnb_cleanings_unit ON airbnb_cleanings (unit_id, due_on);
+  CREATE INDEX IF NOT EXISTS airbnb_cleanings_order ON airbnb_cleanings (work_order_id);
   -- the tour somebody asked for on the website, until the office books it (viewing_at)
   ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS tour_wanted DATE;
   ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS tour_time TEXT;

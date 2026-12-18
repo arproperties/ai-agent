@@ -12,7 +12,7 @@ import { RENEWAL_TOOLS } from '../server/renewals.js';
 
 test.after(() => closeDb());
 
-const ALL = ['tour', 'overview', 'chats', 'leasing', 'tenants', 'prospects', 'applications', 'calendar', 'workorders', 'sms', 'smsbulk', 'portal', 'bonuses', 'reports', 'alerts', 'documents', 'properties', 'sources', 'activity', 'accounts'];
+const ALL = ['tour', 'overview', 'chats', 'leasing', 'tenants', 'prospects', 'applications', 'calendar', 'airbnb', 'workorders', 'sms', 'smsbulk', 'portal', 'bonuses', 'reports', 'alerts', 'documents', 'properties', 'sources', 'activity', 'accounts'];
 
 async function people() {
   await reset();
@@ -114,7 +114,7 @@ test('each route names the modules that may read it and the modules that may cha
   assert.deepEqual(rule('/properties/documents'), [['documents', 'properties'], ['documents', 'properties']]);
   assert.deepEqual(rule('/properties/docs/3/file'), [['documents', 'properties'], ['documents', 'properties']]);
   assert.deepEqual(rule('/properties/companies/3/docs'), [['documents', 'properties'], ['documents', 'properties']]);
-  assert.deepEqual(rule('/properties/places'), [['documents', 'properties', 'prospects', 'leasing', 'calendar'], ['documents', 'properties']]);
+  assert.deepEqual(rule('/properties/places'), [['documents', 'properties', 'prospects', 'leasing', 'calendar', 'airbnb'], ['documents', 'properties']]);
   assert.deepEqual(rule('/properties/places/x'), [['documents', 'properties'], ['documents', 'properties']], 'only the list of names itself');
   assert.deepEqual(rule('/properties/plans'), [['leasing', 'properties'], ['leasing', 'properties']]);
   assert.deepEqual(rule('/properties/buildings/2/plan'), [['leasing', 'properties'], ['leasing', 'properties']]);
