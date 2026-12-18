@@ -42,7 +42,7 @@ export default function Reserve({ booking: b, preset, onDone, onCancel }) {
   const [tenant, setTenant] = useState({ full_name: '', phone: '', email: '', ...preset?.tenant });
   const [v, setV] = useState({
     building_id: preset?.building_id ? String(preset.building_id) : '', unit_id: preset?.unit_id ? String(preset.unit_id) : '',
-    start_date: preset?.start_date || '', end_date: preset?.start_date ? yearFrom(preset.start_date) : '', rent_amount: '', notes: '',
+    start_date: preset?.start_date || '', end_date: preset?.end_date || (preset?.start_date ? yearFrom(preset.start_date) : ''), rent_amount: preset?.rent_amount ? String(preset.rent_amount) : '', notes: '', // the price given to them
     security_deposit: b?.security_deposit || '', paid_amount: b?.security_deposit || '', method: 'transfer', received_on: today(), reference: '',
   });
   const [file, setFile] = useState(null); // the proof of the payment
