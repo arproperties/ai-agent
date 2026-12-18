@@ -96,6 +96,9 @@ export function createTourScene(el, { onHover, onPick, onArrive, onTurn, light =
   controls.autoRotateSpeed = 0.5;
 
   const R = 7.5; // how far out the ring of stops is
+  // And, with more stops than one ring has room for, two: they stand on each in turn, the inner one higher, so none is hidden behind another.
+  const [NEAR, FAR] = [{ out: 6.6, y: 2.7 }, { out: 11, y: -1.7 }];
+  const ONE = 12; // as many as one ring takes
   let world = null; // everything on screen, replaced whole when the stops change
   let fresh = true; // the first drawing, whose stops grow into place in turn
   let made = 0; // which drawing is the latest asked for: one still waiting on its icons when another is asked for is dropped
@@ -123,7 +126,8 @@ export function createTourScene(el, { onHover, onPick, onArrive, onTurn, light =
   /** A stop's place on the ring, and what hangs on it: where it is touched, and where its tag goes. */
   function post(list, s, i, y, tagY) {
     const angle = (i / list.length) * TAU;
-    const pos = new THREE.Vector3(Math.sin(angle) * R, y, Math.cos(angle) * R);
+    const ring = list.length <= ONE ? { out: R, y } : i % 2 ? FAR : NEAR;
+    const pos = new THREE.Vector3(Math.sin(angle) * ring.out, ring.y, Math.cos(angle) * ring.out);
     const group = new THREE.Group();
     group.position.copy(pos);
     const hit = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), unseen); // generous, so a finger finds it
@@ -227,7 +231,10 @@ export function createTourScene(el, { onHover, onPick, onArrive, onTurn, light =
   const tall = () => camera.aspect < 1; // a phone held upright
   /** Where the camera stands to take in the whole ring. */
   function whole() {
-    const back = 25 * Math.max(1, 1.75 / camera.aspect);
+    const many = stops.length > ONE;
+    const back = 25 * (many ? 1.22 : 1) * Math.max(1, 1.75 / camera.aspect);
+    // Two rings on a phone are seen from well above: its height spreads them out, where its width would run their names together.
+    if (many && tall()) return { at: new THREE.Vector3(0, back * 0.76, back * 0.35), look: new THREE.Vector3(0, 0, 1.5) };
     return { at: new THREE.Vector3(0, back * 0.45, back), look: new THREE.Vector3(0, tall() ? 0.4 : -1.4, 0) };
   }
   /** And to stand in front of one stop: outside the ring, looking in at it, Riley behind. */

@@ -174,7 +174,7 @@ export default function App() {
   // A stop on the Tour, walked into: the same screens the sidebar opens, in a window over it.
   const fromTour = (stop, sub) => {
     if (stop === 'chats') { setHistory(true); if (agents.length) setPanel('chat'); else { setTour(false); setPanel(null); } return; } // with no agent there is no chat to lift into a window
-    if (['properties', 'sources', 'region'].includes(stop)) { setPanel(stop); return; }
+    if (['properties', 'sources', 'region', 'accounts', 'activitylog'].includes(stop)) { setPanel(stop); return; }
     showLeasing(stop === 'leasing' ? sub || 'bookings' : stop, sub);
   };
   const place = (stop) => () => { if (tour) return visit(stop); setPanel(stop); setDrawer(false); return undefined; };
@@ -219,7 +219,7 @@ export default function App() {
           tourOpen={tour} onTour={() => { setTour(true); setAsk(null); setPanel(null); setDrawer(false); }}
           checklistsOpen={panel === 'checklists'} onChecklists={() => { setPanel('checklists'); setDrawer(false); }}
           onEditAgent={(a) => { setEditing(a); setDrawer(false); }} onFiles={() => { setPanel('files'); setDrawer(false); }} onMemory={() => { setPanel('memory'); setDrawer(false); }}
-          onEmail={() => { setPanel('email'); setDrawer(false); }} onPeople={() => { setPanel('people'); setDrawer(false); }} sourcesOpen={panel === 'sources'} onSources={place('sources')} activityLogOpen={panel === 'activitylog'} onActivityLog={() => { setPanel('activitylog'); setDrawer(false); }} accountsOpen={panel === 'accounts'} onAccounts={() => { setPanel('accounts'); setDrawer(false); }} regionOpen={panel === 'region'} onRegion={place('region')} onActivity={() => { setPanel('activity'); setDrawer(false); }}
+          onEmail={() => { setPanel('email'); setDrawer(false); }} onPeople={() => { setPanel('people'); setDrawer(false); }} sourcesOpen={panel === 'sources'} onSources={place('sources')} activityLogOpen={panel === 'activitylog'} onActivityLog={place('activitylog')} accountsOpen={panel === 'accounts'} onAccounts={place('accounts')} regionOpen={panel === 'region'} onRegion={place('region')} onActivity={() => { setPanel('activity'); setDrawer(false); }}
           onLogout={logout} onClose={() => setDrawer(false)} />
       </aside>
 

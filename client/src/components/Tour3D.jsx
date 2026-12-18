@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BarChart3, BellRing, ChevronLeft, ChevronRight, ClipboardList, FileClock, Globe, Landmark, LayoutDashboard, Megaphone, MessagesSquare, Pause, Play, RotateCw, ScanEye, Sparkles, Users, Volume2, VolumeX, Wrench, X } from 'lucide-react';
+import { ArrowRight, BarChart3, BedDouble, BellRing, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, DoorOpen, FileClock, Globe, HandCoins, History, Landmark, LayoutDashboard, ListChecks, Mail, Megaphone, MessageSquareText, MessagesSquare, Pause, Play, Receipt, RotateCw, ScanEye, Sparkles, UserPlus, Users, Volume2, VolumeX, Wrench, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { money } from '../lib/region';
 import { can } from '../lib/modules';
@@ -29,7 +29,9 @@ const keep = (key, v) => { try { localStorage.setItem(key, v); } catch { /* priv
 const RILEY = { id: 'riley', label: 'Riley', hint: 'Ask anything. Tap to open a chat.' };
 
 // The stops, in the order they are walked: the sidebar's places, in the sidebar's colours.
-// `subs` are the ways in besides the front door.
+// `subs` are the ways in besides the front door. An id is what the app opens it by; `modules`
+// are those that show it, when they are not the id's own. A new place in the sidebar needs its
+// stop here too (tests/tour-stops.test.js).
 const STOPS = [
   { id: 'overview', Ico: LayoutDashboard, label: 'Overview', tw: 'from-amber-300 to-orange-500', color: ['#fcd34d', '#f97316'],
     hint: 'Occupancy, rent and what needs attention', about: 'Where the day starts: how full the buildings are, the rent that came in this month, what is overdue and which leases are about to end.' },
@@ -38,10 +40,26 @@ const STOPS = [
   { id: 'leasing', Ico: ClipboardList, label: 'Leasing', tw: 'from-emerald-400 to-cyan-500', color: ['#34d399', '#06b6d4'],
     hint: 'Leases, the 3D view and the calendar', about: 'Every lease, from draft to move-out, with its payments and papers. The same units stand as a building in the 3D view, and by date on the calendar.',
     subs: [['bookings', 'Leases'], ['vacant', 'Vacant'], ['3d', '3D view'], ['calendar', 'Calendar']] },
+  { id: 'inspections', modules: ['leasing'], Ico: ListChecks, label: 'Inspections', tw: 'from-emerald-400 to-teal-600', color: ['#34d399', '#0d9488'],
+    hint: 'Before a lease, from tenants, any time, move-out', about: 'The condition of every unit, with photos: before a lease starts, what the tenant sends from their phone, any check in between, and the move-out.' },
   { id: 'tenants', Ico: Users, label: 'Tenants', tw: 'from-rose-400 to-pink-600', color: ['#fb7185', '#db2777'],
     hint: 'The people and companies renting', about: 'The people and companies renting from you, each with everything they have ever leased, paid and asked to be repaired.' },
+  { id: 'prospects', Ico: UserPlus, label: 'Prospects', tw: 'from-amber-300 to-orange-500', color: ['#fcd34d', '#f97316'],
+    hint: 'People interested in a unit', about: 'People who asked about a unit, the tours they booked, and who is waiting for one to come free.' },
+  { id: 'applications', Ico: ClipboardCheck, label: 'Applications', tw: 'from-emerald-400 to-cyan-500', color: ['#34d399', '#06b6d4'],
+    hint: 'Rental applications and background checks', about: 'Applications sent in from the public page, with the background check, up to the answer.' },
+  { id: 'agenda', modules: ['calendar'], Ico: CalendarDays, label: 'Calendar', tw: 'from-violet-400 to-fuchsia-600', color: ['#a78bfa', '#c026d3'],
+    hint: 'Tours, notes, Airbnb and Vrbo, move-ins', about: 'One calendar for everything with a date: tours, notes, Airbnb and Vrbo stays, move-ins, leases ending and repairs.' },
+  { id: 'airbnb', Ico: BedDouble, label: 'Airbnb', tw: 'from-rose-400 to-red-600', color: ['#fb7185', '#dc2626'],
+    hint: 'Guests, clean or dirty, blocked nights', about: 'The units let by the night: who is in, who comes next, which one needs cleaning, and who cleaned what.' },
   { id: 'workorders', Ico: Wrench, label: 'Work orders', tw: 'from-sky-400 to-cyan-600', color: ['#38bdf8', '#0891b2'],
     hint: 'Repairs: what is open, and who has it', about: 'Repairs from the moment they are reported until they are done: what is open, how urgent it is, and who has it.' },
+  { id: 'sms', modules: ['sms', 'smsbulk'], Ico: MessageSquareText, label: 'Text messages', tw: 'from-green-400 to-emerald-600', color: ['#4ade80', '#059669'],
+    hint: 'Texts to tenants, and their replies', about: 'Texts with tenants and prospects, each conversation in one place, with the replies that are still unread.' },
+  { id: 'portal', Ico: DoorOpen, label: 'Tenant portal', tw: 'from-sky-400 to-indigo-600', color: ['#38bdf8', '#4f46e5'],
+    hint: 'Tenant accounts, their requests, notices', about: 'What tenants see on their phone: their accounts, the requests they send, and the notices you send them.' },
+  { id: 'bonuses', Ico: HandCoins, label: 'Bonuses', tw: 'from-yellow-400 to-amber-600', color: ['#facc15', '#d97706'],
+    hint: 'What the property managers earned', about: 'What each property manager earned this month, counted from the leases and renewals, for the admin to approve.' },
   { id: 'reports', Ico: BarChart3, label: 'Reports', tw: 'from-violet-400 to-fuchsia-500', color: ['#a78bfa', '#d946ef'],
     hint: 'Daily, rent roll, overdue, collections', about: 'The figures, ready to print or send: the day as it went, the rent roll, what is overdue by age, and what has been collected.' },
   { id: 'alerts', Ico: BellRing, label: 'Alerts', tw: 'from-orange-400 to-red-500', color: ['#fb923c', '#ef4444'],
@@ -52,19 +70,34 @@ const STOPS = [
     hint: 'Companies, buildings, units, documents', about: 'What you own and manage: the companies, their buildings, and every unit in them. Everything else in the app is built on this.' },
   { id: 'sources', Ico: Megaphone, label: 'Sources', tw: 'from-emerald-400 to-teal-600', color: ['#34d399', '#0d9488'],
     hint: 'Where tenants come from', about: 'Where tenants hear of you: the agents, the listings and the word of mouth, so you know which of them is worth the money.' },
+  { id: 'accounts', Ico: Receipt, label: 'Accounts', tw: 'from-emerald-400 to-green-700', color: ['#34d399', '#15803d'],
+    hint: 'Expenses and bills, sent to QuickBooks', about: 'What is spent: expenses and repeating bills, for each property, ready for QuickBooks.' },
+  { id: 'activitylog', modules: ['activity'], Ico: History, label: 'Activity log', tw: 'from-slate-400 to-slate-600', color: ['#94a3b8', '#475569'],
+    hint: 'Who changed what, and when', about: 'Every change made in the app: who made it, when, and what it was before.' },
   { id: 'region', Ico: Globe, label: 'Region', tw: 'from-indigo-400 to-purple-600', color: ['#818cf8', '#9333ea'], master: true,
     hint: 'Currency, time zone, phone code', about: 'The currency every amount is shown in, the time zone the days are counted in, and the country code for phone numbers.' },
+  { id: 'officemail', Ico: Mail, label: 'Office email', tw: 'from-red-400 to-rose-600', color: ['#f87171', '#e11d48'], master: true,
+    hint: 'The Gmail the app sends from, and reads bookings in', about: 'The office Gmail: the address the app sends from once someone presses send, and where it reads Airbnb and Vrbo bookings.' },
 ];
+// What waits at a stop, as the sidebar counts it: stop → [module, where it is asked, the figure's name there, what it is called].
+const WAITING = {
+  inspections: ['leasing', '/leasing/inspections?count=1', 'waiting', 'From tenants, to look through'],
+  airbnb: ['airbnb', '/leasing/airbnb/count', 'dirty', 'To clean'],
+  sms: ['sms', '/leasing/sms/unread', 'unread', 'Unread replies'],
+  portal: ['portal', '/leasing/portal/summary', 'waiting', 'New from tenants'],
+  bonuses: ['bonuses', '/leasing/bonuses/count', 'waiting', 'To approve'],
+};
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim();
 const pct = (x) => `${Math.round(x * 100)}%`;
 const typing = (el) => el && (/^(input|textarea|select)$/i.test(el.tagName) || el.isContentEditable);
 
 /** How each stop stands today: the lines on its card, the figure on its name tag, and the count on its badge. */
-function standing(d, alerts, repairs, unread) {
+function standing(d, alerts, repairs, unread, waiting) {
   const urgent = repairs.filter((w) => w.priority === 'urgent').length;
   const units = d?.units;
   return {
+    ...Object.fromEntries(Object.entries(waiting).map(([id, n]) => [id, { lines: [[WAITING[id][3], n || 'None']], badge: n }])),
     overview: d && { lines: [['Occupancy', pct(d.occupancy)], ['Collected this month', money(Math.round(d.collection.collected))], d.overdue.total > 0 && ['Overdue', money(Math.round(d.overdue.total)), 'bad']], fig: `${pct(d.occupancy)} full` },
     chats: { lines: [['Unread messages', unread || 'None']], badge: unread, fig: unread ? `${unread} unread` : null },
     leasing: d && { lines: [['Units let', `${units.let} of ${units.total}`], ['Vacant', units.vacant], ['Ending soon', units.ending]], fig: `${units.let}/${units.total} let` },
@@ -77,8 +110,8 @@ function standing(d, alerts, repairs, unread) {
 }
 
 export default function Tour3D({ user, unread = 0, inside = false, ask, onGo, onBack }) {
-  // The master's stops, and for everyone else the stops of the modules they hold: a stop's id is its module.
-  const stops = useMemo(() => STOPS.filter((s) => (s.master ? user.role === 'master' : can(s.id))), [user.role, user.modules]);
+  // The master's stops, and for everyone else the stops of the modules they hold.
+  const stops = useMemo(() => STOPS.filter((s) => (s.master ? user.role === 'master' : (s.modules || [s.id]).some(can))), [user.role, user.modules]);
   const [at, setAt] = useState(null); // the stop stood before, or null for the whole ring
   const [touring, setTouring] = useState(false); // being taken round, a stop at a time
   const [spin, setSpin] = useState(true);
@@ -88,6 +121,7 @@ export default function Tour3D({ user, unread = 0, inside = false, ask, onGo, on
   const [d, setD] = useState(null);
   const [alerts, setAlerts] = useState({ count: 0, rules: {} });
   const [repairs, setRepairs] = useState([]);
+  const [waiting, setWaiting] = useState({}); // stop → how many wait there (WAITING)
   const stage = useRef(null);
   const marks = useRef(null); // the stops' icons, drawn out of sight for the scene to copy onto its tiles
   const scene = useRef(null);
@@ -102,8 +136,9 @@ export default function Tour3D({ user, unread = 0, inside = false, ask, onGo, on
     if (can('overview') || can('leasing')) api.get('/leasing/overview?company_id=&building_id=&months=1').then(setD).catch(() => {});
     if (can('alerts') || can('documents')) api.get('/leasing/alerts/count').then(setAlerts).catch(() => {});
     if (can('workorders') || can('leasing')) api.get('/leasing/work-orders?status=active').then((r) => setRepairs(r.work_orders.filter((w) => LIVE.includes(w.status)))).catch(() => {});
+    for (const [id, [module, path, key]] of Object.entries(WAITING)) if (can(module)) api.get(path).then((r) => setWaiting((was) => ({ ...was, [id]: Number(r[key]) || 0 }))).catch(() => {});
   }, [inside]);
-  const state = useMemo(() => standing(d, alerts, repairs, unread), [d, alerts, repairs, unread]);
+  const state = useMemo(() => standing(d, alerts, repairs, unread, waiting), [d, alerts, repairs, unread, waiting]);
 
   const index = stops.findIndex((s) => s.id === at);
   const stop = stops[index];
@@ -268,10 +303,10 @@ export default function Tour3D({ user, unread = 0, inside = false, ask, onGo, on
       {/* Every stop, to go straight to: on a phone it gives way to the card. */}
       <div className={`absolute inset-x-0 bottom-3 flex flex-col items-center gap-2 px-3 ${stop ? 'max-md:hidden' : ''} ${leaving ? 'hidden' : ''}`}>
         {!stop && <p className="pointer-events-none text-center text-xs text-mute">Tap a place to fly to it, drag to look around, or take the tour. Riley, in the middle, opens a chat.</p>}
-        <nav aria-label="Stops" className={`${PANEL} flex max-w-full gap-1 overflow-x-auto p-1.5`}>
+        <nav aria-label="Stops" className={`${PANEL} flex max-w-full overflow-x-auto p-1.5 md:max-w-[calc(100%-11rem)] ${stops.length > 12 ? 'gap-0.5' : 'gap-1'}`}>
           {stops.map((s) => (
             <button key={s.id} onClick={() => { setTouring(false); stand(s.id); }} aria-label={s.label} title={s.label} aria-current={s.id === at ? 'true' : undefined}
-              className={`relative grid size-10 shrink-0 place-items-center rounded-full transition ${s.id === at ? 'bg-white/15' : 'hover:bg-white/10'}`}>
+              className={`relative grid shrink-0 place-items-center rounded-full transition ${stops.length > 12 ? 'size-10 md:size-9' : 'size-10'} ${s.id === at ? 'bg-white/15' : 'hover:bg-white/10'}`}>
               <span className={`grid size-7 place-items-center rounded-full bg-gradient-to-br text-white transition ${s.tw} ${s.id === at ? 'scale-110' : at ? 'opacity-60' : ''}`}><s.Ico size={14} strokeWidth={1.75} /></span>
               {state[s.id]?.badge > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-bad ring-2 ring-surface" />}
             </button>
