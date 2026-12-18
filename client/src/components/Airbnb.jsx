@@ -71,7 +71,7 @@ function Card({ u, busy, onAct, onClean, onBack, onOpen }) {
       {canDo('add') && ['dirty', 'cleaning', 'ready', 'unknown'].includes(u.state) && (
         <div className="flex gap-2 px-4 pb-3.5">
           {u.state === 'dirty' && <button disabled={wait} onClick={() => onAct(u, `/cleanings/${u.cleaning.id}/start`)} className={`${QUIET} flex-1`}><Busy on={wait} icon={Sparkles} /> Start</button>}
-          {u.state !== 'ready' && <button disabled={wait} onClick={() => onClean(u)} className={`${GO} flex-1`}><Check size={15} /> It’s clean</button>}
+          {u.state !== 'ready' && <button disabled={wait} onClick={() => onClean(u)} className={`${GO} flex-1`}><Check size={15} /> Mark it clean</button>}
           {['ready', 'unknown'].includes(u.state) && <button disabled={wait} onClick={() => onAct(u, `/units/${u.unit_id}/dirty`)} className={`${QUIET} flex-1`}><Busy on={wait} icon={Sparkles} /> Needs cleaning</button>}
         </div>
       )}
@@ -99,13 +99,13 @@ function Clean({ u, names, onClose, onSaved }) {
     try { await api.post(`/leasing/airbnb/${u.open_cleaning ? `cleanings/${u.open_cleaning}/done` : `units/${u.unit_id}/clean`}`, v); onSaved(); onClose(); } catch (x) { setError(x.message); setBusy(false); }
   };
   return (
-    <Sheet title={`${nameOf(u)} is clean`} onClose={onClose}>
+    <Sheet title={`Mark ${nameOf(u)} clean`} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <L text="Who cleaned it?"><Who value={v.cleaner} onChange={(cleaner) => setV({ ...v, cleaner })} names={names} /></L>
         <TalkBox value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} rows={3} placeholder="Anything broken or missing? (if needed)" className={FIELD} />
         {u.cleaning?.work_order && <p className="text-xs text-mute">This also finishes its work order, {u.cleaning.work_order.ref}.</p>}
         {error && <p className="text-sm text-bad">{error}</p>}
-        <button disabled={busy} className={`${GO} w-full`}><Busy on={busy} icon={Check} /> It’s clean</button>
+        <button disabled={busy} className={`${GO} w-full`}><Busy on={busy} icon={Check} /> Mark it clean</button>
       </form>
     </Sheet>
   );
@@ -180,7 +180,7 @@ function Unit({ u, names, onClose, onSaved, onClean, onBack, onWork }) {
         {error && <p className="rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-sm">{error}</p>}
         {canDo('add') && (
           <div className="flex flex-wrap gap-2">
-            {u.open_cleaning ? <button onClick={onClean} className={`${GO} flex-1`}><Check size={15} /> It’s clean</button>
+            {u.open_cleaning ? <button onClick={onClean} className={`${GO} flex-1`}><Check size={15} /> Mark it clean</button>
               : <button disabled={!!busy} onClick={() => run('dirty', () => api.post(`/leasing/airbnb/units/${u.unit_id}/dirty`), true)} className={`${QUIET} flex-1`}><Busy on={busy === 'dirty'} icon={Sparkles} /> Needs cleaning</button>}
             {u.cleaning?.work_order && onWork && <button onClick={() => onWork(u.cleaning.work_order.id)} className={`${QUIET} flex-1`}><Wrench size={15} /> {u.cleaning.work_order.ref}</button>}
           </div>
