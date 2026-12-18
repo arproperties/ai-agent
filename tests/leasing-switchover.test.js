@@ -16,7 +16,7 @@ async function setup() {
   const c = await create('company', { name: 'J&R' });
   const bl = await create('building', { name: 'The Gates at Sour Lake' }, c.id);
   const u = await create('unit', { unit_no: 'GSL 101' }, bl.id);
-  const t = await addTenant({ full_name: 'James Dickerson', phone: '(205) 913-7626' });
+  const t = await addTenant({ full_name: 'Peter Hollowell', phone: '(205) 555-0126' });
   const base = { unit_id: u.id, tenant_id: t.id, start_date: '2025-03-01', end_date: '2027-02-28', rent_amount: 1000, rent_period: 'month',
     payment_frequency: 'monthly', status: 'confirmed' };
   return { staff, bl, base };
@@ -150,7 +150,7 @@ test('from_rent_manager never changes a Rent Roll import batch', async () => {
   await updateBooking(bk.id, { from_rent_manager: false }, staff);
   assert.equal((await getBooking(bk.id)).import_batch, 'rent-roll-1');
 });
-test('after a payment the Rent Manager mark cannot change', async () => {
+test('after a payment the Rent Manager luke cannot change', async () => {
   const { staff, base } = await setup();
   const bk = await createBooking(base, staff);
   await payBooking(bk.id, { amount: 1000, method: 'cash', received_on: '2026-11-01' }, staff, '2026-11-02');

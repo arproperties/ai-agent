@@ -1397,7 +1397,7 @@ Read the list. Every existing user should appear with the agents they have today
 
 ```bash
 ssh -i ~/.ssh/id_ed25519 root@64.227.153.90 \
-  'cd /var/www/jarvis && npm run migrate-to-assignments -- --apply && npm run make-master -- gilljennifer618@gmail.com'
+  'cd /var/www/jarvis && npm run migrate-to-assignments -- --apply && npm run make-master -- someone@example.com'
 ```
 
 - [ ] **Step 7: Verify against the live site**

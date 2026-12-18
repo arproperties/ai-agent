@@ -19,7 +19,7 @@ const MAX_TEXT = 200_000;
 
 // ---------- reading the files ----------
 
-const PROMPT = `This is a tenant list from property management software (such as Rent Manager): a screenshot, a printed report or an export. For every tenant row, copy the Tenant name, the Contacts cell, the Account number and the Unit exactly as written: keep tags such as M2M, MTM, HUD, (LEGACY), EMP, ABP/75, FF, WDC, *SEE NOTE* where they are, and do not fix spelling or finish cut-off words. Where the list has Email Address and Phone columns, copy those too; where a cell is empty, give "". An email and a phone number printed together with no space between them ("name@mail.com(409)347-0722") are two cells.
+const PROMPT = `This is a tenant list from property management software (such as Rent Manager): a screenshot, a printed report or an export. For every tenant row, copy the Tenant name, the Contacts cell, the Account number and the Unit exactly as written: keep tags such as M2M, MTM, HUD, (LEGACY), EMP, ABP/75, FF, WDC, *SEE NOTE* where they are, and do not fix spelling or finish cut-off words. Where the list has Email Address and Phone columns, copy those too; where a cell is empty, give "". An email and a phone number printed together with no space between them ("name@mail.com(409)555-0122") are two cells.
 Reply with one JSON object and nothing else: {"rows":[["tenant","contacts","account","unit","email","phone",cut,company], ...]}
 cut is 1 when the tenant's name is clipped in both the Tenant and Contacts columns (it runs into the next column, so the whole name cannot be seen), otherwise 0.
 company is 1 when the tenant is a business rather than a person, otherwise 0.
@@ -138,7 +138,7 @@ const TAGS = [
 const HOUSING = [['LEGACY', 'Legacy']];
 const housingOf = (tags) => HOUSING.find(([tag]) => tags.some((t) => t.length >= 4 && tag.startsWith(t)))?.[1] ?? null;
 
-const ORDINAL = /\(\s*(primary|first|second|third|fourth|fifth)\s*\)/gi; // BRET (THIRD) NAZWORTH: one person on several accounts
+const ORDINAL = /\(\s*(primary|first|second|third|fourth|fifth)\s*\)/gi; // DREW (THIRD) KINGSLEY: one person on several accounts
 const SUFFIX = new Set(['JR', 'SR', 'II', 'III', 'IV']);
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
@@ -173,8 +173,8 @@ const FULL_COLUMN = 15;
 const cutShort = (raw, a, b) => raw.length >= FULL_COLUMN && a.length === b.length && a.at(-1).length >= 4 && b.at(-1).length > a.at(-1).length
   && b.at(-1).startsWith(a.at(-1).slice(0, 4)) && a.slice(0, -1).every((w, i) => w === b[i]);
 
-// Names are saved in the capitals Rent Manager writes them in (NICHOLAS RYAN), as the office keeps
-// them. false turns NICHOLAS RYAN into Nicholas Ryan, keeping DeYoung, McBride, O'Neil and JR right.
+// Names are saved in the capitals Rent Manager writes them in (JONATHAN COLE), as the office keeps
+// them. false turns JONATHAN COLE into Jonathan Cole, keeping DeYoung, McBride, O'Neil and JR right.
 const AS_WRITTEN = true;
 
 function tidy(name) {

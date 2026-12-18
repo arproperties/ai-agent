@@ -33,7 +33,7 @@ test('a discount on a lease with payments: only rent not yet paid changes', asyn
   const c = await create('company', { name: 'J&R' });
   const bl = await create('building', { name: 'Gates' }, c.id);
   const u = await create('unit', { unit_no: '101' }, bl.id);
-  const t = await addTenant({ full_name: 'James Dickerson' });
+  const t = await addTenant({ full_name: 'Peter Hollowell' });
   const lease = await createBooking({ unit_id: u.id, tenant_id: t.id, ...B, status: 'confirmed' });
   const rent = async () => (await db.prepare("SELECT id, to_char(due_date, 'YYYY-MM-DD') AS due, amount FROM lease_installments WHERE booking_id = ? AND kind = 'rent' ORDER BY due_date").all(lease.id))
     .map((r) => ({ ...r, amount: Number(r.amount) }));

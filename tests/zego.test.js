@@ -24,7 +24,7 @@ const PAGES = [
   ],
   [
     { payout: ['#1468', '10-02-2026', '$1,300.00'] },
-    { trans: ['559000003', 'Crystal HUD Charles', '10-01-2026', 'Visa', '$1,000.00'] },
+    { trans: ['559000003', 'Melissa HUD Douglas', '10-01-2026', 'Visa', '$1,000.00'] },
     { trans: ['559000004', 'Annie Pryce', '10-01-2026', 'Mastercard', '$300.00'] },
   ],
 ];
@@ -80,7 +80,7 @@ async function leases() {
     staff,
     sara: await lease('101', 'Sara Lee'),
     tom: await lease('102', 'Tom Baker'),
-    crystal: await lease('103', 'Crystal Charles'),
+    melissa: await lease('103', 'Melissa Douglas'),
     ann: await lease('104', 'Ann Price'),
   };
 }
@@ -95,9 +95,9 @@ test('amounts, dates and names as Zego writes them', () => {
   assert.equal(dateOf('10-01-2026'), '2026-10-01');
   assert.equal(dateOf('9/5/2026'), '2026-09-05');
   assert.equal(dateOf('02-30-2026'), null);
-  assert.equal(nameKey('Lennord SEE NOTE Randall'), 'lennord randall');
-  assert.equal(nameKey('Kayle Irving MTM'), 'kayle irving');
-  assert.equal(nameKey('Crystal HUD Charles'), 'crystal charles');
+  assert.equal(nameKey('Stanley SEE NOTE Russell'), 'stanley russell');
+  assert.equal(nameKey('Paula Norris MTM'), 'paula norris');
+  assert.equal(nameKey('Melissa HUD Douglas'), 'melissa douglas');
 });
 
 test('the PDF is read column by column into payouts and their payments, across pages', async () => {
@@ -107,7 +107,7 @@ test('the PDF is read column by column into payouts and their payments, across p
   assert.deepEqual(payouts[0].transactions[1], {
     trans_no: '559000002', resident: 'TOM BAKER', property: '1001 Gates at Sour Lake', unit: null, init_date: '2026-09-26', pay_type: 'Bank Account', amount: 1200,
   });
-  assert.equal(payouts[1].transactions[0].resident, 'Crystal HUD Charles', 'a name wrapped over two lines is one name');
+  assert.equal(payouts[1].transactions[0].resident, 'Melissa HUD Douglas', 'a name wrapped over two lines is one name');
 });
 
 test('a CSV is read too: with payout lines as in the PDF, or with the payout date on each payment', async () => {
@@ -138,7 +138,7 @@ test('reading matches each payment to its tenant\'s lease and changes nothing', 
   const by = Object.fromEntries(read.payouts.flatMap((p) => p.transactions).map((t) => [t.trans_no, t]));
   assert.equal(by['559000001'].booking_id, l.sara.id);
   assert.equal(by['559000002'].booking_id, l.tom.id, 'capitals do not matter');
-  assert.equal(by['559000003'].booking_id, l.crystal.id, 'HUD written into the name does not matter');
+  assert.equal(by['559000003'].booking_id, l.melissa.id, 'HUD written into the name does not matter');
   assert.equal(by['559000004'].booking_id, null, 'a name not like any tenant\'s is left for a person');
   assert.deepEqual(by['559000004'].suggest, [], 'no word of "Annie Pryce" is in a tenant\'s name');
   assert.ok(read.leases.some((x) => x.id === l.sara.id));
