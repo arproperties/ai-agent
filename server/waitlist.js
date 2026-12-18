@@ -11,6 +11,7 @@ import { getSmsSettings, fill, firstName, companyName } from './sms.js';
 import { textLines } from './placeTexts.js';
 import { reachable, picked, tellOne, ways } from './tellPeople.js';
 import { AIRBNB } from './stays.js';
+import { PRICE } from './rentPrices.js';
 
 export { useMailer } from './tellPeople.js';
 
@@ -55,7 +56,7 @@ export async function unitStates(today = todayHere()) {
 
 const WAITING = `p.waitlist_at IS NOT NULL AND p.status <> 'lost' AND (p.booking_id IS NULL OR b.status = 'cancelled' OR b.id IS NULL)`;
 const PEOPLE = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source, p.status, p.notes, p.waitlist_at,
-    p.told_at, p.told_unit_id, p.told_how, p.created_by, bl.name AS building, bl.company_id, u.unit_no, tu.unit_no AS told_unit_no
+    p.told_at, p.told_unit_id, p.told_how, p.created_by, ${PRICE} AS price, bl.name AS building, bl.company_id, u.unit_no, tu.unit_no AS told_unit_no
   FROM lease_prospects p LEFT JOIN lease_bookings b ON b.id = p.booking_id LEFT JOIN prop_buildings bl ON bl.id = p.building_id
   LEFT JOIN prop_units u ON u.id = p.unit_id LEFT JOIN prop_units tu ON tu.id = p.told_unit_id WHERE ${WAITING}`;
 
