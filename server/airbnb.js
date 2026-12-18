@@ -17,7 +17,7 @@ import { staysBetween } from './stays.js';
 // calendar tells the sites that every night is taken) until the office marks it back, which is also when it is cleaned.
 //
 // Cleaning: the day a guest leaves, the unit needs cleaning from OUT on, and a work order for it is there by itself.
-// Finishing that work order, or tapping "It's clean" here, is the same thing: who cleaned it and when is kept.
+// Finishing that work order, or tapping "Mark it clean" here, is the same thing: who cleaned it and when is kept.
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const text = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || null;
