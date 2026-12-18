@@ -281,6 +281,49 @@ function History() {
   );
 }
 
+/** One listing: paste its Airbnb (or Vrbo) calendar link beside its name, and its bookings come by themselves. */
+function ConnectRow({ u, onSaved }) {
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try { await api.post('/leasing/calendar/links', { unit_id: u.unit_id, url: url.trim() }); setUrl(''); await onSaved(); } catch (x) { setError(x.message); }
+    setBusy(false);
+  };
+  return (
+    <li className="px-4 py-3">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(u)} <span className="font-normal text-mute">· Unit {u.unit_no}</span></span>
+        {u.links.length === 0 ? <span className="shrink-0 text-xs text-mute">Not connected</span> : u.links.map((l) => (
+          <span key={l.id} className={`flex shrink-0 items-center gap-1 text-xs ${l.ok ? 'text-ok' : 'text-warn'}`}>{l.ok ? <Check size={13} /> : <AlertTriangle size={13} />} {l.site} {l.ok ? 'connected' : 'is not working'}</span>
+        ))}
+      </div>
+      <form onSubmit={save} className="mt-2 flex gap-2">
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={u.links.length ? 'Paste another link, like Vrbo' : 'Paste its Airbnb link here'} autoComplete="off" aria-label={`Calendar link of ${nameOf(u)}`} className={FIELD} />
+        <button disabled={busy || !url.trim()} className={`${GO} shrink-0`}><Busy on={busy} icon={Link2} /> Connect</button>
+      </form>
+      {error && <p role="alert" className="mt-1.5 text-xs text-bad">{error}</p>}
+    </li>
+  );
+}
+
+/** Every listing on one page, to connect them one after the other. */
+function Connect({ units, onSaved }) {
+  const on = units.filter((u) => u.links.length > 0).length;
+  return (
+    <div className="max-w-3xl space-y-4">
+      <div className={BOX}>
+        <p className="text-sm font-medium">{on} of {units.length} connected</p>
+        <p className="mt-1 text-xs text-mute">Each Airbnb listing has its own link, and the link does not say which unit it is. So paste each one beside its unit. After that its bookings come here by themselves, about every 20 minutes.</p>
+        <p className="mt-2 text-xs text-mute">On Airbnb: Calendar → pick the listing → Availability → Connect to another website → copy the Airbnb link.</p>
+      </div>
+      <ul className="divide-y divide-stroke/60 rounded-2xl border border-stroke">{units.map((u) => <ConnectRow key={u.unit_id} u={u} onSaved={onSaved} />)}</ul>
+    </div>
+  );
+}
+
 export default function Airbnb({ onWork }) {
   const [d, setD] = useState(null);
   const [tab, setTab] = useState('units');
@@ -316,12 +359,12 @@ export default function Airbnb({ onWork }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="grid grid-cols-2 rounded-full bg-white/5 p-1 text-sm">{[['units', 'Units'], ['history', 'Who cleaned what']].map(([k, l]) => <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={`rounded-full px-4 py-1.5 ${tab === k ? 'bg-white/15 text-txt' : 'text-mute'}`}>{l}</button>)}</div>
+        <div className="flex rounded-full bg-white/5 p-1 text-sm">{[['units', 'Units'], ['history', 'Who cleaned what'], ...(canDo('add') ? [['connect', 'Connect']] : [])].map(([k, l]) => <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={`rounded-full px-4 py-1.5 ${tab === k ? 'bg-white/15 text-txt' : 'text-mute'}`}>{l}</button>)}</div>
         <span className="flex-1" />
         {canDo('add') && <button onClick={() => setOpen('add')} className={GO}><Plus size={16} /> Add a unit</button>}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
-      {tab === 'history' ? <History /> : !d ? !error && <Loader2 size={18} className="mx-auto my-10 animate-spin text-mute" /> : (
+      {tab === 'history' ? <History /> : tab === 'connect' && d ? <Connect units={units} onSaved={load} /> : !d ? !error && <Loader2 size={18} className="mx-auto my-10 animate-spin text-mute" /> : (
         <>
           {units.length > 0 && (
             <div className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
