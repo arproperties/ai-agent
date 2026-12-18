@@ -1,6 +1,6 @@
 import TalkBox from './TalkBox';
 import { Fragment, useEffect, useState } from 'react';
-import { Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing, ListOrdered, MessageSquareText, Reply, CalendarCheck } from 'lucide-react';
+import { BadgeDollarSign, Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing, ListOrdered, MessageSquareText, Reply, CalendarCheck } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
@@ -11,6 +11,7 @@ import PhoneField from './PhoneField';
 import Pager, { usePaged } from './Pager';
 import Waitlist from './Waitlist';
 import ProspectTexts from './ProspectTexts';
+import RentPrices, { NoticeOwed, PriceFor, priceLine } from './RentPrices';
 
 // Prospects: people interested in a unit, before they are tenants (server/prospects.js).
 // Make lease opens the lease form filled in from one; the lease saved there marks it leased.
@@ -126,6 +127,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
   const [tab, setTab] = useState(waitlist ? 'waitlist' : 'all');
   const [joining, setJoining] = useState(null); // the prospect being put on the waitlist
   const [writing, setWriting] = useState(null); // who is being texted or emailed: an id, or 'many' for everyone shown
+  const [pricing, setPricing] = useState(null); // whose price is being given
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
@@ -147,7 +149,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
   const count = (k) => (rows || []).filter((p) => !k || stage(p) === k).length;
   const shown = rows && rows.filter((p) => !filter || stage(p) === filter);
   const paged = usePaged(shown, [q, filter].join('|'));
-  const done = () => { setEditing(null); setJoining(null); setWriting(null); load(); };
+  const done = () => { setEditing(null); setJoining(null); setWriting(null); setPricing(null); load(); };
   const canWrite = (p) => canDo('add') && !p.leased && p.status !== 'lost';
   const write = (ids, one) => <div className="rounded-2xl border border-p1/40 p-4 md:col-span-2 xl:col-span-3"><p className="mb-3 font-medium">{one ? `Text or email ${one.full_name}` : 'Text or email prospects'}</p><ProspectTexts ids={ids} one={!!one} onDone={done} onCancel={() => setWriting(null)} /></div>;
   const form = (start, onDone = done, onCancel = () => setEditing(null)) => <ProspectForm key={start?.id || 'new'} start={start} places={places} sources={sources} onDone={onDone} onCancel={onCancel} />;
@@ -156,7 +158,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
 
   const tabs = (
     <div role="tablist" className="flex gap-5 border-b border-stroke text-sm">
-      {[['all', 'Prospects'], ['waitlist', 'Waitlist']].map(([k, l]) => (
+      {[['all', 'Prospects'], ['waitlist', 'Waitlist'], ['prices', 'Rent prices']].map(([k, l]) => (
         <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setEditing(null); if (k === 'waitlist') setQ(''); else load(); }}
           className={`-mb-px border-b-2 pb-2 pt-1 transition ${tab === k ? 'border-p1 text-txt' : 'border-transparent text-mute hover:text-txt'}`}>{l}{k === 'waitlist' && !q && waiting > 0 && <span className="ml-1.5 tabular-nums text-mute">{waiting}</span>}</button>
       ))}
@@ -165,6 +167,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
   // Someone on the list is edited from their whole record, as on their card.
   const formOf = (start, onDone, onCancel) => (start.id ? (rows || []).some((r) => r.id === start.id) && form(rows.find((r) => r.id === start.id), onDone, onCancel) : form(start, onDone, onCancel));
   if (tab === 'waitlist') return <div className="space-y-4">{tabs}<Waitlist form={formOf} canLease={canLease} onLease={onLease} onCount={load} /></div>;
+  if (tab === 'prices') return <div className="space-y-4">{tabs}<RentPrices /></div>;
   return (
     <div className="space-y-4">
       {tabs}
@@ -195,7 +198,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
           : (
             <>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {paged.rows.map((p) => (editing === p.id ? form(p) : writing === p.id ? <Fragment key={p.id}>{write([p.id], p)}</Fragment> : (
+                {paged.rows.map((p) => (editing === p.id ? form(p) : pricing === p.id ? <PriceFor key={p.id} p={p} places={places} onDone={done} onCancel={() => setPricing(null)} /> : writing === p.id ? <Fragment key={p.id}>{write([p.id], p)}</Fragment> : (
                   <div key={p.id} className={`rounded-2xl border ${p.due ? 'border-warn/50' : 'border-stroke'}`}>
                     <div className="flex items-start gap-3 px-4 pt-4">
                       <div className="min-w-0 flex-1">
@@ -212,8 +215,9 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
                     {p.waiting && <p className="mx-4 mt-2 flex items-center gap-1.5 text-xs text-p1"><ListOrdered size={13} /> On the waitlist</p>}
                     {p.asked_at && <p className="mx-4 mt-2 flex items-center gap-1.5 text-xs text-mute"><MessageSquareText size={13} className="shrink-0" /> {ASKED[p.asked_what]} {when(Number(p.asked_at))} by {p.asked_how}</p>}
                     {p.reply && <p className="mx-4 mt-2 flex items-start gap-1.5 text-xs text-ok"><Reply size={13} className="mt-0.5 shrink-0" /> <span className="line-clamp-2">They wrote {when(Number(p.reply_at))}: “{p.reply}”</span></p>}
+                    {p.price?.owes_notice && <NoticeOwed p={p} onDone={load} />}
                     <dl className="mx-4 my-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
-                      {[['Phone', usPhone(p.phone)], ['Email', p.email], ...(p.viewing_date ? [['Tour', viewingText(p)]] : []), ['Move-in wanted', p.move_in_date && fmt(p.move_in_date)], ['Source', p.source], ...(p.phone ? [['Texts', said(p)]] : []),
+                      {[['Phone', usPhone(p.phone)], ['Email', p.email], ...(p.viewing_date ? [['Tour', viewingText(p)]] : []), ['Move-in wanted', p.move_in_date && fmt(p.move_in_date)], ['Source', p.source], ...(p.price ? [['Their price', priceLine(p.price)]] : []), ...(p.phone ? [['Texts', said(p)]] : []),
                         ...(p.due || !p.follow_up ? [] : [['Follow up', fmt(p.follow_up)]]), ...(p.leased ? [['Lease', p.lease_ref]] : []),
                         ...(p.status === 'lost' && !p.leased ? [['Why lost', p.lost_reason]] : [])].map(([l, x]) => (
                         <div key={l} className="flex gap-4 py-2"><dt className="shrink-0 text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${x ? '' : 'text-mute/50'}`}>{x || '—'}</dd></div>
@@ -225,6 +229,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
                         {/* The lease form asks for the documents, and for a unit that was inspected. */}
                         {canLease && <button onClick={() => onLease(p)} className={`${PRIMARY} flex-1 justify-center`}><FileSignature size={16} /> Make lease</button>}
                         {canLease && <button onClick={() => onReserve(p)} title="They paid the security deposit: keep a unit for them" className="flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><CalendarCheck size={16} /> Reserve</button>}
+                        <button onClick={() => { setEditing(null); setWriting(null); setPricing(p.id); }} aria-label={`Price for ${p.full_name}`} className="flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><BadgeDollarSign size={16} /> {p.price ? 'Change price' : 'Give a price'}</button>
                         {!p.waiting && <button onClick={() => setJoining(p.id)} className="flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><ListOrdered size={16} /> Waitlist</button>}
                         <button onClick={() => { setEditing(null); setWriting(p.id); }} aria-label={`Text or email ${p.full_name}`} className="flex flex-1 shrink-0 basis-full items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:bg-white/5 hover:text-txt"><MessageSquareText size={16} /> Text or email</button>
                       </div>

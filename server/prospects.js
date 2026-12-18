@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { PRICE } from './rentPrices.js';
 import { db } from './db.js';
 import { bad, isDate, bookingRef, todayHere } from './leasing.js';
 import { usPhone } from './usFormat.js';
@@ -19,7 +20,7 @@ const text = (v, max = 300) => String(v ?? '').trim().slice(0, max) || null;
 const day = (col) => `to_char(${col}, 'YYYY-MM-DD')`;
 
 const SELECT = `SELECT p.id, p.full_name, p.phone, p.email, p.building_id, p.unit_id, ${day('p.move_in_date')} AS move_in_date, p.source,
-    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.waitlist_at, p.texts_ok, p.offers_ok, p.asked_at, p.asked_what, p.asked_how, p.booking_id, p.created_by, p.created_at,
+    p.status, p.lost_reason, p.notes, ${day('p.follow_up')} AS follow_up, p.viewing_at, p.waitlist_at, p.texts_ok, p.offers_ok, p.asked_at, p.asked_what, p.asked_how, p.booking_id, ${PRICE} AS price, p.created_by, p.created_at,
     bl.name AS building, bl.company_id, u.unit_no, b.status AS lease_status, b.reserved_on, ${day('b.start_date')} AS lease_start,
     r.body AS reply, r.created_at AS reply_at
   FROM lease_prospects p

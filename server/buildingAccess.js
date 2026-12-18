@@ -254,7 +254,10 @@ const ROUTES = [
   ['*', '/leasing/work-orders/:id(?:/[^/]+)?', 'workorder'],
   ['*', '/leasing/prospects/waitlist(?:/tell)?', OPEN], // who is told is checked one by one in server/waitlist.js
   ['*', '/leasing/prospects/texts', OPEN], // and in server/prospectTexts.js
-  ['*', '/leasing/prospects/:id(?:/waitlist)?', 'prospect'],
+  ['*', '/leasing/prospects/:id(?:/waitlist|/price(?:/notice)?)?', 'prospect'],
+  ['*', '/leasing/prices(?:/units/fill)?', OPEN],
+  ['PUT', '/leasing/prices/units/:id', 'unit'],
+  ['*', '/leasing/prices/rules/:id', null], // a property's rules are the master's
   ['GET', '/leasing/applications(?:/settings)?', OPEN],
   ['GET', '/leasing/applications/files/:id', 'applicationfile'],
   ['*', '/leasing/applications/settings(?:/[^/]+)?', null], // the rules of every property

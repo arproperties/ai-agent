@@ -1830,6 +1830,38 @@ await db.exec(`
   );
   CREATE INDEX IF NOT EXISTS airbnb_cleanings_unit ON airbnb_cleanings (unit_id, due_on);
   CREATE INDEX IF NOT EXISTS airbnb_cleanings_order ON airbnb_cleanings (work_order_id);
+  -- what a unit usually rents for a month, each property's rules for a longer lease or a credit score (JSON),
+  -- and the price given to somebody (server/rentPrices.js): the last one of a prospect is theirs
+  CREATE TABLE IF NOT EXISTS unit_rents (
+    unit_id INTEGER PRIMARY KEY REFERENCES prop_units(id) ON DELETE CASCADE,
+    rent NUMERIC NOT NULL,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at BIGINT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS rent_rules (
+    place_id INTEGER PRIMARY KEY REFERENCES prop_places(id) ON DELETE CASCADE,
+    lease TEXT NOT NULL DEFAULT '[]',
+    credit TEXT NOT NULL DEFAULT '[]',
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at BIGINT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS rent_offers (
+    id SERIAL PRIMARY KEY,
+    prospect_id INTEGER NOT NULL REFERENCES lease_prospects(id) ON DELETE CASCADE,
+    unit_id INTEGER NOT NULL REFERENCES prop_units(id) ON DELETE CASCADE,
+    months INTEGER NOT NULL,
+    usual NUMERIC,
+    lease_change NUMERIC NOT NULL DEFAULT 0,
+    credit_change NUMERIC NOT NULL DEFAULT 0,
+    suggested NUMERIC,
+    rent NUMERIC NOT NULL,
+    reason TEXT,
+    credit_raised BOOLEAN NOT NULL DEFAULT false, -- credit made it higher: they are owed an adverse action notice
+    notice_sent_on DATE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS rent_offers_prospect ON rent_offers (prospect_id, id);
   -- the tour somebody asked for on the website, until the office books it (viewing_at)
   ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS tour_wanted DATE;
   ALTER TABLE lease_prospects ADD COLUMN IF NOT EXISTS tour_time TEXT;

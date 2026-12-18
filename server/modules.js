@@ -108,6 +108,7 @@ const RULES = [
   [/^\/leasing\/overview$/, ['overview', 'leasing'], MASTER], // the 3D view is drawn from it too
   [/^\/leasing\/work-orders(\/|$)/, ['workorders', 'leasing'], ['workorders']], // the 3D view marks open repairs
   [/^\/leasing\/prospects(\/|$)/, ['prospects'], ['prospects']], // Make lease is the lease form's own route
+  [/^\/leasing\/prices(\/|$)/, ['prospects'], ['prospects']], // the usual rents; the rules are the master's, checked in the router
   [/^\/leasing\/applications(\/|$)/, ['applications'], ['applications']],
   [/^\/leasing\/office-mail(\/|$)/, MASTER, MASTER], // the Gmail the app sends from and reads bookings in
   [/^\/leasing\/airbnb(\/|$)/, ['airbnb'], ['airbnb']],

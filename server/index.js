@@ -37,6 +37,7 @@ import { workOrderRoutes, moveMaintenanceNotes } from './workOrders.js';
 import { archiveRoutes } from './leaseArchive.js';
 import { prospectRoutes } from './prospects.js';
 import { waitlistRoutes } from './waitlist.js';
+import { rentPriceRoutes } from './rentPrices.js';
 import { calendarRoutes } from './calendar.js';
 import { startStays } from './stays.js';
 import { airbnbRoutes, startAirbnb, stayFeedRoutes } from './airbnb.js';
@@ -133,6 +134,7 @@ app.use('/api/leasing', calendarRoutes); // the office's calendar: tours, notes,
 app.use('/api/leasing', airbnbRoutes); // the units let by the night, clean or dirty
 app.use('/api/leasing', officeMailRoutes); // the office's Gmail
 app.use('/api/leasing', bonusRoutes); // the property managers' bonus sheets
+app.use('/api/leasing', rentPriceRoutes); // usual rents, and the price for one person
 app.use('/api/leasing', waitlistRoutes); // who is waiting for a unit, and telling them it is open
 app.use('/api/leasing', prospectTextRoutes); // are they still interested, reserve a tour, a tour reminder (server/prospectTexts.js)
 app.use('/api/leasing', prospectRoutes); // people interested in a unit, before they are tenants
