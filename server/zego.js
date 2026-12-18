@@ -176,7 +176,7 @@ export async function parseReport(file) {
 
 // ---------- matching a name to a lease ----------
 
-// Words staff add to a name in Zego that are not part of it ("Crystal HUD Charles", "Kayle Irving MTM",
+// Words staff add to a name in Zego that are not part of it ("Melissa HUD Douglas", "Paula Norris MTM",
 // "Lennord SEE NOTE Randall").
 const NOISE = new Set(['hud', 'mtm', 'see', 'note']);
 /** A name as a key: lower case, letters only, the noise words left out. */

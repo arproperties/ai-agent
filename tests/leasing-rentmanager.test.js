@@ -8,7 +8,7 @@ import { saveSettings } from '../server/leasingAlerts.js';
 
 test.after(() => closeDb());
 
-// GSL 101 as Rent Manager has it (screenshots of 2026-10-17): James Dickerson, lease signed and started
+// A lease as Rent Manager has it: Peter Hollowell, lease signed and started
 // 08/11/2026, moved in 08/17, ends 01/31/2027. A full month's rent at the start, the part month
 // ($804, typed as Rent Manager charged it) on 09/01, then $1,100 on each 1st. Water/trash $48 a month,
 // a $50 application fee and a $99 deposit at the start. Balance due on 10/17: $1,360.00.
@@ -16,16 +16,16 @@ const AT = '2026-10-17';
 
 async function gsl101() {
   await reset();
-  const staff = await makeUser('Diana');
+  const staff = await makeUser('Laura');
   const c = await create('company', { name: 'J&R' });
   const bl = await create('building', { name: 'The Gates at Sour Lake' }, c.id);
   const u = await create('unit', { unit_no: 'GSL 101' }, bl.id);
-  const t = await addTenant({ full_name: 'James Dickerson', phone: '(205) 913-7626' });
+  const t = await addTenant({ full_name: 'Peter Hollowell', phone: '(205) 555-0126' });
   const bk = await createBooking({
     unit_id: u.id, tenant_id: t.id, start_date: '2026-08-11', end_date: '2027-01-31', rent_amount: 1100, rent_period: 'month',
     payment_frequency: 'monthly', prorate: 'second', part_month_amount: 804, security_deposit: 99,
     fees: [{ label: 'Application Fee', amount: 50 }, { label: 'Water/Trash PKG', amount: 48, repeats: true }],
-    lease_sign_date: '2026-08-11', move_in_date: '2026-08-17', leasing_agent: 'Diana Gomez', status: 'confirmed',
+    lease_sign_date: '2026-08-11', move_in_date: '2026-08-17', leasing_agent: 'Laura Medina', status: 'confirmed',
   }, staff);
   return { staff, u, t, bk };
 }
@@ -33,7 +33,7 @@ async function gsl101() {
 test('the General tab: lease sign, move-in, notice and expected move-out dates, the leasing agent and the five ticks', async () => {
   const { staff, bk } = await gsl101();
   const b = await getBooking(bk.id);
-  assert.deepEqual([b.lease_sign_date, b.start_date, b.move_in_date, b.end_date, b.leasing_agent], ['2026-08-11', '2026-08-11', '2026-08-17', '2027-01-31', 'Diana Gomez']);
+  assert.deepEqual([b.lease_sign_date, b.start_date, b.move_in_date, b.end_date, b.leasing_agent], ['2026-08-11', '2026-08-11', '2026-08-17', '2027-01-31', 'Laura Medina']);
   assert.deepEqual([b.notice_date, b.expected_move_out], [null, null]);
   assert.deepEqual([b.no_late_fees, b.no_checks, b.no_partial_payments, b.no_payments, b.no_twa], [false, false, false, false, false]);
 
@@ -159,7 +159,7 @@ test('the ticks: no late fees, no payments, no part payments', async () => {
   await assert.rejects(recordPayment(sep.id, { amount: 10, method: 'cash', received_on: AT }, staff, AT), /in full/);
 });
 
-// GSL 102 as Rent Manager has it: the deposit was charged and paid on 10/11/24, three weeks before the lease started on 11/01/24.
+// A lease as Rent Manager has it: the deposit was charged and paid on 10/11/24, three weeks before the lease started on 11/01/24.
 test('the deposit is charged on its own date when it was not the lease start, and moves without doubling once paid', async () => {
   const { staff, u, t } = await gsl101();
   const bk = await createBooking({
@@ -184,7 +184,7 @@ test('the deposit is charged on its own date when it was not the lease start, an
   await assert.rejects(updateBooking(bk.id, { deposit_due: '11/10/2024' }, staff), /Deposit date is not a date/);
 });
 
-// GSL 103 as Rent Manager has it: a $99 deposit and a $300 non-refundable pet fee, both charged at move-in; Held: 399.00.
+// A lease as Rent Manager has it: a $99 deposit and a $300 non-refundable pet fee, both charged at move-in; Held: 399.00.
 test('a charge held with the deposit counts in what is held, as Rent Manager counts it', async () => {
   const { staff, bk } = await gsl101();
   const pet = await addCharge(bk.id, { label: 'Pet Fee Non Refundable', due_date: '2026-08-11', amount: 300, held: true }, staff);
@@ -196,7 +196,7 @@ test('a charge held with the deposit counts in what is held, as Rent Manager cou
   assert.equal((await bookingPayments(bk.id, AT)).find((r) => r.id === pet.id).held, true);
 });
 
-// GSL 102 with late fees left out: the tenant paid $945 more than the lease charges, and the lease has nothing left to bill.
+// That lease with late fees left out: the tenant paid $945 more than the lease charges, and the lease has nothing left to bill.
 // Rent Manager carries that on the account as a credit (a minus balance); so does the lease.
 test('money paid beyond what is owed is kept on the lease as a credit, when asked', async () => {
   const { staff, bk } = await gsl101();
