@@ -33,7 +33,6 @@ import { responsibilityRoutes } from './responsibilities.js';
 import { addressRoutes } from './addressBook.js';
 import { lessonRoutes } from './lessons.js';
 import { checklistRoutes } from './checklists.js';
-import { reportCheckRoutes, startReportChecks } from './reportChecks.js';
 import { myAgentRoutes, startMyAgents } from './myAgents.js';
 import { myAgentProposalRoutes } from './myAgentKit.js';
 import { diaryRoutes } from './diary.js';
@@ -210,7 +209,6 @@ app.use('/api/diary', needsModule('diary'), diaryRoutes); // their own notes and
 // /api/my-agents, so "proposals" is never read as an agent's id.
 app.use('/api/my-agents/proposals', needsModule('my_agents'), myAgentProposalRoutes);
 app.use('/api/my-agents', needsModule('my_agents'), myAgentRoutes);
-app.use('/api/report-checks', needsModule('report_checks'), reportCheckRoutes); // work reports checked for what is missing; the master answers the notes
 app.use('/api/checklists', needsModule('checklists'), checklistRoutes); // the points of a job, ticked each time; the master sees everyone's progress
 app.use('/api/attendance', needsModule('attendance'), attendanceRoutes); // who worked which day, read from the teams' lists and checked each pay period
 app.use('/api/buildings', buildingRoutes); // who runs each building, and the staff jobs in it
@@ -749,7 +747,6 @@ app.listen(PORT, '0.0.0.0', () => {
   if (sending) startFeeds();
   // Work reports checked as they come in, and the master buzzed about gaps, late reports and at 19:00.
   // Same rule: a local copy of the live database holds the master's real phone.
-  if (sending) startReportChecks();
   // People's own agents: they read real mailboxes and renewals and buzz real phones, so the same rule.
   if (sending) startMyAgents();
   if (sending) startTracker(); // the 19:00 activity digest to HR: a real mailbox, so the same rule

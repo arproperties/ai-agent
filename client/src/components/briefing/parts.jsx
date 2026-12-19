@@ -17,7 +17,7 @@ export function buildModel(b, { dueNow, expiring = [], expiryOf, onOpenPanel, on
   const toInbox = () => document.getElementById('reem-inbox')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   // Opens the email on screen to read (the Inbox panel's MailReader), not a chat.
   const openMail = (i) => window.dispatchEvent(new CustomEvent('reem:open-mail', { detail: i }));
-  const needs = w.cards.total + w.tenants + w.notes.total + todos + docs + mailNeeds.length;
+  const needs = w.cards.total + w.tenants + todos + docs + mailNeeds.length;
   const worked = b.away.reduce((n, g) => n + g.count, 0);
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dubai' });
   const otherMail = mailNeeds.length - urgentMail.length;
@@ -27,7 +27,6 @@ export function buildModel(b, { dueNow, expiring = [], expiryOf, onOpenPanel, on
     ...(w.cards.total ? [{ key: 'cards', icon: ClipboardCheck, tone: 'p1', title: w.cards.total === 1 ? w.cards.items[0].label : `${w.cards.total} things wait for your OK`, short: `${w.cards.total} approvals waiting`, sub: w.cards.items.slice(0, 2).map((i) => i.title || i.label).join(' · '), run: () => onOpenPanel('needsyou') }] : []),
     ...(docs ? [{ key: 'docs', icon: FileWarning, tone: expiring.some((d) => expiryOf(d)?.gone) ? 'bad' : 'warn', title: docs === 1 ? '1 document needs attention' : `${docs} documents need attention`, short: `${docs} documents expiring`, sub: `${expiryOf(expiring[0])?.label || ''} · ${expiring[0].title || expiring[0].name}`, run: onOpenFiles }] : []),
     ...(w.tenants ? [{ key: 'tc', icon: MessageSquareReply, tone: 'p1', title: w.tenants === 1 ? '1 tenant reply ready to send' : `${w.tenants} tenant replies ready to send`, short: `${w.tenants} tenant replies`, sub: 'Tenant care', run: () => onOpenPanel('tenantcare') }] : []),
-    ...(w.notes.total ? [{ key: 'notes', icon: ClipboardCheck, tone: 'p1', title: w.notes.total === 1 ? '1 report note to send' : `${w.notes.total} report notes to send`, short: `${w.notes.total} report notes`, sub: w.notes.first?.name, run: () => onOpenPanel('reportchecks') }] : []),
     ...(todos ? [{ key: 'todos', icon: ListTodo, tone: 'p1', title: dueNow.label, short: dueNow.label, sub: dueNow.first, run: onOpenLists }] : []),
   ].slice(0, 5);
   return {

@@ -8,7 +8,7 @@ import { isMaster, isExternal } from './access.js';
 import { userModules } from './modules.js';
 import { FAST_MODEL, ADVISOR_MODEL } from './config.js';
 import { dubaiDate, dubaiHour } from './saifsys/client.js';
-import { kitsFor } from './agentRuns.js';
+import { kitsFor } from './readKits.js';
 import { todoKit } from './todos.js';
 import { shelfKit } from './shelf.js';
 import { imapAccount, recentInbox } from './imap.js';
@@ -26,8 +26,7 @@ import { renewalAgentKit, renewalEventsSince } from './myAgentRenewals.js';
 // in or not, keeps a notebook so it never starts from scratch, and buzzes its maker when there
 // is something.
 //
-// Kept apart from everything else called an agent: the master's chat agents (agents table) and
-// Autonomous Agents (reportChecks.js, agentRuns.js) are not touched, and a person's agents are
+// Kept apart from the master's chat agents (agents table), which are not touched, and a person's agents are
 // seen only by that person. An agent never sees more than its maker: every tool is built for the
 // maker, with the maker's modules.
 //
@@ -49,7 +48,7 @@ export const USES = {
   shelf: { label: 'My Shelf', module: 'shelf' },
   todos: { label: 'My to-dos' },
 };
-const READ_SOURCES = ['email', 'saifsys', 'leases']; // the reading kits agentRuns.js builds
+const READ_SOURCES = ['email', 'saifsys', 'leases']; // the reading kits readKits.js builds
 const MAX_ROUNDS = 10;
 const MAX_TOOL_TEXT = 12_000;
 const EVENT_EVERY = 5 * 60; // an event rule looks every 5 minutes
@@ -258,7 +257,7 @@ When you are done, reply with ONLY JSON:
 
 const text = (res) => res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
 
-// As agentRuns.js: the newest tool answers are marked so the next round reads them from the cache.
+// The newest tool answers are marked so the next round reads them from the cache.
 function cacheMarked(convo) {
   const last = convo.at(-1);
   if (last?.role !== 'user' || !Array.isArray(last.content) || !last.content.length) return convo;
@@ -414,7 +413,7 @@ async function run(agent, { rule = null, events = [], client = claude, pusher = 
   let used = 0;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const final = round === MAX_ROUNDS - 1;
-    // Same tools every round (see agentRuns.js); the last round is told in words to answer.
+    // Same tools every round (Sonnet's thinking is bound to the tool list); the last round is told in words to answer.
     if (final && round > 0) convo.at(-1).content.push({ type: 'text', text: 'This is your last step: use no more tools. Reply with the JSON now, with what you have.' });
     const res = await client.messages.create({
       model, max_tokens: 6000,
