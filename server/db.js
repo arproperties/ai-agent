@@ -3258,87 +3258,10 @@ await db.exec(`
   );
 `);
 
-// Report checks (server/reportChecks.js): work reports, such as the school site's daily
-// progress report, read by Reem for what is missing, so the master hears about a gap or a
-// late report before having to ask.
-//   report_types: one kind of report. items is what a complete one has; a day's report is
-//     due by due_hour (Dubai) the next day, on the weekdays in work_days (JS getDay digits,
-//     0 = Sunday); starts_on is the first day a missing one counts, so a new type does not
-//     complain about the weeks before it existed. seed names the type Reem made itself.
-//   report_checks: one file read as one report. Several files can be the same day's report
-//     (a handwritten photo, then the typed PDF): the newest one is the day's. note is the
-//     message for the writer, which waits for the master (note_state).
-//   report_check_seen: files already looked at, so each one is judged once.
-//   report_check_marks: things done once, by key - an alert sent, a type seeded.
+// Autonomous Agents (report checks) were deleted entirely on 2026-12-19, their data with them.
 await db.exec(`
-  CREATE TABLE IF NOT EXISTS report_types (
-    id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL,
-    writer TEXT NOT NULL DEFAULT '',
-    about TEXT NOT NULL DEFAULT '',
-    items JSONB NOT NULL DEFAULT '[]',
-    due_hour INTEGER NOT NULL DEFAULT 12,
-    work_days TEXT NOT NULL DEFAULT '123456',
-    daily_target INTEGER,
-    active BOOLEAN NOT NULL DEFAULT true,
-    seed TEXT UNIQUE,
-    starts_on TEXT NOT NULL,
-    backfill JSONB,
-    created_at BIGINT NOT NULL DEFAULT ${NOW}
-  );
-  CREATE TABLE IF NOT EXISTS report_checks (
-    id SERIAL PRIMARY KEY,
-    type_id INTEGER NOT NULL REFERENCES report_types(id) ON DELETE CASCADE,
-    document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
-    report_date TEXT NOT NULL,
-    title TEXT NOT NULL DEFAULT '',
-    summary TEXT NOT NULL DEFAULT '',
-    gaps JSONB NOT NULL DEFAULT '[]',
-    facts JSONB NOT NULL DEFAULT '{}',
-    note TEXT NOT NULL DEFAULT '',
-    note_state TEXT NOT NULL DEFAULT 'none',
-    checked_at BIGINT NOT NULL DEFAULT ${NOW},
-    UNIQUE (type_id, document_id)
-  );
-  CREATE INDEX IF NOT EXISTS idx_report_checks_day ON report_checks(type_id, report_date, id);
-  -- An Autonomous Agent made from one sentence keeps the sentence: what the master asked for.
-  ALTER TABLE report_types ADD COLUMN IF NOT EXISTS brief TEXT NOT NULL DEFAULT '';
-  -- kind: 'reports' reads work reports as they come in; 'watch' runs on a schedule (cadence at
-  -- run_hour, run_weekday for weekly) and looks things up itself in its sources (server/agentRuns.js).
-  ALTER TABLE report_types ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'reports';
-  ALTER TABLE report_types ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]';
-  ALTER TABLE report_types ADD COLUMN IF NOT EXISTS cadence TEXT NOT NULL DEFAULT 'daily';
-  ALTER TABLE report_types ADD COLUMN IF NOT EXISTS run_hour INTEGER NOT NULL DEFAULT 8;
-  ALTER TABLE report_types ADD COLUMN IF NOT EXISTS run_weekday INTEGER NOT NULL DEFAULT 0;
-  -- Each run of a watcher: what it found, or why it failed.
-  CREATE TABLE IF NOT EXISTS report_agent_runs (
-    id SERIAL PRIMARY KEY,
-    type_id INTEGER NOT NULL REFERENCES report_types(id) ON DELETE CASCADE,
-    ran_at BIGINT NOT NULL,
-    headline TEXT NOT NULL DEFAULT '',
-    findings JSONB NOT NULL DEFAULT '[]',
-    nothing_new BOOLEAN NOT NULL DEFAULT false,
-    tools_used INTEGER NOT NULL DEFAULT 0,
-    error TEXT
-  );
-  CREATE INDEX IF NOT EXISTS idx_report_agent_runs ON report_agent_runs(type_id, id);
-  CREATE TABLE IF NOT EXISTS report_check_seen (
-    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
-    at BIGINT NOT NULL DEFAULT ${NOW}
-  );
-  CREATE TABLE IF NOT EXISTS report_check_marks (
-    key TEXT PRIMARY KEY,
-    at BIGINT NOT NULL DEFAULT ${NOW}
-  );
-  -- Reem's lines on top of a monthly report (server/reportMonthly.js), kept while the month's numbers (hash) stay the same.
-  CREATE TABLE IF NOT EXISTS report_monthly (
-    type_id INTEGER NOT NULL REFERENCES report_types(id) ON DELETE CASCADE,
-    month TEXT NOT NULL,
-    hash TEXT NOT NULL,
-    summary TEXT NOT NULL DEFAULT '',
-    made_at BIGINT NOT NULL DEFAULT ${NOW},
-    PRIMARY KEY (type_id, month)
-  );
+  DROP TABLE IF EXISTS report_monthly, report_agent_runs, report_checks, report_check_seen, report_check_marks, report_types;
+  DELETE FROM module_access WHERE module = 'report_checks';
   -- The briefing on the first screen (server/briefing.js), one row per person:
   -- on/off, what Reem calls them ('' = "boss" for the master, the first name for others),
   -- and the visits it counts "while you were away" from. last_seen is this visit's start,
@@ -3407,7 +3330,7 @@ await db.exec(`
 
 // ---------- My agents (2026-12-17) ----------
 // Each person's own proactive agents (server/myAgents.js), kept apart from the master's chat
-// agents (agents) and from Autonomous Agents (report_types). An agent belongs to its maker only.
+// agents (agents). An agent belongs to its maker only.
 //   my_agents: the job in plain words, what it may use, what counts as urgent, whether it acts by
 //     itself or prepares things for its maker's OK, and a monthly budget in dollars. state/doing
 //     are what its last run said, for the list. over_budget: the month ("2026-12") it was paused
