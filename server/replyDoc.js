@@ -83,6 +83,18 @@ function isOffer(para) {
 // Markdown decoration off, for titles and file names.
 export const clean = (s) => String(s).replace(/[*_`#]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
 
+// A letter often carries its own date line ("19 December 2026", "Date: 19/12/2026") near the top,
+// under the date already stamped below the title, so the page showed the date twice. That line
+// is taken out and its date goes under the title in its place: one date, where it always sits.
+const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const DATE_LINE = new RegExp(`^(?:date[d]?\\s*:?\\s*)?(?:\\w+day,?\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\.?,?\\s+\\d{4}|(?:${MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})\\.?$`, 'i');
+export function takeOwnDate(blocks) {
+  const i = blocks.slice(0, 3).findIndex((b) => (b.type === 'para' || b.type === 'heading') && DATE_LINE.test(clean(b.text)));
+  if (i < 0) return '';
+  const [b] = blocks.splice(i, 1);
+  return clean(b.text).replace(/^date[d]?\s*:?\s*/i, '').replace(/\.$/, '');
+}
+
 // ---------- characters the standard fonts can draw ----------
 
 const WIN_ANSI_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
@@ -418,7 +430,9 @@ export async function renderPdf({ title, markdown, date = new Date(), orientatio
 
   // ---- title block ----
   newPage();
-  const when = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' });
+  // The first heading is the title, drawn here.
+  if (blocks[0]?.type === 'heading' && clean(blocks[0].text) === clean(title)) blocks.shift();
+  const when = takeOwnDate(blocks) || date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' });
   const titleRtl = isRtl(title);
   page.drawRectangle({ x: titleRtl ? MARGIN.x + width - 36 : MARGIN.x, y: y - 3, width: 36, height: 3, color: ACCENT });
   y -= 18;
@@ -428,9 +442,6 @@ export async function renderPdf({ title, markdown, date = new Date(), orientatio
   y -= 6;
   page.drawLine({ start: { x: MARGIN.x, y }, end: { x: MARGIN.x + width, y }, thickness: 0.6, color: LINE });
   y -= 18;
-
-  // The first heading is the title, already drawn above.
-  if (blocks[0]?.type === 'heading' && clean(blocks[0].text) === clean(title)) blocks.shift();
 
   for (const b of blocks) {
     if (b.type === 'heading') {

@@ -11,7 +11,7 @@
 // from the right and Hindi from the left on the same page.
 import { chromium } from 'playwright';
 import { PDFDocument } from 'pdf-lib';
-import { parseBlocks, pageSize, clean, MARK_RE, isRtl } from './replyDoc.js';
+import { parseBlocks, pageSize, clean, MARK_RE, isRtl, takeOwnDate } from './replyDoc.js';
 
 const COLOURS = { // as replyDoc.js MARKS: the row shading and the dot
   '🟢': ['#d4f0d9', '#29a654'], '🟡': ['#fff2b3', '#f5bf0d'], '🟠': ['#ffe0bf', '#f2801a'], '🔴': ['#fcd4d4', '#db3333'],
@@ -41,7 +41,7 @@ export function inlineHtml(text) {
 export function documentHtml({ title, markdown, date = new Date() }) {
   const blocks = parseBlocks(markdown);
   if (blocks[0]?.type === 'heading' && clean(blocks[0].text) === clean(title)) blocks.shift();
-  const when = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' });
+  const when = takeOwnDate(blocks) || date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' });
   const out = [];
   let list = null; // open <ol>/<ul> while items follow one another
   const close = () => { if (list) { out.push(`</${list}>`); list = null; } };

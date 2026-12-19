@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { documentPart, parseInline, parseBlocks, renderPdf, unsupportedScript, pdfName, sanitize, visualOrder, isRtl } from '../server/replyDoc.js';
+import { documentPart, parseInline, parseBlocks, renderPdf, unsupportedScript, pdfName, sanitize, visualOrder, isRtl, takeOwnDate } from '../server/replyDoc.js';
 import { documentPart as clientPart, hideMarkers } from '../client/src/lib/replyDoc.js';
 import { PDFDocument } from 'pdf-lib';
 
@@ -169,4 +169,18 @@ test('the agent turns the page: <!--doc landscape--> and <!--doc portrait-->', a
   assert.ok(p.height > p.width, 'portrait wins over a wide table');
   const auto = await sizeOf(documentPart(`<!--doc-->\n# Form\n\n${wide}\n<!--/doc-->`));
   assert.ok(auto.width > auto.height, 'a wide table still turns it by itself');
+});
+
+test("a letter's own date line moves under the title, so the date shows once", () => {
+  for (const [md, when] of [['**19 December 2026**\n\nDear Sir', '19 December 2026'], ['Date: 19/12/2026\n\nDear Sir', '19/12/2026'], ['# Letter\n\nFriday, 19 Dec 2026', 'Friday, 19 Dec 2026']]) {
+    const blocks = parseBlocks(md);
+    assert.equal(takeOwnDate(blocks), when, md);
+    assert.ok(!blocks.some((b) => /2026/.test(b.text || '')), md);
+  }
+  // A blank to fill in, or a date deep in the text, stays where it is.
+  for (const md of ['Date: ........ To: ........', 'Dear Sir\n\nWe met on 19 December 2026.', 'a\n\nb\n\nc\n\n19 December 2026']) {
+    const blocks = parseBlocks(md);
+    assert.equal(takeOwnDate(blocks), '', md);
+    assert.equal(blocks.length, parseBlocks(md).length, md);
+  }
 });
