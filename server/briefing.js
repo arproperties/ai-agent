@@ -101,6 +101,9 @@ async function waitingOn(user) {
   return {
     cards: { total: cards.total, items: cards.items },
     tenants,
+    // Report notes went with Autonomous Agents (2026-12-19). Still sent as none, because a phone
+    // running the app from before then reads notes.total and crashes without it.
+    notes: { total: 0, first: null },
   };
 }
 
