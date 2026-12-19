@@ -7,8 +7,7 @@ import { dubaiDate } from './saifsys/client.js';
 // already runs on its own timer. This only reads what those jobs left behind today, and says
 // which "employee" did it, so the screen (client OfficeView.jsx) can show them at it.
 //
-// Each employee is one real job. The Autonomous Agents (report_types) are employees too, one
-// each. Work done outside 9–6 or over lunch is shown on the night guard, the one who is on
+// Each employee is one real job. Work done outside 9–6 or over lunch is shown on the night guard, the one who is on
 // duty then. External people's things are left out entirely, as everywhere for the master.
 
 export const STAFF = [
@@ -88,35 +87,14 @@ export async function dayWork(date) {
     add('accounts', r.at, `Opened ${month}'s payment: ${[r.title, r.building, r.unit].filter(Boolean).join(', ')}`);
   }
 
-  // The Autonomous Agents: each its own employee.
-  for (const r of await db.prepare(`SELECT c.checked_at AS at, c.type_id, c.gaps, c.note_state, t.writer FROM report_checks c
-      JOIN report_types t ON t.id = c.type_id WHERE c.checked_at >= ? AND c.checked_at < ?`).all(from, to)) {
-    const n = (r.gaps || []).length;
-    add(`agent-${r.type_id}`, r.at, `Checked ${r.writer ? `${r.writer}'s` : 'a'} report: ${n ? `${n} things missing` : 'complete'}`, r.note_state === 'waiting');
-  }
-  for (const r of await db.prepare(`SELECT ran_at AS at, type_id, headline, nothing_new, error, findings FROM report_agent_runs
-      WHERE ran_at >= ? AND ran_at < ?`).all(from, to)) {
-    add(`agent-${r.type_id}`, r.at, r.error ? 'Tried its round, but it failed' : r.nothing_new ? 'Did its round: nothing new' : r.headline || `Found ${(r.findings || []).length} things`,
-      !r.error && !r.nothing_new);
-  }
-
   out.sort((a, b) => a.at - b.at);
   // Outside office hours the guard is the one at work: the job keeps its own name in brackets.
   return out.map((w) => (onDuty(w.at) ? w : { ...w, for: w.who, who: 'guard' }));
 }
 
-/** The people on the floor: the fixed staff, one per Autonomous Agent, and the guard. */
+/** The people on the floor: the fixed staff and the guard. */
 export async function staff() {
-  const agents = await db.prepare(`SELECT id, name, writer, kind, brief, active FROM report_types ORDER BY id`).all();
-  return [
-    ...STAFF,
-    ...agents.map((t) => ({
-      key: `agent-${t.id}`, title: t.name, agent: true, look: 'violet',
-      does: t.kind === 'watch' ? t.brief : `Checks ${t.writer ? `${t.writer}'s` : 'the'} daily reports and lists what is missing.`,
-      off: !t.active,
-    })),
-    GUARD,
-  ];
+  return [...STAFF, GUARD];
 }
 
 export const officeRoutes = Router();

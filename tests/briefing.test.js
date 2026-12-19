@@ -84,6 +84,6 @@ test('the employees\' work is grouped per employee, only since the last visit', 
 });
 
 test('plain advice when nothing waits', () => {
-  const empty = { waiting: { renewals: { total: 0, items: [] }, cards: { total: 0, items: [] }, notes: { total: 0 } } };
+  const empty = { waiting: { renewals: { total: 0, items: [] }, cards: { total: 0, items: [] } } };
   assert.match(plainAdvice(empty), /Nothing is waiting/);
 });

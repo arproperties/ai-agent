@@ -4,7 +4,7 @@
 //
 // The boss saw Reem as "an AI assistant with email" because all of its work happens out of
 // sight. Nothing here does any work: it only reads what the other jobs already left behind
-// (the Office's dayWork, Needs you, renewals, Tenant care, report notes, the shared mailbox,
+// (the Office's dayWork, Needs you, renewals, Tenant care, the shared mailbox,
 // ARS) and puts it in one place. Numbers come straight from the data; the AI writes only the
 // one line of advice, kept for 30 minutes so opening the app again costs nothing.
 //
@@ -91,19 +91,16 @@ export async function awayWork(since, at = now()) {
 }
 
 /**
- * What is waiting on the master, across Reem: cards in chats, Tenant care, report notes.
+ * What is waiting on the master, across Reem: cards in chats, Tenant care.
  * Not lease renewals: Francis and Tauqeer handle those on the renewals page, and the boss
  * asked not to see them on his briefing (2026-12-11).
  */
 async function waitingOn(user) {
   const cards = await needsYou(user, 5);
   const tenants = (await db.prepare(`SELECT count(*)::int AS n FROM tenant_asks WHERE status = 'pending'`).get()).n;
-  const notes = await db.prepare(`SELECT c.id, t.id AS type_id, t.name FROM report_checks c JOIN report_types t ON t.id = c.type_id
-    WHERE c.note_state = 'waiting' ORDER BY c.checked_at DESC`).all();
   return {
     cards: { total: cards.total, items: cards.items },
     tenants,
-    notes: { total: notes.length, first: notes[0] ? { type_id: notes[0].type_id, name: notes[0].name } : null },
   };
 }
 
@@ -132,7 +129,6 @@ export function plainAdvice(b) {
   const urgent = b.inbox?.needs?.find((i) => i.urgent);
   if (urgent) return `Read the urgent email from ${urgent.from} first: ${urgent.reason}.`;
   if (b.waiting.cards.total) return `Clear the ${b.waiting.cards.total === 1 ? 'one thing' : `${b.waiting.cards.total} things`} waiting for your OK first.`;
-  if (b.waiting.notes.total) return 'A report note is ready for you to send.';
   const mail = b.inbox?.needs || [];
   if (mail.length) return `${mail.length === 1 ? 'One email needs' : `${mail.length} emails need`} your answer, starting with ${mail[0].from}.`;
   return 'Nothing is waiting on you. A good moment to ask me anything.';
@@ -143,12 +139,11 @@ async function advice(userId, b, at = now()) {
   const facts = {
     waiting_cards: b.waiting.cards.items.map((i) => `${i.label}: ${i.title} (${i.waiting_days} days)`),
     tenant_care_waiting: b.waiting.tenants,
-    report_notes_waiting: b.waiting.notes.total,
     employees_away: b.away.slice(0, 6).map((g) => `${g.title}: ${g.count} done, latest "${g.latest?.text}"`),
     emails_need_you: (b.inbox?.needs || []).slice(0, 5).map((i) => `${i.urgent ? 'URGENT ' : ''}${i.from}: ${i.reason}`),
   };
   // Nothing waiting: the plain sentence says it best, and costs nothing.
-  if (!facts.waiting_cards.length && !facts.tenant_care_waiting && !facts.report_notes_waiting && !facts.emails_need_you.length) return plainAdvice(b);
+  if (!facts.waiting_cards.length && !facts.tenant_care_waiting && !facts.emails_need_you.length) return plainAdvice(b);
   const key = createHash('sha1').update(JSON.stringify(facts)).digest('hex').slice(0, 16);
   const p = await db.prepare('SELECT suggestion, suggestion_key, suggested_at FROM briefing_prefs WHERE user_id = ?').get(userId);
   if (p?.suggestion && p.suggestion_key === key && at - Number(p.suggested_at || 0) < ADVICE_FOR) return p.suggestion;

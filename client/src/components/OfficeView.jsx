@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Bot, Building2, ChevronLeft, FastForward, FileText, Inbox, Mail, PenLine, Radar, Radio, RefreshCw, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Archive, Bot, Building2, ChevronLeft, FastForward, FileText, Inbox, Mail, PenLine, Radio, RefreshCw, ShieldCheck, Wallet, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { createOfficeScene, minuteOf } from '../lib/officeScene';
 
@@ -27,7 +27,7 @@ const LOOK = {
 };
 // Each employee's icon, drawn on their disc in the scene (the agents' watchers share one).
 const ICONS = { mail: Mail, renewals: RefreshCw, documents: FileText, secretary: PenLine, tenants: Building2, records: Archive, accounts: Wallet, guard: ShieldCheck };
-const iconOf = (key) => ICONS[key] || (key.startsWith('agent-') ? Radar : Bot);
+const iconOf = (key) => ICONS[key] || Bot;
 const CHIP = 'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition';
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 const timeOf = (at) => hhmm(minuteOf(at));
