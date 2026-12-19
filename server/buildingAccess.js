@@ -17,23 +17,30 @@ import { isMaster } from './access.js';
 //      /leasing, /properties, /accounts or /activity needs its line there (tests/building-access.test.js).
 //
 // `whole`: a record with no property chosen (a bill for the whole place, a prospect wanting
-// any unit) is nobody's in particular. They see it when this is on, or when they added it.
+// any unit) is nobody's in particular. They see it when they added it, or when this is on and
+// the app holds no property but theirs: from the day there is another, it may be about that one.
+//
+// A new account is limited to what is picked when it is made, and to nothing when nothing is.
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
 // ---------- who is limited, and to what ----------
 
+// Whether there is no property but theirs: every building is theirs, or part of a property they work at.
+const ALONE = `NOT EXISTS (SELECT 1 FROM prop_buildings o WHERE NOT (o.id = ANY(l.building_ids))
+  AND NOT EXISTS (SELECT 1 FROM prop_buildings h WHERE h.id = ANY(l.building_ids) AND h.place_id = o.place_id))`;
+
 /** { user_id, ids, whole } for a limited person; null for the master and everyone with no limit. */
 export async function limitOf(user) {
   if (!user || isMaster(user)) return null;
-  const r = await db.prepare('SELECT building_ids, whole FROM building_limits WHERE user_id = ?').get(user.id);
+  const r = await db.prepare(`SELECT l.building_ids, l.whole AND ${ALONE} AS whole FROM building_limits l WHERE l.user_id = ?`).get(user.id);
   return r ? { user_id: user.id, ids: r.building_ids, whole: r.whole } : null;
 }
 
 /** The limits of everyone who has one, by user id: for a notice that goes to several people. */
 export async function allLimits() {
-  const rows = await db.prepare("SELECT l.* FROM building_limits l JOIN users u ON u.id = l.user_id WHERE u.role IS DISTINCT FROM 'master'").all();
+  const rows = await db.prepare(`SELECT l.user_id, l.building_ids, l.whole AND ${ALONE} AS whole FROM building_limits l JOIN users u ON u.id = l.user_id WHERE u.role IS DISTINCT FROM 'master'`).all();
   return new Map(rows.map((r) => [r.user_id, { user_id: r.user_id, ids: r.building_ids, whole: r.whole }]));
 }
 
@@ -409,7 +416,8 @@ export async function listBuildingAccess(userId) {
   if (!target) throw bad('User not found', 404);
   const limit = await limitOf(target);
   const rows = await db.prepare('SELECT b.id, b.name, c.name AS company, p.name AS place, coalesce(p.city, b.city) AS city FROM prop_buildings b JOIN prop_companies c ON c.id = b.company_id LEFT JOIN prop_places p ON p.id = b.place_id ORDER BY lower(coalesce(p.city, b.city)), lower(p.name), lower(b.name), b.id').all();
-  return { master: isMaster(target), limited: !!limit, whole: limit ? limit.whole : true, buildings: rows.map((b) => ({ ...b, on: !limit || limit.ids.includes(b.id) })) };
+  const { alone } = await db.prepare(`SELECT ${ALONE} AS alone FROM (SELECT ?::int[] AS building_ids) l`).get(limit ? limit.ids : []);
+  return { master: isMaster(target), limited: !!limit, whole: limit ? limit.whole : true, alone, buildings: rows.map((b) => ({ ...b, on: !limit || limit.ids.includes(b.id) })) };
 }
 
 /** Sets the whole of it at once. `limited` false: every property, now and later. */

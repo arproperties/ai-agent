@@ -46,17 +46,34 @@ function AgentCard({ agent, on, label, onClick }) {
 
 const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70';
 
+/** Buildings as the properties they are part of: [{ slug, name, city, buildings }]. One that is part of none is there by its own name. */
+function propertiesOf(buildings) {
+  const places = new Map();
+  for (const b of buildings) {
+    const key = b.place || `b${b.id}`;
+    if (!places.has(key)) places.set(key, { slug: key, name: b.place || b.name, city: b.city, buildings: [] });
+    places.get(key).buildings.push(b);
+  }
+  return [...places.values()];
+}
+
 function AddPerson({ onAdded, onCancel }) {
   const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [works, setWorks] = useState('manager');
+  const [places, setPlaces] = useState(null);
+  const [at, setAt] = useState([]); // the properties they work at
+  useEffect(() => { api.get('/admin/buildings').then((r) => { const all = propertiesOf(r.buildings); setPlaces(all); if (all.length === 1) setAt([all[0].slug]); }).catch((e) => setError(e.message)); }, []);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setError(''); };
 
   const submit = async (e) => {
     e.preventDefault();
+    if (works === 'manager' && !at.length) return setError('Choose the property they work at.');
     setBusy(true);
     try {
-      const created = await api.post('/admin/users', f);
+      const building_ids = (places || []).filter((p) => at.includes(p.slug)).flatMap((p) => p.buildings.map((b) => b.id));
+      const created = await api.post('/admin/users', { ...f, works, building_ids });
       onAdded(created.id);
     } catch (err) { setError(err.message); }
     setBusy(false);
@@ -69,6 +86,15 @@ function AddPerson({ onAdded, onCancel }) {
       <input type="email" value={f.email} onChange={set('email')} placeholder="Their email" required className={field} />
       <input value={f.password} onChange={set('password')} placeholder="A starting password (8+ characters)" minLength={8} required className={field} />
       <p className="text-xs text-mute">You will need to pass this password on to them. They can change it from the sign-in screen.</p>
+      <TickCard on={works === 'manager'} title="Property manager" note="Sees only the property you pick" onClick={() => { setWorks('manager'); setError(''); }} />
+      {works === 'manager' && (
+        <div className="space-y-1.5 border-l border-stroke pl-3">
+          {!places ? <Loader2 size={16} className="animate-spin text-mute" /> : places.length === 0 ? <p className="text-xs text-mute">Add a property first, in Properties.</p>
+            : byCity(places).flatMap((c) => c.places).map((p) => <TickCard key={p.slug} on={at.includes(p.slug)} title={p.name} note={p.city} onClick={() => { setAt(at.includes(p.slug) ? at.filter((x) => x !== p.slug) : [...at, p.slug]); setError(''); }} />)}
+        </div>
+      )}
+      <TickCard on={works === 'higher'} title="Higher manager" note="Sees every property, also any added later" onClick={() => { setWorks('higher'); setError(''); }} />
+      <p className="text-xs text-mute">They start with {works === 'manager' ? 'leasing, tenants, the calendar and the rest a manager needs' : 'every module except Bulk texts'}. They can add, but not edit or delete. You can change all of it on their profile.</p>
       {error && <p className="text-sm text-bad">{error}</p>}
       <div className="flex gap-2">
         <button disabled={busy} className="flex-1 rounded-full bg-gradient-to-br from-p1 to-p2 py-2 text-sm font-medium text-white disabled:opacity-60">
@@ -425,7 +451,7 @@ function AppModules({ person, kind = 'modules' }) {
 /** One line to tap, with its tick: the look of the Modules cards. */
 function TickCard({ on, title, note, disabled, onClick }) {
   return (
-    <button onClick={onClick} disabled={disabled} aria-pressed={on}
+    <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on}
       className={`flex w-full items-center gap-3 rounded-[1.25rem] border p-3 text-left transition ${
         on ? 'border-p1/50 bg-gradient-to-r from-p1/20 via-p1/[0.07] to-transparent' : 'border-stroke bg-white/[0.035] hover:bg-white/[0.07]'}`}>
       <span className="min-w-0 flex-1">
@@ -485,13 +511,9 @@ function PropertyAccess({ person }) {
   if (!data) return error ? <p className="text-sm text-bad">{error}</p> : <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />;
   if (data.master) return <p className="text-sm leading-relaxed text-mute">The master sees every property.</p>;
   // By city, then by property: a tap is the whole property. A building that is part of none is there by its own name.
-  const places = new Map();
-  for (const b of data.buildings) {
-    const key = b.place || `b${b.id}`;
-    if (!places.has(key)) places.set(key, { slug: key, name: b.place || b.name, city: b.city, buildings: [] });
-    places.get(key).buildings.push(b);
-  }
-  const cities = byCity([...places.values()]);
+  const properties = propertiesOf(data.buildings);
+  const several = properties.length > 1; // then none is theirs until it is ticked
+  const cities = byCity(properties);
   const tick = (ids, on) => save({ ...data, buildings: data.buildings.map((x) => (ids.includes(x.id) ? { ...x, on } : x)) });
   const none = data.limited && !data.buildings.some((b) => b.on);
   return (
@@ -500,10 +522,10 @@ function PropertyAccess({ person }) {
         Which properties {person.name} sees. It holds for every screen: leases, tenants, texts, the tenant portal, work orders, accounting, reports, documents and activity, and for what Riley can look up for them.
       </p>
       <div className="grid items-start gap-2 @md:grid-cols-2">
-        <TickCard on={!data.limited} title="Every property" note="Also any property added later" disabled={saving}
+        <TickCard on={!data.limited} title="Every property" note="For a higher manager. Also any property added later" disabled={saving}
           onClick={() => data.limited && save({ ...data, limited: false })} />
-        <TickCard on={data.limited} title="Only the ones I choose" note="A property added later stays hidden until you tick it" disabled={saving}
-          onClick={() => !data.limited && save({ ...data, limited: true, whole: true })} />
+        <TickCard on={data.limited} title="Only the ones I choose" note="For a property manager. A property added later stays hidden until you tick it" disabled={saving}
+          onClick={() => !data.limited && save({ ...data, limited: true, whole: true, buildings: several ? data.buildings.map((b) => ({ ...b, on: false })) : data.buildings })} />
       </div>
       {data.limited && (
         <>
@@ -516,9 +538,10 @@ function PropertyAccess({ person }) {
               </div>
             </div>
           ))}
-          <TickCard on={data.whole} title="Also show records with no property chosen" disabled={saving}
-            note="Expenses, prospects and the like where nobody picked a building. Turn this off once you run more than one property."
+          {data.alone ? <TickCard on={data.whole} title="Also show records with no property chosen" disabled={saving}
+            note="Expenses, prospects and the like where nobody picked a building. It goes off by itself once the app has another property."
             onClick={() => save({ ...data, whole: !data.whole })} />
+            : <p className="text-xs leading-relaxed text-mute">Records where nobody picked a property show only to you, to higher managers and to whoever added them, because they may be about another property.</p>}
           <p className="text-xs leading-relaxed text-mute">
             What belongs to every property stays with you: a company’s own papers in Documents, the rules and settings, and Zego in Accounts.
           </p>
