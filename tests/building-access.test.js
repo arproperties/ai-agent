@@ -8,9 +8,10 @@ import express from 'express';
 import { reset, closeDb, db, makeUser, giveModules, giveActions } from './helpers/db.js';
 import { withActor } from '../server/db.js';
 import { actorContext, attachActivityTriggers } from '../server/activityCapture.js';
-import { buildingContext, buildingGate, isMine, routeFor, limitOf, listBuildingAccess, setBuildingAccess, withLimit, WHOLE_MODULES } from '../server/buildingAccess.js';
+import { allLimits, buildingContext, buildingGate, isMine, routeFor, limitOf, listBuildingAccess, setBuildingAccess, withLimit, WHOLE_MODULES } from '../server/buildingAccess.js';
 import { moduleGate, userModules, listModuleAccess, holders } from '../server/modules.js';
-import { actionGate } from '../server/actions.js';
+import { actionGate, userActions } from '../server/actions.js';
+import { createUser } from '../server/admin.js';
 import { encrypt } from '../server/secrets.js';
 import { LABELS } from '../server/activity.js';
 import { leasingRoutes, createBooking, addTenant, addService, snapshot, REQUIRED_DOCS } from '../server/leasing.js';
@@ -22,6 +23,8 @@ import { prospectRoutes, addProspect } from '../server/prospects.js';
 import { waitlistRoutes } from '../server/waitlist.js';
 import { calendarRoutes } from '../server/calendar.js';
 import { bonusRoutes } from '../server/bonuses.js';
+import { airbnbRoutes } from '../server/airbnb.js';
+import { rentPriceRoutes } from '../server/rentPrices.js';
 import { applicationRoutes } from '../server/applications.js';
 import { signingRoutes } from '../server/leaseSigning.js';
 import { receiptRoutes } from '../server/leasingReceipt.js';
@@ -133,7 +136,7 @@ async function seed({ whole = false, actions = ['add', 'edit', 'delete'] } = {})
 
 const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', siteRoutes], ['/properties', planRoutes], ['/properties', propertyRoutes], ['/leasing/reports', reportRoutes],
   ['/leasing/alerts', alertRoutes], ['/leasing/region', regionRoutes], ['/leasing/payments', receiptRoutes], ['/leasing', inspectionRoutes], ['/leasing', historyRoutes],
-  ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing', calendarRoutes], ['/leasing', bonusRoutes], ['/leasing', waitlistRoutes], ['/leasing', prospectRoutes], ['/leasing', portalStaffRoutes], ['/leasing', signingRoutes], ['/leasing', smsRoutes],
+  ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing', calendarRoutes], ['/leasing', bonusRoutes], ['/leasing', airbnbRoutes], ['/leasing', rentPriceRoutes], ['/leasing', waitlistRoutes], ['/leasing', prospectRoutes], ['/leasing', portalStaffRoutes], ['/leasing', signingRoutes], ['/leasing', smsRoutes],
   ['/leasing', applicationRoutes], ['/leasing/tenants/import', tenantImportRoutes], ['/leasing/bookings/import', leaseImportRoutes], ['/leasing', leasingRoutes],
   ['/accounts/zego', zegoRoutes], ['/accounts/zego', zegoMailRoutes], ['/accounts', expenseRoutes], ['/activity', activityRoutes]];
 let caller = { id: 0, role: 'user' };
@@ -294,7 +297,64 @@ test('a form with a file is limited too', async () => {
   assert.equal(fine.status, 200, fine.text);
 });
 
-test('what has no property: shown when the master says so, or when they added it themselves', async () => {
+test('the calendar, Airbnb, inspections, bonuses, prices and properties: their own property’s alone, and all of them for a higher manager', async () => {
+  const { master, manager, mine, other } = await seed();
+  await giveModules(manager.id, 'calendar', 'airbnb', 'bonuses');
+  const higher = { id: await makeUser('Higher'), role: 'user' };
+  await giveModules(higher.id, 'leasing', 'prospects', 'calendar', 'airbnb', 'bonuses', 'properties');
+  const day = (n) => new Date(Date.parse(today) + n * 86_400_000).toISOString().slice(0, 10);
+  for (const [p, name] of [[mine, 'Gates'], [other, 'ZZ']]) {
+    const place = await one('INSERT INTO prop_places (name, city) VALUES (?, ?)', `${name} Apartments`, `${name} City`);
+    await db.prepare('UPDATE prop_buildings SET place_id = ?, signs_as = ? WHERE id = ?').run(place, `${name} Apartments`, p.building);
+    const link = await one('INSERT INTO stay_links (unit_id, site, url_enc) VALUES (?, ?, ?)', p.spare, 'Airbnb', encrypt('https://example.com/x.ics'));
+    await one('INSERT INTO stays (link_id, unit_id, place_id, site, uid, guest, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?, ?::date, ?::date)', link, p.spare, place, 'Airbnb', `${name}-1`, `${name} Guest`, today, day(3));
+    await one('INSERT INTO stays (place_id, site, uid, guest, start_date, end_date) VALUES (?, ?, ?, ?, ?::date, ?::date)', place, 'Vrbo', `${name}-2`, `${name} ZZ no unit yet`, today, day(2));
+    await one('INSERT INTO calendar_notes (title, on_date, building_id, created_by) VALUES (?, ?::date, ?, ?)', `${name} painter`, today, p.building, master.id);
+    await db.prepare('INSERT INTO airbnb_units (unit_id, name, cleaner, on_since, share_token) VALUES (?, ?, ?, ?::date, ?)').run(p.spare, `${name} suite`, `${name} cleaner`, day(-30), randomUUID());
+    await one('INSERT INTO airbnb_cleanings (unit_id, due_on, dirty_at, cleaned_at, cleaner) VALUES (?, ?::date, ?, ?, ?)', p.spare, day(-5), Date.now() - 5 * 86_400_000, Date.now() - 4 * 86_400_000, `${name} cleaner`);
+  }
+  const screens = [`/leasing/calendar?from=${day(-2)}&to=${day(10)}`, '/leasing/calendar/links', '/leasing/airbnb', `/leasing/airbnb/cleanings?from=${day(-30)}&to=${today}`, '/leasing/inspections', '/leasing/bonuses', '/leasing/bonuses/report',
+    '/leasing/prices', '/properties/sites', '/leasing/places'];
+  for (const path of screens) {
+    caller = manager;
+    const r = await call('GET', path);
+    assert.equal(r.status, 200, `${path}: ${r.text.slice(0, 200)}`);
+    assert.ok(!/ZZ/.test(r.text), `${path} shows the other property: ${r.text.match(/.{0,60}ZZ.{0,60}/)?.[0]}`);
+    assert.match(r.text, /Gates/, `${path} still shows their own`);
+    caller = higher;
+    const all = await call('GET', path);
+    assert.ok(/Gates/.test(all.text) && /ZZ/.test(all.text), `${path}: a higher manager sees both`);
+  }
+});
+
+test('a new account sees nothing until it is given a property, a property manager only theirs, a higher manager every one', async () => {
+  const { master, mine, other } = await seed();
+  const make = async (email, more) => { const u = await createUser(master, { name: 'New', email, password: 'made-up-pass-1', ...more }); return { id: u.id, role: 'user' }; };
+  const leases = async (who) => { caller = who; return call('GET', '/leasing/bookings'); };
+
+  const bare = await make('a@example.com', {});
+  assert.deepEqual([(await limitOf(bare)).ids, (await limitOf(bare)).whole, await userModules(bare)], [[], false, ['chats']]);
+  await giveModules(bare.id, 'leasing'); // a screen alone shows no property
+  assert.deepEqual((await leases(bare)).json, []);
+
+  const manager = await make('b@example.com', { works: 'manager', building_ids: [mine.building] });
+  for (const k of ['calendar', 'airbnb', 'leasing', 'workorders', 'portal', 'sms']) assert.ok((await userModules(manager)).includes(k), k);
+  assert.deepEqual(await userActions(manager), ['add'], 'they add, and cannot edit or delete');
+  assert.ok(/Gates/.test((await leases(manager)).text) && !/ZZ/.test((await leases(manager)).text));
+
+  const higher = await make('c@example.com', { works: 'higher', building_ids: [mine.building] });
+  assert.equal(await limitOf(higher), null);
+  assert.ok((await userModules(higher)).includes('calendar') && !(await userModules(higher)).includes('smsbulk'));
+  assert.ok(/Gates/.test((await leases(higher)).text) && /ZZ/.test((await leases(higher)).text));
+
+  for (const [more, says] of [[{ works: 'manager' }, /Choose the property/], [{ works: 'manager', building_ids: [99999] }, /no longer there/], [{ works: 'boss' }, /Choose what they are/]]) {
+    await assert.rejects(make('d@example.com', more), says);
+  }
+  assert.equal((await db.prepare("SELECT count(*)::int AS n FROM users WHERE email = 'd@example.com'").get()).n, 0, 'nobody half made');
+  assert.ok(other.building);
+});
+
+test('what has no property: shown while there is no other property and the master says so, or when they added it themselves', async () => {
   const off = await seed({ whole: false });
   caller = off.manager;
   assert.ok(!/General bill/.test((await call('GET', '/accounts/expenses')).text));
@@ -304,14 +364,21 @@ test('what has no property: shown when the master says so, or when they added it
   assert.equal(own.status, 200, own.text);
   assert.match((await call('GET', '/accounts/expenses')).text, /My own bill/);
 
+  // Switched on, and there is another property: it may be about that one, so it stays closed.
   const on = await seed({ whole: true });
   caller = on.manager;
-  const list = await call('GET', '/accounts/expenses');
-  assert.match(list.text, /General bill/);
-  assert.ok(!/ZZ/.test(list.text));
+  assert.equal((await listBuildingAccess(on.manager.id)).alone, false);
+  assert.ok(!/General bill|ZZ/.test((await call('GET', '/accounts/expenses')).text));
+  assert.equal((await call('GET', `/accounts/expenses/${on.general}`)).status, 404);
+  assert.ok(!/Anywhere/.test((await call('GET', '/leasing/prospects')).text));
+  for (const path of LISTS_OF) assert.ok(!/ZZ/.test((await call('GET', path)).text), path);
+
+  // While theirs is the only one, it is theirs to see; another building of the same property changes nothing.
+  await db.prepare('UPDATE prop_buildings SET place_id = ?').run(await one('INSERT INTO prop_places (name) VALUES (?)', 'Gates Apartments'));
+  assert.deepEqual([(await limitOf(on.manager)).whole, (await allLimits()).get(on.manager.id).whole, (await listBuildingAccess(on.manager.id)).alone], [true, true, true]);
+  assert.match((await call('GET', '/accounts/expenses')).text, /General bill/);
   assert.equal((await call('GET', `/accounts/expenses/${on.general}`)).status, 200);
   assert.match((await call('GET', '/leasing/prospects')).text, /Anywhere/);
-  for (const path of LISTS_OF) assert.ok(!/ZZ/.test((await call('GET', path)).text), path);
 });
 
 test('what belongs to every property is closed, and comes back when the limit is taken off', async () => {
@@ -446,7 +513,8 @@ test('a text from a number nobody knows, and a tenant who moved to the other pro
   assert.equal(wrote.status, 200, wrote.text);
   assert.match((await call('GET', '/leasing/sms/thread?phone=%2B14095550999')).text, /Who is this/, 'once they write to it, its replies are theirs');
   await setBuildingAccess(manager.id, { limited: true, building_ids: [mine.building], whole: true });
-  assert.equal(await isMine('text', await comes('+14095550998', 'Hello?'), await limitOf(manager)), true, 'with nobody’s records shown, a stranger’s text is too');
+  assert.equal(await isMine('text', await comes('+14095550998', 'Hello?'), await limitOf(manager)), false, 'it may be for the other property');
+  assert.equal(await isMine('text', await comes('+14095550997', 'Hi?'), { ...(await limitOf(manager)), whole: true }), true, 'with nobody’s records shown, a stranger’s text is too');
   // who is told on their phone: the people of that property
   assert.deepEqual([await isMine('text', await comes('+14095550200', 'ZZ again'), limit), await isMine('text', await comes('+14095550100', 'Gates again'), limit)], [false, true]);
 

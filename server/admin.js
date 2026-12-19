@@ -4,7 +4,7 @@ import { hashPassword, requireMaster, sessionHash } from './auth.js';
 import { inlineType } from './files.js';
 import { recentErrors, errorCount } from './errors.js';
 import { MSG_SELECT, messageOut } from './messenger.js';
-import { listModuleAccess, setModuleAccess } from './modules.js';
+import { listModuleAccess, MANAGER_MODULES, MODULES, setModuleAccess } from './modules.js';
 import { listAppActions, setAppActions } from './actions.js';
 import { listBuildingAccess, setBuildingAccess } from './buildingAccess.js';
 
@@ -16,7 +16,12 @@ import { listBuildingAccess, setBuildingAccess } from './buildingAccess.js';
 const MODES = ['chat', 'knowledge'];
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-export async function createUser(master, { name, email, password }) {
+/**
+ * `works`: 'manager' (a property manager: the buildings in `building_ids`, and nothing of any other) or
+ * 'higher' (every property, now and later). Both start with their screens, and can add but not edit or delete.
+ * Without it they see no property and no screen until somebody gives them one.
+ */
+export async function createUser(master, { name, email, password, works, building_ids }) {
   const clean = {
     name: String(name || '').trim().slice(0, 60),
     email: String(email || '').trim().toLowerCase().slice(0, 200),
@@ -28,10 +33,22 @@ export async function createUser(master, { name, email, password }) {
     throw fail(409, 'An account with this email already exists');
   }
 
+  if (works != null && !['manager', 'higher'].includes(works)) throw fail(400, 'Choose what they are');
+  const ids = works === 'manager' ? [...new Set((Array.isArray(building_ids) ? building_ids : []).map(Number).filter(Number.isInteger))].sort((a, b) => a - b) : [];
+  if (works === 'manager' && !ids.length) throw fail(400, 'Choose the property they work at');
+  if ((await db.prepare('SELECT count(*)::int AS n FROM prop_buildings WHERE id = ANY(?::int[])').get(ids)).n !== ids.length) throw fail(400, 'One of those properties is no longer there. Open this again.');
+
   const hash = await hashPassword(password);
-  const { id } = await db.prepare(
-    'INSERT INTO users (email, name, password_hash, role, created_by) VALUES (?, ?, ?, ?, ?) RETURNING id'
-  ).run(clean.email, clean.name, hash, 'user', master.id);
+  const id = await tx(async () => {
+    const made = await db.prepare(
+      'INSERT INTO users (email, name, password_hash, role, created_by) VALUES (?, ?, ?, ?, ?) RETURNING id'
+    ).run(clean.email, clean.name, hash, 'user', master.id);
+    if (works !== 'higher') await db.prepare('INSERT INTO building_limits (user_id, building_ids, whole) VALUES (?, ?, ?)').run(made.id, ids, works === 'manager');
+    const modules = works === 'higher' ? MODULES.map((m) => m.key).filter((k) => !['chats', 'smsbulk'].includes(k)) : works ? MANAGER_MODULES : []; // Chats everyone has; texting many at once is ticked by hand
+    for (const m of modules) await db.prepare('INSERT INTO module_access (user_id, module) VALUES (?, ?)').run(made.id, m);
+    if (works) await db.prepare("INSERT INTO action_access (user_id, action) VALUES (?, 'add')").run(made.id);
+    return made.id;
+  });
   return { id, name: clean.name, email: clean.email, role: 'user' };
 }
 
@@ -364,6 +381,11 @@ adminRoutes.put('/users/:id/actions', wrap(async (req, res) => {
 // Whose properties they work with: every one, or only those ticked.
 adminRoutes.get('/users/:id/buildings', wrap(async (req, res) => {
   res.json(await listBuildingAccess(req.params.id));
+}));
+
+// Every building there is, to pick where a new person works.
+adminRoutes.get('/buildings', wrap(async (req, res) => {
+  res.json({ buildings: (await listBuildingAccess(req.user.id)).buildings.map(({ on, ...b }) => b) });
 }));
 
 adminRoutes.put('/users/:id/buildings', wrap(async (req, res) => {

@@ -31,6 +31,8 @@ export const MODULES = [
   { key: 'accounts', label: 'Accounts' }, // expenses and repeating bills, sent to QuickBooks (server/expenses.js)
 ];
 const KEYS = MODULES.map((m) => m.key);
+/** What a property manager works with, given when the account is made. Each can be taken away or added on their profile. */
+export const MANAGER_MODULES = ['leasing', 'tenants', 'prospects', 'applications', 'calendar', 'airbnb', 'workorders', 'sms', 'portal', 'bonuses', 'reports', 'accounts'];
 const ALWAYS = MODULES.filter((m) => m.always).map((m) => m.key);
 const bad = (message, status) => Object.assign(new Error(message), { status });
 
