@@ -2,7 +2,7 @@
 // documentPart() in server/replyDoc.js, which builds the PDF: this copy only decides
 // what the preview shows.
 
-const OPEN = /^[ \t]*<!--\s*doc\s*-->[ \t]*$/im;
+const OPEN = /^[ \t]*<!--\s*doc(?:\s+(landscape|portrait))?\s*-->[ \t]*$/im;
 const CLOSE = /^[ \t]*<!--\s*\/doc\s*-->[ \t]*$/im;
 const OFFER = /^(want me|would you|shall i|should i|do you want|let me know|if you (?:want|need|'d like|would like)|i can also|happy to|need (?:me|any)|tell me)/i;
 
@@ -29,11 +29,12 @@ function ownText(text) {
 // "| Item | Status | Amount (AED) |".
 const firstLine = (body) => (body.split('\n').find((l) => l.trim() && !l.trim().startsWith('|')) || 'Table').split(/(?<=[.!?])\s/)[0];
 
-/** { title, markdown } of what goes in a reply's PDF, or null for an empty reply. */
+/** { title, markdown, orientation } of what goes in a reply's PDF, or null for an empty reply. */
 export function documentPart(content, { own = false } = {}) {
   const text = String(content || '').replace(/\r\n/g, '\n');
   let body;
   const open = !own && OPEN.exec(text);
+  const orientation = open?.[1]?.toLowerCase() || null;
   if (own) {
     body = ownText(text);
   } else if (open) {
@@ -51,7 +52,7 @@ export function documentPart(content, { own = false } = {}) {
   body = body.replace(/<!--[\s\S]*?-->/g, '').trim();
   if (!body) return null;
   const h = /^#{1,3}[ \t]+(.+)$/m.exec(body);
-  return { title: clean(h ? h[1] : firstLine(body)).slice(0, 100) || 'Document', markdown: body };
+  return { title: clean(h ? h[1] : firstLine(body)).slice(0, 100) || 'Document', markdown: body, orientation };
 }
 
 /** The reply as the person reads it: the markers out, including one still being streamed. */

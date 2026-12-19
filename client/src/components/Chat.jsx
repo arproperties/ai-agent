@@ -327,7 +327,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
     else if (!reply && !failed) update({ error: ctrl.signal.aborted ? 'Stopped before a reply came.' : 'No reply came through. Please ask again.' });
     update({ streaming: false, saved: savedId });
     // "…convert into pdf": the reply is the PDF's content, so open it straight away.
-    if (!voice && savedId && /\bpdf\b/i.test(text) && /<!--\s*doc\s*-->/i.test(reply)) setPdfOf({ id: savedId, content: reply });
+    if (!voice && savedId && /\bpdf\b/i.test(text) && /<!--\s*doc(?:\s+(?:landscape|portrait))?\s*-->/i.test(reply)) setPdfOf({ id: savedId, content: reply });
     setBusy(false); setOrb('idle'); setStatus('');
     setAnswered((n) => n + 1);
     onConversation(null);

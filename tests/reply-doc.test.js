@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { documentPart, parseInline, parseBlocks, renderPdf, unsupportedScript, pdfName, sanitize, visualOrder, isRtl } from '../server/replyDoc.js';
 import { documentPart as clientPart, hideMarkers } from '../client/src/lib/replyDoc.js';
+import { PDFDocument } from 'pdf-lib';
 
 const marked = `Sure, here is the packet.
 
@@ -152,4 +153,20 @@ test('yellow and pink rows are shaded too, each its own colour, and a key line g
   const pdfs = await Promise.all(['🟢 ', '🟡 ', '🩷 ', ''].map(async (m) => Buffer.from(await renderPdf({ ...doc(m), date })).toString('hex')));
   assert.equal(new Set(pdfs).size, 4, 'green, yellow, pink and plain rows all differ');
   assert.equal(sanitize('🟡 filed'), '(yellow) filed', 'outside the PDF body the mark reads as a word');
+});
+
+test('the agent turns the page: <!--doc landscape--> and <!--doc portrait-->', async () => {
+  const wide = '| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |';
+  const land = documentPart('Here it is.\n\n<!--doc landscape-->\n# Agreement\n\nClause one.\n<!--/doc-->');
+  assert.equal(land.orientation, 'landscape');
+  assert.equal(land.markdown, '# Agreement\n\nClause one.');
+  assert.deepEqual(clientPart('<!--doc landscape-->\n# Agreement\n<!--/doc-->'), documentPart('<!--doc landscape-->\n# Agreement\n<!--/doc-->'));
+  assert.equal(documentPart('<!--doc-->\n# A\n<!--/doc-->').orientation, null);
+  const sizeOf = async (part) => (await PDFDocument.load(await renderPdf(part))).getPage(0).getSize();
+  const l = await sizeOf(land);
+  assert.ok(l.width > l.height, 'landscape page');
+  const p = await sizeOf(documentPart(`<!--doc portrait-->\n# Form\n\n${wide}\n<!--/doc-->`));
+  assert.ok(p.height > p.width, 'portrait wins over a wide table');
+  const auto = await sizeOf(documentPart(`<!--doc-->\n# Form\n\n${wide}\n<!--/doc-->`));
+  assert.ok(auto.width > auto.height, 'a wide table still turns it by itself');
 });
