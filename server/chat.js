@@ -208,6 +208,9 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
     'put a line <!--doc--> directly before it and a line <!--/doc--> directly after it, and start it with a # title. ' +
     'Anything you say to the user about it (an intro, a note, a question, an offer) goes outside those lines. ' +
     'The app turns what is inside into a PDF. Never mention the markers. Ordinary answers do not get them. ' +
+    'The PDF page is upright by default and turns sideways by itself for a table of 6 or more columns. You choose the page yourself: ' +
+    'write <!--doc landscape--> instead of <!--doc--> for a sideways page, or <!--doc portrait--> for an upright one. ' +
+    'When asked for landscape or portrait, or "the same as the last one", use it and say in one line that the PDF comes that way; never say you cannot set the page. ' +
     `When ${user.name} gives you text and asks for it as a PDF ("convert into pdf"), put their text inside the markers word for word: ` +
     'only add Markdown structure (a # title, headings, lists, tables), never change, add or leave out words, and leave out the request itself. ' +
     'Outside the markers write one short line only, such as "Here it is as a PDF."');

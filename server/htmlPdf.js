@@ -98,8 +98,8 @@ async function browserNow() {
 }
 
 /** The PDF bytes, with the title and date written into the file as replyDoc.js does. */
-export async function renderHtmlPdf({ title, markdown, date = new Date() }) {
-  const [w, h] = pageSize(parseBlocks(markdown));
+export async function renderHtmlPdf({ title, markdown, date = new Date(), orientation = null }) {
+  const [w, h] = pageSize(parseBlocks(markdown), orientation);
   const page = await (await browserNow()).newPage();
   try {
     await page.setContent(documentHtml({ title, markdown, date }), { waitUntil: 'load' });

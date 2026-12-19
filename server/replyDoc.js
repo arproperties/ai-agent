@@ -21,7 +21,10 @@ import fontkit from '@pdf-lib/fontkit';
 import { readDashboard, barShare, barValue, slices, arcPath, linePoints } from './dashboardCore.js';
 import { renderHtmlPdf } from './htmlPdf.js';
 
-const OPEN = /^[ \t]*<!--\s*doc\s*-->[ \t]*$/im;
+// <!--doc landscape--> or <!--doc portrait--> turns the page the way the agent chose: a boss
+// liked a landscape form and asked for the agreement the same way, and the Lawyer could only
+// say "the app decides" (2026-12-19). Without a word the table width decides, as before.
+const OPEN = /^[ \t]*<!--\s*doc(?:\s+(landscape|portrait))?\s*-->[ \t]*$/im;
 const CLOSE = /^[ \t]*<!--\s*\/doc\s*-->[ \t]*$/im;
 // A closing line that talks to the reader rather than belonging to the document.
 const OFFER = /^(want me|would you|shall i|should i|do you want|let me know|if you (?:want|need|'d like|would like)|i can also|happy to|need (?:me|any)|tell me)/i;
@@ -43,12 +46,13 @@ const firstLine = (body) => (body.split('\n').find((l) => l.trim() && !l.trim().
 
 /**
  * The part of a reply that goes in its PDF, or null for an empty reply.
- * Returns { title, markdown }. Kept in step with client/src/lib/replyDoc.js.
+ * Returns { title, markdown, orientation } - orientation is 'landscape', 'portrait' or null. Kept in step with client/src/lib/replyDoc.js.
  */
 export function documentPart(content, { own = false } = {}) {
   const text = String(content || '').replace(/\r\n/g, '\n');
   let body;
   const open = !own && OPEN.exec(text);
+  const orientation = open?.[1]?.toLowerCase() || null;
   if (own) {
     body = ownText(text);
   } else if (open) {
@@ -67,7 +71,7 @@ export function documentPart(content, { own = false } = {}) {
   if (!body) return null;
   const h = /^#{1,3}[ \t]+(.+)$/m.exec(body);
   const title = clean(h ? h[1] : firstLine(body)).slice(0, 100) || 'Document';
-  return { title, markdown: body };
+  return { title, markdown: body, orientation };
 }
 
 function isOffer(para) {
@@ -257,9 +261,15 @@ const A4 = [595.28, 841.89];
 // A table this wide turns the whole document sideways: eight columns on an upright page left
 // each one a word wide, and a case table became a column of broken lines.
 export const LANDSCAPE_COLUMNS = 6;
-/** The page size for this markdown: A4 upright, or on its side when a table is wide. */
-export const pageSize = (blocks) =>
-  (blocks.some((b) => b.type === 'table' && Math.max(b.head.length, ...b.rows.map((r) => r.length)) >= LANDSCAPE_COLUMNS) ? [A4[1], A4[0]] : A4);
+/**
+ * The page size for this markdown: the orientation the agent asked for, otherwise A4 upright,
+ * or on its side when a table is wide.
+ */
+export const pageSize = (blocks, orientation = null) => {
+  const wide = orientation ? orientation === 'landscape'
+    : blocks.some((b) => b.type === 'table' && Math.max(b.head.length, ...b.rows.map((r) => r.length)) >= LANDSCAPE_COLUMNS);
+  return wide ? [A4[1], A4[0]] : A4;
+};
 const MARGIN = { x: 56, top: 60, bottom: 58 };
 const INK = rgb(0.11, 0.1, 0.18);
 const SOFT = rgb(0.42, 0.41, 0.5);
@@ -271,9 +281,9 @@ const FILL = rgb(0.95, 0.94, 0.98);
  * The document as PDF bytes. `date` is the reply's time: it goes on the page and into the
  * file's metadata, so the same reply always produces the same file.
  */
-export async function renderPdf({ title, markdown, date = new Date() }) {
+export async function renderPdf({ title, markdown, date = new Date(), orientation = null }) {
   // Letters these fonts cannot draw (Hindi, Chinese, Russian…): the browser prints it instead.
-  if (unsupportedScript(`${title}\n${markdown}`)) return renderHtmlPdf({ title, markdown, date });
+  if (unsupportedScript(`${title}\n${markdown}`)) return renderHtmlPdf({ title, markdown, date, orientation });
   const pdf = await PDFDocument.create({ updateMetadata: false });
   pdf.setTitle(sanitize(title));
   pdf.setCreator('Reem');
@@ -316,7 +326,7 @@ export async function renderPdf({ title, markdown, date = new Date() }) {
   const letters = [...markdown].filter((c) => /\p{L}/u.test(c));
   const docRtl = letters.filter((c) => ARABIC.test(c)).length > letters.length / 2;
   const blocks = parseBlocks(markdown);
-  const SIZE = pageSize(blocks);
+  const SIZE = pageSize(blocks, orientation);
   const width = SIZE[0] - MARGIN.x * 2;
   let page;
   let y;
