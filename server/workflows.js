@@ -408,6 +408,20 @@ export async function sendEmail(user, id, input = {}, { send = sendRaw, file = f
   return getWorkflow(user.id, w.id);
 }
 
+/** They copied the email and sent it from their own mail app: kept in the history, and the step waits. */
+export async function sentByHand(userId, id, input = {}) {
+  const w = await own(userId, id);
+  const step = input.step_id ? await ownStep(userId, w.id, input.step_id) : null;
+  const subject = line(input.subject, 300);
+  const body = block(input.body, 20_000);
+  if (!body) throw bad('There is no message to keep');
+  await note(w.id, 'email', `Email sent by you: ${subject || '(no subject)'}`, {
+    stepId: step?.id ?? null, data: { by_hand: true, from: null, to: addresses(input.to), cc: addresses(input.cc), subject, body, files: [] },
+  });
+  if (step?.status === 'todo') await updateStep(userId, w.id, step.id, { status: 'waiting' });
+  return getWorkflow(userId, w.id);
+}
+
 // ---------- the morning buzz ----------
 
 /** What to raise with one person today, in short lines. Plain code, no AI. */
@@ -490,6 +504,7 @@ workflowRoutes.delete('/:id', wrap(async (req, res) => { await deleteWorkflow(re
 workflowRoutes.post('/:id/next', wrap(async (req, res) => res.json({ text: await whatNext(req.user.id, req.params.id) })));
 workflowRoutes.post('/:id/email/draft', wrap(async (req, res) => res.json(await writeEmail(req.user, req.params.id, req.body?.step_id, req.body?.wish))));
 workflowRoutes.post('/:id/email/send', wrap(async (req, res) => res.json(await sendEmail(req.user, req.params.id, req.body || {}))));
+workflowRoutes.post('/:id/email/by-hand', wrap(async (req, res) => res.json(await sentByHand(req.user.id, req.params.id, req.body || {}))));
 workflowRoutes.put('/:id/order', wrap(async (req, res) => res.json(await orderSteps(req.user.id, req.params.id, req.body?.ids))));
 workflowRoutes.post('/:id/steps', wrap(async (req, res) => res.json(await addStep(req.user.id, req.params.id, req.body || {}))));
 workflowRoutes.patch('/:id/steps/:step', wrap(async (req, res) => res.json(await updateStep(req.user.id, req.params.id, req.params.step, req.body || {}))));

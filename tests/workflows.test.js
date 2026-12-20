@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reset, makeUser, db, closeDb } from './helpers/db.js';
 import {
   createWorkflow, getWorkflow, listWorkflows, updateWorkflow, deleteWorkflow, addStep, updateStep, deleteStep, orderSteps,
-  addFile, removeFile, addAccount, removeAccount, listAccounts, sendEmail, whatNext, writeEmail, dueFor, nudge, AI_LIMIT_USD,
+  addFile, removeFile, addAccount, removeAccount, listAccounts, sendEmail, sentByHand, whatNext, writeEmail, dueFor, nudge, AI_LIMIT_USD,
 } from '../server/workflows.js';
 import { encrypt } from '../server/secrets.js';
 
@@ -150,6 +150,19 @@ test('an email goes from the chosen mailbox, and the step then waits', async () 
   w = await getWorkflow(u.id, w.id);
   assert.equal(w.steps[0].status, 'todo');
   assert.equal(w.events.filter((e) => e.kind === 'email').length, 1);
+});
+
+test('an email copied and sent by hand is kept, and the step waits', async () => {
+  const u = await person('Ann');
+  const other = await person('Bob');
+  let w = await addStep(u.id, (await createWorkflow(u.id, { goal: 'Leave the flat' })).id, { title: 'Send the notice' });
+  const mail = { step_id: w.steps[0].id, subject: 'Not renewing', body: 'Hello' };
+  await assert.rejects(sentByHand(other.id, w.id, mail), notFound);
+  await assert.rejects(sentByHand(u.id, w.id, { ...mail, body: ' ' }), { status: 400 });
+  w = await sentByHand(u.id, w.id, mail); // no mailbox connected, and no To needed
+  assert.equal(w.steps[0].status, 'waiting');
+  const e = w.events.find((x) => x.kind === 'email');
+  assert.deepEqual([e.data.by_hand, e.data.body, e.data.to], [true, 'Hello', []]);
 });
 
 test('the morning buzz: once a day, after nine, only when something is due', async () => {
