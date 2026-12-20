@@ -21,7 +21,7 @@ const leftText = (d) => {
 };
 const tone = (d) => (daysLeft(d) < 0 ? 'text-bad' : daysLeft(d) <= 3 ? 'text-warn' : 'text-mute');
 
-const FIELD = 'w-full rounded-2xl border border-stroke bg-black/20 px-3.5 py-2.5 text-sm outline-none focus:border-p1/60';
+const FIELD = 'w-full rounded-2xl border border-stroke bg-white/5 px-3.5 py-2.5 text-sm outline-none focus:border-p1/60';
 const MAIN = 'flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-p1/25 active:scale-[0.98] disabled:opacity-60';
 const QUIET = 'flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs text-mute transition hover:text-txt disabled:opacity-60';
 const Spin = ({ size = 15 }) => <Loader2 size={size} className="animate-spin" />;
@@ -224,7 +224,7 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
   const [adding, setAdding] = useState('');
   const [next, setNext] = useState('');
   const [mailFor, setMailFor] = useState(null);
-  const [history, setHistory] = useState(false);
+  const [history, setHistory] = useState(() => window.matchMedia('(min-width: 1024px)').matches); // open where there is room for it
 
   useEffect(() => { api.get(`/workflows/${id}`).then(setW).catch((e) => setError(e.message)); }, [id]);
 
@@ -262,46 +262,54 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
     <Page title={w.title} onBack={onBack} action={!isDone && w.steps.length > 0 && (
       <button onClick={askNext} disabled={!!busy} className={QUIET}>{busy === 'next' ? <Spin size={13} /> : <Sparkles size={13} />} What next?</button>
     )}>
-      <div className="mx-auto max-w-3xl space-y-4">
+      {/* The whole width, like the other pages: the steps, and everything about the workflow beside them.
+          On a phone it is one column, with how far it is on top. */}
+      <div className="space-y-4">
         <Wrong text={error} />
         {warning && <p className="rounded-2xl bg-warn/10 px-4 py-2.5 text-sm text-warn">{warning}</p>}
-        <section className="glass space-y-3 rounded-2xl p-4">
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span>{isDone ? `Finished ${when(w.finished_at)}` : `${done} of ${counted.length} done`}</span>
-            {!isDone && w.due_date && <span className={tone(w.due_date)}>{day(w.due_date)} · {leftText(w.due_date)}</span>}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
+          <div className="lg:col-start-2 lg:row-start-1">
+            <section className="glass space-y-3 rounded-2xl p-4">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span>{isDone ? `Finished ${when(w.finished_at)}` : `${done} of ${counted.length} done`}</span>
+                {!isDone && w.due_date && <span className={tone(w.due_date)}>{day(w.due_date)} · {leftText(w.due_date)}</span>}
+              </div>
+              <Bar done={done} steps={counted.length} />
+              {next && <p className="flex items-start gap-2 whitespace-pre-wrap rounded-xl bg-white/[0.05] px-3 py-2.5 text-sm"><Sparkles size={14} className="mt-0.5 shrink-0 text-p1" /> <span className="flex-1">{next}</span>
+                <button onClick={() => setNext('')} aria-label="Close" className="text-mute hover:text-txt"><X size={14} /></button></p>}
+            </section>
           </div>
-          <Bar done={done} steps={counted.length} />
-          {next && <p className="flex items-start gap-2 whitespace-pre-wrap rounded-xl bg-white/[0.05] px-3 py-2.5 text-sm"><Sparkles size={14} className="mt-0.5 shrink-0 text-p1" /> <span className="flex-1">{next}</span>
-            <button onClick={() => setNext('')} aria-label="Close" className="text-mute hover:text-txt"><X size={14} /></button></p>}
-        </section>
+          <div className="space-y-3 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+            <ul className="space-y-2">
+              {w.steps.map((s, i) => (
+                <Step key={s.id} s={s} base={base} open={openStep === s.id} onOpen={() => setOpenStep(openStep === s.id ? null : s.id)} busy={busy} locked={isDone}
+                  change={(body) => step(s, body)} act={act} onEmail={() => setMailFor(s)}
+                  onUp={i > 0 ? () => move(i, -1) : null} onDown={i < w.steps.length - 1 ? () => move(i, 1) : null} />
+              ))}
+            </ul>
 
-        <ul className="space-y-2">
-          {w.steps.map((s, i) => (
-            <Step key={s.id} s={s} base={base} open={openStep === s.id} onOpen={() => setOpenStep(openStep === s.id ? null : s.id)} busy={busy} locked={isDone}
-              change={(body) => step(s, body)} act={act} onEmail={() => setMailFor(s)}
-              onUp={i > 0 ? () => move(i, -1) : null} onDown={i < w.steps.length - 1 ? () => move(i, 1) : null} />
-          ))}
-        </ul>
+            {!isDone && (
+              <form onSubmit={add} className="flex gap-2">
+                <input value={adding} onChange={(e) => setAdding(e.target.value)} maxLength={200} placeholder="Add a step" aria-label="Add a step" className={FIELD} />
+                <button disabled={!adding.trim() || !!busy} aria-label="Add" className={MAIN}>{busy === 'add' ? <Spin /> : <Plus size={16} />}</button>
+              </form>
+            )}
+          </div>
+          <aside className="space-y-4 lg:col-start-2 lg:row-start-2">
+            {isDone
+              ? <button onClick={() => patch({ status: 'open' })} disabled={!!busy} className={QUIET}><RotateCcw size={13} /> Open it again</button>
+              : <button onClick={() => (allDone || window.confirm('Some steps are not done. Finish it anyway?')) && patch({ status: 'done' })} disabled={!!busy}
+                  className={allDone ? `${MAIN} w-full` : QUIET}><Flag size={14} /> Finish this workflow</button>}
 
-        {!isDone && (
-          <form onSubmit={add} className="flex gap-2">
-            <input value={adding} onChange={(e) => setAdding(e.target.value)} maxLength={200} placeholder="Add a step" aria-label="Add a step" className={FIELD} />
-            <button disabled={!adding.trim() || !!busy} aria-label="Add" className={MAIN}>{busy === 'add' ? <Spin /> : <Plus size={16} />}</button>
-          </form>
-        )}
+            {!isDone && <Settings w={w} patch={patch} />}
 
-        {isDone
-          ? <button onClick={() => patch({ status: 'open' })} disabled={!!busy} className={QUIET}><RotateCcw size={13} /> Open it again</button>
-          : <button onClick={() => (allDone || window.confirm('Some steps are not done. Finish it anyway?')) && patch({ status: 'done' })} disabled={!!busy}
-              className={allDone ? `${MAIN} w-full` : QUIET}><Flag size={14} /> Finish this workflow</button>}
-
-        {!isDone && <Settings w={w} patch={patch} />}
-
-        <section className="glass rounded-2xl p-4">
-          <button onClick={() => setHistory(!history)} aria-expanded={history} className="flex w-full items-center gap-2 text-sm font-medium"><span className="flex-1 text-left">History</span>{history ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
-          {history && <ul className="mt-3 space-y-2">{w.events.map((e) => <Event key={e.id} e={e} />)}</ul>}
-        </section>
-        <button onClick={remove} disabled={!!busy} className="flex items-center gap-1.5 text-sm text-mute hover:text-bad"><Trash2 size={14} /> Delete this workflow</button>
+            <section className="glass rounded-2xl p-4">
+              <button onClick={() => setHistory(!history)} aria-expanded={history} className="flex w-full items-center gap-2 text-sm font-medium"><span className="flex-1 text-left">History</span>{history ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
+              {history && <ul className="mt-3 space-y-2">{w.events.map((e) => <Event key={e.id} e={e} />)}</ul>}
+            </section>
+            <button onClick={remove} disabled={!!busy} className="flex items-center gap-1.5 text-sm text-mute hover:text-bad"><Trash2 size={14} /> Delete this workflow</button>
+          </aside>
+        </div>
       </div>
       {mailFor && <EmailSheet w={w} step={mailFor} accounts={accounts} onAccounts={onAccounts} onFrom={(from_account_id) => patch({ from_account_id })} onClose={() => setMailFor(null)} onSent={(r) => { setW(r); setMailFor(null); }} />}
     </Page>
@@ -332,7 +340,7 @@ function Settings({ w, patch }) {
   const [title, setTitle] = useState(w.title);
   useEffect(() => setTitle(w.title), [w.title]);
   return (
-    <section className="glass grid gap-3 rounded-2xl p-4 sm:grid-cols-2">
+    <section className="glass grid gap-3 rounded-2xl p-4 sm:grid-cols-2 lg:grid-cols-1">
       <Label text="Name"><input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onBlur={() => (title.trim() ? title !== w.title && patch({ title }) : setTitle(w.title))} className={FIELD} /></Label>
       <Label text="Finish by"><DateField value={w.due_date} onSave={(due_date) => patch({ due_date })} /></Label>
     </section>
