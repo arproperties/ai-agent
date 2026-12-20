@@ -33,6 +33,7 @@ import { responsibilityRoutes } from './responsibilities.js';
 import { addressRoutes } from './addressBook.js';
 import { lessonRoutes } from './lessons.js';
 import { myAgentRoutes, startMyAgents } from './myAgents.js';
+import { workflowRoutes, startWorkflows } from './workflows.js';
 import { myAgentProposalRoutes } from './myAgentKit.js';
 import { diaryRoutes } from './diary.js';
 import { sketchRoutes } from './sketches.js';
@@ -204,6 +205,7 @@ app.use('/api/diary', needsModule('diary'), diaryRoutes); // their own notes and
 // /api/my-agents, so "proposals" is never read as an agent's id.
 app.use('/api/my-agents/proposals', needsModule('my_agents'), myAgentProposalRoutes);
 app.use('/api/my-agents', needsModule('my_agents'), myAgentRoutes);
+app.use('/api/workflows', needsModule('workflows'), workflowRoutes);
 app.use('/api/buildings', buildingRoutes); // who runs each building, and the staff jobs in it
 app.use('/api/inventory', inventoryRoutes); // the things kept in each unit and area of a building
 // A building job's stock, deliveries, manpower and plan. There is no Projects screen any more:
@@ -740,6 +742,7 @@ app.listen(PORT, '0.0.0.0', () => {
   // Same rule: a local copy of the live database holds the master's real phone.
   // People's own agents: they read real mailboxes and renewals and buzz real phones, so the same rule.
   if (sending) startMyAgents();
+  if (sending) startWorkflows(); // one buzz a morning about a person's own workflows, when something is due
   if (sending) startBackupReminder(); // a buzz to the master when nobody has downloaded a backup for a week
   // The 5 pm "today's manpower not sent" push to a project's store keeper. Live only unless asked
   // for, like the document alerts: a local copy of the live database holds real people's phones.

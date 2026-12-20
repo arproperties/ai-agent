@@ -3239,3 +3239,80 @@ await db.exec(`
     PRIMARY KEY (user_id, renewal_id)
   );
 `);
+
+// ---------- Workflows (2026-12-20) ----------
+// A person's own goals, each with steps, followed until it is finished (server/workflows.js).
+//   workflow_accounts: mailboxes connected inside Workflows only (a personal Gmail). Apart from
+//     imap_accounts on purpose: one added here changes nothing on the person's Email.
+//   workflows: from_account_id null = the mailbox under Email. No ON DELETE, so a workflow never
+//     falls back to the company address because its own mailbox was removed.
+//   workflow_steps: waiting_since is when it started waiting for someone, for the reminder.
+//   workflow_events: the history, emails sent among them (data: from, to, cc, subject, body).
+//   workflow_nudges: the Dubai day each person was last buzzed, so a morning buzzes once.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS workflow_accounts (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    username TEXT NOT NULL,
+    password_enc TEXT NOT NULL,
+    smtp_host TEXT NOT NULL,
+    smtp_port INTEGER NOT NULL,
+    smtp_secure BOOLEAN NOT NULL,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    UNIQUE (user_id, email)
+  );
+  CREATE TABLE IF NOT EXISTS workflows (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    goal TEXT NOT NULL DEFAULT '',
+    due_date TEXT,
+    from_account_id INTEGER REFERENCES workflow_accounts(id),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+    finished_at BIGINT,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS workflows_user ON workflows (user_id);
+  CREATE TABLE IF NOT EXISTS workflow_steps (
+    id SERIAL PRIMARY KEY,
+    workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    due_date TEXT,
+    status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'waiting', 'done', 'skipped')),
+    waiting_since BIGINT,
+    done_at BIGINT,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS workflow_steps_workflow ON workflow_steps (workflow_id, position);
+  CREATE TABLE IF NOT EXISTS workflow_files (
+    id SERIAL PRIMARY KEY,
+    workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    step_id INTEGER NOT NULL REFERENCES workflow_steps(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    created_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS workflow_files_workflow ON workflow_files (workflow_id);
+  CREATE TABLE IF NOT EXISTS workflow_events (
+    id SERIAL PRIMARY KEY,
+    workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    step_id INTEGER REFERENCES workflow_steps(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    data JSONB,
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS workflow_events_workflow ON workflow_events (workflow_id, id DESC);
+  CREATE TABLE IF NOT EXISTS workflow_nudges (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL
+  );
+`);

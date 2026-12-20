@@ -55,6 +55,7 @@ const TABLES = [
   'feed_days', 'feed_settings', 'feed_videos', 'yt_search_cache', 'yt_history',
   'briefing_prefs', 'inbox_items', 'inbox_senders',
   'staff_audit_mailboxes', 'staff_audits',
+  'workflow_accounts', 'workflows', 'workflow_steps', 'workflow_files', 'workflow_events', 'workflow_nudges',
   'my_agents', 'my_agent_rules', 'my_agent_notes', 'my_agent_runs', 'my_agent_proposals', 'my_agent_settings', 'renewal_agent_notes', 'lease_renewal_seen',
 ];
 
