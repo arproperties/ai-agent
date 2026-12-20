@@ -1,0 +1,31 @@
+# Workflows — design
+
+Date: 2026-12-20. Agreed with Francis in chat. Built locally first; live only after his OK.
+
+**What.** One goal with steps, followed until it is finished ("I'm leaving my flat": notice, SEWA bill,
+NOC, keys, deposit). Steps are done, skipped, added and moved in any order. Each has notes, a date,
+files and a state (to do / waiting for someone / done / skipped).
+
+**Who.** Module `workflows`: the master has it and ticks it for others. A workflow is seen only by its
+maker; the module's description tells the master so. Never external people.
+
+**Approaches.**
+1. A hidden feature: dropped, the master must know it exists.
+2. Part of the chat: dropped, he wants it apart from the normal chat.
+3. Extend To-do: a to-do has no goal, files or waiting.
+4. Its own screen behind a module: **chosen**.
+
+**Email.** The mailbox connected under Email is the default From and is not changed in any way
+(`imap_accounts` is only read). Other mailboxes (Gmail…) are connected inside Workflows, in
+`workflow_accounts`, used by nothing else. Each workflow remembers its From; it can be changed before
+sending. Nothing is sent without a tap on Send. A mailbox an open workflow uses cannot be removed, so
+a personal email never quietly falls back to the company address.
+
+**AI cost.** The cheap model, only on a tap: suggest the steps, "what next?", write an email draft.
+$1 a month per person; past it only those three stop. Ticking, reminders, files and history are plain
+code.
+
+**Reminders.** One buzz a day per person at 09:00 Dubai, only when something is due, overdue, or has
+been waiting on someone for 5 days. Not off production (`LOCAL_SENDING=on` to test).
+
+**Not in this part.** Reading replies from the mailbox and ticking steps from them.

@@ -38,6 +38,8 @@ export const MODULES = [
   // Each person's own proactive agents (server/myAgents.js): never the master's chat agents or Autonomous Agents.
   // masterChooses: its 4 chat tools stay out of the boss's chat until he switches it on for himself.
   { key: 'my_agents', label: 'My agents', about: 'Their own agents that work in the background: each has a job and rules (any time, any repeat, or when something happens), keeps a notebook, and buzzes them when something needs them. Made from chat. Emails wait for their OK unless a rule says otherwise. Each agent has a monthly budget.', company: true, masterChooses: true },
+  // One goal with steps, followed to the end (server/workflows.js). Only its maker sees it, and the text says so to the master.
+  { key: 'workflows', label: 'Workflows', about: 'Follow a goal step by step until it is finished, in any order, with dates, notes, files, reminders and emails they send themselves. Private: nobody else sees what is inside, the master included.', company: true },
   // What the WhatsApp observer sent in (server/observer.js): every chat it collects, read only.
   { key: 'whatsapp_observer', label: 'WhatsApp observer', about: 'Read the WhatsApp chats the observer collects: every chat, its messages, photos, voice notes and files. Read only. They see all the chats, not just their own.', company: true },
   { key: 'memory', label: 'Memory', about: 'See and remove what Reem remembers about them.', everyone: true },
