@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Loader2, AlertTriangle, Plus, Check, ChevronRight, ChevronDown, ChevronUp, Mail, Paperclip, Trash2, Sparkles, Hourglass, CalendarDays, Flag, Send, X, RotateCcw, Lock, Copy,
+  Loader2, AlertTriangle, Plus, Check, ChevronRight, ChevronDown, ChevronUp, Mail, Paperclip, Trash2, Sparkles, Hourglass, CalendarDays, Flag, Send, X, RotateCcw, Lock, Copy, MessagesSquare, SquarePen, Pencil, FileText,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
 import Sheet from './Sheet';
 import PasswordField from './PasswordField';
 import Composer from './Composer';
-import WorkflowTalk from './WorkflowTalk';
+import WorkflowChat from './WorkflowChat';
 
 // Workflows: a person's own goals, each with steps, followed until it is finished
 // (server/workflows.js). The list shows how far each one is; tapping one opens its steps, which
-// can be ticked in any order. Each has the chat's box under it, to say what happened instead of
-// filling it in (WorkflowTalk). Only they see it.
+// can be ticked in any order. Like a project in Claude, each holds as many chats as they like
+// (WorkflowChat), which share its steps, memory and files. Only they see it.
 
 const when = (secs) => new Date(secs * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const day = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
@@ -235,21 +235,40 @@ function NewSheet({ onMade, onClose }) {
 
 function Workflow({ id, accounts, onAccounts, warning, voiceEnabled, onBack }) {
   const [w, setW] = useState(null);
+  const [chatId, setChatId] = useState(undefined); // undefined until loaded; null: a new chat not started yet
+  const [talk, setTalk] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(null);
   const [openStep, setOpenStep] = useState(null);
   const [adding, setAdding] = useState(null); // null: not typing one by hand
   const [mailFor, setMailFor] = useState(null); // { step, draft }
-  const [history, setHistory] = useState(() => window.matchMedia('(min-width: 1024px)').matches); // open where there is room for it
+  const [tab, setTab] = useState('chat'); // on a phone one at a time; on a wide screen the chat is always there
+  const [side, setSide] = useState('steps');
+  const [chats, setChats] = useState(false); // the list of chats, where there is no room for it beside the chat
 
-  useEffect(() => { api.get(`/workflows/${id}`).then(setW).catch((e) => setError(e.message)); }, [id]);
+  const base = `/workflows/${id}`;
+  // A reading of the workflow brings the words of one chat with it: they are shown only when it is the one open.
+  const showChat = (r) => { setW(r); setChatId(r.chat_id); setTalk(r.talk); };
+  const openChat = (c) => {
+    setChats(false); setTab('chat');
+    if (c === 'new') { setChatId(null); setTalk([]); return; }
+    api.get(`${base}?chat=${c}`).then(showChat).catch((e) => setError(e.message));
+  };
+  useEffect(() => { api.get(base).then(showChat).catch((e) => setError(e.message)); }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A file is read on the server after it is added; its state comes in when it is done.
+  const reading = w?.files.some((f) => f.state === 'reading');
+  useEffect(() => {
+    if (!reading) return undefined;
+    const t = setInterval(() => api.get(base).then((r) => setW(r)).catch(() => {}), 4000);
+    return () => clearInterval(t);
+  }, [reading, base]);
 
   // Every change answers with the whole workflow, so the screen always shows what was saved.
   const act = async (what, fn) => {
     setBusy(what); setError('');
-    try { const r = await fn(); if (r?.steps) setW(r); return true; } catch (e) { setError(e.message); return false; } finally { setBusy(null); }
+    try { const r = await fn(); if (r?.steps) setW(r); return r || true; } catch (e) { setError(e.message); return false; } finally { setBusy(null); }
   };
-  const base = `/workflows/${id}`;
   const patch = (body) => act('patch', () => api.patch(base, body));
   const step = (s, body) => act(`step${s.id}`, () => api.patch(`${base}/steps/${s.id}`, body));
   const move = (i, by) => {
@@ -262,8 +281,17 @@ function Workflow({ id, accounts, onAccounts, warning, voiceEnabled, onBack }) {
     if (adding?.trim() && await act('add', () => api.post(`${base}/steps`, { title: adding }))) setAdding('');
   };
   const remove = () => {
-    if (!window.confirm(`Delete "${w.title}", its steps and its files? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete "${w.title}", its chats, steps, memory and files? This cannot be undone.`)) return;
     act('delete', async () => { await api.del(base); onBack(); });
+  };
+  const renameChat = async (c) => {
+    const title = window.prompt('Name of this chat', c.title);
+    if (title?.trim() && title !== c.title) await act('chat', () => api.patch(`${base}/chats/${c.id}`, { title }));
+  };
+  const deleteChat = async (c) => {
+    if (!window.confirm(`Delete the chat "${c.title}"? What it saved in the steps, memory and files stays.`)) return;
+    const r = await act('chat', () => api.del(`${base}/chats/${c.id}`));
+    if (r && c.id === chatId) showChat(r);
   };
 
   if (!w) return <Page title="Workflow" onBack={onBack}>{error ? <Wrong text={error} /> : <div className="grid place-items-center pt-16 text-mute"><Spin size={22} /></div>}</Page>;
@@ -272,62 +300,201 @@ function Workflow({ id, accounts, onAccounts, warning, voiceEnabled, onBack }) {
   const done = counted.filter((s) => s.status === 'done').length;
   const allDone = counted.length > 0 && done === counted.length;
   const isDone = w.status === 'done';
+  const chat = w.chats.find((c) => c.id === chatId);
+
+  const progress = (
+    <section className="glass space-y-3 rounded-2xl p-4">
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span>{isDone ? `Finished ${when(w.finished_at)}` : `${done} of ${counted.length} done`}</span>
+        {!isDone && w.due_date && <span className={tone(w.due_date)}>{day(w.due_date)} · {leftText(w.due_date)}</span>}
+      </div>
+      <Bar done={done} steps={counted.length} />
+    </section>
+  );
+  const chatList = (
+    <ChatList chats={w.chats} chatId={chatId} locked={isDone} busy={busy} onOpen={openChat} onRename={renameChat} onDelete={deleteChat} />
+  );
+  const steps = (
+    <div className="space-y-3">
+      <ul className="space-y-2">
+        {w.steps.map((s, i) => (
+          <Step key={s.id} s={s} base={base} open={openStep === s.id} onOpen={() => setOpenStep(openStep === s.id ? null : s.id)} busy={busy} locked={isDone}
+            change={(body) => step(s, body)} act={act} onEmail={() => setMailFor({ step: s })}
+            onUp={i > 0 ? () => move(i, -1) : null} onDown={i < w.steps.length - 1 ? () => move(i, 1) : null} />
+        ))}
+      </ul>
+      {!isDone && adding === null && <button onClick={() => setAdding('')} className={QUIET}><Plus size={13} /> Add a step</button>}
+      {!isDone && adding !== null && (
+        <form onSubmit={add} className="flex gap-2">
+          <input autoFocus value={adding} onBlur={() => !adding.trim() && setAdding(null)} onChange={(e) => setAdding(e.target.value)} maxLength={200} placeholder="Add a step" aria-label="Add a step" className={FIELD} />
+          <button disabled={!adding.trim() || !!busy} aria-label="Add" className={MAIN}>{busy === 'add' ? <Spin /> : <Plus size={16} />}</button>
+        </form>
+      )}
+      {isDone
+        ? <button onClick={() => patch({ status: 'open' })} disabled={!!busy} className={QUIET}><RotateCcw size={13} /> Open it again</button>
+        : <button onClick={() => (allDone || window.confirm('Some steps are not done. Finish it anyway?')) && patch({ status: 'done' })} disabled={!!busy}
+            className={allDone ? `${MAIN} w-full` : QUIET}><Flag size={14} /> Finish this workflow</button>}
+    </div>
+  );
+  const panes = {
+    steps: { label: `Steps ${done}/${counted.length}`, body: steps },
+    files: { label: `Files ${w.files.length || ''}`, body: <Files w={w} base={base} busy={busy} act={act} locked={isDone} /> },
+    memory: { label: `Memory ${w.memory.length || ''}`, body: <Memory w={w} base={base} busy={busy} act={act} locked={isDone} /> },
+    more: {
+      label: 'More',
+      body: (
+        <div className="space-y-4">
+          {!isDone && <Settings w={w} patch={patch} />}
+          <section className="glass rounded-2xl p-4">
+            <h3 className="text-sm font-medium">History</h3>
+            <ul className="mt-3 space-y-2">{w.events.map((e) => <Event key={e.id} e={e} />)}</ul>
+          </section>
+          <button onClick={remove} disabled={!!busy} className="flex items-center gap-1.5 text-sm text-mute hover:text-bad"><Trash2 size={14} /> Delete this workflow</button>
+        </div>
+      ),
+    },
+  };
+  const tabs = (list, value, onChange) => (
+    <div role="tablist" className="flex shrink-0 gap-1 overflow-x-auto pb-1">
+      {list.map(([k, label]) => (
+        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm transition ${value === k ? 'bg-p1/15 text-txt ring-1 ring-p1/40' : 'text-mute hover:text-txt'}`}>{label}</button>
+      ))}
+    </div>
+  );
+  const sideTabs = Object.entries(panes).map(([k, p]) => [k, p.label.trim()]);
 
   return (
-    <Page title={w.title} onBack={onBack} footer={(!isDone || w.talk.length > 0) && (
-      <WorkflowTalk w={w} voiceEnabled={voiceEnabled} locked={isDone} onSaved={setW}
-        onDraft={(draft) => setMailFor({ step: w.steps.find((s) => s.id === draft.step_id) || null, draft })} />
-    )}>
-      {/* The whole width, like the other pages: the steps, and everything about the workflow beside them.
-          On a phone it is one column, with how far it is on top. */}
-      <div className="space-y-4">
-        <Wrong text={error} />
-        {warning && <p className="rounded-2xl bg-warn/10 px-4 py-2.5 text-sm text-warn">{warning}</p>}
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
-          <div className="lg:col-start-2 lg:row-start-1">
-            <section className="glass space-y-3 rounded-2xl p-4">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span>{isDone ? `Finished ${when(w.finished_at)}` : `${done} of ${counted.length} done`}</span>
-                {!isDone && w.due_date && <span className={tone(w.due_date)}>{day(w.due_date)} · {leftText(w.due_date)}</span>}
-              </div>
-              <Bar done={done} steps={counted.length} />
-            </section>
+    <Page fill title={w.title} onBack={onBack}>
+      {warning && <p className="mb-3 rounded-2xl bg-warn/10 px-4 py-2.5 text-sm text-warn">{warning}</p>}
+      <Wrong text={error} />
+      {/* Phone and tablet: one thing at a time, the chat first. Wide: the chat in the middle, its
+          chats on the left where there is room, and the steps, files and memory on the right. */}
+      <div className="lg:hidden">{tabs([['chat', 'Chat'], ...sideTabs], tab, setTab)}</div>
+      <div className="flex min-h-0 flex-1 gap-5 pt-2 lg:pt-0">
+        <aside className="hidden w-60 shrink-0 overflow-y-auto 2xl:block">{chatList}</aside>
+        <section className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'chat' ? 'flex' : 'hidden lg:flex'}`}>
+          <div className="flex shrink-0 items-center gap-2 border-b border-stroke pb-2">
+            <div className="relative min-w-0 flex-1 2xl:hidden">
+              <button onClick={() => setChats(!chats)} aria-expanded={chats} className="flex max-w-full items-center gap-1.5 rounded-full px-2 py-1 text-sm hover:bg-white/10">
+                <MessagesSquare size={15} className="shrink-0 text-p1" /><span className="truncate">{chat?.title || 'New chat'}</span>
+                <span className="shrink-0 text-xs text-mute">{w.chats.length > 1 ? `· ${w.chats.length} chats` : ''}</span><ChevronDown size={14} className="shrink-0 text-mute" />
+              </button>
+              {chats && <div className="absolute left-0 top-full z-20 mt-1 max-h-[60dvh] w-72 overflow-y-auto rounded-2xl border border-stroke bg-surface p-2 shadow-2xl">{chatList}</div>}
+            </div>
+            <span className="hidden min-w-0 flex-1 truncate px-2 text-sm 2xl:block">{chat?.title || 'New chat'}</span>
+            {!isDone && chatId !== null && <button onClick={() => openChat('new')} className={QUIET}><SquarePen size={13} /> New chat</button>}
           </div>
-          <div className="space-y-3 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-            <ul className="space-y-2">
-              {w.steps.map((s, i) => (
-                <Step key={s.id} s={s} base={base} open={openStep === s.id} onOpen={() => setOpenStep(openStep === s.id ? null : s.id)} busy={busy} locked={isDone}
-                  change={(body) => step(s, body)} act={act} onEmail={() => setMailFor({ step: s })}
-                  onUp={i > 0 ? () => move(i, -1) : null} onDown={i < w.steps.length - 1 ? () => move(i, 1) : null} />
-              ))}
-            </ul>
-
-            {!isDone && adding === null && <button onClick={() => setAdding('')} className={QUIET}><Plus size={13} /> Add a step</button>}
-            {!isDone && adding !== null && (
-              <form onSubmit={add} className="flex gap-2">
-                <input autoFocus value={adding} onBlur={() => !adding.trim() && setAdding(null)} onChange={(e) => setAdding(e.target.value)} maxLength={200} placeholder="Add a step" aria-label="Add a step" className={FIELD} />
-                <button disabled={!adding.trim() || !!busy} aria-label="Add" className={MAIN}>{busy === 'add' ? <Spin /> : <Plus size={16} />}</button>
-              </form>
-            )}
-          </div>
-          <aside className="space-y-4 lg:col-start-2 lg:row-start-2">
-            {isDone
-              ? <button onClick={() => patch({ status: 'open' })} disabled={!!busy} className={QUIET}><RotateCcw size={13} /> Open it again</button>
-              : <button onClick={() => (allDone || window.confirm('Some steps are not done. Finish it anyway?')) && patch({ status: 'done' })} disabled={!!busy}
-                  className={allDone ? `${MAIN} w-full` : QUIET}><Flag size={14} /> Finish this workflow</button>}
-
-            {!isDone && <Settings w={w} patch={patch} />}
-
-            <section className="glass rounded-2xl p-4">
-              <button onClick={() => setHistory(!history)} aria-expanded={history} className="flex w-full items-center gap-2 text-sm font-medium"><span className="flex-1 text-left">History</span>{history ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
-              {history && <ul className="mt-3 space-y-2">{w.events.map((e) => <Event key={e.id} e={e} />)}</ul>}
-            </section>
-            <button onClick={remove} disabled={!!busy} className="flex items-center gap-1.5 text-sm text-mute hover:text-bad"><Trash2 size={14} /> Delete this workflow</button>
-          </aside>
-        </div>
+          <WorkflowChat w={w} chatId={chatId} talk={talk} voiceEnabled={voiceEnabled} locked={isDone} onTalk={showChat}
+            onDraft={(draft) => setMailFor({ step: w.steps.find((s) => s.id === draft.step_id) || null, draft })} />
+        </section>
+        <aside className={`min-h-0 flex-col gap-3 lg:flex lg:w-[24rem] xl:w-[26rem] ${tab === 'chat' ? 'hidden' : 'flex flex-1 lg:flex-none'}`}>
+          {progress}
+          <div className="hidden lg:block">{tabs(sideTabs, side, setSide)}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto pb-4">{panes[tab === 'chat' ? side : tab]?.body ?? panes[side].body}</div>
+        </aside>
       </div>
       {mailFor && <EmailSheet w={w} step={mailFor.step} draft={mailFor.draft} accounts={accounts} onAccounts={onAccounts} onFrom={(from_account_id) => patch({ from_account_id })} onClose={() => setMailFor(null)} onSent={(r) => { setW(r); setMailFor(null); }} />}
     </Page>
+  );
+}
+
+function ChatList({ chats, chatId, locked, busy, onOpen, onRename, onDelete }) {
+  return (
+    <div className="space-y-1">
+      <p className="px-2 pb-1 text-xs text-mute">Chats in this workflow</p>
+      {!locked && <button onClick={() => onOpen('new')} className={`flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm hover:bg-white/10 ${chatId === null ? 'bg-p1/15' : ''}`}><SquarePen size={14} className="text-p1" /> New chat</button>}
+      {chats.map((c) => (
+        <div key={c.id} className={`group flex items-center rounded-xl ${c.id === chatId ? 'bg-p1/15' : 'hover:bg-white/10'}`}>
+          <button onClick={() => onOpen(c.id)} className="min-w-0 flex-1 px-2 py-2 text-left">
+            <span dir="auto" className="block truncate text-sm">{c.title}</span>
+            <span className="block text-xs text-mute">{when(c.updated_at)}</span>
+          </button>
+          <button onClick={() => onRename(c)} disabled={!!busy} aria-label={`Rename ${c.title}`} className="grid size-8 shrink-0 place-items-center rounded-full text-mute hover:text-txt"><Pencil size={13} /></button>
+          <button onClick={() => onDelete(c)} disabled={!!busy} aria-label={`Delete ${c.title}`} className="mr-1 grid size-8 shrink-0 place-items-center rounded-full text-mute hover:text-bad"><Trash2 size={13} /></button>
+        </div>
+      ))}
+      {!chats.length && <p className="px-2 text-xs text-mute">No chats yet.</p>}
+    </div>
+  );
+}
+
+const SAYS = { read: 'Read', reading: 'Reading…', unread: "Can't read" };
+
+/** Every file of the workflow. Each is read once, and every chat can use what it says. */
+function Files({ w, base, busy, act, locked }) {
+  const pick = useRef(null);
+  const upload = (e) => {
+    const list = [...e.target.files].slice(0, 5);
+    e.target.value = '';
+    if (!list.length) return;
+    const form = new FormData();
+    for (const f of list) form.append('files', f);
+    act('files', () => api.upload(`${base}/files`, form));
+  };
+  const stepOf = (f) => w.steps.find((s) => s.id === f.step_id)?.title;
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-mute">Reem reads each file once, and every chat of this workflow can use what it says.</p>
+      {!locked && <>
+        <button onClick={() => pick.current.click()} disabled={!!busy} className={QUIET}>{busy === 'files' ? <Spin size={13} /> : <Paperclip size={13} />} Add files</button>
+        <input ref={pick} type="file" multiple hidden onChange={upload} />
+      </>}
+      <ul className="space-y-2">
+        {w.files.map((f) => (
+          <li key={f.id} className="flex items-start gap-2.5 rounded-2xl border border-stroke bg-white/[0.04] p-3 text-sm">
+            <FileText size={16} className="mt-0.5 shrink-0 text-mute" />
+            <span className="min-w-0 flex-1">
+              <a href={`/api${base}/files/${f.id}`} target="_blank" rel="noreferrer" className="block truncate underline decoration-stroke underline-offset-4">{f.name}</a>
+              <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-mute">
+                {stepOf(f) && <span className="truncate">On: {stepOf(f)}</span>}
+                <span className={`inline-flex items-center gap-1 ${f.state === 'unread' ? 'text-warn' : ''}`} title={f.read_error || ''}>{f.state === 'reading' && <Spin size={10} />} {f.state === 'unread' ? `${SAYS.unread}: ${f.read_error}` : SAYS[f.state]}</span>
+              </span>
+            </span>
+            {!locked && <button onClick={() => window.confirm(`Remove ${f.name}?`) && act('file', () => api.del(`${base}/files/${f.id}`))} aria-label={`Remove ${f.name}`} className="grid size-7 shrink-0 place-items-center rounded-full text-mute hover:text-bad"><X size={13} /></button>}
+          </li>
+        ))}
+      </ul>
+      {!w.files.length && <p className="text-sm text-mute">No files yet. Add the contract, receipts or screenshots, here or in a chat.</p>}
+    </div>
+  );
+}
+
+/** What every chat of the workflow knows. Reem adds to it as they talk; they can change any of it. */
+function Memory({ w, base, busy, act, locked }) {
+  const [text, setText] = useState('');
+  const [editing, setEditing] = useState(null); // { id, text }
+  const add = async (e) => {
+    e.preventDefault();
+    if (text.trim() && await act('memory', () => api.post(`${base}/memory`, { text }))) setText('');
+  };
+  const save = async () => {
+    const m = w.memory.find((x) => x.id === editing.id);
+    if (editing.text.trim() && editing.text !== m?.text) await act('memory', () => api.patch(`${base}/memory/${editing.id}`, { text: editing.text }));
+    setEditing(null);
+  };
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-mute">Every chat in this workflow knows these. Reem adds what matters as you talk; tap one to change it.</p>
+      <ul className="space-y-2">
+        {w.memory.map((m) => (
+          <li key={m.id} className="flex items-start gap-2 rounded-2xl border border-stroke bg-white/[0.04] p-3 text-sm">
+            {editing?.id === m.id
+              ? <input autoFocus value={editing.text} maxLength={500} onChange={(e) => setEditing({ ...editing, text: e.target.value })} onBlur={save}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditing(null); }} className={`${FIELD} py-1.5`} />
+              : <button onClick={() => !locked && setEditing({ id: m.id, text: m.text })} dir="auto" className="min-w-0 flex-1 break-words text-left">{m.text}</button>}
+            {!locked && editing?.id !== m.id && <button onClick={() => act('memory', () => api.del(`${base}/memory/${m.id}`))} disabled={!!busy} aria-label="Forget this" className="grid size-7 shrink-0 place-items-center rounded-full text-mute hover:text-bad"><X size={13} /></button>}
+          </li>
+        ))}
+      </ul>
+      {!w.memory.length && <p className="text-sm text-mute">Nothing yet. Names, numbers and what was agreed are kept here as you talk.</p>}
+      {!locked && (
+        <form onSubmit={add} className="flex gap-2">
+          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={500} placeholder="Add something to remember" aria-label="Add something to remember" className={FIELD} />
+          <button disabled={!text.trim() || !!busy} aria-label="Add" className={MAIN}><Plus size={16} /></button>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -389,7 +556,7 @@ function Step({ s, base, open, onOpen, busy, locked, change, act, onEmail, onUp,
   };
 
   return (
-    <li className={`rounded-2xl border border-stroke bg-white/[0.04] ${skipped ? 'opacity-60' : ''}`}>
+    <li className={`@container rounded-2xl border border-stroke bg-white/[0.04] ${skipped ? 'opacity-60' : ''}`}>
       <div className="flex items-center gap-3 p-3">
         <button onClick={() => change({ status: done ? 'todo' : 'done' })} disabled={!!busy || locked} role="checkbox" aria-checked={done} aria-label={`Done: ${s.title}`}
           className={`grid size-7 shrink-0 place-items-center rounded-full border-2 transition ${done ? 'border-ok bg-ok text-ink' : 'border-mute/60 hover:border-ok'}`}>
@@ -413,7 +580,7 @@ function Step({ s, base, open, onOpen, busy, locked, change, act, onEmail, onUp,
       {open && (
         <div className="space-y-3 border-t border-stroke p-3">
           <fieldset disabled={locked} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
+            <div className="grid gap-3 @md:grid-cols-[1fr_11rem]">
               <Label text="Step"><input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} onBlur={() => (title.trim() ? title !== s.title && change({ title }) : setTitle(s.title))} className={FIELD} /></Label>
               <Label text="Do it by"><DateField value={s.due_date} onSave={(due_date) => change({ due_date })} /></Label>
             </div>
@@ -471,7 +638,7 @@ function EmailSheet({ w, step, draft, accounts, onAccounts, onFrom, onSent, onCl
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const all = w.steps.flatMap((s) => s.files);
+  const all = w.files;
   const sender = accounts.find((a) => keyOf(a.id) === keyOf(from));
 
   const write = async () => {

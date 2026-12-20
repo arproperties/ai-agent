@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reset, makeUser, db, closeDb } from './helpers/db.js';
 import {
   createWorkflow, getWorkflow, listWorkflows, updateWorkflow, deleteWorkflow, addStep, updateStep, deleteStep, orderSteps,
-  addFile, removeFile, addAccount, removeAccount, listAccounts, sendEmail, sentByHand, talk, answerTalk, undoTalk, writeEmail, dueFor, nudge, AI_LIMIT_USD,
+  addFile, removeFile, addAccount, removeAccount, listAccounts, sendEmail, sentByHand, talk, answerTalk, undoTalk, writeEmail, readFile, passages, renameChat, deleteChat, saveMemory, removeMemory, dueFor, nudge, AI_LIMIT_USD,
 } from '../server/workflows.js';
 import { encrypt } from '../server/secrets.js';
 
@@ -177,16 +177,17 @@ test('talking: what happened updates the steps, and Undo puts all of it back', a
   const first = await flat(u, 'Send the notice', 'Clear the water bill', 'Return the keys');
   const ai = said({ do: 'change', step: 1, status: 'waiting', add_note: 'Sent 20 Dec, 6:34 PM' },
     { do: 'add', title: 'Book the movers', due_date: '2027-01-20', after: 1 }, { do: 'move', step: 3, after: 0 }, { do: 'workflow', due_date: '2027-01-25' }, { do: 'file', step: 1 });
-  const w = await talk(u, first.id, 'I sent the notice', [{ name: 'proof.png', mime: 'image/png', buffer: Buffer.from('png') }], { ai });
+  const w = await talk(u, first.id, 'I sent the notice', [{ name: 'proof.png', mime: 'image/png', buffer: Buffer.from('png') }], { ai, read: async () => {} });
   assert.deepEqual(w.steps.map((s) => [s.title, s.status, s.notes, s.due_date]), [
     ['Return the keys', 'todo', '', null], ['Send the notice', 'waiting', 'Sent 20 Dec, 6:34 PM', null], ['Book the movers', 'todo', '', '2027-01-20'], ['Clear the water bill', 'todo', '', null]]);
-  assert.deepEqual([w.due_date, w.files_waiting, w.steps[1].files.length], ['2027-01-25', false, 1]);
+  assert.deepEqual([w.due_date, w.steps[1].files.length, w.files.length], ['2027-01-25', 1, 1]);
   const t = w.talk[0];
-  assert.deepEqual(t.changes, ['Waiting for someone: Send the notice', 'Note saved: Send the notice', 'File added: proof.png', 'Added: Book the movers, by 20 Jan 2027', 'Finish by 25 Jan 2027', 'Order changed']);
+  assert.deepEqual(t.changes, ['Waiting for someone: Send the notice', 'Note saved: Send the notice', 'Added: Book the movers, by 20 Jan 2027', 'File added: proof.png, on Send the notice', 'Finish by 25 Jan 2027', 'Order changed']);
   assert.equal(ai.seen[0].messages[0].content[0].type, 'image', 'it looks at the picture');
 
   const back = await undoTalk(u.id, w.id, t.id);
   assert.deepEqual(back.steps, first.steps);
+  assert.equal(back.files.length, 0);
   assert.equal(back.due_date, null);
   assert.deepEqual([back.talk[0].undone, back.talk[0].can_undo], [true, false]);
   await assert.rejects(undoTalk(u.id, w.id, t.id), { status: 409 });
@@ -237,10 +238,11 @@ test('talking: what could not be done is said, and files without a step are not 
   assert.match(w.talk[0].reply, /could not tell which step/);
   assert.ok(!w.talk[0].reply.includes('Done.'));
   assert.equal(w.talk[0].can_undo, false);
-  w = await talk(u, w.id, '', [{ name: 'a.pdf', mime: 'application/pdf', buffer: Buffer.from('x') }], { ai: model({ reply: 'Which step is it for?', actions: [] }) });
-  assert.deepEqual([w.files_waiting, w.steps[0].files.length, w.talk[1].said], [true, 0, '(a.pdf)']);
-  await assert.rejects(talk(u, w.id, 'x', [], { ai: model('not json') }), /Nothing was changed/);
-  assert.equal((await getWorkflow(u.id, w.id)).talk.length, 2);
+  w = await talk(u, w.id, '', [{ name: 'a.pdf', mime: 'application/pdf', buffer: Buffer.from('x') }], { ai: model({ reply: 'Which step is it for?', actions: [] }), read: async () => {} });
+  assert.deepEqual([w.files.length, w.steps[0].files.length, w.talk[1].said], [1, 0, '(a.pdf)'], 'kept on the workflow, on no step');
+  await assert.rejects(talk(u, w.id, 'x', [{ name: 'b.txt', mime: 'text/plain', buffer: Buffer.from('b') }], { ai: model('not json') }), /Nothing was changed/);
+  const after = await getWorkflow(u.id, w.id);
+  assert.deepEqual([after.talk.length, after.files.length], [2, 1], 'a failure keeps no half: the file goes too');
 });
 
 test('talking: an email is only a draft, and nobody else gets in', async () => {
@@ -263,6 +265,86 @@ test('a spoken goal: its date and a step already waiting are understood', async 
   const ai = model({ title: 'Leave the flat', due_date: '2027-01-25', steps: [{ title: 'Send the notice', waiting: true }] });
   const w = await createWorkflow(u.id, { goal: 'leave by 25 January, notice is sent', suggest: true }, { ai });
   assert.deepEqual([w.due_date, w.steps[0].status, !!w.steps[0].waiting_since], ['2027-01-25', 'waiting', true]);
+});
+
+test('chats: many in one workflow, each with its own words, sharing steps, memory and files', async () => {
+  const u = await person('Ann');
+  let w = await flat(u, 'Send the notice');
+  const ai = model({ reply: 'Noted.', title: 'Notice to the office', actions: [{ do: 'remember', text: 'The leasing office is Al Noor, contact Sara.' }] });
+  w = await talk(u, w.id, 'The office is Al Noor, Sara is my contact', [], { ai, chat: 'new' });
+  const first = w.chat_id;
+  assert.deepEqual([w.chats.map((c) => c.title), w.memory.map((m) => m.text)], [['Notice to the office'], ['The leasing office is Al Noor, contact Sara.']]);
+  assert.deepEqual(w.talk[0].changes, ['Remembered: The leasing office is Al Noor, contact Sara.']);
+
+  const other = model({ reply: 'Sara at Al Noor.', title: 'Deposit', actions: [] });
+  w = await talk(u, w.id, 'who do I ask about the deposit?', [], { ai: other, chat: 'new' });
+  assert.notEqual(w.chat_id, first);
+  assert.deepEqual(w.talk.map((t) => t.said), ['who do I ask about the deposit?'], 'its own words only');
+  const prompt = other.seen[0].messages[0].content.at(-1).text;
+  assert.match(prompt, /Al Noor, contact Sara/, 'the memory reaches every chat');
+  assert.match(prompt, /Other chats in this workflow: Notice to the office/);
+  assert.ok(!prompt.includes('Sara is my contact'), 'but not the other chat itself');
+  assert.equal((await getWorkflow(u.id, w.id, { chat: first })).talk.length, 1);
+  assert.equal((await getWorkflow(u.id, w.id)).chat_id, w.chat_id, 'the latest chat opens');
+
+  w = await renameChat(u.id, w.id, first, 'Notice');
+  w = await deleteChat(u.id, w.id, first);
+  assert.deepEqual([w.chats.length, w.memory.length], [1, 1], 'deleting a chat keeps what it saved');
+  const boss = await person('Boss', { role: 'master' });
+  await assert.rejects(getWorkflow(boss.id, w.id, { chat: w.chat_id }), notFound);
+  await assert.rejects(talk(u, w.id, 'x', [], { ai: other, chat: first }), notFound);
+  await assert.rejects(deleteChat(boss.id, w.id, w.chat_id), notFound);
+  await assert.rejects(saveMemory(boss.id, w.id, null, 'x'), notFound);
+});
+
+test('memory: corrected and forgotten by talk, edited by hand, and Undo brings it back', async () => {
+  const u = await person('Ann');
+  let w = await flat(u, 'One');
+  w = await saveMemory(u.id, w.id, null, 'Rent is 50,000');
+  w = await saveMemory(u.id, w.id, null, 'Unit 904');
+  w = await talk(u, w.id, 'rent is 55,000 and forget the unit', [], { ai: said({ do: 'remember', text: 'Rent is 55,000', replaces: 1 }, { do: 'forget', memory: 2 }) });
+  assert.deepEqual(w.memory.map((m) => m.text), ['Rent is 55,000']);
+  assert.deepEqual(w.talk.at(-1).changes, ['Remembered: Rent is 55,000', 'Forgotten: Unit 904']);
+  w = await undoTalk(u.id, w.id, w.talk.at(-1).id);
+  assert.deepEqual(w.memory.map((m) => m.text), ['Rent is 50,000', 'Unit 904']);
+  w = await saveMemory(u.id, w.id, w.memory[0].id, 'Rent is 52,000');
+  w = await removeMemory(u.id, w.id, w.memory[1].id);
+  assert.deepEqual(w.memory.map((m) => m.text), ['Rent is 52,000']);
+});
+
+test('files: read once, then any chat answers from their words', async () => {
+  const u = await person('Ann');
+  let w = await flat(u, 'One');
+  const contract = `TENANCY CONTRACT\n${'Ordinary words here. '.repeat(1500)}\nThe deposit is refunded within 30 days of handover.\n${'More words. '.repeat(1500)}`;
+  w = await addFile(u.id, w.id, null, { name: 'contract.txt', mime: 'text/plain', buffer: Buffer.from(contract) });
+  assert.equal(w.files[0].state, 'reading');
+  await readFile(u.id, w.files[0].id);
+  w = await getWorkflow(u.id, w.id);
+  assert.equal(w.files[0].state, 'read');
+
+  // Too long to show whole: the model asks to read it and is asked again with the part that matters.
+  const replies = [{ reply: '', actions: [{ do: 'read', files: [1], looking_for: 'deposit refund' }] }, { reply: '30 days after handover, says contract.txt.', actions: [] }];
+  const seen = [];
+  const ai = { messages: { create: async (req) => { seen.push(req); return { content: [{ type: 'text', text: JSON.stringify(replies.shift()) }] }; } } };
+  w = await talk(u, w.id, 'when do I get the deposit back?', [], { ai });
+  assert.equal(seen.length, 2);
+  assert.ok(!seen[0].messages[0].content.at(-1).text.includes('refunded within 30 days'));
+  assert.match(seen[1].messages[0].content.at(-1).text, /<file number="1" name="contract.txt">[\s\S]*refunded within 30 days/);
+  assert.equal(w.talk.at(-1).reply, '30 days after handover, says contract.txt.');
+
+  // A file just attached is read before the answer, and shown whole.
+  const ai2 = model({ reply: 'ok', actions: [] });
+  w = await talk(u, w.id, 'here is the receipt', [{ name: 'receipt.txt', mime: 'text/plain', buffer: Buffer.from('SEWA receipt 340 AED') }], { ai: ai2 });
+  assert.match(ai2.seen[0].messages[0].content.at(-1).text, /SEWA receipt 340 AED/);
+  assert.equal(w.files[1].state, 'read');
+  assert.equal(passages('abc', 'x', 10), 'abc');
+});
+
+test('a new workflow starts with a first chat that says what was made', async () => {
+  const u = await person('Ann');
+  const w = await createWorkflow(u.id, { goal: 'leave my flat', suggest: true }, { ai: model({ title: 'Leave', steps: [{ title: 'A' }, { title: 'B' }] }) });
+  assert.deepEqual([w.chats.length, w.talk[0].said], [1, 'leave my flat']);
+  assert.match(w.talk[0].reply, /2 steps/);
 });
 
 test('the morning buzz: once a day, after nine, only when something is due', async () => {

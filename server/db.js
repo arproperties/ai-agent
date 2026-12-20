@@ -3248,6 +3248,10 @@ await db.exec(`
 //     falls back to the company address because its own mailbox was removed.
 //   workflow_steps: waiting_since is when it started waiting for someone, for the reminder.
 //   workflow_events: the history, emails sent among them (data: from, to, cc, subject, body).
+//   workflow_chats: a workflow holds as many chats as they like, as a Claude project does.
+//   workflow_memory: what every chat of the workflow knows, beside its steps and files.
+//   workflow_files: step_id null = it belongs to the workflow and no step. text is what Reem read
+//     in it; read_error why it could not.
 //   workflow_talk: what they said to Reem in a workflow and what came of it. changes is what was
 //     really changed, in words; undo what it takes to put that back; ask something Reem wants a yes
 //     for first (removing a step); draft an email written for them.
@@ -3327,6 +3331,30 @@ await db.exec(`
     at BIGINT NOT NULL DEFAULT ${NOW}
   );
   CREATE INDEX IF NOT EXISTS workflow_talk_workflow ON workflow_talk (workflow_id, id DESC);
+  CREATE TABLE IF NOT EXISTS workflow_chats (
+    id SERIAL PRIMARY KEY,
+    workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS workflow_chats_workflow ON workflow_chats (workflow_id, updated_at DESC);
+  ALTER TABLE workflow_talk ADD COLUMN IF NOT EXISTS chat_id INTEGER REFERENCES workflow_chats(id) ON DELETE CASCADE;
+  CREATE INDEX IF NOT EXISTS workflow_talk_chat ON workflow_talk (chat_id, id DESC);
+  -- What was said before there were chats becomes the workflow's first chat.
+  INSERT INTO workflow_chats (workflow_id, title, created_at, updated_at)
+    SELECT workflow_id, 'First chat', min(at), max(at) FROM workflow_talk WHERE chat_id IS NULL GROUP BY workflow_id;
+  UPDATE workflow_talk t SET chat_id = (SELECT min(c.id) FROM workflow_chats c WHERE c.workflow_id = t.workflow_id AND c.title = 'First chat') WHERE chat_id IS NULL;
+  CREATE TABLE IF NOT EXISTS workflow_memory (
+    id SERIAL PRIMARY KEY,
+    workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS workflow_memory_workflow ON workflow_memory (workflow_id, id);
+  ALTER TABLE workflow_files ALTER COLUMN step_id DROP NOT NULL;
+  ALTER TABLE workflow_files ADD COLUMN IF NOT EXISTS text TEXT;
+  ALTER TABLE workflow_files ADD COLUMN IF NOT EXISTS read_error TEXT;
   CREATE TABLE IF NOT EXISTS workflow_nudges (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL
