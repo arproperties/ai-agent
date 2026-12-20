@@ -32,7 +32,6 @@ import { teamReminderRoutes, bringOldRemindersIntoTodos } from './teamReminders.
 import { responsibilityRoutes } from './responsibilities.js';
 import { addressRoutes } from './addressBook.js';
 import { lessonRoutes } from './lessons.js';
-import { checklistRoutes } from './checklists.js';
 import { myAgentRoutes, startMyAgents } from './myAgents.js';
 import { myAgentProposalRoutes } from './myAgentKit.js';
 import { diaryRoutes } from './diary.js';
@@ -70,8 +69,6 @@ import { startReminders } from './reminders.js';
 import { saifsysRoutes } from './saifsys/index.js';
 import { meetingRoutes, startMeetings } from './meetings.js';
 import { transcriptRoutes, startTranscripts } from './transcripts.js';
-import { attendanceRoutes } from './attendance.js';
-import { startAttendance } from './attendanceRead.js';
 import { translateRoutes } from './translate.js';
 import { errorRoutes, recordError } from './errors.js';
 import { replyPdfRoutes } from './replyPdf.js';
@@ -94,7 +91,6 @@ import { staffAuditRoutes } from './staffAudit.js';
 import { officeRoutes } from './office.js';
 import { briefingRoutes } from './briefing.js';
 import { feedRoutes, startFeeds } from './feeds.js';
-import { fromTracker, fromTrackerRoutes, trackerRoutes, startTracker } from './tracker.js';
 import { uploadLimitMB, MAX_UPLOAD_MB, MAX_DRAWING_MB, MAX_PDF_MB, MAX_IFC_MB } from './dwg.js';
 import { isRevit, REVIT_HELP } from './ifc.js';
 import { roughModelFor } from './rough3d.js';
@@ -157,7 +153,6 @@ app.use('/api/outlook', outlookCallback); // Microsoft sign-in returns here; che
 app.use('/api/errors', errorRoutes); // browsers report crashes here, signed in or not
 app.use('/api/from-saifsys/inventory', fromSaifsys, inventoryRoutes); // the saifsys Building Inventory screens; own key, see fromSaifsys.js
 app.use('/api/from-saifsys/recurring-payments', fromSaifsys, recurringPaymentRoutes); // the saifsys Recurring Payments screens, by the same door
-app.use('/api/from-tracker', fromTracker, fromTrackerRoutes); // the activity tracker on each employee PC sends its day; own key per PC, see tracker.js
 app.use('/api/connector/business', mailConnectorDoor); // the business mail connector asks which person's mailbox a link opens; this machine only (mailConnector.js)
 app.use('/api/connector', connectorRoutes); // the AOL connector server asks which mailbox a link opens; this machine only (apps.js)
 app.use('/api/case-share', publicCaseRoutes); // a case folder shared by link: anyone with it, while it is on (caseShare.js)
@@ -209,8 +204,6 @@ app.use('/api/diary', needsModule('diary'), diaryRoutes); // their own notes and
 // /api/my-agents, so "proposals" is never read as an agent's id.
 app.use('/api/my-agents/proposals', needsModule('my_agents'), myAgentProposalRoutes);
 app.use('/api/my-agents', needsModule('my_agents'), myAgentRoutes);
-app.use('/api/checklists', needsModule('checklists'), checklistRoutes); // the points of a job, ticked each time; the master sees everyone's progress
-app.use('/api/attendance', needsModule('attendance'), attendanceRoutes); // who worked which day, read from the teams' lists and checked each pay period
 app.use('/api/buildings', buildingRoutes); // who runs each building, and the staff jobs in it
 app.use('/api/inventory', inventoryRoutes); // the things kept in each unit and area of a building
 // A building job's stock, deliveries, manpower and plan. There is no Projects screen any more:
@@ -232,7 +225,6 @@ app.use('/api', docCategoryRoutes); // Document Renewals: the categories and typ
 app.use('/api/document-renewals', documentRenewalRoutes); // the Document Renewals screen (module holders and the master)
 app.use('/api/pro-tasks', proTaskRoutes); // a PRO's own renewal tasks (no module needed: only their own)
 app.use('/api/feeds', requireMaster, feedRoutes); // the master's morning page: gold, petrol, rates, shares, weather, news
-app.use('/api/tracker', needsModule('activity_reports'), trackerRoutes); // Activity reports: the days and the CSV for whoever holds the module; switches and paired PCs are checked as the master's inside
 app.use('/api/billing', requireMaster, billingRoutes); // what the AI cost: by person, job and model (master only)
 app.use('/api/office', requireMaster, officeRoutes); // the Office: Reem's background jobs as virtual employees keeping office hours (master only)
 app.use('/api/briefing', requireMaster, briefingRoutes); // the first screen's briefing: greeting, what Reem's team did, what waits on him (master only)
@@ -740,7 +732,6 @@ app.listen(PORT, '0.0.0.0', () => {
   // meeting recordings that were still waiting to be transcribed when the server stopped
   startMeetings().catch((e) => console.error('[meetings]', e.message));
   startTranscripts().catch((e) => console.error('[transcripts]', e.message));
-  startAttendance().catch((e) => console.error('[attendance]', e.message)); // marks an import a restart cut off, so it can be sent again
   startServerHealth(); // an hourly reading of disk, memory and database, for the master's Server health screen
   // The morning feed: searched at 6, the master's phone buzzed at the time they chose. Same rule: a
   // local copy of the live database would buzz the master's real phone and pay for a search every morning.
@@ -749,7 +740,6 @@ app.listen(PORT, '0.0.0.0', () => {
   // Same rule: a local copy of the live database holds the master's real phone.
   // People's own agents: they read real mailboxes and renewals and buzz real phones, so the same rule.
   if (sending) startMyAgents();
-  if (sending) startTracker(); // the 19:00 activity digest to HR: a real mailbox, so the same rule
   if (sending) startBackupReminder(); // a buzz to the master when nobody has downloaded a backup for a week
   // The 5 pm "today's manpower not sent" push to a project's store keeper. Live only unless asked
   // for, like the document alerts: a local copy of the live database holds real people's phones.

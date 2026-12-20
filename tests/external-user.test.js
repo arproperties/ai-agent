@@ -87,7 +87,7 @@ test("their Shelf is their own files only, never what the master shares company-
 
 test('company modules and saifsys are gone, and cannot be ticked back', async () => {
   const { master, jeff } = await fixture();
-  await setModuleAccess(jeff.id, ['shelf', 'todos', 'renewals', 'notices', 'duties', 'checklists', 'email']);
+  await setModuleAccess(jeff.id, ['shelf', 'todos', 'renewals', 'notices', 'duties', 'email']);
   await db.prepare("INSERT INTO saifsys_access (user_id, module) VALUES (?, 'ars')").run(jeff.id);
   const ext = await makeExternal(master, jeff.id);
   assert.deepEqual(await userModules(ext), ['shelf', 'todos', 'email']);
@@ -137,7 +137,7 @@ test('the fence lets them into their own things only', async () => {
     assert.equal(through(ext, p), 200, p);
   }
   for (const p of ['/messenger/people', '/team-reminders/people', '/buildings', '/shared-inbox/me', '/tenant-care/me',
-    '/saifsys/ars/checkouts', '/lease-renewals', '/responsibilities/mine', '/inventory', '/recurring-payments', '/checklists']) {
+    '/saifsys/ars/checkouts', '/lease-renewals', '/responsibilities/mine', '/inventory', '/recurring-payments']) {
     assert.equal(through(ext, p), 404, p);
   }
   assert.equal(through(sara, '/messenger/people'), 200, 'staff unchanged');

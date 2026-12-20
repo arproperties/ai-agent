@@ -80,8 +80,6 @@ const PATHS = [
   [/^\/translate\b/, 'translate'],
   [/^\/pictures\b/, 'pictures'],
   [/^\/(buildings|inventory)\b/, 'buildings'],
-  [/^\/checklists\b/, 'checklists'],
-  [/^\/attendance\b/, 'attendance'],
   [/^\/my-agents\b/, 'my_agents'],
   [/^\/notices\b/, 'notices'],
   [/^\/feeds\b/, 'feeds'],

@@ -26,7 +26,6 @@ import NeedsYouPage from './components/NeedsYou';
 import AiKeysPage from './components/AiKeys';
 import AppsPage from './components/Apps';
 import ClaudeMailPage from './components/ClaudeMail';
-import ActivityReports from './components/ActivityReports';
 import BrowserSettingsPage from './components/BrowserSettings';
 import BackupsPage from './components/Backups';
 import BillingPage from './components/Billing';
@@ -37,10 +36,8 @@ import FeedsPage from './components/Feeds';
 import SharedInboxPage from './components/SharedInbox';
 import MyInboxPage from './components/MyInbox';
 import ResponsibilitiesPage from './components/Responsibilities';
-import ChecklistsPage from './components/Checklists';
 import DiaryPage from './components/Diary';
 import DrawingsPage from './components/Drawings';
-import AttendancePage from './components/Attendance';
 import MyAgentsPage from './components/MyAgents';
 import BuildingsPage from './components/Buildings';
 import InventoryPage from './components/Inventory';
@@ -81,7 +78,7 @@ if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || noti
 
 // The module (server/modules.js) each screen belongs to. A screen not listed has its own rule.
 const PANEL_MODULE = { files: 'shelf', todos: 'todos', translate: 'translate', meetings: 'meetings', transcribe: 'transcribe',
-  duties: 'duties', diary: 'diary', drawing: 'drawing', checklists: 'checklists', attendance: 'attendance', myagents: 'my_agents', observer: 'whatsapp_observer', tracker: 'activity_reports', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
+  duties: 'duties', diary: 'diary', drawing: 'drawing', myagents: 'my_agents', observer: 'whatsapp_observer', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
 
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
@@ -299,15 +296,12 @@ export default function App() {
           backupsOpen={panel === 'backups'} onBackups={() => { setPanel('backups'); setDrawer(false); }}
           aiKeysOpen={panel === 'aikeys'} onAiKeys={() => { setPanel('aikeys'); setDrawer(false); }}
           appsOpen={panel === 'apps'} onApps={() => { setPanel('apps'); setDrawer(false); }}
-          trackerOpen={panel === 'tracker'} onTracker={() => { setPanel('tracker'); setDrawer(false); }}
           browserOpen={panel === 'browser'} onBrowser={() => { setPanel('browser'); setDrawer(false); }}
           sharedInbox={sharedInbox} sharedInboxOpen={panel === 'sharedinbox'} onSharedInbox={() => { setPanel('sharedinbox'); setDrawer(false); }}
           myInboxOpen={panel === 'myinbox'} onMyInbox={() => { setPanel('myinbox'); setDrawer(false); }}
           dutiesOpen={panel === 'duties'} onDuties={() => { setPanel('duties'); setDrawer(false); }}
-          checklistsOpen={panel === 'checklists'} onChecklists={() => { setPanel('checklists'); setDrawer(false); }}
           diaryOpen={panel === 'diary'} onDiary={() => { setPanel('diary'); setDrawer(false); }}
           drawingOpen={panel === 'drawing'} onDrawing={() => { setPanel('drawing'); setDrawer(false); }}
-          attendanceOpen={panel === 'attendance'} onAttendance={() => { setPanel('attendance'); setDrawer(false); }}
           myAgentsOpen={panel === 'myagents'} onMyAgents={() => { setPanel('myagents'); setDrawer(false); }}
           hasBuildings={hasBuildings} buildingsOpen={panel === 'buildings'} onBuildings={() => { setJumpToBuilding(null); setPanel('buildings'); setDrawer(false); }}
           inventoryOpen={panel === 'inventory'} onInventory={() => { setPanel('inventory'); setDrawer(false); }}
@@ -375,16 +369,13 @@ export default function App() {
         {panel === 'health' && me.role === 'master' && <ServerHealthPage onBack={() => setPanel(null)} />}
         {panel === 'aikeys' && me.role === 'master' && <AiKeysPage onBack={() => setPanel(null)} />}
         {panel === 'apps' && me.role === 'master' && <AppsPage onBack={() => setPanel(null)} />}
-        {panel === 'tracker' && <ActivityReports onBack={() => setPanel(null)} />}
         {panel === 'browser' && <BrowserSettingsPage onBack={() => setPanel(null)} />}
         {panel === 'backups' && me.role === 'master' && <BackupsPage onBack={() => setPanel(null)} />}
         {panel === 'sharedinbox' && <SharedInboxPage me={me} onBack={() => setPanel(null)} />}
         {panel === 'myinbox' && me.role === 'master' && <MyInboxPage onBack={() => setPanel(null)} />}
         {panel === 'duties' && <ResponsibilitiesPage onBack={() => setPanel(null)} />}
-        {panel === 'checklists' && <ChecklistsPage me={me} onBack={() => setPanel(null)} />}
         {panel === 'diary' && <DiaryPage onBack={() => setPanel(null)} />}
         {panel === 'drawing' && <DrawingsPage onBack={() => setPanel(null)} />}
-        {panel === 'attendance' && <AttendancePage onBack={() => setPanel(null)} />}
         {panel === 'myagents' && <MyAgentsPage focus={typeof notifiedMyAgent === 'number' ? notifiedMyAgent : null} onBack={() => setPanel(null)}
           onOpenChat={agents.length ? (draft) => { setPanel(null); openChat(null, draft); } : undefined} />}
         {panel === 'buildings' && <BuildingsPage me={me} start={jumpToBuilding} onBack={() => setPanel(null)} />}

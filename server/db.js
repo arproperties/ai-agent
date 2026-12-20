@@ -1196,56 +1196,6 @@ await db.exec(`
   );
 `);
 
-// Checklists: the points of one job, ticked off each time it is done - see server/checklists.js.
-// Their own tables rather than a flag on todos or routines: those are single things, and
-// a checklist is several steps that belong together and are done as one.
-//   kind: 'daily' comes back empty every morning; 'ondemand' is started when the job comes up.
-//   checklist_runs: one go. day is the Dubai date for a daily go (one per day, hence the
-//     unique index - NULLs do not collide, so a when-needed checklist has as many as it likes).
-//   checklist_run_items: the go's own copy of the points, so editing the checklist later
-//     never rewrites what was ticked before. item_id is where the copy came from.
-await db.exec(`
-  CREATE TABLE IF NOT EXISTS checklists (
-    id SERIAL PRIMARY KEY,
-    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    title       TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    kind        TEXT NOT NULL CHECK (kind IN ('daily', 'ondemand')),
-    created_at BIGINT DEFAULT ${NOW},
-    updated_at BIGINT DEFAULT ${NOW}
-  );
-  CREATE INDEX IF NOT EXISTS idx_checklists_user ON checklists(user_id, id);
-
-  CREATE TABLE IF NOT EXISTS checklist_items (
-    id SERIAL PRIMARY KEY,
-    checklist_id INTEGER NOT NULL REFERENCES checklists(id) ON DELETE CASCADE,
-    position INTEGER NOT NULL DEFAULT 0,
-    text     TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_checklist_items ON checklist_items(checklist_id, position);
-
-  CREATE TABLE IF NOT EXISTS checklist_runs (
-    id SERIAL PRIMARY KEY,
-    checklist_id INTEGER NOT NULL REFERENCES checklists(id) ON DELETE CASCADE,
-    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    label TEXT,
-    day   TEXT,
-    started_at  BIGINT DEFAULT ${NOW},
-    finished_at BIGINT
-  );
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_checklist_run_day ON checklist_runs(checklist_id, day);
-
-  CREATE TABLE IF NOT EXISTS checklist_run_items (
-    id SERIAL PRIMARY KEY,
-    run_id  INTEGER NOT NULL REFERENCES checklist_runs(id) ON DELETE CASCADE,
-    item_id INTEGER REFERENCES checklist_items(id) ON DELETE SET NULL,
-    position INTEGER NOT NULL DEFAULT 0,
-    text     TEXT NOT NULL,
-    done_at  BIGINT
-  );
-  CREATE INDEX IF NOT EXISTS idx_checklist_run_items ON checklist_run_items(run_id, position);
-`);
-
 // Buildings: who runs each building - see server/buildings.js. Its own tables: this is
 // the company's structure, not HR's manager field and not a responsibility.
 //   buildings: one row per saifsys building (site_id = re_buildings.id), under saifsys's
@@ -2974,110 +2924,6 @@ await db.exec(`
   );
 `);
 
-// Attendance: who worked which day, read from the lists teams post (a WhatsApp group's
-// export, an Excel, CSV or PDF sheet, a photo of a list) and checked person by person for
-// each pay period (26th to 25th). server/attendance.js and server/attendanceRead.js.
-//   attendance_people  - one row per real person; merged_into when two turned out to be one.
-//   attendance_names   - how a name is written in a company's lists -> the person. Learnt once,
-//                        so next month's lists land on the same person without asking again.
-//   attendance_teams   - who posted + the team label they wrote -> the company and section.
-//   attendance_entries - one person on one day as one list said it. Several lists can say the
-//                        same day; the screen merges them (a manual change wins over all).
-//   attendance_reviews - a person's pay period marked verified or skipped.
-//   attendance_photos  - every photo read, so a new export sends only the new ones. For a team
-//                        photo only the headcount and stamp are kept; a photo of a list is kept
-//                        on disk too, to show where a day came from.
-//   attendance_chat_days - each chat day as last read (its hash and messages), so a new export
-//                        reads again only the days that changed.
-await db.exec(`
-  CREATE TABLE IF NOT EXISTS attendance_imports (
-    id SERIAL PRIMARY KEY,
-    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('whatsapp', 'sheet', 'pdf', 'photo')),
-    file_name TEXT NOT NULL DEFAULT '',
-    company TEXT,
-    list_date TEXT,
-    status TEXT NOT NULL DEFAULT 'uploading' CHECK (status IN ('uploading', 'queued', 'reading', 'ready', 'failed')),
-    step TEXT NOT NULL DEFAULT '',
-    done INTEGER NOT NULL DEFAULT 0,
-    total INTEGER NOT NULL DEFAULT 0,
-    found INTEGER NOT NULL DEFAULT 0,
-    error TEXT,
-    created_at BIGINT DEFAULT ${NOW},
-    finished_at BIGINT
-  );
-  CREATE TABLE IF NOT EXISTS attendance_people (
-    id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL,
-    merged_into INTEGER REFERENCES attendance_people(id) ON DELETE SET NULL,
-    created_at BIGINT DEFAULT ${NOW}
-  );
-  CREATE TABLE IF NOT EXISTS attendance_names (
-    company TEXT NOT NULL,
-    written TEXT NOT NULL,
-    person_id INTEGER NOT NULL REFERENCES attendance_people(id) ON DELETE CASCADE,
-    PRIMARY KEY (company, written)
-  );
-  CREATE TABLE IF NOT EXISTS attendance_teams (
-    poster TEXT NOT NULL,
-    team TEXT NOT NULL,
-    company TEXT NOT NULL,
-    section TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (poster, team)
-  );
-  CREATE TABLE IF NOT EXISTS attendance_entries (
-    id SERIAL PRIMARY KEY,
-    import_id INTEGER REFERENCES attendance_imports(id) ON DELETE CASCADE,
-    person_id INTEGER NOT NULL REFERENCES attendance_people(id) ON DELETE CASCADE,
-    work_date TEXT NOT NULL,
-    company TEXT NOT NULL DEFAULT '',
-    section TEXT NOT NULL DEFAULT '',
-    written_name TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL CHECK (status IN ('present', 'late', 'absent', 'vacation', 'off', 'sick', 'other')),
-    hours TEXT NOT NULL DEFAULT '',
-    note TEXT NOT NULL DEFAULT '',
-    posted_by TEXT NOT NULL DEFAULT '',
-    source TEXT NOT NULL DEFAULT 'chat' CHECK (source IN ('chat', 'photo', 'sheet', 'pdf', 'manual')),
-    source_day TEXT,
-    source_time TEXT,
-    photo TEXT,
-    edited_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    created_at BIGINT DEFAULT ${NOW}
-  );
-  CREATE INDEX IF NOT EXISTS idx_attendance_entries_person ON attendance_entries(person_id, work_date);
-  CREATE INDEX IF NOT EXISTS idx_attendance_entries_date ON attendance_entries(work_date);
-  CREATE TABLE IF NOT EXISTS attendance_reviews (
-    person_id INTEGER NOT NULL REFERENCES attendance_people(id) ON DELETE CASCADE,
-    period TEXT NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('verified', 'skipped')),
-    note TEXT NOT NULL DEFAULT '',
-    by_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    at BIGINT DEFAULT ${NOW},
-    PRIMARY KEY (person_id, period)
-  );
-  CREATE TABLE IF NOT EXISTS attendance_photos (
-    name TEXT PRIMARY KEY,
-    import_id INTEGER REFERENCES attendance_imports(id) ON DELETE CASCADE,
-    work_date TEXT NOT NULL,
-    sent TEXT NOT NULL DEFAULT '',
-    posted_by TEXT NOT NULL DEFAULT '',
-    company TEXT NOT NULL DEFAULT '',
-    kind TEXT NOT NULL DEFAULT 'other',
-    headcount INTEGER NOT NULL DEFAULT 0,
-    stamp_time TEXT NOT NULL DEFAULT '',
-    place TEXT NOT NULL DEFAULT '',
-    note TEXT NOT NULL DEFAULT ''
-  );
-  CREATE INDEX IF NOT EXISTS idx_attendance_photos_date ON attendance_photos(work_date);
-  -- The team label the list gave, so moving a list to another company moves its days too.
-  ALTER TABLE attendance_entries ADD COLUMN IF NOT EXISTS team TEXT NOT NULL DEFAULT '';
-  CREATE TABLE IF NOT EXISTS attendance_chat_days (
-    day TEXT PRIMARY KEY,
-    hash TEXT NOT NULL,
-    messages JSONB NOT NULL DEFAULT '[]'
-  );
-`);
-
 // Feeds (2026-11-06): the master's morning page of prices and news - see server/feeds.js.
 //   feed_days:     one row per Dubai day: what Reem found that morning (JSON), and when.
 //                  A failed morning keeps its error so the page can say why, and is tried again later.
@@ -3214,48 +3060,13 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS idx_sketches_user ON sketches(user_id, updated_at DESC);
 `);
 
-// Activity tracker: the desktop tray app on each employee PC (activity-tracker/, not part of
-// Reem) sends one small summary of the day; Reem emails HR one digest a day. No AI anywhere.
-//   tracker_settings: one row, the master's switches. Off to begin with, because the digest
-//     goes to a real HR mailbox.
-//   tracker_devices: one row per paired PC. Only the sha256 of the key is kept, so a database
-//     dump cannot impersonate a PC; the key itself is shown once when the device is made.
-//   tracker_days: a day as one PC saw it. Keyed by device, not person: someone with a laptop
-//     and a desktop has two rows a day and the digest sums them. pending = HR has not had this
-//     row since it last arrived; digested_at = the day of the last email it went in, so a day
-//     that arrives again after HR saw it is listed as "Updated" rather than quietly replaced.
+// Checklists, Attendance and the Activity tracker were deleted entirely on 2026-12-20, their data with them.
 await db.exec(`
-  CREATE TABLE IF NOT EXISTS tracker_settings (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    "on" BOOLEAN NOT NULL DEFAULT false,
-    hr_email TEXT NOT NULL DEFAULT 'hr@ainalreemproperty.com',
-    send_at TEXT NOT NULL DEFAULT '19:00',
-    titles_on BOOLEAN NOT NULL DEFAULT true,
-    sent_on TEXT NOT NULL DEFAULT ''
-  );
-  CREATE TABLE IF NOT EXISTS tracker_devices (
-    id SERIAL PRIMARY KEY,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    key_hash TEXT NOT NULL UNIQUE,
-    created_at BIGINT NOT NULL DEFAULT ${NOW},
-    last_seen_at BIGINT
-  );
-  CREATE TABLE IF NOT EXISTS tracker_days (
-    device_id INTEGER NOT NULL REFERENCES tracker_devices(id) ON DELETE CASCADE,
-    date TEXT NOT NULL,
-    first_seen TEXT NOT NULL,
-    last_seen TEXT NOT NULL,
-    active_seconds INTEGER NOT NULL,
-    idle_seconds INTEGER NOT NULL,
-    away_seconds INTEGER NOT NULL,
-    running JSONB NOT NULL DEFAULT '[]',
-    apps JSONB NOT NULL DEFAULT '[]',
-    received_at BIGINT NOT NULL DEFAULT ${NOW},
-    pending BOOLEAN NOT NULL DEFAULT true,
-    digested_at TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (device_id, date)
-  );
+  DROP TABLE IF EXISTS checklist_run_items, checklist_runs, checklist_items, checklists;
+  DROP TABLE IF EXISTS attendance_entries, attendance_reviews, attendance_photos, attendance_chat_days, attendance_names, attendance_teams, attendance_people, attendance_imports;
+  DROP TABLE IF EXISTS tracker_days, tracker_devices, tracker_settings;
+  DELETE FROM module_access WHERE module IN ('checklists', 'attendance', 'activity_reports');
+  DELETE FROM module_defaults WHERE module IN ('checklists', 'attendance', 'activity_reports');
 `);
 
 // Autonomous Agents (report checks) were deleted entirely on 2026-12-19, their data with them.
