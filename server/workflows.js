@@ -344,7 +344,7 @@ export async function addAccount(userId, input = {}, { login = tryLogin } = {}) 
 export async function removeAccount(userId, accountId) {
   const id = await cleanAccount(userId, Number(accountId) || 0);
   const used = await db.prepare(`SELECT title FROM workflows WHERE from_account_id = ? AND status = 'open' LIMIT 1`).get(id);
-  if (used) throw bad(`"${used.title}" sends from this email. Choose another From there first.`, 409);
+  if (used) throw bad(`"${used.title}" sends from this email. Choose another under Send from Reem there first, or finish it.`, 409);
   await tx(async () => {
     await db.prepare('UPDATE workflows SET from_account_id = NULL WHERE from_account_id = ?').run(id);
     await db.prepare('DELETE FROM workflow_accounts WHERE id = ?').run(id);
