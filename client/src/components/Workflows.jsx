@@ -69,7 +69,7 @@ export default function WorkflowsPage({ focus = null, onBack }) {
           <p className="flex items-center gap-1.5 text-xs text-mute"><Lock size={12} /> Only you can see your workflows. AI this month: ${data.ai.spent.toFixed(2)} of ${data.ai.limit}.</p>
         </div>
       )}
-      {making && <NewSheet accounts={data.accounts} onAccounts={setAccounts} onClose={() => setMaking(false)}
+      {making && <NewSheet onClose={() => setMaking(false)}
         onMade={(w) => { setMaking(false); setWarning(w.warning || ''); setOpen(w.id); }} />}
     </Page>
   );
@@ -105,9 +105,9 @@ function FromPicker({ value, accounts, onChange, onAccounts }) {
   const picked = accounts.find((a) => keyOf(a.id) === keyOf(value));
   return (
     <div>
-      <span className="mb-1 block text-xs text-mute">Emails go from</span>
+      <span className="mb-1 block text-xs text-mute">Send from</span>
       <div className="flex gap-2">
-        <select value={picked ? keyOf(value) : ''} onChange={(e) => onChange(e.target.value === 'main' ? null : Number(e.target.value))} aria-label="Emails go from" className={`${FIELD} min-w-0 flex-1 [&>option]:bg-surface`}>
+        <select value={picked ? keyOf(value) : ''} onChange={(e) => onChange(e.target.value === 'main' ? null : Number(e.target.value))} aria-label="Send from" className={`${FIELD} min-w-0 flex-1 [&>option]:bg-surface`}>
           {!picked && <option value="" disabled>No email connected yet</option>}
           {accounts.map((a) => <option key={keyOf(a.id)} value={keyOf(a.id)}>{a.email}{a.main ? ' (your Reem email)' : ''}</option>)}
         </select>
@@ -186,15 +186,14 @@ function AccountSheet({ accounts, onAccounts, onAdded, onClose }) {
 
 // ---------- a new one ----------
 
-function NewSheet({ accounts, onAccounts, onMade, onClose }) {
+function NewSheet({ onMade, onClose }) {
   const [goal, setGoal] = useState('');
   const [due, setDue] = useState('');
-  const [from, setFrom] = useState(accounts[0]?.id ?? null);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const make = async (suggest) => {
     setBusy(suggest ? 'ai' : 'own'); setError('');
-    try { onMade(await api.post('/workflows', { goal, due_date: due || null, from_account_id: from, suggest })); } catch (e) { setError(e.message); setBusy(null); }
+    try { onMade(await api.post('/workflows', { goal, due_date: due || null, suggest })); } catch (e) { setError(e.message); setBusy(null); }
   };
   const ready = goal.trim().length >= 3 && !busy;
   return (
@@ -205,7 +204,6 @@ function NewSheet({ accounts, onAccounts, onMade, onClose }) {
             placeholder="I am not renewing my flat. I emailed the notice today. I still need the municipality NOC and to clear the SEWA bill." />
         </Label>
         <Label text="Finish by (if you know)"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={FIELD} /></Label>
-        <FromPicker value={from} accounts={accounts} onChange={setFrom} onAccounts={onAccounts} />
         <Wrong text={error} />
         <div className="flex flex-wrap gap-2">
           <button onClick={() => make(true)} disabled={!ready} className={`${MAIN} flex-1`}>{busy === 'ai' ? <><Spin /> Thinking of the steps…</> : <><Sparkles size={15} /> Suggest the steps</>}</button>
@@ -297,7 +295,7 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
           : <button onClick={() => (allDone || window.confirm('Some steps are not done. Finish it anyway?')) && patch({ status: 'done' })} disabled={!!busy}
               className={allDone ? `${MAIN} w-full` : QUIET}><Flag size={14} /> Finish this workflow</button>}
 
-        {!isDone && <Settings w={w} accounts={accounts} onAccounts={onAccounts} patch={patch} />}
+        {!isDone && <Settings w={w} patch={patch} />}
 
         <section className="glass rounded-2xl p-4">
           <button onClick={() => setHistory(!history)} aria-expanded={history} className="flex w-full items-center gap-2 text-sm font-medium"><span className="flex-1 text-left">History</span>{history ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
@@ -305,7 +303,7 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
         </section>
         <button onClick={remove} disabled={!!busy} className="flex items-center gap-1.5 text-sm text-mute hover:text-bad"><Trash2 size={14} /> Delete this workflow</button>
       </div>
-      {mailFor && <EmailSheet w={w} step={mailFor} accounts={accounts} onAccounts={onAccounts} onClose={() => setMailFor(null)} onSent={(r) => { setW(r); setMailFor(null); }} />}
+      {mailFor && <EmailSheet w={w} step={mailFor} accounts={accounts} onAccounts={onAccounts} onFrom={(from_account_id) => patch({ from_account_id })} onClose={() => setMailFor(null)} onSent={(r) => { setW(r); setMailFor(null); }} />}
     </Page>
   );
 }
@@ -329,15 +327,14 @@ function Event({ e }) {
   );
 }
 
-/** Name, date and From. Saved when a field is left, so there is no Save to forget. */
-function Settings({ w, accounts, onAccounts, patch }) {
+/** Name and date. Saved when a field is left, so there is no Save to forget. */
+function Settings({ w, patch }) {
   const [title, setTitle] = useState(w.title);
   useEffect(() => setTitle(w.title), [w.title]);
   return (
     <section className="glass grid gap-3 rounded-2xl p-4 sm:grid-cols-2">
       <Label text="Name"><input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onBlur={() => (title.trim() ? title !== w.title && patch({ title }) : setTitle(w.title))} className={FIELD} /></Label>
       <Label text="Finish by"><DateField value={w.due_date} onSave={(due_date) => patch({ due_date })} /></Label>
-      <div className="sm:col-span-2"><FromPicker value={w.from_account_id} accounts={accounts} onChange={(from_account_id) => patch({ from_account_id })} onAccounts={onAccounts} /></div>
     </section>
   );
 }
@@ -439,8 +436,12 @@ function CopyButton({ text, label }) {
   return <button type="button" onClick={copy} disabled={!text.trim()} className={QUIET}>{said === 'Copied' ? <Check size={13} /> : <Copy size={13} />} <span aria-live="polite">{said || label}</span></button>;
 }
 
-function EmailSheet({ w, step, accounts, onAccounts, onSent, onClose }) {
+// Two ways to send, and the first needs no email connected: copy it and send it from their own mail
+// app. Which address Reem sends from is asked only in the second, so nobody meets it before it matters.
+function EmailSheet({ w, step, accounts, onAccounts, onFrom, onSent, onClose }) {
+  const [way, setWay] = useState('copy');
   const [from, setFrom] = useState(w.from_account_id);
+  const pickFrom = (id) => { setFrom(id); onFrom(id); }; // remembered for the next email of this workflow
   const [f, setF] = useState({ to: '', cc: '', subject: '', body: '' });
   const [wish, setWish] = useState('');
   const [files, setFiles] = useState([]);
@@ -463,7 +464,7 @@ function EmailSheet({ w, step, accounts, onAccounts, onSent, onClose }) {
   };
   const byHand = async () => {
     setBusy('hand'); setError('');
-    try { onSent(await api.post(`/workflows/${w.id}/email/by-hand`, { ...f, step_id: step.id })); } catch (e) { setError(e.message); setBusy(null); }
+    try { onSent(await api.post(`/workflows/${w.id}/email/by-hand`, { subject: f.subject, body: f.body, step_id: step.id })); } catch (e) { setError(e.message); setBusy(null); }
   };
   const close = () => (!f.body.trim() || window.confirm('Close without sending? What you wrote is not kept.')) && onClose();
 
@@ -475,34 +476,48 @@ function EmailSheet({ w, step, accounts, onAccounts, onSent, onClose }) {
           <input value={wish} onChange={(e) => setWish(e.target.value)} maxLength={1000} placeholder="What should it say? (or leave empty)" aria-label="What should it say?" className={FIELD} />
           <button onClick={write} disabled={!!busy} className={`${QUIET} shrink-0`}>{busy === 'write' ? <Spin size={13} /> : <Sparkles size={13} />} Write it for me</button>
         </div>
-        <FromPicker value={from} accounts={accounts} onChange={setFrom} onAccounts={onAccounts} />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Label text="To"><input value={f.to} onChange={set('to')} placeholder="office@example.com" className={FIELD} /></Label>
-          <Label text="Cc"><input value={f.cc} onChange={set('cc')} className={FIELD} /></Label>
-        </div>
         <Label text="Subject"><input dir="auto" value={f.subject} maxLength={300} onChange={set('subject')} className={FIELD} /></Label>
         <Label text="Message"><textarea dir="auto" rows={10} value={f.body} onChange={set('body')} className={`${FIELD} resize-y`} /></Label>
-        <div className="rounded-2xl border border-stroke p-3">
-          <p className="mb-2 text-xs text-mute">Send it yourself: copy it into your own email, send it there, then tap I sent it.</p>
-          <div className="flex flex-wrap gap-2">
-            <CopyButton text={f.subject} label="Copy subject" />
-            <CopyButton text={f.body} label="Copy message" />
-            <button type="button" onClick={byHand} disabled={!!busy || !f.body.trim()} className={QUIET}>{busy === 'hand' ? <Spin size={13} /> : <Check size={13} />} I sent it</button>
-          </div>
+        <div role="radiogroup" aria-label="How to send it" className="grid gap-2 sm:grid-cols-2">
+          {[['copy', Copy, 'Copy and send it myself', 'From your own email app'], ['reem', Send, 'Send from Reem', 'Reem sends it when you tap Send']].map(([k, I, title, about]) => (
+            <button key={k} type="button" role="radio" aria-checked={way === k} onClick={() => { setWay(k); setError(''); }}
+              className={`flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left transition ${way === k ? 'border-p1 bg-p1/15' : 'border-stroke text-mute hover:text-txt'}`}>
+              <I size={15} className="mt-0.5 shrink-0" /><span><span className="block text-sm">{title}</span><span className="block text-xs text-mute">{about}</span></span>
+            </button>
+          ))}
         </div>
-        {all.length > 0 && (
-          <fieldset><legend className="mb-1 text-xs text-mute">Attach</legend>
-            {all.map((x) => (
-              <label key={x.id} className="flex items-center gap-2 py-1 text-sm">
-                <input type="checkbox" checked={files.includes(x.id)} onChange={() => setFiles((l) => (l.includes(x.id) ? l.filter((i) => i !== x.id) : [...l, x.id]))} className="accent-p1" /> <span className="truncate">{x.name}</span>
-              </label>
-            ))}
-          </fieldset>
+        {way === 'copy' ? (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <CopyButton text={f.subject} label="Copy subject" />
+              <CopyButton text={f.body} label="Copy message" />
+            </div>
+            <p className="text-xs text-mute">Paste it into your own email and send it there. Then tap the button below, and this step waits for the answer.</p>
+            <Wrong text={error} />
+            <button type="button" onClick={byHand} disabled={!!busy || !f.body.trim()} className={`${MAIN} w-full`}>{busy === 'hand' ? <Spin /> : <Check size={15} />} I sent it</button>
+          </>
+        ) : (
+          <>
+            <FromPicker value={from} accounts={accounts} onChange={pickFrom} onAccounts={onAccounts} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Label text="To"><input value={f.to} onChange={set('to')} placeholder="office@example.com" className={FIELD} /></Label>
+              <Label text="Cc"><input value={f.cc} onChange={set('cc')} className={FIELD} /></Label>
+            </div>
+            {all.length > 0 && (
+              <fieldset><legend className="mb-1 text-xs text-mute">Attach</legend>
+                {all.map((x) => (
+                  <label key={x.id} className="flex items-center gap-2 py-1 text-sm">
+                    <input type="checkbox" checked={files.includes(x.id)} onChange={() => setFiles((l) => (l.includes(x.id) ? l.filter((i) => i !== x.id) : [...l, x.id]))} className="accent-p1" /> <span className="truncate">{x.name}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <Wrong text={error} />
+            <button onClick={send} disabled={!!busy || !sender?.can_send || !f.to.trim() || !f.subject.trim() || !f.body.trim()} className={`${MAIN} w-full`}>
+              {busy === 'send' ? <><Spin /> Sending…</> : <><Send size={15} /> Send{sender ? ` from ${sender.email}` : ''}</>}
+            </button>
+          </>
         )}
-        <Wrong text={error} />
-        <button onClick={send} disabled={!!busy || !sender?.can_send || !f.to.trim() || !f.subject.trim() || !f.body.trim()} className={`${MAIN} w-full`}>
-          {busy === 'send' ? <><Spin /> Sending…</> : <><Send size={15} /> Send{sender ? ` from ${sender.email}` : ''}</>}
-        </button>
       </div>
     </Sheet>
   );
