@@ -14,7 +14,7 @@ const withQuote = (quote, said) => {
   return said ? `About this part of your answer:\n\n${quoted}\n\n${said}` : `Draft a reply email for this:\n\n${quoted}`;
 };
 
-export default function Composer({ busy, voiceEnabled, carry = [], quote = '', draft = '', edit = null, onDropQuote, onPickChats, onDropChat, onSend, onStop, onVoiceState, onError }) {
+export default function Composer({ busy, voiceEnabled, carry = [], quote = '', draft = '', edit = null, placeholder = 'Message', attach = true, onDropQuote, onPickChats, onDropChat, onSend, onStop, onVoiceState, onError }) {
   const [text, setText] = useState(draft); // draft: "New chat on this case" starts with the case number typed
   const [files, setFiles] = useState([]);
   const [rec, setRec] = useState(null); // null | 'recording' | 'transcribing'
@@ -91,7 +91,7 @@ export default function Composer({ busy, voiceEnabled, carry = [], quote = '', d
   // Browsers call every pasted picture "image.png", so it gets a time in its name to tell them apart.
   const onPaste = (e) => {
     const pasted = [...(e.clipboardData?.files || [])];
-    if (!pasted.length) { pastePlain(e); return; } // text pastes as usual, keeping bullets and paragraphs
+    if (!pasted.length || !attach) { pastePlain(e); return; } // text pastes as usual, keeping bullets and paragraphs
     e.preventDefault();
     const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '.');
     const named = pasted.map((f, i) => (f.name === 'image.png' || !f.name
@@ -159,10 +159,12 @@ export default function Composer({ busy, voiceEnabled, carry = [], quote = '', d
       <div className="glass flex items-end gap-1 rounded-[26px] p-1.5 shadow-2xl shadow-black/30">
         <input ref={fileRef} type="file" multiple accept={ACCEPT} hidden
           onChange={(e) => { setFiles([...files, ...e.target.files].slice(0, 10)); e.target.value = ''; }} />
-        <button type="button" onClick={() => fileRef.current.click()} aria-label="Attach files"
-          className="grid size-10 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt">
-          <Icon name="clip" />
-        </button>
+        {attach ? (
+          <button type="button" onClick={() => fileRef.current.click()} aria-label="Attach files"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt">
+            <Icon name="clip" />
+          </button>
+        ) : <span className="w-2 shrink-0" />}
         {onPickChats && (
           <button type="button" onClick={onPickChats} aria-label="Bring in another chat" title="Bring in another chat"
             className={`grid size-10 shrink-0 place-items-center rounded-full hover:bg-white/10 hover:text-txt ${carry.length ? 'text-p1' : 'text-mute'}`}>
@@ -174,7 +176,7 @@ export default function Composer({ busy, voiceEnabled, carry = [], quote = '', d
           placeholder={rec === 'recording' ? 'Listening… tap ■ to send'
             : rec ? 'Transcribing…'
             : quote ? 'What should the reply say? (or just send)'
-            : 'Message'}
+            : placeholder}
           className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-1 py-2 leading-6 outline-none placeholder:text-mute/70" />
         {/* Said the wrong thing: throw the recording away. Nothing is transcribed or sent. */}
         {voiceEnabled && rec === 'recording' && (
@@ -193,7 +195,7 @@ export default function Composer({ busy, voiceEnabled, carry = [], quote = '', d
             <Icon name={rec === 'recording' ? 'stop' : 'mic'} size={22} />
           </button>
         )}
-        {busy && (queued || (!text.trim() && !files.length && !quote)) ? (
+        {busy && onStop && (queued || (!text.trim() && !files.length && !quote)) ? (
           <button type="button" onClick={onStop} aria-label="Stop"
             className="grid size-10 shrink-0 place-items-center rounded-full bg-white/15 text-hi"><Icon name="stop" size={18} /></button>
         ) : (

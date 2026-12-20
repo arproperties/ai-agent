@@ -382,7 +382,7 @@ export default function App() {
         {panel === 'drawing' && <DrawingsPage onBack={() => setPanel(null)} />}
         {panel === 'myagents' && <MyAgentsPage focus={typeof notifiedMyAgent === 'number' ? notifiedMyAgent : null} onBack={() => setPanel(null)}
           onOpenChat={agents.length ? (draft) => { setPanel(null); openChat(null, draft); } : undefined} />}
-        {panel === 'workflows' && <WorkflowsPage focus={typeof notifiedWorkflow === 'number' ? notifiedWorkflow : null} onBack={() => setPanel(null)} />}
+        {panel === 'workflows' && <WorkflowsPage voiceEnabled={config.voice} focus={typeof notifiedWorkflow === 'number' ? notifiedWorkflow : null} onBack={() => setPanel(null)} />}
         {panel === 'buildings' && <BuildingsPage me={me} start={jumpToBuilding} onBack={() => setPanel(null)} />}
         {panel === 'inventory' && <InventoryPage me={me} onBack={() => setPanel(null)} />}
         {panel === 'buildings3d' && <Buildings3DPage onBack={() => setPanel(null)} />}

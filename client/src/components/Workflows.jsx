@@ -6,10 +6,13 @@ import { api } from '../lib/api';
 import Page from './Page';
 import Sheet from './Sheet';
 import PasswordField from './PasswordField';
+import Composer from './Composer';
+import WorkflowTalk from './WorkflowTalk';
 
 // Workflows: a person's own goals, each with steps, followed until it is finished
 // (server/workflows.js). The list shows how far each one is; tapping one opens its steps, which
-// can be ticked in any order. Only they see it.
+// can be ticked in any order. Each has the chat's box under it, to say what happened instead of
+// filling it in (WorkflowTalk). Only they see it.
 
 const when = (secs) => new Date(secs * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const day = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
@@ -34,33 +37,47 @@ const Bar = ({ done, steps }) => (
   </div>
 );
 
-export default function WorkflowsPage({ focus = null, onBack }) {
+export default function WorkflowsPage({ focus = null, voiceEnabled, onBack }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(focus);
   const [making, setMaking] = useState(false);
   const [warning, setWarning] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [again, setAgain] = useState(null); // a goal that did not go through, put back into the box
 
   const load = useCallback(() => api.get('/workflows').then(setData).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
+  const made = (w) => { setMaking(false); setWarning(w.warning || ''); setOpen(w.id); };
+  const start = async (goal) => {
+    setStarting(true); setError('');
+    try { made(await api.post('/workflows', { goal, suggest: true })); } catch (e) { setError(e.message); setAgain({ text: goal }); }
+    setStarting(false);
+  };
   const setAccounts = (accounts) => setData((d) => ({ ...d, accounts }));
 
   if (open) {
-    return <Workflow id={open} accounts={data?.accounts || []} onAccounts={setAccounts} warning={warning}
+    return <Workflow id={open} accounts={data?.accounts || []} onAccounts={setAccounts} warning={warning} voiceEnabled={voiceEnabled}
       onBack={() => { setOpen(null); setWarning(''); load(); }} />;
   }
   const going = data?.workflows.filter((w) => w.status === 'open') || [];
   const finished = data?.workflows.filter((w) => w.status === 'done') || [];
 
   return (
-    <Page title="Workflows" onBack={onBack} action={data && <button onClick={() => setMaking(true)} className={MAIN}><Plus size={15} /> New</button>}>
+    <Page title="Workflows" onBack={onBack} footer={data && (
+      <div>
+        {starting && <p role="status" className="flex items-center gap-2 px-3 text-sm text-mute md:px-6"><Spin /> Thinking of the steps…</p>}
+        <Composer busy={starting} voiceEnabled={voiceEnabled} attach={false} edit={again} placeholder="What do you want to finish?"
+          onSend={start} onVoiceState={() => {}} onError={setError} />
+      </div>
+    )} action={data && <button onClick={() => setMaking(true)} className={MAIN}><Plus size={15} /> New</button>}>
       <Wrong text={error} />
       {!data ? (!error && <div className="grid place-items-center pt-16 text-mute"><Spin size={22} /></div>) : (
         <div className="space-y-5">
           {data.workflows.length === 0 && (
             <div className="glass rounded-2xl p-5 text-sm">
               <p className="text-base font-medium">Follow one thing until it is finished</p>
-              <p className="mt-2 text-mute">Say what you want to finish. Reem suggests the steps, you do them in any order, and you get a reminder when something is due.</p>
+              <p className="mt-2 text-mute">Say what you want to finish. Reem makes the steps. Then just tell it what happened, and it keeps them up to date and reminds you when something is due.</p>
               <button onClick={() => setMaking(true)} className={`${MAIN} mt-4`}><Plus size={15} /> Start your first one</button>
             </div>
           )}
@@ -70,7 +87,7 @@ export default function WorkflowsPage({ focus = null, onBack }) {
         </div>
       )}
       {making && <NewSheet onClose={() => setMaking(false)}
-        onMade={(w) => { setMaking(false); setWarning(w.warning || ''); setOpen(w.id); }} />}
+        onMade={made} />}
     </Page>
   );
 }
@@ -216,14 +233,13 @@ function NewSheet({ onMade, onClose }) {
 
 // ---------- one workflow ----------
 
-function Workflow({ id, accounts, onAccounts, warning, onBack }) {
+function Workflow({ id, accounts, onAccounts, warning, voiceEnabled, onBack }) {
   const [w, setW] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(null);
   const [openStep, setOpenStep] = useState(null);
-  const [adding, setAdding] = useState('');
-  const [next, setNext] = useState('');
-  const [mailFor, setMailFor] = useState(null);
+  const [adding, setAdding] = useState(null); // null: not typing one by hand
+  const [mailFor, setMailFor] = useState(null); // { step, draft }
   const [history, setHistory] = useState(() => window.matchMedia('(min-width: 1024px)').matches); // open where there is room for it
 
   useEffect(() => { api.get(`/workflows/${id}`).then(setW).catch((e) => setError(e.message)); }, [id]);
@@ -243,9 +259,8 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
   };
   const add = async (e) => {
     e.preventDefault();
-    if (adding.trim() && await act('add', () => api.post(`${base}/steps`, { title: adding }))) setAdding('');
+    if (adding?.trim() && await act('add', () => api.post(`${base}/steps`, { title: adding }))) setAdding('');
   };
-  const askNext = () => act('next', async () => { setNext((await api.post(`${base}/next`)).text); });
   const remove = () => {
     if (!window.confirm(`Delete "${w.title}", its steps and its files? This cannot be undone.`)) return;
     act('delete', async () => { await api.del(base); onBack(); });
@@ -259,8 +274,9 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
   const isDone = w.status === 'done';
 
   return (
-    <Page title={w.title} onBack={onBack} action={!isDone && w.steps.length > 0 && (
-      <button onClick={askNext} disabled={!!busy} className={QUIET}>{busy === 'next' ? <Spin size={13} /> : <Sparkles size={13} />} What next?</button>
+    <Page title={w.title} onBack={onBack} footer={(!isDone || w.talk.length > 0) && (
+      <WorkflowTalk w={w} voiceEnabled={voiceEnabled} locked={isDone} onSaved={setW}
+        onDraft={(draft) => setMailFor({ step: w.steps.find((s) => s.id === draft.step_id) || null, draft })} />
     )}>
       {/* The whole width, like the other pages: the steps, and everything about the workflow beside them.
           On a phone it is one column, with how far it is on top. */}
@@ -275,22 +291,21 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
                 {!isDone && w.due_date && <span className={tone(w.due_date)}>{day(w.due_date)} · {leftText(w.due_date)}</span>}
               </div>
               <Bar done={done} steps={counted.length} />
-              {next && <p className="flex items-start gap-2 whitespace-pre-wrap rounded-xl bg-white/[0.05] px-3 py-2.5 text-sm"><Sparkles size={14} className="mt-0.5 shrink-0 text-p1" /> <span className="flex-1">{next}</span>
-                <button onClick={() => setNext('')} aria-label="Close" className="text-mute hover:text-txt"><X size={14} /></button></p>}
             </section>
           </div>
           <div className="space-y-3 lg:col-start-1 lg:row-span-2 lg:row-start-1">
             <ul className="space-y-2">
               {w.steps.map((s, i) => (
                 <Step key={s.id} s={s} base={base} open={openStep === s.id} onOpen={() => setOpenStep(openStep === s.id ? null : s.id)} busy={busy} locked={isDone}
-                  change={(body) => step(s, body)} act={act} onEmail={() => setMailFor(s)}
+                  change={(body) => step(s, body)} act={act} onEmail={() => setMailFor({ step: s })}
                   onUp={i > 0 ? () => move(i, -1) : null} onDown={i < w.steps.length - 1 ? () => move(i, 1) : null} />
               ))}
             </ul>
 
-            {!isDone && (
+            {!isDone && adding === null && <button onClick={() => setAdding('')} className={QUIET}><Plus size={13} /> Add a step</button>}
+            {!isDone && adding !== null && (
               <form onSubmit={add} className="flex gap-2">
-                <input value={adding} onChange={(e) => setAdding(e.target.value)} maxLength={200} placeholder="Add a step" aria-label="Add a step" className={FIELD} />
+                <input autoFocus value={adding} onBlur={() => !adding.trim() && setAdding(null)} onChange={(e) => setAdding(e.target.value)} maxLength={200} placeholder="Add a step" aria-label="Add a step" className={FIELD} />
                 <button disabled={!adding.trim() || !!busy} aria-label="Add" className={MAIN}>{busy === 'add' ? <Spin /> : <Plus size={16} />}</button>
               </form>
             )}
@@ -311,7 +326,7 @@ function Workflow({ id, accounts, onAccounts, warning, onBack }) {
           </aside>
         </div>
       </div>
-      {mailFor && <EmailSheet w={w} step={mailFor} accounts={accounts} onAccounts={onAccounts} onFrom={(from_account_id) => patch({ from_account_id })} onClose={() => setMailFor(null)} onSent={(r) => { setW(r); setMailFor(null); }} />}
+      {mailFor && <EmailSheet w={w} step={mailFor.step} draft={mailFor.draft} accounts={accounts} onAccounts={onAccounts} onFrom={(from_account_id) => patch({ from_account_id })} onClose={() => setMailFor(null)} onSent={(r) => { setW(r); setMailFor(null); }} />}
     </Page>
   );
 }
@@ -446,11 +461,11 @@ function CopyButton({ text, label }) {
 
 // Two ways to send, and the first needs no email connected: copy it and send it from their own mail
 // app. Which address Reem sends from is asked only in the second, so nobody meets it before it matters.
-function EmailSheet({ w, step, accounts, onAccounts, onFrom, onSent, onClose }) {
+function EmailSheet({ w, step, draft, accounts, onAccounts, onFrom, onSent, onClose }) {
   const [way, setWay] = useState('copy');
   const [from, setFrom] = useState(w.from_account_id);
   const pickFrom = (id) => { setFrom(id); onFrom(id); }; // remembered for the next email of this workflow
-  const [f, setF] = useState({ to: '', cc: '', subject: '', body: '' });
+  const [f, setF] = useState({ to: '', cc: '', subject: draft?.subject || '', body: draft?.body || '' });
   const [wish, setWish] = useState('');
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(null);
@@ -462,24 +477,24 @@ function EmailSheet({ w, step, accounts, onAccounts, onFrom, onSent, onClose }) 
   const write = async () => {
     if (f.body.trim() && !window.confirm('Replace what you have written?')) return;
     setBusy('write'); setError('');
-    try { const d = await api.post(`/workflows/${w.id}/email/draft`, { step_id: step.id, wish }); setF((x) => ({ ...x, ...d })); } catch (e) { setError(e.message); }
+    try { const d = await api.post(`/workflows/${w.id}/email/draft`, { step_id: step?.id, wish }); setF((x) => ({ ...x, ...d })); } catch (e) { setError(e.message); }
     setBusy(null);
   };
   const send = async () => {
     if (/\[[^\]]+\]/.test(`${f.subject} ${f.body}`) && !window.confirm('There are still [brackets] to fill in. Send it anyway?')) return;
     setBusy('send'); setError('');
-    try { onSent(await api.post(`/workflows/${w.id}/email/send`, { ...f, step_id: step.id, from_account_id: from, file_ids: files })); } catch (e) { setError(e.message); setBusy(null); }
+    try { onSent(await api.post(`/workflows/${w.id}/email/send`, { ...f, step_id: step?.id, from_account_id: from, file_ids: files })); } catch (e) { setError(e.message); setBusy(null); }
   };
   const byHand = async () => {
     setBusy('hand'); setError('');
-    try { onSent(await api.post(`/workflows/${w.id}/email/by-hand`, { subject: f.subject, body: f.body, step_id: step.id })); } catch (e) { setError(e.message); setBusy(null); }
+    try { onSent(await api.post(`/workflows/${w.id}/email/by-hand`, { subject: f.subject, body: f.body, step_id: step?.id })); } catch (e) { setError(e.message); setBusy(null); }
   };
-  const close = () => (!f.body.trim() || window.confirm('Close without sending? What you wrote is not kept.')) && onClose();
+  const close = () => (!f.body.trim() || f.body === draft?.body || window.confirm('Close without sending? What you wrote is not kept.')) && onClose();
 
   return (
     <Sheet title="Write an email" icon={<Mail size={18} className="text-p1" />} wide="text" onClose={close}>
       <div className="space-y-3">
-        <p className="text-sm text-mute">For the step: {step.title}</p>
+        {step && <p className="text-sm text-mute">For the step: {step.title}</p>}
         <div className="flex gap-2">
           <input value={wish} onChange={(e) => setWish(e.target.value)} maxLength={1000} placeholder="What should it say? (or leave empty)" aria-label="What should it say?" className={FIELD} />
           <button onClick={write} disabled={!!busy} className={`${QUIET} shrink-0`}>{busy === 'write' ? <Spin size={13} /> : <Sparkles size={13} />} Write it for me</button>
@@ -500,7 +515,7 @@ function EmailSheet({ w, step, accounts, onAccounts, onFrom, onSent, onClose }) 
               <CopyButton text={f.subject} label="Copy subject" />
               <CopyButton text={f.body} label="Copy message" />
             </div>
-            <p className="text-xs text-mute">Paste it into your own email and send it there. Then tap the button below, and this step waits for the answer.</p>
+            <p className="text-xs text-mute">Paste it into your own email and send it there. Then tap the button below{step ? ', and this step waits for the answer' : ''}.</p>
             <Wrong text={error} />
             <button type="button" onClick={byHand} disabled={!!busy || !f.body.trim()} className={`${MAIN} w-full`}>{busy === 'hand' ? <Spin /> : <Check size={15} />} I sent it</button>
           </>

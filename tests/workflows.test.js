@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reset, makeUser, db, closeDb } from './helpers/db.js';
 import {
   createWorkflow, getWorkflow, listWorkflows, updateWorkflow, deleteWorkflow, addStep, updateStep, deleteStep, orderSteps,
-  addFile, removeFile, addAccount, removeAccount, listAccounts, sendEmail, sentByHand, whatNext, writeEmail, dueFor, nudge, AI_LIMIT_USD,
+  addFile, removeFile, addAccount, removeAccount, listAccounts, sendEmail, sentByHand, talk, answerTalk, undoTalk, writeEmail, dueFor, nudge, AI_LIMIT_USD,
 } from '../server/workflows.js';
 import { encrypt } from '../server/secrets.js';
 
@@ -49,7 +49,7 @@ test('no AI call unless asked, and a failing or used-up AI never loses the goal'
   const over = await createWorkflow(u.id, { goal: 'Renew my car', suggest: true }, { ai });
   assert.equal(ai.seen.length, 0, 'the limit stops the call itself');
   assert.match(over.warning, /limit/);
-  await assert.rejects(whatNext(u.id, over.id, { ai }), { status: 429 });
+  await assert.rejects(talk(u, over.id, 'what next?', [], { ai }), { status: 429 });
   assert.equal((await addStep(u.id, over.id, { title: 'Book the test' })).steps.length, 1, 'the rest still works');
 });
 
@@ -64,7 +64,7 @@ test('nobody else reaches a workflow, the master included', async () => {
   for (const go of [
     () => getWorkflow(boss.id, w.id), () => updateWorkflow(boss.id, w.id, { title: 'x' }), () => deleteWorkflow(boss.id, w.id),
     () => addStep(boss.id, w.id, { title: 'x' }), () => updateStep(boss.id, w.id, step, { status: 'done' }), () => deleteStep(boss.id, w.id, step),
-    () => orderSteps(boss.id, w.id, [step]), () => removeFile(boss.id, w.id, w.steps[0].files[0].id), () => whatNext(boss.id, w.id, { ai: model('x') }),
+    () => orderSteps(boss.id, w.id, [step]), () => removeFile(boss.id, w.id, w.steps[0].files[0].id),
     () => writeEmail(boss, w.id, step, '', { ai: model({}) }), () => sendEmail(boss, w.id, { to: 'a@b.ae', subject: 's', body: 'b', from_account_id: null }),
   ]) await assert.rejects(go, notFound);
   // Nor one person's step through another's workflow.
@@ -163,6 +163,106 @@ test('an email copied and sent by hand is kept, and the step waits', async () =>
   assert.equal(w.steps[0].status, 'waiting');
   const e = w.events.find((x) => x.kind === 'email');
   assert.deepEqual([e.data.by_hand, e.data.body, e.data.to], [true, 'Hello', []]);
+});
+
+const said = (...actions) => model({ reply: 'Done.', actions });
+const flat = async (u, ...titles) => {
+  let w = await createWorkflow(u.id, { goal: 'Leave the flat' });
+  for (const title of titles) w = await addStep(u.id, w.id, { title });
+  return w;
+};
+
+test('talking: what happened updates the steps, and Undo puts all of it back', async () => {
+  const u = await person('Ann');
+  const first = await flat(u, 'Send the notice', 'Clear the water bill', 'Return the keys');
+  const ai = said({ do: 'change', step: 1, status: 'waiting', add_note: 'Sent 20 Dec, 6:34 PM' },
+    { do: 'add', title: 'Book the movers', due_date: '2027-01-20', after: 1 }, { do: 'move', step: 3, after: 0 }, { do: 'workflow', due_date: '2027-01-25' }, { do: 'file', step: 1 });
+  const w = await talk(u, first.id, 'I sent the notice', [{ name: 'proof.png', mime: 'image/png', buffer: Buffer.from('png') }], { ai });
+  assert.deepEqual(w.steps.map((s) => [s.title, s.status, s.notes, s.due_date]), [
+    ['Return the keys', 'todo', '', null], ['Send the notice', 'waiting', 'Sent 20 Dec, 6:34 PM', null], ['Book the movers', 'todo', '', '2027-01-20'], ['Clear the water bill', 'todo', '', null]]);
+  assert.deepEqual([w.due_date, w.files_waiting, w.steps[1].files.length], ['2027-01-25', false, 1]);
+  const t = w.talk[0];
+  assert.deepEqual(t.changes, ['Waiting for someone: Send the notice', 'Note saved: Send the notice', 'File added: proof.png', 'Added: Book the movers, by 20 Jan 2027', 'Finish by 25 Jan 2027', 'Order changed']);
+  assert.equal(ai.seen[0].messages[0].content[0].type, 'image', 'it looks at the picture');
+
+  const back = await undoTalk(u.id, w.id, t.id);
+  assert.deepEqual(back.steps, first.steps);
+  assert.equal(back.due_date, null);
+  assert.deepEqual([back.talk[0].undone, back.talk[0].can_undo], [true, false]);
+  await assert.rejects(undoTalk(u.id, w.id, t.id), { status: 409 });
+});
+
+test('talking: Undo never wipes out something changed since', async () => {
+  const u = await person('Ann');
+  let w = await flat(u, 'Send the notice');
+  w = await talk(u, w.id, 'sent', [], { ai: said({ do: 'change', step: 1, status: 'waiting' }) });
+  await updateStep(u.id, w.id, w.steps[0].id, { notes: 'They called' });
+  await assert.rejects(undoTalk(u.id, w.id, w.talk[0].id), { status: 409 });
+  assert.equal((await getWorkflow(u.id, w.id)).steps[0].notes, 'They called');
+});
+
+test('talking: removing and finishing wait for a yes, tapped or said', async () => {
+  const u = await person('Ann');
+  let w = await flat(u, 'One', 'Two', 'Three');
+  w = await talk(u, w.id, 'remove two', [], { ai: said({ do: 'remove', step: 2 }) });
+  assert.equal(w.steps.length, 3);
+  w = await answerTalk(u.id, w.id, w.talk[0].id, false);
+  assert.deepEqual([w.steps.length, w.talk[0].ask], [3, null]);
+  w = await answerTalk(u.id, w.id, w.talk[0].id, true);
+  assert.equal(w.steps.length, 3, 'a question already answered does nothing');
+
+  w = await talk(u, w.id, 'yes', [], { ai: said({ do: 'yes' }) });
+  assert.equal(w.steps.length, 3, 'nor does a yes to nothing');
+  w = await talk(u, w.id, 'remove two', [], { ai: said({ do: 'remove', step: 2 }) });
+  w = await talk(u, w.id, 'yes', [], { ai: said({ do: 'yes' }) });
+  assert.deepEqual(w.steps.map((s) => s.title), ['One', 'Three']);
+  assert.deepEqual(w.talk.at(-1).changes, ['Removed: Two']);
+
+  // The model answering a yes with the same request again does it, and does not ask twice.
+  w = await talk(u, w.id, 'remove three', [], { ai: said({ do: 'remove', step: 2 }) });
+  w = await talk(u, w.id, 'yes remove it', [], { ai: said({ do: 'remove', step: 2 }) });
+  assert.deepEqual([w.steps.map((s) => s.title), w.talk.at(-1).ask], [['One'], null]);
+
+  w = await talk(u, w.id, 'all finished', [], { ai: said({ do: 'finish' }) });
+  assert.equal(w.status, 'open');
+  w = await answerTalk(u.id, w.id, w.talk.at(-1).id, true);
+  assert.equal(w.status, 'done');
+  await assert.rejects(talk(u, w.id, 'hello', [], { ai: said() }), { status: 400 });
+});
+
+test('talking: what could not be done is said, and files without a step are not lost', async () => {
+  const u = await person('Ann');
+  let w = await flat(u, 'One');
+  w = await talk(u, w.id, 'nine is done', [], { ai: said({ do: 'change', step: 9, status: 'done' }) });
+  assert.match(w.talk[0].reply, /could not tell which step/);
+  assert.ok(!w.talk[0].reply.includes('Done.'));
+  assert.equal(w.talk[0].can_undo, false);
+  w = await talk(u, w.id, '', [{ name: 'a.pdf', mime: 'application/pdf', buffer: Buffer.from('x') }], { ai: model({ reply: 'Which step is it for?', actions: [] }) });
+  assert.deepEqual([w.files_waiting, w.steps[0].files.length, w.talk[1].said], [true, 0, '(a.pdf)']);
+  await assert.rejects(talk(u, w.id, 'x', [], { ai: model('not json') }), /Nothing was changed/);
+  assert.equal((await getWorkflow(u.id, w.id)).talk.length, 2);
+});
+
+test('talking: an email is only a draft, and nobody else gets in', async () => {
+  const u = await person('Ann');
+  const boss = await person('Boss', { role: 'master' });
+  let w = await flat(u, 'Send the notice');
+  const replies = [{ reply: 'Here is a draft.', actions: [{ do: 'email', step: 1, wish: 'a reminder' }] }, { subject: 'Reminder', body: 'Hello' }];
+  const ai = { messages: { create: async () => ({ content: [{ type: 'text', text: JSON.stringify(replies.shift()) }] }) } };
+  w = await talk(u, w.id, 'write them a reminder', [], { ai });
+  assert.deepEqual(w.talk[0].draft, { step_id: w.steps[0].id, subject: 'Reminder', body: 'Hello' });
+  assert.equal(w.steps[0].status, 'todo');
+  assert.equal(w.events.filter((e) => e.kind === 'email').length, 0);
+  await assert.rejects(talk(boss, w.id, 'hi', [], { ai: said() }), notFound);
+  await assert.rejects(undoTalk(boss.id, w.id, w.talk[0].id), notFound);
+  await assert.rejects(answerTalk(boss.id, w.id, w.talk[0].id, true), notFound);
+});
+
+test('a spoken goal: its date and a step already waiting are understood', async () => {
+  const u = await person('Ann');
+  const ai = model({ title: 'Leave the flat', due_date: '2027-01-25', steps: [{ title: 'Send the notice', waiting: true }] });
+  const w = await createWorkflow(u.id, { goal: 'leave by 25 January, notice is sent', suggest: true }, { ai });
+  assert.deepEqual([w.due_date, w.steps[0].status, !!w.steps[0].waiting_since], ['2027-01-25', 'waiting', true]);
 });
 
 test('the morning buzz: once a day, after nine, only when something is due', async () => {

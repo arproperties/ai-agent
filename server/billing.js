@@ -63,7 +63,7 @@ export const JOBS = {
   project_planner: { name: 'Project planner', about: 'Reading a project file and writing its full plan' },
   report_checks: { name: 'Autonomous Agents', about: 'The background agents: finding work reports among the new files, checking them, and their monthly reports' },
   my_agents: { name: 'My agents', about: "People's own proactive agents: their scheduled and event runs" },
-  workflows: { name: 'Workflows', about: "Suggested steps, the next step and email drafts in people's own workflows" },
+  workflows: { name: 'Workflows', about: "Talking to Reem, suggested steps and email drafts in people's own workflows" },
   other: { name: 'Other', about: 'Anything else' },
 };
 

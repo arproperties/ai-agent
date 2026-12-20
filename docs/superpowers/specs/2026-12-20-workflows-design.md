@@ -28,4 +28,15 @@ code.
 **Reminders.** One buzz a day per person at 09:00 Dubai, only when something is due, overdue, or has
 been waiting on someone for 5 days. Not off production (`LOCAL_SENDING=on` to test).
 
+**Talking to it (added 2026-12-20, agreed with Francis: text answers only).** The chat's own box sits
+at the bottom of a workflow: mic, typing, files. They say what happened; the model names the changes as
+JSON and plain code makes them. Considered: opening it in the normal chat (dropped, he wants it apart) and
+a full tool loop (dropped, slower and dearer for the same result).
+- Small changes happen at once, with the list of what really changed and an Undo. Undo refuses when the
+  same thing was changed again since.
+- Removing a step and finishing ask first. An email is only a draft. Nothing is sent.
+- Kept in `workflow_talk`, seen only by the maker. It counts towards the same $1 a month; turning voice
+  into text is billed as it is in chat.
+- On the list, the same box starts a new workflow from a spoken goal.
+
 **Not in this part.** Reading replies from the mailbox and ticking steps from them.
