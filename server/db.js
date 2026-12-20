@@ -3248,6 +3248,9 @@ await db.exec(`
 //     falls back to the company address because its own mailbox was removed.
 //   workflow_steps: waiting_since is when it started waiting for someone, for the reminder.
 //   workflow_events: the history, emails sent among them (data: from, to, cc, subject, body).
+//   workflow_talk: what they said to Reem in a workflow and what came of it. changes is what was
+//     really changed, in words; undo what it takes to put that back; ask something Reem wants a yes
+//     for first (removing a step); draft an email written for them.
 //   workflow_nudges: the Dubai day each person was last buzzed, so a morning buzzes once.
 await db.exec(`
   CREATE TABLE IF NOT EXISTS workflow_accounts (
@@ -3311,6 +3314,19 @@ await db.exec(`
     at BIGINT NOT NULL DEFAULT ${NOW}
   );
   CREATE INDEX IF NOT EXISTS workflow_events_workflow ON workflow_events (workflow_id, id DESC);
+  CREATE TABLE IF NOT EXISTS workflow_talk (
+    id SERIAL PRIMARY KEY,
+    workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    said TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    changes JSONB NOT NULL DEFAULT '[]',
+    undo JSONB,
+    undone_at BIGINT,
+    ask JSONB,
+    draft JSONB,
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS workflow_talk_workflow ON workflow_talk (workflow_id, id DESC);
   CREATE TABLE IF NOT EXISTS workflow_nudges (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL

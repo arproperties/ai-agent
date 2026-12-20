@@ -1,8 +1,8 @@
 import { ChevronLeft } from 'lucide-react';
 
 // The full-screen frame the sidebar's places open in (same look as Transcribe, Meetings…),
-// for pages that are just a title and some content.
-export default function Page({ title, onBack, action, children }) {
+// for pages that are just a title and some content. footer stays in view under it.
+export default function Page({ title, onBack, action, footer, children }) {
   return (
     <div className="sky absolute inset-0 z-20 flex flex-col">
       <header className="px-4 pb-3 pt-safe md:px-8">
@@ -17,6 +17,7 @@ export default function Page({ title, onBack, action, children }) {
       <div className="flex-1 overflow-y-auto px-4 pb-safe md:px-8">
         <div className="mx-auto w-full pb-8">{children}</div>
       </div>
+      {footer && <div className="px-1 md:px-2">{footer}</div>}
     </div>
   );
 }
