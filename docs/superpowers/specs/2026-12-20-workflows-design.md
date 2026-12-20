@@ -39,4 +39,15 @@ a full tool loop (dropped, slower and dearer for the same result).
   into text is billed as it is in chat.
 - On the list, the same box starts a new workflow from a spoken goal.
 
+**Like a Claude project (added 2026-12-21, his request: "many chats under the same workflow, with its own memory").**
+- A workflow holds many chats (`workflow_chats`). Each has its own words; all share the steps, the memory
+  (`workflow_memory`) and the files. Nothing of it reaches the normal chats.
+- Memory: Reem saves names, numbers, terms and decisions as it goes; the person can add, change or remove
+  any of it, and Undo covers what Reem changed.
+- Files are read once (text, Word, PDF; pictures and scans by the AI, a scan up to 12 pages) and kept as
+  text. Short ones are always shown to the model; a long one is opened when needed, by the parts that
+  have the words looked for.
+- Screen: the chat in the middle, the chats on the left where there is room, steps / files / memory /
+  more on the right; on a phone, tabs.
+
 **Not in this part.** Reading replies from the mailbox and ticking steps from them.
