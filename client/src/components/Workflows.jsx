@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Loader2, AlertTriangle, Plus, Check, ChevronRight, ChevronDown, ChevronUp, Mail, Paperclip, Trash2, Sparkles, Hourglass, CalendarDays, Flag, Send, X, RotateCcw, Lock,
+  Loader2, AlertTriangle, Plus, Check, ChevronRight, ChevronDown, ChevronUp, Mail, Paperclip, Trash2, Sparkles, Hourglass, CalendarDays, Flag, Send, X, RotateCcw, Lock, Copy,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
@@ -320,7 +320,7 @@ function Event({ e }) {
         {m ? <button onClick={() => setOpen(!open)} aria-expanded={open} className="text-left underline decoration-stroke underline-offset-4">{e.text}</button> : e.text}
         {m && open && (
           <div className="mt-2 rounded-xl bg-white/[0.05] p-3 text-xs">
-            <p className="break-words text-mute">From {m.from}<br />To {m.to.join(', ')}{m.cc?.length ? <><br />Cc {m.cc.join(', ')}</> : null}{m.files?.length ? <><br />Files: {m.files.join(', ')}</> : null}</p>
+            <p className="break-words text-mute">{m.by_hand ? 'Sent by you from your own email' : `From ${m.from}`}{m.to.length ? <><br />To {m.to.join(', ')}</> : null}{m.cc?.length ? <><br />Cc {m.cc.join(', ')}</> : null}{m.files?.length ? <><br />Files: {m.files.join(', ')}</> : null}</p>
             <p dir="auto" className="mt-2 whitespace-pre-wrap break-words">{m.body}</p>
           </div>
         )}
@@ -430,6 +430,15 @@ function Step({ s, base, open, onOpen, busy, locked, change, act, onEmail, onUp,
 
 // ---------- an email from a step ----------
 
+function CopyButton({ text, label }) {
+  const [said, setSaid] = useState('');
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setSaid('Copied'); } catch { setSaid('Could not copy: select the text instead'); }
+    setTimeout(() => setSaid(''), 2500);
+  };
+  return <button type="button" onClick={copy} disabled={!text.trim()} className={QUIET}>{said === 'Copied' ? <Check size={13} /> : <Copy size={13} />} <span aria-live="polite">{said || label}</span></button>;
+}
+
 function EmailSheet({ w, step, accounts, onAccounts, onSent, onClose }) {
   const [from, setFrom] = useState(w.from_account_id);
   const [f, setF] = useState({ to: '', cc: '', subject: '', body: '' });
@@ -452,6 +461,10 @@ function EmailSheet({ w, step, accounts, onAccounts, onSent, onClose }) {
     setBusy('send'); setError('');
     try { onSent(await api.post(`/workflows/${w.id}/email/send`, { ...f, step_id: step.id, from_account_id: from, file_ids: files })); } catch (e) { setError(e.message); setBusy(null); }
   };
+  const byHand = async () => {
+    setBusy('hand'); setError('');
+    try { onSent(await api.post(`/workflows/${w.id}/email/by-hand`, { ...f, step_id: step.id })); } catch (e) { setError(e.message); setBusy(null); }
+  };
   const close = () => (!f.body.trim() || window.confirm('Close without sending? What you wrote is not kept.')) && onClose();
 
   return (
@@ -469,6 +482,14 @@ function EmailSheet({ w, step, accounts, onAccounts, onSent, onClose }) {
         </div>
         <Label text="Subject"><input dir="auto" value={f.subject} maxLength={300} onChange={set('subject')} className={FIELD} /></Label>
         <Label text="Message"><textarea dir="auto" rows={10} value={f.body} onChange={set('body')} className={`${FIELD} resize-y`} /></Label>
+        <div className="rounded-2xl border border-stroke p-3">
+          <p className="mb-2 text-xs text-mute">Send it yourself: copy it into your own email, send it there, then tap I sent it.</p>
+          <div className="flex flex-wrap gap-2">
+            <CopyButton text={f.subject} label="Copy subject" />
+            <CopyButton text={f.body} label="Copy message" />
+            <button type="button" onClick={byHand} disabled={!!busy || !f.body.trim()} className={QUIET}>{busy === 'hand' ? <Spin size={13} /> : <Check size={13} />} I sent it</button>
+          </div>
+        </div>
         {all.length > 0 && (
           <fieldset><legend className="mb-1 text-xs text-mute">Attach</legend>
             {all.map((x) => (
