@@ -35,12 +35,9 @@ export const MODULES = [
   // company: for the master and the people they tick, never an external person (for now).
   { key: 'diary', label: 'Diary', about: 'Their own notebook: write notes and draw with a pen to explain, kept to read back later. Private to them.', company: true },
   { key: 'drawing', label: 'Drawing', about: 'A plain pad to draw on: save a drawing under a name to open again later, or download it as a picture or a PDF. Private to them.', company: true },
-  { key: 'checklists', label: 'Checklists', about: 'The points of a job, ticked each time it is done.', everyone: true, company: true },
-  { key: 'activity_reports', label: 'Activity reports', about: 'What the activity tracker on each employee PC counted: first and last activity, time per program, idle and away, day by day, with a CSV. Only the master pairs PCs and sets the HR email.', company: true },
   // Each person's own proactive agents (server/myAgents.js): never the master's chat agents or Autonomous Agents.
   // masterChooses: its 4 chat tools stay out of the boss's chat until he switches it on for himself.
   { key: 'my_agents', label: 'My agents', about: 'Their own agents that work in the background: each has a job and rules (any time, any repeat, or when something happens), keeps a notebook, and buzzes them when something needs them. Made from chat. Emails wait for their OK unless a rule says otherwise. Each agent has a monthly budget.', company: true, masterChooses: true },
-  { key: 'attendance', label: 'Attendance', about: 'Who worked which day, read from the teams\' WhatsApp group, sheets and photos, and checked person by person each pay period (26th to 25th).', company: true },
   // What the WhatsApp observer sent in (server/observer.js): every chat it collects, read only.
   { key: 'whatsapp_observer', label: 'WhatsApp observer', about: 'Read the WhatsApp chats the observer collects: every chat, its messages, photos, voice notes and files. Read only. They see all the chats, not just their own.', company: true },
   { key: 'memory', label: 'Memory', about: 'See and remove what Reem remembers about them.', everyone: true },
