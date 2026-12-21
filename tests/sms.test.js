@@ -105,6 +105,15 @@ test('a reply lands in the inbox under the tenant; STOP opts them out, START bac
   [t] = await threads();
   assert.equal(t.unread, 0, 'reading the thread marks it read');
   assert.equal((await tenantTexts(ann.tenant_id)).messages.length, 2, 'both are on her profile');
+  // The reply box sends no name: the line keeps it, also over a text kept without one.
+  const back = await sendOne({ phone: '+14095550101', body: 'You are welcome', reply: true }, staff);
+  assert.deepEqual([back.name, back.tenant_id], ['Ann Lee', ann.tenant_id]);
+  await db.prepare('UPDATE sms_messages SET name = NULL WHERE id = ?').run(back.id);
+  [t] = await threads();
+  assert.deepEqual([t.name, t.body], ['Ann Lee', 'You are welcome']);
+  const p = await db.prepare("INSERT INTO lease_prospects (full_name, phone, status) VALUES ('Pat Moss', '409-555-0177', 'new') RETURNING id").get();
+  await takeEvent({ data: { event_type: 'message.received', payload: { id: 'in-9', from: { phone_number: '+14095550177' }, text: 'Hi' } } });
+  assert.equal((await sendOne({ phone: '+14095550177', body: 'Hello', reply: true, prospect_id: p.id }, staff)).name, 'Pat Moss');
 
   await takeEvent({ data: { event_type: 'message.received', payload: { id: 'in-2', from: { phone_number: '+14095550101' }, text: ' Stop ' } } });
   await assert.rejects(sendOne({ tenant_id: ann.tenant_id, body: 'More' }, staff), /opted out/);

@@ -293,7 +293,13 @@ export async function queueSms(to, body, { kind = 'manual', event = null, event_
   if (!words) throw bad('Write the text.');
   await notAnothers(phone);
   if (await optedOut(phone)) throw bad(`${to.name || phone} has opted out of texts (replied STOP).`, 409);
-  const known = to.tenant_id || to.prospect_id || to.application_id ? to : { ...(await whoIs(phone)), ...to };
+  const ids = ['tenant_id', 'prospect_id', 'application_id'].filter((k) => to[k]);
+  let known = to;
+  if (!ids.length || !to.name) { // a reply typed in the inbox comes without the name
+    const who = await whoIs(phone);
+    if (!ids.length) known = { ...who, ...to, name: to.name || who.name };
+    else if (ids.some((k) => Number(to[k]) === who[k])) known = { ...to, name: who.name };
+  }
   const s = await getSmsSettings();
   const line = await lineFor(known, s, phone);
   if (!(await mayText(phone, kind, known, needs, line.place_id))) throw bad(`${known.name || phone} has not agreed to ${needs === 'offers' ? 'offers by text' : 'texts'} yet. When they say yes in writing, tick it on their page.`, 409);
@@ -447,11 +453,11 @@ export async function takeEvent(event) {
 
 /** One line per number: the last text either way, who it is, and how many replies are unread. */
 export async function threads({ q } = {}) {
-  const [m, r] = [await myTexts('m'), await myTexts('r')];
-  const rows = await db.prepare(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.direction, m.status, m.created_at, m.name, (SELECT pl.name FROM prop_places pl WHERE pl.id = m.place_id) AS place, m.tenant_id, m.prospect_id, m.application_id,
+  const [m, r, n] = [await myTexts('m'), await myTexts('r'), await myTexts('n')];
+  const rows = await db.prepare(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.direction, m.status, m.created_at, coalesce(m.name, (SELECT n.name FROM sms_messages n WHERE n.phone = m.phone AND n.name IS NOT NULL${also(n)} ORDER BY n.id DESC LIMIT 1)) AS name, (SELECT pl.name FROM prop_places pl WHERE pl.id = m.place_id) AS place, m.tenant_id, m.prospect_id, m.application_id,
       (SELECT count(*)::int FROM sms_messages r WHERE r.phone = m.phone AND r.direction = 'in' AND r.read_at IS NULL${also(r)}) AS unread,
       EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone = m.phone) AS opted_out
-    FROM sms_messages m WHERE m.status <> 'cancelled'${also(m)} ORDER BY m.phone, m.created_at DESC, m.id DESC`).all(...argsOf(r), ...argsOf(m));
+    FROM sms_messages m WHERE m.status <> 'cancelled'${also(m)} ORDER BY m.phone, m.created_at DESC, m.id DESC`).all(...argsOf(n), ...argsOf(r), ...argsOf(m));
   const words = String(q ?? '').trim().toLowerCase();
   return rows.filter((r) => !words || `${r.name || ''} ${r.phone} ${r.body}`.toLowerCase().includes(words))
     .sort((a, b) => (b.unread > 0) - (a.unread > 0) || Number(b.created_at) - Number(a.created_at));
