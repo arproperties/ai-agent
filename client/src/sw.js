@@ -61,6 +61,7 @@ self.addEventListener('push', (event) => {
   // Chrome swaps the text of a same-tag notification in silence, so every message after
   // the first in a chat arrived with no banner at all. Closed and shown fresh, it pops up.
   const tag = data.tag || 'jarvis';
+  if (data.url?.startsWith('/portal')) self.navigator.setAppBadge?.().catch(() => {}); // a dot on the tenants' app, gone when they open it
   event.waitUntil(self.registration.getNotifications({ tag })
     .then((open) => open.forEach((n) => n.close()), () => {})
     .then(() => self.registration.showNotification(data.title || 'Riley', {
@@ -69,10 +70,10 @@ self.addEventListener('push', (event) => {
     // than stacking up ten notices while someone is typing a paragraph one line at a time.
     tag,
     renotify: true,
-    icon: '/icons/icon-192.png',
+    icon: data.icon || '/icons/icon-192.png', // the tenants' app has its own (server/tenantApp.js)
     // Android paints the status-bar badge as one flat colour from the image's see-through
     // parts, so the full square app icon came out as a white box. This is the outline alone.
-    badge: '/icons/badge-96.png',
+    badge: data.badge || '/icons/badge-96.png',
     data: { url: data.url || '/' },
   })));
 });
@@ -85,7 +86,9 @@ self.addEventListener('notificationclick', (event) => {
   const url = event.notification.data?.url || '/';
   event.waitUntil((async () => {
     const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const mine = open.find((c) => new URL(c.url).origin === self.location.origin);
+    // The staff app and the tenants' (/portal) are two apps on one site: each opens its own notices.
+    const portal = (address) => /^\/portal(\/|$)/.test(new URL(address, self.location.origin).pathname);
+    const mine = open.find((c) => new URL(c.url).origin === self.location.origin && portal(c.url) === portal(url));
     if (mine) {
       await mine.focus();
       mine.postMessage({ type: 'notification', url });

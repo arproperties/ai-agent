@@ -9,16 +9,20 @@ import { myPlace, privacyOf } from '../../lib/place';
 import { usPhone } from '../../lib/usFormat';
 import DateField from '../DateField';
 import ColorPicker from '../ColorPicker';
-import { BOX, CARD, PRIMARY, PLAIN, LINK, money, date, when, ErrorLine, Title, DueBadge, setCurrency } from './ui';
+import { GetApp, Notices } from './GetApp';
+import { useReturn } from '../../lib/tenantApp';
+import { BOX, CARD, PRIMARY, PLAIN, LINK, FileLink, money, date, when, ErrorLine, Title, DueBadge, setCurrency } from './ui';
 
 // The sections of the tenant portal. Every call goes to /api/portal (server/portal.js), which
 // answers only about the signed-in tenant.
 
-const useLoad = (path, deps = []) => {
+/** `again`: looked up again when they come back to it, for a page with nothing half typed in it. */
+const useLoad = (path, deps = [], again = false) => {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const load = () => api.get(path).then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, deps);
+  useReturn(() => { if (again) load(); });
   return [data, error, load, setData];
 };
 const Spinner = () => <Loader2 className="mx-auto my-12 animate-spin text-mute" />;
@@ -48,7 +52,7 @@ function PayInfo({ office, onClose }) {
 // ---------- home ----------
 
 export function PortalHome({ go, onUnread }) {
-  const [h, error] = useLoad('/portal/home');
+  const [h, error] = useLoad('/portal/home', [], true);
   const [paying, setPaying] = useState(false);
   useEffect(() => { if (h) { setCurrency(h.currency); onUnread?.(h.unread); } }, [h]);
   if (!h) return error ? <ErrorLine error={error} /> : <Spinner />;
@@ -57,6 +61,8 @@ export function PortalHome({ go, onUnread }) {
   return (
     <div className="space-y-4">
       <Title>Hello, {first}</Title>
+      <GetApp first />
+      <Notices />
 
       {h.signing && (
         <a href={h.signing.link} className="flex items-center gap-3 rounded-2xl border border-p1/40 bg-p1/10 p-4">
@@ -222,7 +228,7 @@ export function Payments() {
                   <span className="hidden w-24 shrink-0 text-mute sm:block">{date(x.date)}</span>
                   <span className="min-w-0 flex-1">{x.for}<span className="block text-xs text-mute"><span className="sm:hidden">{date(x.date)} · </span>{x.method}{x.reference ? ` · ${x.reference}` : ''}</span></span>
                   <span className="shrink-0 text-right font-medium sm:w-24">{money(x.amount)}</span>
-                  {x.receipt ? <a href={`/api/portal/receipts/${x.id}`} target="_blank" rel="noreferrer" className={`${LINK} flex shrink-0 items-center justify-end gap-1 text-xs sm:w-24`}><Download size={13} /> Receipt</a> : <span className="hidden w-24 sm:block" />}
+                  {x.receipt ? <FileLink path={`/receipts/${x.id}`} className={`${LINK} flex shrink-0 items-center justify-end gap-1 text-xs sm:w-24`}><Download size={13} /> Receipt</FileLink> : <span className="hidden w-24 sm:block" />}
                 </li>
               ))}
             </ul>
@@ -364,7 +370,7 @@ function RepairView({ id, onBack }) {
         {r.resolution && ['done', 'closed'].includes(r.status) && <p className="mt-3 rounded-xl bg-ok/10 p-3 text-sm text-ok">Fixed {date(r.done_on)}: {r.resolution}</p>}
         {r.files.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2">
-            {r.files.map((f) => <a key={f.id} href={`/api/portal/repairs/files/${f.id}`} target="_blank" rel="noreferrer" className={`${PLAIN} max-w-[14rem] text-xs`}><Paperclip size={13} /> <span className="truncate">{f.name}</span></a>)}
+            {r.files.map((f) => <FileLink key={f.id} path={`/repairs/files/${f.id}`} className={`${PLAIN} max-w-[14rem] text-xs`}><Paperclip size={13} /> <span className="truncate">{f.name}</span></FileLink>)}
           </div>
         )}
         {r.can_reopen && (
@@ -458,8 +464,8 @@ export function Documents() {
               <li key={x.id} className="flex items-center gap-3 px-4 py-3">
                 <FileText size={18} className="shrink-0 text-p1" />
                 <span className="min-w-0 flex-1"><span className="block truncate font-medium">{x.title}</span><span className="text-xs text-mute">{x.lease} · {when(x.created_at)}</span></span>
-                <a href={`/api/portal/documents/${x.id}`} target="_blank" rel="noreferrer" className={`${LINK} text-sm`}>Open</a>
-                <a href={`/api/portal/documents/${x.id}?download=1`} aria-label={`Download ${x.title}`} className="grid size-9 place-items-center rounded-full text-mute hover:bg-mute/10"><Download size={16} /></a>
+                <FileLink path={`/documents/${x.id}`} className={`${LINK} text-sm`}>Open</FileLink>
+                <FileLink path={`/documents/${x.id}?download=1`} here aria-label={`Download ${x.title}`} className="grid size-9 place-items-center rounded-full text-mute hover:bg-mute/10"><Download size={16} /></FileLink>
               </li>
             ))}
           </ul>
@@ -634,6 +640,14 @@ export function Account({ onOut }) {
         )}
       </div>
 
+      <GetApp always />
+      <Notices always />
+
+      <div className={`${CARD} space-y-3`}>
+        <p className="flex items-center gap-2 font-medium"><Palette size={17} className="text-p1" /> Your colors</p>
+        <div className="max-w-md"><ColorPicker /></div>
+      </div>
+
       <form onSubmit={(e) => { e.preventDefault(); run('profile', async () => setP(await api.put('/portal/profile', v)), 'Saved.'); }} className={`${CARD} space-y-3`}>
         <p className="font-medium">Contact details</p>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -671,7 +685,7 @@ export function Account({ onOut }) {
           <Paperclip size={15} /> {file ? file.name : p.insurance?.has_file ? `Replace ${p.insurance.file_name}` : 'Attach the policy (PDF or photo)'}
           <input type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </label>
-        {p.insurance?.has_file && <a href="/api/portal/insurance/file" target="_blank" rel="noreferrer" className={`${LINK} text-sm`}>Open the policy on file</a>}
+        {p.insurance?.has_file && <FileLink path="/insurance/file" className={`${LINK} text-sm`}>Open the policy on file</FileLink>}
         <Note k="insurance" />
         <button disabled={busy === 'insurance'} className={PRIMARY}>Save insurance</button>
       </form>
@@ -685,11 +699,6 @@ export function Account({ onOut }) {
         <Note k="password" />
         <button disabled={busy === 'password'} className={PLAIN}>Change password</button>
       </form>
-
-      <div className={`${CARD} space-y-3`}>
-        <p className="flex items-center gap-2 font-medium"><Palette size={17} className="text-p1" /> Your colors</p>
-        <div className="max-w-md"><ColorPicker /></div>
-      </div>
 
       <button onClick={onOut} className={`${PLAIN} w-full sm:w-auto`}><LogOut size={15} /> Sign out</button>
     </div>

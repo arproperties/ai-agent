@@ -3,7 +3,7 @@ import multer from 'multer';
 import { createHash, randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { db, tx } from './db.js';
-import { DATA_DIR } from './config.js';
+import { DATA_DIR, VAPID_PUBLIC_KEY } from './config.js';
 import { hashPassword, verifyPassword } from './auth.js';
 import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, bookingRef, listBookings, getBooking, bookingPayments, ledger, logEvent, monthlyRent, METHODS, todayHere, money } from './leasing.js';
@@ -15,6 +15,8 @@ import { hasAgreed } from './textConsent.js';
 import { lookFor, lookOf } from './look.js';
 import { cardOfBuilding } from './places.js';
 import { dictationRoute } from './dictation.js';
+import { dropDevice, dropDevices, hasDevice, makePass, manifestFor, passSession, saveDevice, tellTenant, tenantOf, withPhones } from './tenantApp.js';
+import { pushReady } from './push.js';
 import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, sendTenantInspection, tenantInspection, tenantPhoto } from './tenantInspection.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
@@ -36,7 +38,7 @@ import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, 
 // down here, and one account, request or notice is checked by the gate (server/buildingAccess.js).
 
 const COOKIE = 'jnr_portal';
-const SESSION_DAYS = 30;
+const SESSION_DAYS = 60; // from the last time they opened it: an app on a phone does not ask for a password every month
 const INVITE_DAYS = 14;
 const REOPEN_DAYS = 30; // how long after a repair is finished the tenant may reopen it
 const FILE_DIR = `${DATA_DIR}/leasing`;
@@ -61,7 +63,7 @@ const inviteLink = (token) => `/portal/invite/${token}`;
 /** Current tenants (a lease that has not ended) and anyone who already has an account, with where they live and how their account stands. */
 export async function portalTenants({ q } = {}, today = todayHere()) {
   const [theirs, here] = [myPortalTenants('t', today), onlyMine('u.building_id')];
-  const rows = await db.prepare(`SELECT t.id, t.full_name, t.email, t.phone, a.id AS account_id, a.email AS login, a.status, a.invite_expires, a.last_login_at,
+  const rows = await db.prepare(`SELECT t.id, t.full_name, t.email, t.phone, a.id AS account_id, a.email AS login, a.status, a.invite_expires, a.last_login_at, a.app_at,
       l.id AS booking_id, l.unit_no, l.building, l.start_date, l.end_date, ${day('i.expires_on')} AS insurance_until, i.provider AS insurance
     FROM lease_tenants t
     LEFT JOIN portal_accounts a ON a.tenant_id = t.id
@@ -83,7 +85,8 @@ export async function portalTenants({ q } = {}, today = todayHere()) {
 export async function portalTenant(tenantId, today = todayHere()) {
   const t = await db.prepare('SELECT id, full_name, email, phone FROM lease_tenants WHERE id = ?').get(Number(tenantId) || 0);
   if (!t) throw bad('Tenant not found', 404);
-  const account = await db.prepare('SELECT id, email, status, invite_expires, last_login_at, created_at FROM portal_accounts WHERE tenant_id = ?').get(t.id);
+  const account = await db.prepare(`SELECT id, email, status, invite_expires, last_login_at, created_at, app_at,
+    EXISTS (SELECT 1 FROM portal_devices d WHERE d.account_id = portal_accounts.id) AS notices FROM portal_accounts WHERE tenant_id = ?`).get(t.id);
   const insurance = await insuranceOf(t.id);
   const mine = theirRequests();
   const requests = await db.prepare(`SELECT r.id, r.kind, r.subject, r.status, r.staff_unread, r.created_at, r.updated_at ${REQUEST_FROM} WHERE r.tenant_id = ?${mine ? ` AND ${mine.sql}` : ''} ORDER BY r.updated_at DESC`).all(t.id, ...(mine?.args || []));
@@ -137,7 +140,10 @@ export async function setAccess(tenantId, on) {
   if (!a) throw bad('They have no portal account yet.', 404);
   await tx(async () => {
     await db.prepare('UPDATE portal_accounts SET status = ? WHERE id = ?').run(on ? (a.password_hash ? 'active' : 'invited') : 'disabled', a.id);
-    if (!on) await db.prepare('DELETE FROM portal_sessions WHERE account_id = ?').run(a.id);
+    if (!on) {
+      await db.prepare('DELETE FROM portal_sessions WHERE account_id = ?').run(a.id);
+      await dropDevices(a.id);
+    }
   });
   return portalTenant(tenantId);
 }
@@ -148,11 +154,19 @@ function readCookie(req) {
   const match = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
   return match ? decodeURIComponent(match.slice(COOKIE.length + 1)) : null;
 }
+const giveCookie = (req, res, token) => res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/api/portal', maxAge: SESSION_DAYS * 86400 * 1000 });
 async function startSession(req, res, accountId) {
   const token = randomBytes(32).toString('base64url');
   await db.prepare('INSERT INTO portal_sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)').run(sha(token), accountId, now() + SESSION_DAYS * 86400);
   await db.prepare('UPDATE portal_accounts SET last_login_at = ? WHERE id = ?').run(now(), accountId);
-  res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/api/portal', maxAge: SESSION_DAYS * 86400 * 1000 });
+  giveCookie(req, res, token);
+}
+/** Opened again: they stay signed in from today, written down at most once a day. */
+async function keepSession(req, res) {
+  const token = readCookie(req);
+  const until = now() + SESSION_DAYS * 86400;
+  const { changes } = await db.prepare('UPDATE portal_sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ? AND expires_at < ?').run(until, sha(token), now(), until - 86400);
+  if (changes) giveCookie(req, res, token);
 }
 
 const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, a.look, t.full_name, t.phone, t.email AS contact_email
@@ -160,8 +174,9 @@ const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, a.look, t.full_nam
 
 export async function currentAccount(req) {
   const token = readCookie(req);
-  if (!token) return null;
-  const a = await db.prepare(`${ACCOUNT} JOIN portal_sessions s ON s.account_id = a.id WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), now());
+  const session = token ? sha(token) : passSession(req); // a file an iPhone opens outside the app (tenantApp.js)
+  if (!session) return null;
+  const a = await db.prepare(`${ACCOUNT} JOIN portal_sessions s ON s.account_id = a.id WHERE s.token_hash = ? AND s.expires_at > ?`).get(session, now());
   return a && a.status === 'active' ? a : null;
 }
 
@@ -217,6 +232,7 @@ export async function acceptInvite(token, password) {
   await tx(async () => {
     await db.prepare("UPDATE portal_accounts SET password_hash = ?, status = 'active', invite_hash = NULL, invite_expires = NULL WHERE id = ?").run(await hashPassword(p), a.id);
     await db.prepare('DELETE FROM portal_sessions WHERE account_id = ?').run(a.id); // a new password signs out everywhere else
+    await dropDevices(a.id);
   });
   return a.id;
 }
@@ -404,7 +420,17 @@ export async function addAnnouncement(body = {}, by) {
   if (several && !several.length) throw bad('You have no property to send a notice to. Ask the master.', 403);
   const { id } = await db.prepare('INSERT INTO portal_announcements (title, body, building_id, booking_id, building_ids, until, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id')
     .run(title, text, building, booking, several, until, by ?? null);
+  tellNotice(id, title, text);
   return (await listAnnouncements()).find((a) => a.id === id);
+}
+
+/** A notice, to the phones of those who see it. Not waited for. */
+async function tellNotice(id, title, body) {
+  try {
+    const to = [];
+    for (const a of await withPhones()) if ((await announcementsFor(a, todayHere())).some((x) => x.id === id)) to.push(a.tenant_id);
+    await tellTenant(to, { title, body, tag: `notice-${id}` });
+  } catch (e) { console.error('[portal] notice:', e.message); }
 }
 
 export async function removeAnnouncement(id) {
@@ -510,6 +536,7 @@ export async function officeMessage(workOrderId, text, by, today = todayHere()) 
   if (!msg) throw bad('Write the message.');
   if (!w.tenant_id) throw bad('This work order has no tenant to write to.', 409);
   await db.prepare("INSERT INTO lease_work_order_events (work_order_id, kind, detail, user_id) VALUES (?, 'office_message', ?, ?)").run(w.id, msg, by ?? null);
+  tellTenant(w.tenant_id, { title: 'The office wrote about your repair', body: msg, url: '/portal/repairs', tag: `repair-${w.id}` });
   return getWorkOrder(w.id, today);
 }
 
@@ -549,11 +576,12 @@ export async function documentFile(account, id) {
 
 /** Staff show a lease document in the tenant's portal, or take it away. */
 export async function shareDocument(id, visible, by) {
-  const d = await db.prepare('SELECT id, booking_id, title, file_path FROM lease_documents WHERE id = ?').get(Number(id) || 0);
+  const d = await db.prepare('SELECT id, booking_id, title, file_path, tenant_visible FROM lease_documents WHERE id = ?').get(Number(id) || 0);
   if (!d) throw bad('Not found', 404);
   if (visible && !d.file_path) throw bad('Attach the file first: there is nothing for the tenant to open.', 409);
   await db.prepare('UPDATE lease_documents SET tenant_visible = ? WHERE id = ?').run(!!visible, d.id);
   await logEvent(d.booking_id, 'document_shared', `${d.title} ${visible ? 'shown in' : 'taken out of'} the tenant portal`, by);
+  if (visible && !d.tenant_visible) tellTenant(await tenantOf(d.booking_id), { title: 'A new document from the office', body: d.title, url: '/portal/documents', tag: `doc-${d.id}` });
   return { id: d.id, tenant_visible: !!visible };
 }
 
@@ -654,6 +682,7 @@ export async function officeReply(id, text, by) {
   if (!msg) throw bad('Write the reply.');
   await db.prepare('INSERT INTO portal_request_messages (request_id, from_tenant, body, user_id) VALUES (?, false, ?, ?)').run(r.id, msg, by ?? null);
   await db.prepare("UPDATE portal_requests SET status = CASE WHEN status = 'closed' THEN 'closed' ELSE 'answered' END, tenant_unread = true, updated_at = ? WHERE id = ?").run(now(), r.id);
+  tellTenant(r.tenant_id, { title: 'The office answered you', body: msg, url: '/portal/messages', tag: `request-${r.id}` });
   return staffRequest(r.id);
 }
 
@@ -804,12 +833,26 @@ portalRoutes.post('/auth/invite/:token', wrap(async (req, res) => {
   await startSession(req, res, id);
   res.json({ ok: true });
 }));
+// What a phone reads to put the portal on its home screen (tenantApp.js): it asks with no sign-in.
+portalRoutes.get('/app.webmanifest', wrap(async (req, res) => res.type('application/manifest+json').send(JSON.stringify(await manifestFor(clean(req.query.place, 100))))));
 portalRoutes.get('/auth/me', wrap(async (req, res) => {
   const a = await currentAccount(req);
+  if (a) await keepSession(req, res);
   res.json({ account: a && { name: a.full_name, email: a.email, look: lookOf(a.look), place: await placeFor(a.tenant_id), voice: !!process.env.OPENAI_API_KEY } });
 }));
 
 portalRoutes.use(requireTenant); // everything below is the signed-in tenant's own
+// Their app: opened from the home screen, with a pass for the files an iPhone opens outside it; and this phone's notifications.
+portalRoutes.post('/app', wrap(async (req, res) => {
+  await keepSession(req, res);
+  await db.prepare('UPDATE portal_accounts SET app_at = ? WHERE id = ?').run(now(), req.account.id);
+  res.json({ pass: makePass(sha(readCookie(req))) });
+}));
+portalRoutes.get('/push/key', (req, res) => res.json({ enabled: pushReady(), key: pushReady() ? VAPID_PUBLIC_KEY : null }));
+portalRoutes.post('/push/mine', wrap(async (req, res) => res.json({ on: await hasDevice(req.account.id, req.body?.endpoint) })));
+portalRoutes.post('/push/on', wrap(async (req, res) => { await saveDevice(req.account.id, req.body?.subscription, req.body?.device); res.json({ on: true }); }));
+portalRoutes.post('/push/off', wrap(async (req, res) => { await dropDevice(req.account.id, req.body?.endpoint); res.json({ on: false }); }));
+portalRoutes.post('/push/test', wrap(async (req, res) => res.json({ sent: await tellTenant(req.account.tenant_id, { title: 'Notifications are on', body: 'You will hear here when the office does something for you.', tag: 'test' }) })));
 portalRoutes.post('/auth/password', wrap(async (req, res) => res.json(await changePassword(req.account, req.body?.current, req.body?.password))));
 portalRoutes.post('/dictate', ...dictationRoute({ who: (req) => `tenant:${req.account.id}`, most: 80 })); // the microphone on a box
 portalRoutes.put('/look', wrap(async (req, res) => {

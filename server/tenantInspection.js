@@ -3,6 +3,7 @@ import { bad, bookingRef, logEvent, todayHere } from './leasing.js';
 import { addInspectionRow, fileReport, getInspection, savePhotos, dropPhoto, sheetOf, KINDS } from './inspections.js';
 import { areasFor, roomOf } from './inspectionForm.js';
 import { leasesOf, tellOffice } from './portal.js';
+import { tellTenant, tenantOf } from './tenantApp.js';
 
 // The resident's own move-in inspection. The lease gives them 48 hours after moving in to write down
 // every defect on the Inventory and Condition Form and return it; here they do it on their phone, in
@@ -153,6 +154,7 @@ export async function reviewTenantInspection(id, body = {}, by) {
   if (ask) {
     await db.prepare('UPDATE prop_inspections SET complete = false, sent_back = ?, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?').run(ask, i.id);
     if (i.booking_id) await logEvent(i.booking_id, 'inspected', `Their move-in inspection was sent back to ${i.tenant}: ${ask}`, by);
+    tellTenant(await tenantOf(i.booking_id), { title: 'Your inspection needs a little more', body: ask, url: '/portal/inspection', tag: `inspection-${i.id}` });
   } else {
     await db.prepare('UPDATE prop_inspections SET reviewed_by = ?, reviewed_at = ? WHERE id = ?').run(by ?? null, now(), i.id);
     if (i.booking_id) await logEvent(i.booking_id, 'inspected', `${i.tenant}'s move-in inspection was accepted`, by);

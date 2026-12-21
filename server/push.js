@@ -37,6 +37,15 @@ const MAX_BODY = 120; // a phone truncates a long one anyway, and the words go o
 // This connects the ordinary way instead, and holds the connection open between notices.
 const agent = new Agent({ keepAlive: true, autoSelectFamily: false, timeout: 15000 });
 
+/** What a browser hands over when it says yes, checked. The tenants' app keeps its own (server/tenantApp.js). */
+export function partsOf(sub) {
+  const endpoint = String(sub?.endpoint || '');
+  const p256dh = sub?.keys?.p256dh;
+  const auth = sub?.keys?.auth;
+  if (!endpoint.startsWith('https://') || !p256dh || !auth) throw Object.assign(new Error('That is not a usable push subscription'), { status: 400 });
+  return { endpoint, p256dh, auth };
+}
+
 /**
  * Remember this device, so it can be woken later.
  *
@@ -45,10 +54,7 @@ const agent = new Agent({ keepAlive: true, autoSelectFamily: false, timeout: 150
  * them rather than sitting there quietly sending that phone the wrong person's messages.
  */
 export async function saveSubscription(userId, sub, device) {
-  const endpoint = String(sub?.endpoint || '');
-  const p256dh = sub?.keys?.p256dh;
-  const auth = sub?.keys?.auth;
-  if (!endpoint.startsWith('https://') || !p256dh || !auth) throw Object.assign(new Error('That is not a usable push subscription'), { status: 400 });
+  const { endpoint, p256dh, auth } = partsOf(sub);
   await db.prepare(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, device)
       VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh,
@@ -77,10 +83,13 @@ const asSubscription = (r) => ({ endpoint: r.endpoint, keys: { p256dh: r.p256dh,
 export async function sendPush(userIds, { title, body, url = '/', tag }) {
   const ids = [...new Set(userIds)].filter(Boolean);
   if (!ready || !ids.length) return 0;
-  const rows = await db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ANY(?::int[])').all(ids);
-  if (!rows.length) return 0;
+  return deliver(await db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ANY(?::int[])').all(ids), { title, body, url, tag });
+}
 
-  const payload = JSON.stringify({ title, body: String(body || '').slice(0, MAX_BODY), url, tag });
+/** Send a notice to these devices, rows of push_subscriptions or of portal_devices (`table`), and drop the ones that are gone. */
+export async function deliver(rows, { title, body, url = '/', tag, icon, badge }, table = 'push_subscriptions') {
+  if (!ready || !rows.length) return 0;
+  const payload = JSON.stringify({ title, body: String(body || '').slice(0, MAX_BODY), url, tag, icon, badge });
   const dead = [];
   const sent = [];
   const results = await Promise.allSettled(rows.map((r) => webpush.sendNotification(asSubscription(r), payload, { TTL: 3600, agent })));
@@ -92,8 +101,8 @@ export async function sendPush(userIds, { title, body, url = '/', tag }) {
     // message is empty, and "[push]  " with nothing after it is how this took an hour.
     else console.warn('[push]', code || out.reason?.name || 'failed', out.reason?.message || '');
   });
-  if (dead.length) await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ANY(?::text[])').run(dead);
-  if (sent.length) await db.prepare(`UPDATE push_subscriptions SET last_used_at = ${NOW} WHERE endpoint = ANY(?::text[])`).run(sent);
+  if (dead.length) await db.prepare(`DELETE FROM ${table} WHERE endpoint = ANY(?::text[])`).run(dead);
+  if (sent.length) await db.prepare(`UPDATE ${table} SET last_used_at = ${NOW} WHERE endpoint = ANY(?::text[])`).run(sent);
   return sent.length;
 }
 

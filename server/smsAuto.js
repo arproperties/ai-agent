@@ -36,6 +36,9 @@ export const whenText = (ms) => {
 /** Never throws: an automatic text must not undo what a person just did. */
 const quietly = (what, fn) => fn().catch((e) => { if (e.status !== 409 && e.status !== 400) console.error(`[sms-auto] ${what}:`, e.message); return null; });
 
+/** The same news to the tenant's own app, where they turned notifications on (server/tenantApp.js). Not waited for, and it returns nothing. */
+const app = (tell) => { import('./tenantApp.js').then(tell).catch((e) => console.error('[tenant app]', e.message)); };
+
 /** Queue one automatic text from its event's words. */
 async function autoText(key, e, to, words, eventKey, { send_at } = {}) {
   const company = await companyName(to);
@@ -61,7 +64,7 @@ export async function textSigningLink(bookingId, { manual = false, by = null } =
   const body = fill(e.body, { company: await companyName(l.booking_id), name: l.name, first: firstName(l.name), link: LINK(`/sign/${s.token}`), unit: l.unit_no, building: l.building });
   return queueSms(l, body, manual ? { kind: 'manual', by } : { kind: 'auto', event: 'signing_link', event_key: `signing_link:${s.id}` });
 }
-export const onSigningSent = (bookingId) => quietly('signing link', () => textSigningLink(bookingId));
+export const onSigningSent = (bookingId) => { app((m) => m.tellSigning(bookingId)); return quietly('signing link', () => textSigningLink(bookingId)); };
 
 export const onLeaseSigned = (token) => quietly('lease signed', async () => {
   const e = await ON('lease_signed');
@@ -91,7 +94,7 @@ export const onDecision = (app) => quietly('application decision', async () => {
     `${key}:${app.id}:${app.decided_at || Date.now()}`);
 });
 
-export const onPayment = (payments) => quietly('payment received', async () => {
+export const onPayment = (payments) => app((m) => m.tellPayment(payments)) || quietly('payment received', async () => {
   const list = (Array.isArray(payments) ? payments : [payments]).filter((p) => p?.id);
   const e = list.length && await ON('payment_received');
   if (!e) return;
@@ -105,7 +108,7 @@ export const onPayment = (payments) => quietly('payment received', async () => {
 });
 
 /** A work order, as it was and as it is now: received, scheduled, moved, done or cancelled. `before` is null for a new one. */
-export const onWorkOrder = (before, after) => quietly('work order', async () => {
+export const onWorkOrder = (before, after) => app((m) => m.tellWorkOrder(before, after)) || quietly('work order', async () => {
   if (!after?.tenant_id) return; // a repair to an empty unit has nobody to tell
   const t = await db.prepare('SELECT full_name, phone FROM lease_tenants WHERE id = ?').get(after.tenant_id);
   if (!t) return;

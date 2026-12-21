@@ -44,7 +44,7 @@ const TABLES = [
   'activity_log',
   'qb_connection', 'qb_sessions', 'qb_queue', 'qb_lists', 'qb_log', 'qb_looks', 'qb_settings', 'qb_sync', 'expenses', 'expense_lines', 'expense_repeats',
   'zego_payouts', 'zego_transactions', 'zego_names', 'zego_mailbox',
-  'portal_accounts', 'portal_sessions', 'portal_announcements', 'portal_requests', 'portal_request_messages', 'portal_insurance',
+  'portal_accounts', 'portal_sessions', 'portal_devices', 'portal_announcements', 'portal_requests', 'portal_request_messages', 'portal_insurance',
 ];
 
 /** Empty every table and restart the id sequences, so ids are predictable per test. */

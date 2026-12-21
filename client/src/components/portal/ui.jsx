@@ -1,4 +1,5 @@
 import { usDate } from '../../lib/usFormat';
+import { fileUrl } from '../../lib/tenantApp';
 
 // The tenant portal's few shared pieces: its look, money and dates as a tenant in the US reads them.
 
@@ -13,6 +14,11 @@ export const setCurrency = (c) => { if (c) currency = c; };
 export const money = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(Number(n) || 0);
 export const date = (iso) => (iso ? usDate(iso) : '');
 export const when = (secs) => (secs ? new Date(Number(secs) * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+
+/** A file of the tenant's own, in a page beside this one (`here`: a download, which needs none). Its address is made as it is tapped (fileUrl). */
+export const FileLink = ({ path, here, children, ...more }) => (
+  <a href={fileUrl(path)} onClick={(e) => { e.currentTarget.href = fileUrl(path); }} {...(here ? {} : { target: '_blank', rel: 'noreferrer' })} {...more}>{children}</a>
+);
 
 export const ErrorLine = ({ error }) => (error ? <p role="alert" className="rounded-xl border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p> : null);
 
