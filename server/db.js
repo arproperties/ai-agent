@@ -2379,6 +2379,46 @@ await db.exec(`
     agreed INTEGER NOT NULL DEFAULT 0,
     created_at BIGINT DEFAULT ${NOW}
   );
+  ALTER TABLE wa_rent_leads ADD COLUMN IF NOT EXISTS answers TEXT NOT NULL DEFAULT '[]';
+  -- chats that have a price but no details yet, for the manager's summary: still talking, accepted, or said no
+  CREATE TABLE IF NOT EXISTS wa_rent_talks (
+    phone TEXT PRIMARY KEY,
+    what TEXT NOT NULL,
+    offer INTEGER NOT NULL DEFAULT 0,
+    price INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'talking',
+    updated_at BIGINT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS wa_account_sessions (
+    phone TEXT PRIMARY KEY,
+    updated_at BIGINT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS wa_reem_people (
+    phone TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS wa_reem_sessions (
+    phone TEXT PRIMARY KEY,
+    step TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    conversation_id INTEGER,
+    updated_at BIGINT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS wa_agents (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    instructions TEXT NOT NULL DEFAULT '',
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  -- the renewal agent, once, switched off: deleting it does not bring it back
+  INSERT INTO wa_agents (name, active, instructions)
+    SELECT 'Renewal', FALSE, 'Questions about renewing a tenancy or extending a stay.
+If someone says they want to renew or extend, or that they are leaving, thank them and say our team will contact them about it.
+Never state a rent, a date, a notice period or any other term.'
+    WHERE NOT EXISTS (SELECT 1 FROM wa_settings WHERE name = 'agents_seeded') AND NOT EXISTS (SELECT 1 FROM wa_agents);
+  INSERT INTO wa_settings (name, value) VALUES ('agents_seeded', '1') ON CONFLICT (name) DO NOTHING;
 `);
 
 // Rules the master taught an agent by correcting it in a chat (server/lessons.js; the

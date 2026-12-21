@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import express from 'express';
 import { db } from '../server/db.js';
-import { waWebhookRoutes, waInboxRoutes, useWaSender } from '../server/waInbox.js';
+import { waWebhookRoutes, waInboxRoutes, useWaSender, summaryTick } from '../server/waInbox.js';
 import { rentHandle, monthPrices, nightPrices, answerOffer, readDate } from '../server/waAssistant.js';
 
 process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
@@ -24,7 +24,7 @@ const buttons = (r) => r.out.flatMap((m) => (m.buttons || []).map((b) => b.title
 let sent;
 test.after(() => { useWaSender(null); server.close(); });
 test.beforeEach(async () => {
-  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_apartments; DELETE FROM wa_scripts; DELETE FROM wa_rent_sessions; DELETE FROM wa_rent_leads');
+  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_apartments; DELETE FROM wa_scripts; DELETE FROM wa_rent_sessions; DELETE FROM wa_rent_leads; DELETE FROM wa_rent_talks');
   sent = [];
   useWaSender(async (p) => { sent.push(p); return `wamid.OUT${sent.length}`; });
   await call('PUT', '/settings', { verifyToken: 'v', appSecret: 'shh', phoneId: '555', accessToken: 'tok' });
@@ -194,6 +194,134 @@ test('settings are checked', async () => {
   assert.equal((await call('PUT', '/rent/settings', { monthSteps: '120,60', extraPercent: 5 })).status, 200);
   const s = await (await call('GET', '/rent/settings')).json();
   assert.deepEqual([s.monthSteps, s.extraPercent, s.on], ['120,60', 5, false]);
+});
+
+const toName = async () => { // up to "please type your name", 12 months at the opening price
+  await turnOn(); await addApt();
+  await say('rent'); await say('x', 'c0'); await say('x', 'c1'); await say('12'); await say('x', 'c0');
+};
+const putQuestions = (questions) => call('PUT', '/rent/questions', { questions });
+
+test('the questions start as the Emirates ID alone, and a list of your own replaces it', async () => {
+  const first = (await (await call('GET', '/rent/questions')).json()).questions;
+  assert.deepEqual(first.map((q) => q.type), ['eid']);
+  assert.equal((await putQuestions([
+    { text: 'When do you move in, {first}?', type: 'date' },
+    { text: 'How many people?', type: 'number' },
+    { text: 'Do you need parking?', type: 'choice', options: ['Yes', 'No'] },
+    { text: 'Where do you work?', type: 'text' },
+  ])).status, 200);
+  await toName();
+  assert.match(words(await say('Sara Khan')), /^When do you move in, Sara\?/);
+  assert.match(words(await say('soon')), /date like/);
+  assert.match(words(await say('25/12/2030')), /How many people/);
+  assert.match(words(await say('a few')), /type a number/);
+  const r = await say('3');
+  assert.deepEqual(buttons(r), ['Yes', 'No']);
+  assert.match(words(await say('maybe')), /choose one of the options/);
+  assert.match(words(await say('No', 'c1')), /Where do you work/);
+  assert.match(words(await say('Travel agent')), /Thank you, Sara!/);
+  const lead = (await (await call('GET', '/rent/leads')).json()).leads[0];
+  assert.equal(lead.emirates_id, '');
+  assert.deepEqual(lead.answers.map((a) => a.answer), ['2030-12-25', '3', 'No', 'Travel agent']);
+});
+
+test('with every question deleted the name is enough, and a bad list is refused', async () => {
+  assert.equal((await putQuestions([{ text: ' ', type: 'text' }])).status, 400);
+  assert.equal((await putQuestions([{ text: 'Pick', type: 'choice', options: ['Only'] }])).status, 400);
+  assert.equal((await putQuestions([])).status, 200);
+  await toName();
+  assert.match(words(await say('Omar Ali')), /Thank you, Omar!/);
+  assert.equal((await db.prepare('SELECT * FROM wa_rent_leads').all()).length, 1);
+});
+
+test('the alert number hears of a client stuck near the price, and of one who leaves their details', async () => {
+  await turnOn(); await addApt();
+  assert.equal((await (await call('GET', '/rent/settings')).json()).alertPhone, '971562436573', 'the manager until changed');
+  assert.equal((await call('PUT', '/rent/settings', { alertPhone: '123' })).status, 400);
+  await call('PUT', '/rent/settings', { alertPhone: '+971 50 000 0001', alertTemplate: 'booking_alert' });
+  await say('rent'); await say('x', 'c0'); await say('x', 'c1'); await say('12');
+  assert.equal((await say('7000')).alert, undefined); // first offer: the assistant counters
+  assert.equal((await say('5000')).alert, undefined); // too far under the final price
+  const near = await say('7750');
+  assert.equal(near.alert.phone, '971500000001');
+  assert.match(near.alert.text, /stuck near the price[\s\S]*AED 7,750, the final price is AED 7,850/);
+  assert.equal((await say('7800')).alert, undefined); // once a chat
+  await say('Accept', 'c0'); await say('Sara Khan');
+  const done = await say('784199012345671');
+  assert.match(done.alert.text, /New booking request: Sara Khan[\s\S]*12 months at AED 7,850 per month/);
+  assert.doesNotMatch(done.alert.text, /784/);
+});
+
+test('the alert goes as free text inside 24 hours, else as the template', async () => {
+  await turnOn(); await addApt();
+  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert', alertSend: true });
+  await metaPost('wamid.a1', 'rent'); await settle();
+  await metaPost('wamid.a2', 'x', 'c0'); await settle();
+  await metaPost('wamid.a3', 'x', 'c1'); await settle();
+  await metaPost('wamid.a4', '12'); await settle();
+  await metaPost('wamid.a5', '7000'); await settle();
+  sent.length = 0;
+  await metaPost('wamid.a6', '7800'); await settle();
+  const alert = sent.find((p) => p.to === '971500000001');
+  assert.equal(alert.type, 'template');
+  assert.equal(alert.template.name, 'booking_alert');
+  assert.doesNotMatch(alert.template.components[0].parameters[0].text, /\n/);
+});
+
+test('the summary holds who is still talking, who said no and who left details', async () => {
+  await turnOn(); await addApt();
+  const chat = async (phone, ...steps) => { for (const [text, id] of steps) await rentHandle(phone, text, id || ''); };
+  const toPrice = [['rent'], ['x', 'c0'], ['x', 'c1'], ['12']];
+  await chat('971500000011', ...toPrice, ['7000']); // goes quiet
+  await chat('971500000012', ...toPrice, ['5000'], ['5000'], ['x', 'c1']); // says no
+  await chat('971500000013', ...toPrice, ['x', 'c0']); // accepts, no name yet
+  await chat('971500000014', ...toPrice, ['x', 'c0'], ['Sara Khan'], ['784199012345671']);
+  await metaPost('wamid.s1', 'summary'); await settle(); // from a guest: not the manager
+  assert.ok(!sent.some((p) => p.text?.body.startsWith('Booking summary')));
+  await call('PUT', '/rent/settings', { alertPhone: G, alertSend: true });
+  sent.length = 0;
+  await metaPost('wamid.s2', 'Summary'); await settle();
+  assert.equal(sent.length, 1);
+  const text = sent[0].text.body;
+  assert.match(text, /New booking requests \(1\):\n- \+971500000014 Sara Khan/);
+  assert.match(text, /no details yet \(1\):\n- \+971500000013/);
+  assert.match(text, /Still talking \(1\):\n- \+971500000011,[^\n]*offered AED 7,000/);
+  assert.match(text, /Said no \(1\):\n- \+971500000012,[^\n]*offered AED 5,000/);
+});
+
+test('the summary goes by itself once a day, after 5 pm in Dubai', async () => {
+  await turnOn();
+  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert', alertSend: true });
+  await summaryTick(new Date('2026-12-21T12:59:00Z')); // 4:59 pm
+  assert.equal(sent.length, 0);
+  await summaryTick(new Date('2026-12-21T13:00:00Z'));
+  await summaryTick(new Date('2026-12-21T15:00:00Z'));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].template.name, 'booking_alert');
+  await summaryTick(new Date('2026-12-22T13:05:00Z'));
+  assert.equal(sent.length, 2);
+});
+
+test('while sending to the manager is off, the summary is only kept in Reem', async () => {
+  await turnOn();
+  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert' });
+  await summaryTick(new Date('2026-12-23T13:00:00Z'));
+  assert.equal(sent.length, 0);
+  const row = await db.prepare("SELECT status, body FROM wa_messages WHERE phone = '971500000001'").get();
+  assert.equal(row.status, 'kept');
+  assert.match(row.body, /^Booking summary/);
+});
+
+test('your own rules answer by the words, and the chat stays where it was', async () => {
+  await turnOn(); await addApt();
+  assert.equal((await call('PUT', '/rent/rules', { rules: [{ words: 'parking', reply: '' }] })).status, 400);
+  await call('PUT', '/rent/rules', { rules: [{ words: 'parking, car', reply: 'Parking is free.' }, { words: '', reply: '' }] });
+  assert.equal((await say('parking')).handled, false); // not about renting and no chat going
+  await say('rent'); await say('x', 'c0'); await say('x', 'c1');
+  assert.equal(words(await say('is there Parking?')), 'Parking is free.');
+  assert.doesNotMatch(words(await say('the carpet')), /Parking/); // whole words only
+  assert.match(words(await say('12')), /per month/);
 });
 
 // Meta's post -> the assistant answers with buttons, once even if Meta repeats the post

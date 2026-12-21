@@ -45,6 +45,7 @@ export const JOBS = {
   chat: { name: 'Chat', about: 'Questions people type to Reem, and what Reem learns from them' },
   files: { name: 'Reading files', about: 'Files uploaded to the Shelf or a chat: Reem reads, sorts and names them' },
   renewals: { name: 'Lease renewals', about: 'Reading tenant replies, writing offers, checking papers' },
+  whatsapp: { name: 'WhatsApp agents', about: 'The AI agents answering guests on WhatsApp' },
   tenantcare: { name: 'Tenant care', about: 'The tenant inbox: reading emails and writing the replies' },
   mail: { name: 'Email', about: 'Mail routing, the shared inbox and drafting emails' },
   messenger: { name: 'Team chat', about: 'Tidying, summing up and passing on messages between people' },

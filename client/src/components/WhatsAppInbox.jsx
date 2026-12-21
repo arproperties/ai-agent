@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Loader2, Search, Send } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
-import { Apartments, Scripts, Leads } from './WaSettings';
+import { Agents } from './WaAgents';
 
 // What guests wrote to the ARS WhatsApp number (server/waInbox.js). Meta's webhook fills it;
 // the master reads them here and can reply. The master's, because it holds guests' private messages.
@@ -114,14 +114,12 @@ export default function WhatsAppInbox({ onBack }) {
   return (
     <Page title="WhatsApp inbox" onBack={onBack}>
       <div className="mb-4 flex flex-wrap gap-1.5" role="tablist">
-        {[['messages', 'Messages'], ['apartments', 'Apartments'], ['scripts', 'Scripts'], ['leads', 'Leads'], ['setup', 'Setup']].map(([k, label]) => (
+        {[['messages', 'Messages'], ['agents', 'Agents'], ['setup', 'Setup']].map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-p1/80' : 'bg-white/5 text-mute hover:bg-white/10'}`}>{label}</button>
         ))}
       </div>
-      {tab === 'apartments' && <Apartments />}
-      {tab === 'scripts' && <Scripts />}
-      {tab === 'leads' && <Leads />}
+      {tab === 'agents' && <Agents />}
       {tab === 'setup' && <Setup />}
       {tab === 'messages' && <>
       <div className="relative mb-3 max-w-md">
@@ -151,6 +149,7 @@ export default function WhatsAppInbox({ onBack }) {
             {thread.map((m) => (
               <div key={m.id} className={`max-w-[80%] whitespace-pre-line break-words rounded-2xl px-4 py-2.5 ${m.direction === 'out' ? 'ml-auto bg-p1/20' : 'bg-white/10'}`}>
                 {m.body}
+                {m.direction === 'out' && ['kept', 'failed'].includes(m.status) && <div className="pt-1 text-xs text-mute">Not sent on WhatsApp</div>}
                 <div className="mt-1 text-xs text-mute">{when(m.at)}</div>
               </div>
             ))}
