@@ -117,6 +117,8 @@ test('a reply lands in the inbox under the tenant; STOP opts them out, START bac
 
   await takeEvent({ data: { event_type: 'message.received', payload: { id: 'in-2', from: { phone_number: '+14095550101' }, text: ' Stop ' } } });
   await assert.rejects(sendOne({ tenant_id: ann.tenant_id, body: 'More' }, staff), /opted out/);
+  await takeEvent({ data: { event_type: 'message.received', payload: { id: 'in-4', from: { phone_number: '+14095550101' }, text: 'help' } } });
+  assert.equal((await all()).filter((m) => m.event === 'help').length, 0, 'nobody who said STOP is texted, not even that');
   await takeEvent({ data: { event_type: 'message.received', payload: { id: 'in-3', from: { phone_number: '+14095550101' }, text: 'START' } } });
   assert.ok(await sendOne({ tenant_id: ann.tenant_id, body: 'Welcome back' }, staff));
   // Staff can put a number on the list too; what was waiting for it does not go.
