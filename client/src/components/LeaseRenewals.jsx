@@ -11,6 +11,7 @@ import Picker from './Picker';
 import Avatar from './Avatar';
 import Chat from './Chat';
 import { pastePlain } from '../lib/pastePlain.js';
+import { mailTopic, TOPICS } from '../lib/mailTopic.js';
 
 // Lease renewals (server/leaseRenewals.js): saifsys's leases ending within 150 days, and each
 // renewal run with its tenant by email from here. The person's step is Start, with the
@@ -2046,16 +2047,37 @@ const DOT = {
   team: ['bg-sky-500/15 text-sky-300', Mail],
 };
 
+// The tab picked stays on this phone/computer, so a person who wants to see everything sees it every time.
+const TAB_KEY = 'jarvis:renewal-timeline-tab';
+const savedTab = () => { try { return localStorage.getItem(TAB_KEY) || 'renewal'; } catch { return 'renewal'; } };
+
+/** The timeline in tabs: the renewal's own emails apart from repair tickets and everything else the tenant wrote. */
 function Timeline({ r, busy, onReadAgain, onReply, onRemove, onNotes }) {
+  const [tab, setTab] = useState(savedTab);
+  const pick = (k) => { setTab(k); try { localStorage.setItem(TAB_KEY, k); } catch { /* storage blocked */ } };
+  const topics = r.events.map(mailTopic);
+  const count = (k) => (k === 'all' ? r.events.length : topics.filter((t) => t === k).length);
+  const shown = r.events.filter((_, i) => tab === 'all' || topics[i] === tab);
   return (
+    <>
+      <div className="mb-3 flex flex-wrap gap-1.5 px-1" role="tablist">
+        {TOPICS.map((t) => (
+          <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => pick(t.key)}
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition ${tab === t.key ? 'border-p1/50 bg-p1/15 text-txt' : 'border-stroke text-mute hover:text-txt'}`}>
+            {t.label} <span className={tab === t.key ? 'text-p1' : 'opacity-70'}>{count(t.key)}</span>
+          </button>
+        ))}
+      </div>
+      {!shown.length && <p className="px-1 text-sm text-mute">Nothing here.</p>}
     <ol className="relative space-y-3 pl-11">
       <span className="absolute bottom-3 left-[17px] top-3 w-px bg-gradient-to-b from-p1/50 via-stroke to-transparent" aria-hidden />
-      {r.events.map((e, i) => (e.kind === 'advice'
+      {shown.map((e, i) => (e.kind === 'advice'
         ? <Advice key={e.id} e={e} newest={i === 0} onReply={onReply} onRemove={onRemove} />
         : e.kind === 'note'
           ? <Note key={e.id} e={e} renewalId={r.renewal.id} newest={i === 0} onChanged={onNotes} />
           : <Event key={e.id} e={e} r={r} newest={i === 0} busy={busy === `read-${e.id}`} onReadAgain={onReadAgain} />))}
     </ol>
+    </>
   );
 }
 
