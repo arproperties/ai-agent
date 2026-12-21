@@ -53,8 +53,8 @@ const says = (text, more = {}) => { const heard = []; useThinker(async (x) => { 
 test('it knows the open apartments, fees and links of that property, and nothing about anybody', async () => {
   const { p, q } = await park();
   const f = await factsOf(p.id);
-  assert.match(f.words, /1BR: 2 open now; 650 to 700 sq ft; rent \$1,100 to \$1,250 a month/);
-  assert.match(f.words, /2BR: 1 open now; 900 sq ft; the office tells the rent/);
+  assert.match(f.words, /1BR: open now; 650 to 700 sq ft; rent \$1,100 to \$1,250 a month/);
+  assert.match(f.words, /2BR: open now; 900 sq ft; the office tells the rent/);
   assert.match(f.words, /12 Oak Street, Oakville, TX 77001/);
   assert.match(f.words, /Office phone: 409-555-0199/);
   assert.match(f.words, /Security deposit: \$250/);
@@ -65,7 +65,7 @@ test('it knows the open apartments, fees and links of that property, and nothing
   const g = await factsOf(p.id);
   assert.match(g.words, /up to two dogs/);
   assert.deepEqual(g.missing, ['the rent of the open apartments']);
-  assert.match((await factsOf(q.id)).words, /3BR: 1 open now/);
+  assert.match((await factsOf(q.id)).words, /3BR: open now/);
 });
 
 test('off, everything is as before; on, a simple question is answered at once and counts as read', async () => {
