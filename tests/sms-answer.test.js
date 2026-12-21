@@ -54,7 +54,7 @@ test('it knows the open apartments, fees and links of that property, and nothing
   const { p, q } = await park();
   const f = await factsOf(p.id);
   assert.match(f.words, /1BR: open now; 650 to 700 sq ft; rent \$1,100 to \$1,250 a month/);
-  assert.match(f.words, /2BR: open now; 900 sq ft; the office tells the rent/);
+  assert.match(f.words, /2BR: open now; 900 sq ft; the rent is not known here/);
   assert.match(f.words, /12 Oak Street, Oakville, TX 77001/);
   assert.match(f.words, /Office phone: 409-555-0199/);
   assert.match(f.words, /Security deposit: \$250/);
@@ -175,6 +175,10 @@ test('PERSON, a picture and danger never wait for the AI', async () => {
   assert.match(await at('+14095550155'), /llame al 911/);
   assert.equal((await talkOf('+14095550154')).why, 'EMERGENCY');
   assert.equal(asked, 1, 'only the empty one');
+  await comes('I want to kill myself', '+14095550159');
+  await answerWaiting(NOW);
+  assert.match(await at('+14095550159'), /Call or text 988 any time/);
+  assert.equal((await talkOf('+14095550159')).why, 'EMERGENCY');
 });
 
 test('an amount, link, phone or unit that is not in the facts never goes out', async () => {
@@ -305,6 +309,10 @@ test('trying it out sends and keeps nothing', async () => {
   assert.deepEqual([again.do, again.why], ['person', 'They asked for a person']);
   assert.equal((await rows()).length, 0);
   await assert.rejects(tryAi({ place_id: p.id, messages: [] }), /Write what/);
+  const heard = says('Yes, water is included.');
+  await tryAi({ place_id: p.id, notes: 'Water is included.', messages: [{ them: true, body: 'Is water included?' }] });
+  assert.match(heard[0].system, /More from the office:\nWater is included\./, 'what is being typed can be tried before it is saved');
+  assert.doesNotMatch((await factsOf(p.id)).words, /Water/);
 });
 
 test('it answers in Spanish with the fixed words in Spanish too', async () => {

@@ -43,7 +43,7 @@ export const WHY = {
   asked: 'They asked for a person', tour: 'They want to set up or change a tour', repair: 'Something needs fixing', money: 'About their rent, a payment or a balance',
   lease: 'About their lease or moving out', application: 'About their application', complaint: 'A complaint', legal: 'About a notice, an eviction or the law',
   fair_housing: 'About fair housing, a disability or an assistance animal', emergency: 'EMERGENCY', stop: 'They ask for no more texts', picture: 'They sent a picture',
-  unknown: 'The AI does not know the answer', limit: 'Many texts in a short time',
+  rent: 'They ask what the rent is', unknown: 'The AI does not know the answer', limit: 'Many texts in a short time',
 };
 
 // ---------- the switch ----------
@@ -101,21 +101,21 @@ async function openHomes(placeId, today) {
  * nobody's business, and one whose lease ends soon may still be renewed.
  */
 function homeLine(h) {
-  const soon = h.soon.length && `may open from ${usDate([...h.soon].sort()[0])} if the people there move out`;
+  const soon = h.soon.length && `none open now, one may open from ${usDate([...h.soon].sort()[0])}, not sure yet`;
   const open = h.free ? 'open now' : soon;
-  const rent = open && (h.priceless ? 'the office tells the rent' : `rent ${range(h.rents, usd)} a month`);
+  const rent = open && (h.priceless ? 'the rent is not known here' : `rent ${range(h.rents, usd)} a month`);
   return `${h.type}: ${[open || 'none open now, there is a waitlist', h.sizes.length && `${range(h.sizes, (n) => String(Math.round(n)))} sq ft`, rent].filter(Boolean).join('; ')}`;
 }
 
-/** Everything the AI may say about a property: { name, phone, emergency, words, missing }. `missing`: what people often ask that is not filled in. */
-export async function factsOf(placeId, now = Date.now()) {
+/** Everything the AI may say about a property: { name, phone, emergency, words, missing }. `missing`: what people often ask that is not filled in. `typed`: the office's notes while they are being written. */
+export async function factsOf(placeId, now = Date.now(), typed = null) {
   const p = await placeById(placeId);
   if (!p) return null;
   const s = await settingsOf(p);
   const d = await placeDefaults(p);
   const line = (await textLines(await getSmsSettings())).ofPlace(p.id);
   const homes = await openHomes(p.id, todayHere());
-  const { notes } = of(await aiSettings(), p.id);
+  const notes = typed ?? of(await aiSettings(), p.id).notes;
   const given = p.name.toLowerCase() === GIVEN.name.toLowerCase() ? GIVEN : {};
   const shown = (v) => (v ? nice(v) || v : null);
   const phone = shown(p.phone || d.office_phone || given.phone);
@@ -195,7 +195,8 @@ function plain(s) {
 }
 
 const PERSON = /^(a |an |the |una )?(real )?(person|human|agent|representative|operator|office|manager|persona|oficina)( please)?$/i;
-const DANGER = /\b(on fire|there('?s| is) (a )?fire|house fire|gas leak|smell(s|ing)? (of |like )?gas|carbon monoxide|smell(s|ing)? (of )?smoke|full of smoke|call(ing)? 911|breaking in(to)?|gunshots?|shooting|overdos\w*|not breathing|can'?t breathe|suicid\w*|kill (myself|me)|incendio|fuga de gas)\b/i;
+const CRISIS = /\b(suicid\w*|kill(ing)? myself|end my life|hurt(ing)? myself|want to die|matarme)\b/i;
+const DANGER = /\b(on fire|there('?s| is) (a )?fire|house fire|gas leak|smell(s|ing)? (of |like )?gas|carbon monoxide|smell(s|ing)? (of )?smoke|full of smoke|call(ing)? 911|breaking in(to)?|gunshots?|shooting|overdos\w*|not breathing|can'?t breathe|kill me|incendio|fuga de gas)\b/i;
 
 /**
  * What to do with a conversation: { do: 'answer' | 'person' | 'nothing', text, reason, note, language }. `messages`:
@@ -206,6 +207,7 @@ export async function think(messages, facts) {
   const newest = (back < 0 ? messages : messages.slice(messages.length - back)).map((m) => m.body);
   const said = newest.join('\n');
   const language = /[¿¡ñ]|\b(hola|gracias|tiene|cu[aá]nto|departamento|apartamento|renta)\b/i.test(said) ? 'es' : 'en';
+  if (CRISIS.test(said)) return { do: 'person', reason: 'emergency', crisis: true, note: text(said, 200), text: '', language };
   if (DANGER.test(said)) return { do: 'person', reason: 'emergency', note: text(said, 200), text: '', language };
   if (newest.some((b) => PERSON.test(b.trim().replace(/[.!?]+$/, '')))) return { do: 'person', reason: 'asked', note: '', text: '', language };
   if (newest.every((b) => b === '[picture]')) return { do: 'person', reason: 'picture', note: '', text: '', language };
@@ -227,6 +229,10 @@ export function wordsFor(r, f, first) {
   const es = r.language === 'es';
   if (r.do === 'answer') return first ? `${r.text.startsWith(f.name) ? '' : `${f.name}: `}${r.text}\n${INTRO[r.language]}` : r.text;
   if (r.do !== 'person' || r.reason === 'stop') return '';
+  if (r.crisis) {
+    return es ? `${f.name}: No está solo. Llame o escriba al 988 a cualquier hora para hablar con alguien ahora. Si está en peligro, llame al 911. Ya avisamos a la oficina.`
+      : `${f.name}: You are not alone. Call or text 988 any time to talk to somebody now. If you are in danger, call 911. We have told the office.`;
+  }
   if (r.reason === 'emergency') {
     const call = f.emergency || f.phone;
     return es ? `${f.name}: Si alguien está en peligro, llame al 911 ahora.${call ? ` Llame también a la oficina al ${call}.` : ''} Ya avisamos a la oficina.`
@@ -340,10 +346,10 @@ export async function aiOverview(now = Date.now()) {
 }
 
 /** What the AI would answer, for the box to try it out: nothing is sent and nothing is kept. */
-export async function tryAi({ place_id, messages } = {}) {
+export async function tryAi({ place_id, messages, notes } = {}) {
   const list = (Array.isArray(messages) ? messages : []).slice(-14).map((m) => ({ them: !!m?.them, body: text(m?.body, 1000) })).filter((m) => m.body);
   if (!list.length || !list[list.length - 1].them) throw bad('Write what somebody would text.');
-  const facts = await factsOf(place_id);
+  const facts = await factsOf(place_id, Date.now(), notes === undefined ? null : text(notes, 4000));
   if (!facts) throw bad('Pick the property.', 404);
   let r;
   try { r = await think(list, facts); } catch (e) {

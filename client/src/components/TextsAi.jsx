@@ -38,7 +38,7 @@ export function WhoAnswers({ t, onChanged }) {
 }
 
 /** Typing as if one were a tenant or somebody looking for an apartment: what the AI would send. Nothing goes out. */
-function TryIt({ place }) {
+function TryIt({ place, notes }) {
   const [list, setList] = useState([]);
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,7 +48,7 @@ function TryIt({ place }) {
     const next = [...list, { them: true, body: body.trim() }];
     setList(next); setBody(''); setBusy(true); setError('');
     try {
-      const r = await api.post('/leasing/sms/ai/try', { place_id: place, messages: next.filter((m) => m.body) });
+      const r = await api.post('/leasing/sms/ai/try', { place_id: place, notes, messages: next.filter((m) => m.body) });
       setList([...next, { them: false, body: r.text, tag: r.do === 'person' ? `Goes to a person: ${r.why}${r.note ? `. ${r.note}` : ''}` : r.do === 'nothing' ? 'No answer needed' : '' }]);
     } catch (err) { setError(err.message); }
     setBusy(false);
@@ -120,7 +120,7 @@ export default function AiAnswers() {
         </div>
         {open && <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-white/[0.03] p-3 font-sans text-xs text-txt/80">{p.facts}</pre>}
       </div>
-      <TryIt key={p.id} place={p.id} />
+      <TryIt key={p.id} place={p.id} notes={said} />
       {error && <p className="text-sm text-bad">{error}</p>}
     </div>
   );
