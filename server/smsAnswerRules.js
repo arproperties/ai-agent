@@ -28,6 +28,7 @@ Read the conversation and decide what happens with their newest messages:
 - somebody may be in danger: fire, gas, flooding, violence, a medical problem (emergency)
 - they ask in any words not to be texted any more (stop)
 - they ask what an apartment costs, which is cheapest, or what the rent is, and FACTS do not give that rent (rent). Never answer that with "call the office": the office answers them here.
+- it is about business with us and not about living here: buying the property, selling us something, a job, the press, the police or a government office (unknown)
 - FACTS do not have the answer, or you are not sure (unknown)
 When part of it is for a person, all of it is.
 "nothing": it needs no reply, like "thanks" or "ok".

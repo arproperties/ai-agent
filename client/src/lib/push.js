@@ -19,7 +19,7 @@ export const canPush = () => 'serviceWorker' in navigator && 'PushManager' in wi
 export const permission = () => (canPush() ? Notification.permission : 'denied');
 
 // The public key arrives as base64url text and the browser wants raw bytes.
-function keyBytes(base64url) {
+export function keyBytes(base64url) {
   const padded = (base64url + '='.repeat((4 - (base64url.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
   return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 }

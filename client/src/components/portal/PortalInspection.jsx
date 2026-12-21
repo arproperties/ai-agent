@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { useAutosave } from '../../lib/autosave';
 import { CHOICES, byRoom, lineOf } from '../../lib/inspection';
 import RoomByRoom, { Pill, Thumbs } from '../RoomByRoom';
-import { BOX, CARD, PRIMARY, PLAIN, ErrorLine, Title, date } from './ui';
+import { BOX, CARD, PRIMARY, PLAIN, ErrorLine, FileLink, Title, date } from './ui';
 
 // The tenant's own move-in inspection, made for a phone: room by room, each line marked with a tap, with
 // pictures, beside what the office wrote before they moved in. It saves itself, and is sent with their
@@ -74,7 +74,7 @@ function Sent({ d }) {
       <div className={`${CARD} flex flex-wrap items-center gap-3`}>
         <CheckCircle2 size={22} className="shrink-0 text-ok" />
         <p className="min-w-0 flex-1 basis-52 text-sm"><b>Sent{d.sent_on ? ` on ${date(d.sent_on)}` : ''}</b>, signed by {d.signed_name}. {d.status === 'accepted' ? 'The office has gone through it.' : 'The office will go through it. If something is missing, they send it back to you here.'}</p>
-        {d.doc_id && <a href={`/api/portal/documents/${d.doc_id}`} target="_blank" rel="noreferrer" className={PLAIN}><Download size={15} /> Open the form</a>}
+        {d.doc_id && <FileLink path={`/documents/${d.doc_id}`} className={PLAIN}><Download size={15} /> Open the form</FileLink>}
       </div>
       {byRoom(d.items).map(([room, lines]) => (
         <section key={room} className={CARD}>

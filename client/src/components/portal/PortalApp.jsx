@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CreditCard, FileText, Home, Loader2, LogOut, MessageSquare, UserRound, Wrench } from 'lucide-react';
+import { CreditCard, FileText, Home, Loader2, LogOut, MessageSquare, Palette, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { dictateTo } from '../../lib/dictate';
 import { accountLook } from '../../lib/theme';
-import { keepPlace, privacyOf, usePlaces } from '../../lib/place';
+import { keepPlace, myPlace, privacyOf, usePlaces } from '../../lib/place';
 import { PortalHome, Payments, Repairs, Documents, Messages, Account } from './PortalPages';
 import PortalInspection from './PortalInspection';
+import { GetApp } from './GetApp';
+import ColorPicker from '../ColorPicker';
+import { appOpened, noticesLeave, noticesReturn, useReturn, wearApp } from '../../lib/tenantApp';
 import { BOX, CARD, PRIMARY, ErrorLine } from './ui';
 
 // The tenant portal (/portal): a tenant's own account, apart from the staff app. Signing in is
@@ -32,7 +35,7 @@ const Brand = ({ place, className = '' }) => <p className={`truncate text-p1 ${p
 function Frame({ children, place }) {
   return (
     <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
-      <div className="mx-auto max-w-md px-4 pb-16 pt-12">
+      <div className="mx-auto max-w-md px-4 pb-16 pt-[calc(env(safe-area-inset-top)+3rem)]">
         <Brand place={place} className="text-center" />
         <h1 className="mt-1 text-center text-2xl font-semibold">Tenant portal</h1>
         {children}
@@ -68,6 +71,7 @@ function Login({ onIn }) {
         <button type="button" onClick={() => setForgot(!forgot)} className="w-full text-center text-sm text-p3 hover:underline">Forgot your password, or never set one?</button>
         {forgot && <p className="rounded-xl border border-stroke p-3 text-sm text-mute">Please call or text the leasing office. They will send you a private link to choose a new password.</p>}
       </form>
+      <div className="mt-4"><GetApp /></div>
     </Frame>
   );
 }
@@ -78,7 +82,7 @@ function Invite({ token, onIn }) {
   const [again, setAgain] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.get(`/portal/auth/invite/${encodeURIComponent(token)}`).then(setWho).catch((e) => setWho({ error: e.message })); }, [token]);
+  useEffect(() => { api.get(`/portal/auth/invite/${encodeURIComponent(token)}`).then((w) => { setWho(w); wearApp(w.place); }).catch((e) => setWho({ error: e.message })); }, [token]);
   const go = async (e) => {
     e.preventDefault();
     setError('');
@@ -113,9 +117,31 @@ function Invite({ token, onIn }) {
   );
 }
 
+/** Their own colors, over the page they are on, so they see it change as they pick (the same picker is in Account). */
+function Colors({ onClose }) {
+  useEffect(() => {
+    const key = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  return (
+    <div className="fixed inset-0 z-[70] grid place-items-end bg-black/25 md:place-items-center" onClick={onClose}>
+      <div role="dialog" aria-label="Your colors" className={`${CARD} max-h-[80%] w-full max-w-md overflow-y-auto rounded-b-none pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl md:rounded-2xl`} onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-center gap-2">
+          <Palette size={18} className="text-p1" /><p className="flex-1 text-lg font-medium">Your colors</p>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 place-items-center rounded-full text-mute hover:bg-mute/10"><X size={18} /></button>
+        </div>
+        <ColorPicker />
+      </div>
+    </div>
+  );
+}
+
 function Shell({ me, onOut }) {
   const [section, setSection] = useState(sectionOf);
   const [unread, setUnread] = useState(0);
+  const [colors, setColors] = useState(false);
+  const [visit, setVisit] = useState(0); // a page looked at again starts fresh
   useEffect(() => {
     const back = () => setSection(sectionOf());
     window.addEventListener('popstate', back);
@@ -126,7 +152,22 @@ function Shell({ me, onOut }) {
     setSection(s);
     document.getElementById('portal-main')?.scrollTo({ top: 0 });
   };
-  const out = async () => { await api.post('/portal/auth/logout').catch(() => {}); onOut(); };
+  // Their app: open now, and opened again after a while (it stays in the phone's memory for days).
+  const opened = () => { appOpened(); navigator.clearAppBadge?.().catch(() => {}); };
+  useEffect(() => { opened(); noticesReturn(); }, []);
+  useReturn(opened, 20 * 60000);
+  // A notification tapped while it is open: src/sw.js says which page it is about.
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    const tapped = (e) => {
+      if (e.data?.type !== 'notification' || !/^\/portal(\/|$)/.test(e.data.url)) return;
+      window.history.pushState(null, '', e.data.url);
+      setSection(sectionOf()); setVisit((n) => n + 1);
+    };
+    sw?.addEventListener('message', tapped);
+    return () => sw?.removeEventListener('message', tapped);
+  }, []);
+  const out = async () => { await noticesLeave(); await api.post('/portal/auth/logout').catch(() => {}); onOut(); };
   const page = { home: <PortalHome go={go} onUnread={setUnread} />, payments: <Payments go={go} />, repairs: <Repairs />, documents: <Documents />, messages: <Messages />, inspection: <PortalInspection go={go} />, account: <Account onOut={out} /> }[section];
 
   return (
@@ -146,16 +187,18 @@ function Shell({ me, onOut }) {
         <div className="mt-auto border-t border-stroke pt-3 text-sm">
           <p className="truncate font-medium">{me.name}</p>
           <p className="truncate text-xs text-mute">{me.email}</p>
+          <button onClick={() => setColors(true)} className="mt-2 flex items-center gap-1.5 text-mute hover:text-txt"><Palette size={15} /> Colors</button>
           <button onClick={out} className="mt-2 flex items-center gap-1.5 text-mute hover:text-txt"><LogOut size={15} /> Sign out</button>
         </div>
       </nav>
-      <header className="flex items-center gap-2 border-b border-stroke bg-surface px-4 py-3 md:hidden print:hidden">
+      <header className="flex items-center gap-2 border-b border-stroke bg-surface px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] md:hidden print:hidden">
         <Brand place={me.place} className="min-w-0" />
         <span className="flex-1 shrink-0 text-sm text-mute">{SECTIONS.find(([k]) => k === section)?.[1] || 'Move-in inspection'}</span>
+        <button onClick={() => setColors(true)} aria-label="Colors" className="grid size-9 place-items-center rounded-full bg-p1/12 text-p1"><Palette size={18} /></button>
         <button onClick={() => go('account')} aria-label="Account" className="grid size-9 place-items-center rounded-full bg-p1/12 text-p1"><UserRound size={18} /></button>
       </header>
       <main id="portal-main" className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-4xl px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-8">{page}</div>
+        <div className="mx-auto max-w-4xl px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-8" key={visit}>{page}</div>
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-stroke bg-surface pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
         {SECTIONS.filter(([k]) => k !== 'account').map(([k, l, Ico]) => (
@@ -165,6 +208,7 @@ function Shell({ me, onOut }) {
           </button>
         ))}
       </nav>
+      {colors && <Colors onClose={() => setColors(false)} />}
     </div>
   );
 }
@@ -172,9 +216,9 @@ function Shell({ me, onOut }) {
 export default function PortalApp() {
   const invite = /^\/portal\/invite\/([\w-]+)\/?$/.exec(window.location.pathname)?.[1];
   const [me, setMe] = useState(undefined);
-  const check = () => api.get('/portal/auth/me').then((r) => { if (r.account) { accountLook(r.account.look); keepPlace(r.account.place); } dictateTo(r.account?.voice ? '/portal/dictate' : null); setMe(r.account); }).catch(() => setMe(null));
+  const check = () => api.get('/portal/auth/me').then((r) => { if (r.account) { accountLook(r.account.look); keepPlace(r.account.place); wearApp(r.account.place); } dictateTo(r.account?.voice ? '/portal/dictate' : null); setMe(r.account); }).catch(() => setMe(null));
   useEffect(() => {
-    document.title = 'Tenant portal';
+    wearApp(myPlace());
     if (!invite) check();
   }, []);
   // A tenant's session ending (signed out elsewhere, or access turned off) brings back the sign-in.

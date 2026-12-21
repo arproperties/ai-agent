@@ -2393,6 +2393,7 @@ await db.exec(`
     created_at BIGINT DEFAULT ${NOW}
   );
   ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS look TEXT; -- the colours they picked (look.js)
+  ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS app_at BIGINT; -- when they last opened it from their home screen (tenantApp.js)
   CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_email ON portal_accounts(lower(email));
   CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_invite ON portal_accounts(invite_hash);
   CREATE TABLE IF NOT EXISTS portal_sessions (
@@ -2400,6 +2401,17 @@ await db.exec(`
     account_id INTEGER NOT NULL REFERENCES portal_accounts(id) ON DELETE CASCADE,
     expires_at BIGINT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS portal_devices ( -- where a tenant turned notifications on (tenantApp.js)
+    id SERIAL PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES portal_accounts(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    device TEXT,
+    created_at BIGINT DEFAULT ${NOW},
+    last_used_at BIGINT
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_devices_account ON portal_devices(account_id);
   CREATE TABLE IF NOT EXISTS portal_announcements (
     id SERIAL PRIMARY KEY,
     title TEXT NOT NULL,

@@ -1,6 +1,6 @@
 import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Ban, CheckCircle2, Copy, FileText, Inbox, KeyRound, Loader2, Megaphone, MessageSquareText, Plus, RotateCcw, Search, Send, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, Copy, FileText, Inbox, KeyRound, Loader2, Megaphone, MessageSquareText, Plus, RotateCcw, Search, Send, ShieldCheck, Smartphone, Trash2, Users } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate, usDateOf, usPhone } from '../lib/usFormat';
@@ -53,7 +53,7 @@ function Account({ id, onBack }) {
       <div className={CARD}>
         <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 text-lg font-medium">{a.tenant.full_name}</h2><Badge map={ACCESS} k={access} /></div>
         <p className="mt-1 text-sm text-mute">{lease ? `Unit ${lease.unit_no}, ${lease.building} · ${usDate(lease.start_date)} to ${usDate(lease.end_date)}` : 'No lease'}{a.tenant.phone ? ` · ${usPhone(a.tenant.phone)}` : ''}</p>
-        {acc && <p className="mt-1 text-xs text-mute">Signs in with {acc.email}{acc.last_login_at ? ` · last signed in ${when(acc.last_login_at)}` : ' · has not signed in yet'}{a.tenant.texts_ok ? ' · agreed to texts' : a.tenant.texts_stopped ? ' · stopped texts' : ' · has not agreed to texts'}</p>}
+        {acc && <p className="mt-1 text-xs text-mute">Signs in with {acc.email}{acc.last_login_at ? ` · last signed in ${when(acc.last_login_at)}` : ' · has not signed in yet'}{acc.app_at ? ` · app opened ${when(acc.app_at)}` : ''}{acc.notices ? ' · notifications on' : ''}{a.tenant.texts_ok ? ' · agreed to texts' : a.tenant.texts_stopped ? ' · stopped texts' : ' · has not agreed to texts'}</p>}
       </div>
 
       {access !== 'disabled' && canDo('add') && (
@@ -136,6 +136,7 @@ function Accounts() {
                 <p className="truncate text-xs text-mute">{r.unit_no ? `Unit ${r.unit_no}, ${r.building}` : 'No lease'}{r.login ? ` · ${r.login}` : r.email ? ` · ${r.email}` : ' · no email'}{r.last_login_at ? ` · last in ${usDateOf(Number(r.last_login_at) * 1000)}` : ''}</p>
               </div>
               {r.insurance && <ShieldCheck size={15} className="shrink-0 text-ok" aria-label="Has renters insurance" />}
+              {r.app_at && <Smartphone size={15} className="shrink-0 text-ok" aria-label="Has the app on their phone" />}
               <Badge map={ACCESS} k={r.access} />
             </button>
           ))}

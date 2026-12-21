@@ -26,6 +26,23 @@
     <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
   </head>
   <body>
+    <script>
+      // The tenants' portal goes on a phone as an app of its own, with its own name and picture (src/lib/tenantApp.js).
+      // Here, before the browser looks: it reads these once the page is up.
+      try {
+        if (/^\/portal(\/|$)/.test(location.pathname)) {
+          var own = JSON.parse(localStorage.getItem('jnr:place') || 'null'), put = function (find, attr, value) { var el = document.querySelector(find); if (el) el.setAttribute(attr, value); };
+          put('link[rel="manifest"]', 'href', '/api/portal/app.webmanifest' + (own && own.slug ? '?place=' + encodeURIComponent(own.slug) : ''));
+          put('link[rel="apple-touch-icon"]', 'href', '/icons/home-apple-180.png');
+          put('link[rel="icon"]', 'href', '/icons/home-192.png');
+          put('link[rel="icon"]', 'type', 'image/png');
+          put('meta[name="apple-mobile-web-app-title"]', 'content', 'My home');
+          put('meta[name="apple-mobile-web-app-status-bar-style"]', 'content', 'default');
+          document.title = (own && own.name) || 'Tenant portal';
+          addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.tenantInstall = e; dispatchEvent(new Event('tenant-install')); });
+        }
+      } catch (e) {}
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
