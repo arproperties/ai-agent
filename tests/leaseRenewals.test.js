@@ -1946,3 +1946,28 @@ test('agreed outside Reem: marked agreed and renewed in saifsys with no email to
   assert.equal(r.status, 'converted');
   assert.equal(world.sent.length, before + 1);
 });
+
+test('A saifsys line opened: the notice email nearest to it, the offer, the PDF; a Reem line is refused', async () => {
+  const boss = await setup();
+  staffWorld();
+  const r = await R.takeover(boss, LEASE.lease_id);
+  const notice = { pdf: true, emails: [
+    { to: 'old@x.com', subject: 'First notice', status: 'failed', error: 'SMTP down', ts: T - 80 * 86400 },
+    { to: LEASE.email, subject: 'Renewal notice 101', status: 'sent', error: null, ts: T - 50 * 86400 + 5 },
+  ] };
+  R.useForTests({ ask: async () => ({ ok: true, renewals: [{ workflow_id: 99, status: 'negotiation', current_rent: 36000, proposed_rent: 39600, cheques: 3, tenant_opened_at: '2026-08-25 10:12:00', notice, events: world.log, messages: [] }] }) });
+
+  const line = (await db.prepare(`SELECT id FROM lease_renewal_events WHERE renewal_id = ? AND data->>'saifsys_event' = '500'`).get(r.id));
+  const got = await R.saifsysStep(r.id, line.id);
+  assert.equal(got.type, 'admin_send_renewal_notice');
+  assert.equal(got.notice.pdf, true);
+  assert.equal(got.notice.email.subject, 'Renewal notice 101'); // the one sent with this line, not the failed first try
+  assert.equal(got.notice.sent_times, 2);
+  assert.equal(got.renewal.proposed_rent, 39600);
+
+  // Another line of saifsys's has no notice part; a line Reem wrote is not saifsys's to open.
+  const opened = await db.prepare(`SELECT id FROM lease_renewal_events WHERE renewal_id = ? AND data->>'saifsys_event' = '519'`).get(r.id);
+  assert.equal((await R.saifsysStep(r.id, opened.id)).notice, null);
+  const ours = await db.prepare(`SELECT id FROM lease_renewal_events WHERE renewal_id = ? AND data->>'saifsys_event' IS NULL`).get(r.id);
+  await assert.rejects(R.saifsysStep(r.id, ours.id), /did not come from saifsys/);
+});

@@ -2206,6 +2206,77 @@ const titleOf = (e, r) => {
   return same ? `Tenant agrees to ${aed(e.reading.amount)}, with conditions in the email` : e.title;
 };
 
+// A saifsys date and time ("2026-08-25 10:12:00") as "25 Aug 2026, 10:12", read as written.
+const sqlDate = (v) => {
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return String(v);
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
+  return `${Number(m[3])} ${mon} ${m[1]}, ${m[4]}:${m[5]}`;
+};
+
+// saifsys's own words for how an email went.
+const SENT = { sent: ['Sent', 'text-ok'], failed: ['Not sent', 'text-bad'], pending: ['Not sent (stuck)', 'text-warn'], skipped: ['Skipped', 'text-mute'] };
+
+/**
+ * A line from saifsys's log ("in saifsys: sent the renewal notice"): tapped, it shows what
+ * saifsys holds about it, read there and then: the notice PDF, the email it went out in, the
+ * offer, and whether the tenant opened it.
+ */
+function SaifsysStep({ e, r, who, tint, Ico }) {
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState(null);
+  const [error, setError] = useState('');
+  const toggle = async () => {
+    setOpen(!open);
+    if (open || info) return;
+    setError('');
+    try { setInfo(await api.get(`/lease-renewals/${r.renewal.id}/saifsys-step/${e.id}`)); } catch (err) { setError(err.message); }
+  };
+  const n = info?.notice;
+  const rn = info?.renewal || {};
+  const [said, tone] = SENT[n?.email?.status] || [n?.email?.status, 'text-mute'];
+  const row = (label, value) => value ? <div className="flex gap-3"><dt className="w-28 shrink-0 text-mute">{label}</dt><dd className="min-w-0 flex-1 break-words">{value}</dd></div> : null;
+  return (
+    <li className="relative">
+      <span className={`absolute -left-11 top-0 grid size-9 place-items-center rounded-full ${tint}`}><Ico size={15} /></span>
+      <button onClick={toggle} className="flex min-h-9 w-full items-center gap-2 text-left text-sm text-mute">
+        <span className="min-w-0 flex-1"><span className="text-txt">{e.title}</span> · {who} · {when(e.at)}</span>
+        <span className="flex shrink-0 items-center gap-1 text-xs text-p1">{open ? 'Hide' : 'Details'} <ChevronDown size={13} className={`transition ${open ? 'rotate-180' : ''}`} /></span>
+      </button>
+      {open && (
+        <div className="mt-1.5 rounded-2xl border border-stroke bg-white/[0.04] p-3.5 text-sm">
+          {!info && !error && <p className="flex items-center gap-2 text-mute"><Loader2 size={14} className="animate-spin" /> Reading saifsys…</p>}
+          {error && <p className="text-bad">{error}</p>}
+          {info && (
+            <>
+              <dl className="space-y-1.5">
+                {n?.email && <>
+                  {row('Emailed to', n.email.to)}
+                  {row('Subject', n.email.subject)}
+                  {row('Email', <span className={tone}>{said}{n.email.error ? `: ${n.email.error}` : ''}</span>)}
+                </>}
+                {n && !n.email && row('Email', <span className="text-mute">{n.known ? 'saifsys has no record of this email.' : 'Not shown yet: saifsys needs its update for this.'}</span>)}
+                {n && n.sent_times > 1 && row('Sent', `${n.sent_times} times in all`)}
+                {n && row('Offer', rn.proposed_rent ? `${aed(rn.current_rent)} → ${aed(rn.proposed_rent)} a year${rn.cheques ? `, ${rn.cheques} cheque${rn.cheques > 1 ? 's' : ''}` : ''}` : null)}
+                {n && row('Tenant opened it', rn.tenant_opened_at ? sqlDate(rn.tenant_opened_at) : 'Not yet, as far as saifsys knows')}
+                {row('saifsys says', info.text)}
+              </dl>
+              {n?.pdf && (
+                <a href={`/api/lease-renewals/${r.renewal.id}/saifsys-notice`} target="_blank" rel="noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/5 px-3 py-1.5 text-xs text-txt hover:bg-white/10">
+                  <FileText size={13} /> Open the renewal notice (PDF)
+                </a>
+              )}
+              {n && n.known && !n.pdf && <p className="mt-2 text-xs text-mute">saifsys has no PDF kept for this notice.</p>}
+              {n && <p className="mt-2 text-xs text-mute">saifsys keeps who the email went to and its subject, not its wording: the PDF attached to it is the notice.</p>}
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 function Event({ e, r, newest, busy, onReadAgain }) {
   const [openBody, setOpenBody] = useState(newest && e.kind === 'in');
   const papers = e.kind === 'papers';
@@ -2217,6 +2288,7 @@ function Event({ e, r, newest, busy, onReadAgain }) {
   const sending = e.kind === 'team' && ['pending', 'approved', 'sending'].includes(e.status);
 
   if (e.kind === 'step') {
+    if (e.data?.saifsys_event) return <SaifsysStep e={e} r={r} who={who} tint={tint} Ico={Ico} />;
     return (
       <li className="relative flex min-h-9 items-center">
         <span className={`absolute -left-11 grid size-9 place-items-center rounded-full ${tint}`}><Ico size={15} /></span>
