@@ -852,7 +852,7 @@ test('other fees: when saifsys ends at another total, nothing is emailed and the
   const r = await start(boss, 59400);
   const sentBefore = world.sent.length;
   world.acts = [];
-  await assert.rejects(R.send(boss, { id: r.id, action: 'accept', rent: 59400, admin_fees: 0, chiller_charges: 6000 }), /not the AED 66,000 in this email, so nothing was sent/);
+  await assert.rejects(R.send(boss, { id: r.id, action: 'accept', rent: 59400, admin_fees: 0, chiller_charges: 6000 }), /not the AED 66,000 Reem worked out, so nothing was sent/);
   assert.equal(world.sent.length, sentBefore);
   assert.ok(!world.acts.some((a) => a.action === 'contract' || a.action === 'status'), 'no contract, no status change');
   const now = await R.getRenewal(r.id);
@@ -1970,4 +1970,36 @@ test('A saifsys line opened: the notice email nearest to it, the offer, the PDF;
   assert.equal((await R.saifsysStep(r.id, opened.id)).notice, null);
   const ours = await db.prepare(`SELECT id FROM lease_renewal_events WHERE renewal_id = ? AND data->>'saifsys_event' IS NULL`).get(r.id);
   await assert.rejects(R.saifsysStep(r.id, ours.id), /did not come from saifsys/);
+});
+
+test('change figures: saifsys and the renewal take the new rent, cheques and fees, and no email goes', async () => {
+  const boss = await setup();
+  stub();
+  chillerWorld();
+  const r = await start(boss, 59400);
+  const sentBefore = world.sent.length;
+  world.acts = [];
+  // The rent alone: saifsys's rent step, the status left as it is.
+  let now = await R.changeFigures(boss, r.id, { rent: 58000, cheques: 2, admin_fees: 1500, chiller_charges: 8000 });
+  assert.deepEqual(world.acts.map((a) => a.action), ['quote', 'rent']);
+  assert.deepEqual([now.status, now.offer, now.cheques], ['offer_sent', 58000, 2]);
+  // New fees: saifsys's charges step, its total checked.
+  world.acts = [];
+  now = await R.changeFigures(boss, r.id, { rent: 58000, cheques: 2, admin_fees: 0, chiller_charges: 6000 });
+  assert.deepEqual(world.acts.map((a) => [a.action, a.admin_fees, a.chiller_charges]), [['quote', 0, 6000], ['charges', 0, 6000]]);
+  assert.deepEqual([now.quote.fees.admin, now.quote.fees.chiller], [0, 6000]);
+  assert.equal(world.sent.length, sentBefore, 'nothing emailed');
+  const last = (await timeline(r.id)).at(-1);
+  assert.match(last, /^step: Figures changed: rent AED 58,000, 2 cheques, admin AED 0, chiller AED 6,000, total .*\(no email to the tenant\)$/);
+});
+
+test('change figures: a total saifsys does not match stops it, and a finished renewal is refused', async () => {
+  const boss = await setup();
+  stub();
+  chillerWorld({ chargesTotal: 1 });
+  const r = await start(boss, 59400);
+  await assert.rejects(R.changeFigures(boss, r.id, { rent: 59400, admin_fees: 0, chiller_charges: 6000 }), /not the AED .* Reem worked out, so nothing was sent/);
+  assert.equal((await R.getRenewal(r.id)).quote.fees.admin, 1500, 'Reem keeps the old figures');
+  await db.prepare(`UPDATE lease_renewals SET status = 'converted' WHERE id = ?`).run(r.id);
+  await assert.rejects(R.changeFigures(boss, r.id, { rent: 59400 }), /still being talked over/);
 });

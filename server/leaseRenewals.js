@@ -1120,7 +1120,7 @@ async function setCharges(r, p, note) {
   });
   const want = round2(p.quote?.grand_total);
   if (!renewal || Math.abs(round2(renewal.grand_total) - want) > 0.05) {
-    throw bad(`saifsys now has the renewal at ${aed(renewal?.grand_total || 0)} in all, not the ${aed(want)} in this email, so nothing was sent. Check the renewal in saifsys.`, 409);
+    throw bad(`saifsys now has the renewal at ${aed(renewal?.grand_total || 0)} in all, not the ${aed(want)} Reem worked out, so nothing was sent. Check the renewal in saifsys.`, 409);
   }
 }
 
@@ -1152,6 +1152,27 @@ async function agreeQuietly(r, user) {
   await saifsys('status', { workflow_id: r.workflow_id, status: 'accepted', note: `Agreed at ${aed(p.amount)} a year (marked in Reem, no email sent)` });
   r = await update(r.id, { status: 'papers_ok', agreed: p.amount, offer: p.amount, cheques: p.cheques, quote: p.quote, received: {}, papers: null, waiting: null, reminders: 0 });
   await step(r, `Agreed · ${aed(p.amount)} (no email sent, the tenant already had it)`, { user });
+  return getRenewal(r.id);
+}
+
+/**
+ * Change figures: a new rent, cheques, admin or chiller fee while the renewal is still being
+ * talked over, set in saifsys (its renewal and the draft lease) and here, with no email to the
+ * tenant. For figures settled by phone or in person; the next email or contract carries them.
+ * saifsys stays at the same step, and so does Reem.
+ */
+export async function changeFigures(user, id, body = {}) {
+  const r0 = await getRenewal(id);
+  if (!r0) throw bad('Renewal not found', 404);
+  if (!ACTIONS.counter.from.includes(r0.status)) throw bad('The figures can only be changed while the renewal is still being talked over.', 409);
+  const p = await prepare({ ...body, id: r0.id, action: 'counter' });
+  const note = 'Figures changed in Reem (no email to the tenant)';
+  if (p.feesChanged) await setCharges(p.r, p, note);
+  else await saifsys('rent', { workflow_id: p.r.workflow_id, rent: p.amount, cheques: p.cheques, note });
+  const r = await update(p.r.id, { offer: p.amount, cheques: p.cheques, rent_source: p.source, quote: p.quote });
+  const f = p.quote?.fees || p.fees || {};
+  const parts = [`rent ${aed(p.amount)}`, `${p.cheques} cheques`, `admin ${aed(f.admin)}`, ...(f.chiller_shown ? [`chiller ${aed(f.chiller)}`] : []), ...(p.quote?.grand_total ? [`total ${aed(p.quote.grand_total)}`] : [])];
+  await step(r, `Figures changed: ${parts.join(', ')} (no email to the tenant)`, { user, data: { rent: p.amount, cheques: p.cheques, fees: f } });
   return getRenewal(r.id);
 }
 
@@ -2824,6 +2845,7 @@ leaseRenewalRoutes.get('/:id/case-pack', wrap(async (req, res) => {
     .type('application/pdf').send(Buffer.from(await casePack(r)));
 }));
 
+leaseRenewalRoutes.post('/:id/figures', wrap(async (req, res) => { res.json(out(await changeFigures(req.user, req.params.id, req.body || {}))); }));
 leaseRenewalRoutes.post('/:id/mark', wrap(async (req, res) => { res.json(out(await mark(req.user, req.params.id, req.body?.what))); }));
 
 // The rule book box on the Lease renewals page: everyone with the page reads it, the master changes it.
