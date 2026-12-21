@@ -20,7 +20,7 @@ export const SKIP_TABLES = new Set([
   'reminders_sent', 'lease_alerts_sent', 'suggestion_scans',
   'stays', // Airbnb's and Vrbo's own bookings, followed every twenty minutes
   'chat_recaps', 'lease_import_reads',
-  'sms_messages', 'sms_links', // every text is its own record, with who sent it; Telnyx's status changes are not anyone's doing
+  'sms_messages', 'sms_links', 'sms_talks', // every text is its own record, with who sent it; Telnyx's status changes are not anyone's doing
   'portal_sessions', // a tenant's browser signed in
   'qb_sessions', 'qb_queue', 'qb_lists', 'qb_log', 'qb_looks', 'qb_sync', // QuickBooks' own traffic; what a person changed is logged where they changed it
 ]);

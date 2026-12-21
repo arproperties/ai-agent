@@ -10,6 +10,7 @@ import { allLimits, isMine, myBatches, myLimit, myTenants, myTexts, onlyMine, wh
 import { buildingOf, ownPlace, textLines } from './placeTexts.js';
 import { keepOwn, mustPlace, placeById } from './placeStore.js';
 import { usPhone } from './usFormat.js';
+import { aiOn, aiOverview, answerSoon, answerWaiting, NEEDS, resumeAnswers, saveAi, setTalk, talkOf, tryAi } from './smsAnswer.js';
 
 // Text messages (SMS), through Telnyx. Staff asked on 2026-12-15 for: texts to one person and to
 // many at once, automatic texts (server/smsAuto.js), texts set for later, tenants replying into
@@ -24,6 +25,8 @@ import { usPhone } from './usFormat.js';
 //
 // Every property texts from a number of its own (server/placeTexts.js): the number and the name below are the first
 // one's, and the rest of the settings are for all.
+//
+// Simple questions can be answered by AI, which passes the rest to a person: server/smsAnswer.js.
 //
 // Somebody limited to some properties sees and texts only their own people here (myTexts and
 // whoseNumber in server/buildingAccess.js): every list below is cut down to them.
@@ -393,8 +396,9 @@ export function kick() {
 let timer = null;
 export function startSms() {
   if (timer) return;
-  timer = setInterval(kick, 30_000);
+  timer = setInterval(() => { kick(); answerWaiting().catch((e) => console.error('[sms] ai:', e.message)); }, 30_000);
   timer.unref();
+  resumeAnswers().catch(() => {});
   // A text left half sent by a restart goes back in line.
   db.prepare("UPDATE sms_messages SET status = 'queued' WHERE status = 'sending'").run().catch(() => {});
 }
@@ -428,6 +432,15 @@ export function signedByTelnyx(raw, headers, key = process.env.TELNYX_PUBLIC_KEY
   } catch { return false; }
 }
 
+/** The office hears of a text on their phones: whoever holds Text messages, and works with that person's property. */
+export async function ringOffice(m, { title, body } = {}) {
+  const limits = await allLimits();
+  const people = [];
+  for (const u of await holders('sms')) if (!limits.has(u) || await isMine('text', m.id, limits.get(u))) people.push(u);
+  import('./push.js').then((p) => p.sendPush(people, { title: title || `Text from ${m.name || m.phone}`, body: body || m.body, url: '/?leasing=sms', tag: `sms-${m.phone}` }))
+    .catch((e) => console.error('[sms] push:', e.message));
+}
+
 /** One event from Telnyx: a text's status, or a text that came in. */
 export async function takeEvent(event) {
   const type = event?.data?.event_type;
@@ -453,15 +466,22 @@ export async function takeEvent(event) {
     VALUES ('in', ?, ?, 'received', 'reply', ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
     .run(phone, body, who.name || null, who.tenant_id || null, who.booking_id || null, who.prospect_id || null, who.application_id || null, p.id || null, at?.place_id ?? null);
   const word = body.trim().replace(/[.!]+$/, '');
-  if (STOP.test(word)) await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES (?, 'stop', ?) ON CONFLICT (phone) DO NOTHING").run(phone, `Replied "${word}"`);
-  else if (START.test(word)) await db.prepare("DELETE FROM sms_optouts WHERE phone = ? AND source = 'stop'").run(phone);
-  else if (HELP.test(word)) await answerHelp(phone, at || lines.ofPlace(null), id).catch((e) => console.error('[sms] help:', e.message));
-  // The office hears of it on their phones: whoever holds Text messages, and works with that person's property.
-  const limits = await allLimits();
-  const people = [];
-  for (const u of await holders('sms')) if (!limits.has(u) || await isMine('text', id, limits.get(u))) people.push(u);
-  import('./push.js').then((m) => m.sendPush(people, { title: `Text from ${who.name || phone}`, body, url: '/?leasing=sms', tag: `sms-${phone}` }))
-    .catch((e) => console.error('[sms] push:', e.message));
+  let ask = true; // for the AI, where it is on: anything but the words the phone companies keep for themselves
+  if (STOP.test(word)) {
+    ask = false;
+    await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES (?, 'stop', ?) ON CONFLICT (phone) DO NOTHING").run(phone, `Replied "${word}"`);
+  } else if (START.test(word)) {
+    const { changes } = await db.prepare("DELETE FROM sms_optouts WHERE phone = ? AND source = 'stop'").run(phone);
+    ask = !changes && /^yes$/i.test(word); // "yes" may also be the answer to a question
+  } else if (HELP.test(word)) {
+    ask = false;
+    await answerHelp(phone, at || lines.ofPlace(null), id).catch((e) => console.error('[sms] help:', e.message));
+  }
+  const place = at?.place_id ?? lines.ofPlace(null).place_id;
+  if (ask && await aiOn(place) && !(await optedOut(phone)) && !(await talkOf(phone)).person) {
+    await db.prepare("UPDATE sms_messages SET ai = 'wait', place_id = ? WHERE id = ?").run(place, id); // the office hears of it when it needs a person
+    answerSoon();
+  } else await ringOffice({ id, phone, body, name: who.name });
   return { id };
 }
 
@@ -470,13 +490,13 @@ export async function takeEvent(event) {
 /** One line per number: the last text either way, who it is, and how many replies are unread. */
 export async function threads({ q } = {}) {
   const [m, r, n] = [await myTexts('m'), await myTexts('r'), await myTexts('n')];
-  const rows = await db.prepare(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.direction, m.status, m.created_at, coalesce(m.name, (SELECT n.name FROM sms_messages n WHERE n.phone = m.phone AND n.name IS NOT NULL${also(n)} ORDER BY n.id DESC LIMIT 1)) AS name, (SELECT pl.name FROM prop_places pl WHERE pl.id = m.place_id) AS place, m.tenant_id, m.prospect_id, m.application_id,
+  const rows = await db.prepare(`SELECT DISTINCT ON (m.phone) m.phone, m.body, m.direction, m.status, m.event, m.created_at, ${NEEDS('m.phone')} AS needs, coalesce(m.name, (SELECT n.name FROM sms_messages n WHERE n.phone = m.phone AND n.name IS NOT NULL${also(n)} ORDER BY n.id DESC LIMIT 1)) AS name, (SELECT pl.name FROM prop_places pl WHERE pl.id = m.place_id) AS place, m.tenant_id, m.prospect_id, m.application_id,
       (SELECT count(*)::int FROM sms_messages r WHERE r.phone = m.phone AND r.direction = 'in' AND r.read_at IS NULL${also(r)}) AS unread,
       EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone = m.phone) AS opted_out
     FROM sms_messages m WHERE m.status <> 'cancelled'${also(m)} ORDER BY m.phone, m.created_at DESC, m.id DESC`).all(...argsOf(n), ...argsOf(r), ...argsOf(m));
   const words = String(q ?? '').trim().toLowerCase();
   return rows.filter((r) => !words || `${r.name || ''} ${r.phone} ${r.body}`.toLowerCase().includes(words))
-    .sort((a, b) => (b.unread > 0) - (a.unread > 0) || Number(b.created_at) - Number(a.created_at));
+    .sort((a, b) => b.needs - a.needs || (b.unread > 0) - (a.unread > 0) || Number(b.created_at) - Number(a.created_at));
 }
 
 /** Every text with one number, oldest first, and who it is. Reading it marks the replies read. */
@@ -487,7 +507,17 @@ export async function thread(phone, { read = true } = {}) {
   const messages = await db.prepare(`${SELECT} WHERE m.phone = ?${also(mine)} ORDER BY m.created_at, m.id`).all(p, ...argsOf(mine));
   if (mine && !messages.length && (await whoseNumber(p)) !== 'mine') throw bad('Not found', 404);
   if (read) await db.prepare(`UPDATE sms_messages m SET read_at = ? WHERE m.phone = ? AND m.direction = 'in' AND m.read_at IS NULL${also(mine)}`).run(nowMs(), p, ...argsOf(mine));
-  return { phone: p, ...(await whoIs(p)), opted_out: await optedOut(p), messages };
+  const place = [...messages].reverse().find((m) => m.direction === 'in')?.place_id ?? (await textLines(await getSmsSettings())).ofPlace(null).place_id;
+  return { phone: p, ...(await whoIs(p)), opted_out: await optedOut(p), ai: { on: await aiOn(place), ...(await talkOf(p)) }, messages };
+}
+
+/** Somebody of the office takes a conversation over from the AI, or gives it back. */
+async function whoAnswers({ phone, ai } = {}, by) {
+  const p = e164(phone);
+  if (!p) throw bad('Not a phone number');
+  await notAnothers(p);
+  await setTalk(p, ai ? 'ai' : 'person', { by });
+  return talkOf(p);
 }
 
 /** A tenant's texts, for their profile: by their id, or to the number they have now. */
@@ -802,6 +832,7 @@ r.get('/sms/unread', wrap(async (req, res) => res.json({ unread: await unreadRep
 r.get('/sms/people', wrap(async (req, res) => res.json(await pickList())));
 r.get('/sms/threads', wrap(async (req, res) => res.json(await threads(req.query))));
 r.get('/sms/thread', wrap(async (req, res) => res.json(await thread(req.query.phone))));
+r.post('/sms/thread/ai', wrap(async (req, res) => res.json(await whoAnswers(req.body, req.user.id))));
 r.get('/sms/sent', wrap(async (req, res) => res.json(await sentList(req.query))));
 r.get('/sms/tenant/:id', wrap(async (req, res) => res.json(await tenantTexts(req.params.id))));
 r.post('/sms/send', wrap(async (req, res) => res.json(await sendOne(req.body, req.user.id))));
@@ -822,6 +853,9 @@ r.get('/sms/settings', requireMaster, wrap(async (req, res) => {
   const s = await getSmsSettings();
   res.json({ ...s, connection: connection(s), events_list: EVENTS });
 }));
+r.get('/sms/ai', requireMaster, wrap(async (req, res) => res.json(await aiOverview())));
+r.put('/sms/ai', requireMaster, wrap(async (req, res) => { await saveAi(req.body); res.json(await aiOverview()); }));
+r.post('/sms/ai/try', requireMaster, wrap(async (req, res) => res.json(await tryAi(req.body))));
 r.get('/sms/approval', requireMaster, wrap(async (req, res) => res.json(await approval())));
 r.put('/sms/settings', requireMaster, wrap(async (req, res) => {
   const s = await saveSmsSettings(req.body);

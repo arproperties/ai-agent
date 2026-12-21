@@ -1559,6 +1559,18 @@ await db.exec(`
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at BIGINT DEFAULT ${NOW}
   );
+  -- Texts answered by AI (server/smsAnswer.js). ai: how a text that came in went. sms_talks: who answers a number, 'ai' or
+  -- 'person', since when, and why when the AI handed it to the office.
+  ALTER TABLE sms_messages ADD COLUMN IF NOT EXISTS ai TEXT;
+  CREATE INDEX IF NOT EXISTS sms_messages_ai_waiting ON sms_messages (id) WHERE ai IN ('wait', 'busy');
+  CREATE TABLE IF NOT EXISTS sms_talks (
+    phone      TEXT PRIMARY KEY,
+    mode       TEXT NOT NULL,
+    why        TEXT,
+    note       TEXT,
+    by_user    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    at         BIGINT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS sms_links (
     token      TEXT PRIMARY KEY,
     kind       TEXT NOT NULL,
