@@ -58,6 +58,7 @@ test('it knows the open apartments, fees and links of that property, and nothing
   assert.match(f.words, /12 Oak Street, Oakville, TX 77001/);
   assert.match(f.words, /Office phone: 409-555-0199/);
   assert.match(f.words, /Security deposit: \$250/);
+  assert.match(f.words, /To ask for a tour: https:\/\/homes\.example\.com\/tour/);
   assert.match(f.words, /https:\/\/homes\.example\.com\/interest/);
   assert.doesNotMatch(f.words, /Ann|3BR|Parking|\b103\b|\$1,000/, 'no tenant, no other property, no parking, no rent somebody pays');
   assert.ok(f.missing.includes('the rent of the open apartments') && f.missing.includes('pets'));
@@ -66,6 +67,13 @@ test('it knows the open apartments, fees and links of that property, and nothing
   assert.match(g.words, /up to two dogs/);
   assert.deepEqual(g.missing, ['the rent of the open apartments']);
   assert.match((await factsOf(q.id)).words, /3BR: open now/);
+});
+
+test('the sizes it gives are of the apartments that are open', async () => {
+  const { p, units } = await park();
+  await db.prepare('UPDATE prop_units SET size_sqft = 2000 WHERE id = ?').run(units[2].id); // 103: let
+  assert.match((await factsOf(p.id)).words, /1BR: open now; 650 to 700 sq ft;/);
+  assert.match((await factsOf(p.id)).words, /2BR: open now; 900 sq ft;/);
 });
 
 test('off, everything is as before; on, a simple question is answered at once and counts as read', async () => {
@@ -139,6 +147,19 @@ test('what needs a person goes to the office, and the AI stays out until it is g
   await comes('Do you have a 2 bedroom?');
   assert.equal(await answerWaiting(NOW), 1);
   assert.equal(heard.length, 1);
+});
+
+test('when a person has to answer, they are told what about, in words that are checked', async () => {
+  await park();
+  useThinker(async () => ({ do: 'person', reason: 'unknown', note: 'Asks about pets.', text: "I don't have our pet rules here, so somebody from the office will text you about pets.", language: 'en' }));
+  await comes('Can I have a cat?');
+  await answerWaiting(NOW);
+  assert.equal((await outs()).at(-1).body, "Oak Park: I don't have our pet rules here, so somebody from the office will text you about pets. If you need us sooner, call 409-555-0199.");
+  await setTalk(PAT, 'ai');
+  useThinker(async () => ({ do: 'person', reason: 'unknown', note: 'Asks about parking.', text: 'Parking is $75 a month, see parking.example.com', language: 'en' }));
+  await comes('And parking?');
+  await answerWaiting(NOW);
+  assert.equal((await outs()).at(-1).body, 'Oak Park: Thanks for your message. A person from our office will answer you here. If you need us sooner, call 409-555-0199.', 'an amount or link it made up never goes out');
 });
 
 test('a reply typed by the office, or Take over, keeps the AI out for three days', async () => {

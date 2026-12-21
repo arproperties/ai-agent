@@ -86,13 +86,16 @@ async function openHomes(placeId, today) {
   for (const u of await unitStates(today)) {
     const m = more.get(u.id);
     if (!m) continue;
-    const t = types.get(m.type) || { type: m.type, free: 0, soon: [], sizes: [], rents: [], priceless: false };
+    const t = types.get(m.type) || { type: m.type, free: 0, soon: [], sizes: [], all: [], rents: [], priceless: false };
     types.set(m.type, t);
-    if (Number(m.size_sqft) > 0) t.sizes.push(Number(m.size_sqft));
+    const size = Number(m.size_sqft) > 0 && Number(m.size_sqft);
+    if (size) t.all.push(size);
     if (u.draft || (u.state !== 'free' && u.state !== 'soon')) continue;
+    if (size) t.sizes.push(size); // the sizes of what is open; of all of that type when none is
     if (u.state === 'free') t.free += 1; else t.soon.push(u.from);
     if (Number(m.rent) > 0) t.rents.push(Number(m.rent)); else t.priceless = true;
   }
+  for (const t of types.values()) if (!t.sizes.length) t.sizes = t.all;
   return [...types.values()].sort((a, b) => a.type.localeCompare(b.type, undefined, { numeric: true }));
 }
 
@@ -135,7 +138,8 @@ export async function factsOf(placeId, now = Date.now(), typed = null) {
     fee('Pet fee for each animal', d.pet_fee), fee('Pet rent a month for each animal', d.pet_rent), fee('Pet deposit for each animal', d.pet_deposit), d.banned_breeds && `Breeds the insurer does not allow: ${d.banned_breeds}`,
     fee('Late fee', d.late_initial), fee('Late fee for each day after that', d.late_daily),
     s.open && site() && `To apply online: ${site()}/apply`,
-    site() && `To ask for a tour or be told about an apartment: ${site()}/interest`,
+    site() && `To ask for a tour: ${site()}/tour`,
+    site() && `To be told when an apartment opens: ${site()}/interest`,
     s.criteria && `What the office looks at in an application, the same for everybody:\n${s.criteria}`,
     notes && `More from the office:\n${notes}`,
   ].filter(Boolean).join('\n');
@@ -215,7 +219,10 @@ export async function think(messages, facts) {
   const r = await thinker({ system: rules(facts), talk, facts });
   const out = { do: r?.do, reason: r?.reason, note: text(r?.note, 200), text: plain(r?.text), language: r?.language === 'es' ? 'es' : 'en' };
   if (out.do === 'nothing') return { ...out, text: '', reason: 'none' };
-  if (out.do !== 'answer') return { ...out, do: 'person', text: '', reason: WHY[out.reason] ? out.reason : 'unknown' };
+  if (out.do !== 'answer') { // what they are told: the AI's line saying what a person will answer, checked as an answer is
+    const line = out.text && !strays(out.text, facts.words).length && out.text.length <= 220 ? out.text : '';
+    return { ...out, do: 'person', text: line, reason: WHY[out.reason] ? out.reason : 'unknown' };
+  }
   const odd = strays(out.text, facts.words);
   if (!out.text || odd.length) return { ...out, do: 'person', text: '', reason: 'unknown', note: out.note || text(said, 200), odd };
   return { ...out, reason: 'none' };
@@ -238,8 +245,9 @@ export function wordsFor(r, f, first) {
     return es ? `${f.name}: Si alguien está en peligro, llame al 911 ahora.${call ? ` Llame también a la oficina al ${call}.` : ''} Ya avisamos a la oficina.`
       : `${f.name}: If anyone is in danger, call 911 now.${call ? ` Then call the office at ${call}.` : ''} We have told the office.`;
   }
-  return es ? `${f.name}: Gracias por su mensaje. Una persona de la oficina le contestará aquí.${f.phone ? ` Si es urgente, llame al ${f.phone}.` : ''}`
-    : `${f.name}: Thanks for your message. A person from our office will answer you here.${f.phone ? ` If you need us sooner, call ${f.phone}.` : ''}`;
+  const said = r.text && r.reason !== 'limit' ? `${r.text.startsWith(f.name) ? '' : `${f.name}: `}${r.text}` : null; // the AI's own line: what a person will answer
+  return es ? `${said || `${f.name}: Gracias por su mensaje. Una persona de la oficina le contestará aquí.`}${f.phone ? ` Si es urgente, llame al ${f.phone}.` : ''}`
+    : `${said || `${f.name}: Thanks for your message. A person from our office will answer you here.`}${f.phone ? ` If you need us sooner, call ${f.phone}.` : ''}`;
 }
 
 // ---------- who answers a number ----------
