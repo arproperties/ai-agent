@@ -2338,6 +2338,49 @@ await db.exec(`
   );
 `);
 
+// The WhatsApp rent assistant (server/waAssistant.js), all kept here, nothing in saifsys:
+//   wa_apartments: the apartments it offers (the opening monthly rent is for a 12-month contract)
+//   wa_scripts: the texts the person edited; a text not in here uses the one in the code
+//   wa_rent_sessions: where each guest is in the chat
+//   wa_rent_leads: the people who agreed a price and left their details
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS wa_apartments (
+    id SERIAL PRIMARY KEY,
+    label TEXT NOT NULL,
+    building TEXT NOT NULL DEFAULT '',
+    size_sqft INTEGER NOT NULL DEFAULT 0,
+    monthly_rent INTEGER NOT NULL DEFAULT 0,
+    nightly_rate INTEGER NOT NULL DEFAULT 0,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS wa_scripts (
+    key TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    updated_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS wa_rent_sessions (
+    phone TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    updated_at BIGINT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS wa_rent_leads (
+    id SERIAL PRIMARY KEY,
+    phone TEXT NOT NULL,
+    name TEXT NOT NULL,
+    emirates_id TEXT NOT NULL DEFAULT '',
+    apartment TEXT NOT NULL DEFAULT '',
+    mode TEXT NOT NULL DEFAULT 'month',
+    months INTEGER NOT NULL DEFAULT 0,
+    nights INTEGER NOT NULL DEFAULT 0,
+    move_in TEXT NOT NULL DEFAULT '',
+    asking INTEGER NOT NULL DEFAULT 0,
+    agreed INTEGER NOT NULL DEFAULT 0,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+`);
+
 // Rules the master taught an agent by correcting it in a chat (server/lessons.js; the
 // screen calls them Rules). The agent follows them in every chat, with anyone.
 //   lesson_proposals: a rule Reem wrote from the correction, waiting on a "Learn this?"

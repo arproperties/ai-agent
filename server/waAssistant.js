@@ -1,0 +1,463 @@
+import { Router } from 'express';
+import { db } from './db.js';
+
+// The WhatsApp rent assistant. A guest writes "rent" (or "studio", "apartment" ...) to the ARS number and the
+// assistant shows the apartments, quotes a price by the month or by the night, negotiates a little and takes
+// their name and Emirates ID. Everything it needs is kept in Reem: the apartments (wa_apartments), the words it
+// says (wa_scripts, edited on the WhatsApp inbox's Scripts screen) and the people it takes details from
+// (wa_rent_leads). It is off until the person switches it on.
+//
+// One guest message in -> { handled, out }. out is a list of messages for Meta: { text } or { body, buttons }.
+// server/waInbox.js sends them. The lowest price never leaves this file: the guest is only ever told the price
+// the assistant is quoting at that moment.
+
+const SESSION_SECONDS = 6 * 60 * 60;
+const TRIGGER = /\b(rent|rental|rents|1\s?-?\s?br|1\s?bed(room)?s?|one\s+bedroom|studio|studios|apartment|flat|monthly|ayla)\b/i;
+const WANTS_A_PERSON = /\b(reception|receptionist|human|real person|speak to|talk to|someone|call me|agent)\b/i;
+
+// ---- the words ----------------------------------------------------------------------------------------------------
+// {name} is replaced when the assistant speaks. The person edits these on the Scripts screen; an empty text puts
+// the one below back.
+export const SCRIPT = [
+  { key: 'hello', label: 'First message, with the apartments listed below it', text: "Hello! I'm {assistant}, the virtual assistant of ARS. Here are the apartments available. Which one would you like to hear about?", vars: '{assistant}' },
+  { key: 'hello_none', label: 'First message when no apartment is on offer', text: "Hello! I'm {assistant}, the virtual assistant of ARS. We have no apartment open right now. Please message us again soon. {reception}", vars: '{assistant} {reception}' },
+  { key: 'picked', label: 'After they choose an apartment', text: 'Good choice: the {label}. Would you like to stay by the night, or rent by the month?', vars: '{label}' },
+  { key: 'ask_months', label: 'Asking for how many months', text: 'For how many months would you like to rent it? Choose from 1 to 12.', vars: '' },
+  { key: 'quote_month', label: 'Quoting the monthly price', text: 'For {months} months, the {label} is {price} per month.{best} Would you like to take it, or make me an offer?', vars: '{months} {label} {price} {best}' },
+  { key: 'best_12', label: 'Added to the quote for a 12-month contract', text: ' A 12-month contract gives you the best price.', vars: '' },
+  { key: 'bad_offer', label: 'When the offer is not a number', text: 'Please type the monthly rent you have in mind, in AED, as a number.', vars: '' },
+  { key: 'deal_month', label: 'Offer accepted (monthly)', text: 'Deal! {price} per month for {months} months.', vars: '{price} {months}' },
+  { key: 'counter_month', label: 'First counter-offer (monthly)', text: 'Thank you for your offer. I can come down to {price} per month for {months} months. What do you think?', vars: '{price} {months}' },
+  { key: 'final_month', label: 'Final price (monthly)', text: 'I understand. The best I can do is {price} per month for {months} months. That is my final price.', vars: '{price} {months}' },
+  { key: 'accepted_month', label: 'Price agreed, asking for their name (monthly)', text: 'Wonderful! The {label} for {price} per month, {months} months. To reserve it, please type your name. Our team will contact you to arrange a viewing and the contract.', vars: '{label} {price} {months}' },
+  { key: 'ask_checkin', label: 'Asking for the check-in date (by the night)', text: 'Lovely! What is your check-in date? Please type it like 25/12/2026.', vars: '' },
+  { key: 'bad_checkin', label: 'When the check-in date is not understood', text: 'What is your check-in date? Please type it like 25/12/2026, from today on.', vars: '' },
+  { key: 'ask_checkout', label: 'Asking for the check-out date', text: 'Check-in {checkin}. And your check-out date? (for example 28/12/2026)', vars: '{checkin}' },
+  { key: 'bad_checkout', label: 'When the check-out date is not understood', text: 'Please type a check-out date after your check-in, like 28/12/2026 (up to 90 nights).', vars: '' },
+  { key: 'ask_guests', label: 'Asking for the number of guests', text: 'Check-out {checkout}. How many guests?', vars: '{checkout}' },
+  { key: 'bad_guests', label: 'When the number of guests is not understood', text: 'Please type the number of guests, for example 2.', vars: '' },
+  { key: 'quote_night', label: 'Quoting the nightly price', text: 'For {nights} night(s), the {label} is {price} per night, {total} in total. Would you like to take it, or make me an offer?', vars: '{nights} {label} {price} {total}' },
+  { key: 'night_tbc', label: 'No nightly price on this apartment', text: 'Thank you. Our reception team will confirm the price for your dates. To note your request, please type your name.', vars: '' },
+  { key: 'bad_night_offer', label: 'When the nightly offer is not a number', text: 'Please type the price per night you have in mind, in AED, as a number.', vars: '' },
+  { key: 'deal_night', label: 'Offer accepted (by the night)', text: 'Deal! {price} per night, {total} in total for {nights} night(s).', vars: '{price} {total} {nights}' },
+  { key: 'counter_night', label: 'First counter-offer (by the night)', text: 'Thank you for your offer. I can come down to {price} per night, {total} in total. What do you think?', vars: '{price} {total}' },
+  { key: 'final_night', label: 'Final price (by the night)', text: 'I understand. The best I can do is {price} per night, {total} in total. That is my final price.', vars: '{price} {total}' },
+  { key: 'accepted_night', label: 'Price agreed, asking for their name (by the night)', text: 'Wonderful! The {label} for {price} per night, {total} in total for {nights} night(s). To reserve it, please type your name. Our reception team will contact you to confirm your booking.', vars: '{label} {price} {total} {nights}' },
+  { key: 'bad_name', label: 'When the name is not understood', text: 'Please type your name.', vars: '' },
+  { key: 'ask_eid', label: 'Asking for the Emirates ID', text: 'Thank you, {first}. Now please type your Emirates ID number (15 digits, starting with 784).', vars: '{first}' },
+  { key: 'bad_eid', label: 'When the Emirates ID is not understood', text: 'Please type your Emirates ID number: 15 digits, starting with 784 (for example 784-1990-1234567-1).', vars: '' },
+  { key: 'thanks', label: 'After the details are taken', text: 'Thank you, {first}! Our team will contact you very soon.', vars: '{first}' },
+  { key: 'decline', label: 'When they say no thank you', text: 'No problem, thank you for your time. If you change your mind, I am here.', vars: '' },
+  { key: 'ended', label: 'When they end the chat (stop, cancel)', text: 'Okay, I have ended our chat. Message "rent" any time to start again.', vars: '' },
+  { key: 'reception', label: 'The sentence about reception', text: 'If anything is unclear, please get in touch with our reception team{phone}.', vars: '{phone}' },
+  { key: 'choose_option', label: 'When they type something it cannot match', text: 'Please choose one of the options.', vars: '' },
+  { key: 'lost', label: 'When the chat lost its place', text: 'Let us start again.', vars: '' },
+];
+const DEFAULT = Object.fromEntries(SCRIPT.map((s) => [s.key, s.text]));
+
+const aed = (n) => `AED ${Math.round(Number(n)).toLocaleString('en-US')}`;
+const fill = (text, vars = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+
+// ---- settings and scripts -----------------------------------------------------------------------------------------
+const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '' };
+
+async function setting(name) {
+  const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name);
+  return row ? row.value : RENT_DEFAULTS[name] ?? '';
+}
+async function saveSetting(name, value) {
+  await db.prepare(
+    `INSERT INTO wa_settings (name, value) VALUES (?, ?)
+     ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = extract(epoch from now())`,
+  ).run(name, String(value));
+}
+const steps = (text, fallback) => {
+  const n = String(text).split(',').map((x) => Math.max(0, Math.round(Number(x.trim()) || 0)));
+  return n.length === 2 ? n : fallback;
+};
+
+async function config() {
+  return {
+    on: (await setting('rent_on')) === 'true',
+    assistant: (await setting('rent_assistant')).trim() || 'Ayla',
+    extraPercent: Math.max(0, Number(await setting('rent_extra_percent')) || 0),
+    monthSteps: steps(await setting('rent_month_steps'), [100, 50]),
+    nightSteps: steps(await setting('rent_night_steps'), [50, 20]),
+    receptionPhone: (await setting('rent_reception_phone')).trim(),
+  };
+}
+
+async function scripts() {
+  const mine = Object.fromEntries((await db.prepare('SELECT key, text FROM wa_scripts').all()).map((r) => [r.key, r.text]));
+  return (key, vars) => fill(mine[key] ?? DEFAULT[key] ?? '', vars);
+}
+
+// ---- prices -------------------------------------------------------------------------------------------------------
+const round50 = (n) => Math.round(n / 50) * 50;
+/** The three prices: what it opens with, the first counter, and the final price. 12 months is the apartment's rent; fewer months cost the extra percent. */
+export function monthPrices(monthlyRent, months, cfg) {
+  const base = round50(monthlyRent * (months < 12 ? 1 + cfg.extraPercent / 100 : 1));
+  return { asking: base, normal: base - cfg.monthSteps[0], floor: base - cfg.monthSteps[0] - cfg.monthSteps[1] };
+}
+export function nightPrices(nightly, cfg) {
+  return { asking: nightly, normal: nightly - cfg.nightSteps[0], floor: nightly - cfg.nightSteps[0] - cfg.nightSteps[1] };
+}
+/** The guest offers a price. At or above the opening price they pay it; at or above the next quote they pay that; otherwise the assistant counters, and the second counter is final. */
+export function answerOffer(prices, offer, round) {
+  if (offer >= prices.asking) return { result: 'accepted', price: prices.asking };
+  const next = round <= 0 ? prices.normal : prices.floor;
+  if (offer >= next) return { result: 'accepted', price: next };
+  return { result: 'counter', price: next, final: next <= prices.floor };
+}
+
+// ---- small readers ------------------------------------------------------------------------------------------------
+const todayDubai = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const ymd = (y, m, d) => {
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
+};
+/** 25/12/2026, 25-12-2026, 25.12.2026, 2026-12-25 or "25 Dec 2026" as YYYY-MM-DD, or null. */
+export function readDate(text) {
+  const t = String(text).trim();
+  let m;
+  if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t))) return ymd(+m[3], +m[2], +m[1]);
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t))) return ymd(+m[1], +m[2], +m[3]);
+  if ((m = /^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})$/.exec(t))) {
+    const mi = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase());
+    return mi >= 0 ? ymd(+m[3], mi + 1, +m[1]) : null;
+  }
+  return null;
+}
+const nightsBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+const numberIn = (text) => {
+  const raw = String(text).replace(/,/g, '').replace(/[^\d.]/g, '');
+  return raw && !Number.isNaN(Number(raw)) ? Number(raw) : 0;
+};
+
+// ---- the conversation ---------------------------------------------------------------------------------------------
+const NOT_HANDLED = { handled: false, out: [] };
+const newState = () => ({ input: null, choices: [], apt: null, mode: null, months: null, round: 0, quote: null, agreed: null, nights: null, name: null });
+
+async function loadSession(phone) {
+  const row = await db.prepare('SELECT state, updated_at FROM wa_rent_sessions WHERE phone = ?').get(phone);
+  if (!row || Math.floor(Date.now() / 1000) - Number(row.updated_at) > SESSION_SECONDS) return null;
+  try { return JSON.parse(row.state); } catch { return null; }
+}
+const saveSession = (phone, st) => db.prepare(
+  `INSERT INTO wa_rent_sessions (phone, state, updated_at) VALUES (?, ?, ?)
+   ON CONFLICT (phone) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at`,
+).run(phone, JSON.stringify(st), Math.floor(Date.now() / 1000));
+const endSession = (phone) => db.prepare('DELETE FROM wa_rent_sessions WHERE phone = ?').run(phone);
+
+/** What goes to WhatsApp: up to three choices become buttons, more become a numbered list. */
+function render(text, choices, input) {
+  const hint = input === 'offer' ? 'You can also type the monthly rent you have in mind, in AED.'
+    : input === 'night_offer' ? 'You can also type the price per night you have in mind, in AED.' : '';
+  if (!choices.length) return [{ text }];
+  if (choices.length <= 3) {
+    return [{ body: hint ? `${text}\n\n${hint}` : text, buttons: choices.map((c, i) => ({ id: `c${i}`, title: String(c.short || c.label).slice(0, 20) })) }];
+  }
+  const list = choices.map((c, i) => `${i + 1}. ${c.label}`).join('\n');
+  return [{ text: `${text}\n${list}\nReply with the number.${hint ? `\n\n${hint}` : ''}` }];
+}
+
+const restartChoice = [{ label: 'Start', short: 'Start', action: 'restart' }];
+
+/**
+ * One message in. phone: digits of the sender. text: what they typed, or the title of the button they pressed.
+ * replyId: the id of the button pressed ('c0'...), or ''.
+ */
+export async function rentHandle(phone, text, replyId = '') {
+  const cfg = await config();
+  if (!cfg.on) return NOT_HANDLED;
+  text = String(text || '').trim();
+  const say = await scripts();
+  const phoneNote = cfg.receptionPhone ? ` on ${cfg.receptionPhone}` : '';
+  const receptionLine = say('reception', { phone: phoneNote });
+  let st = await loadSession(phone);
+  const lower = text.toLowerCase();
+
+  if (st && ['stop', 'cancel', 'end', 'quit'].includes(lower)) {
+    await endSession(phone);
+    return { handled: true, out: [{ text: say('ended') }] };
+  }
+  if (!st && !TRIGGER.test(text)) return NOT_HANDLED;
+  if (st && WANTS_A_PERSON.test(text)) return { handled: true, out: [{ text: receptionLine }] };
+
+  let body;
+  if (!st) {
+    st = newState();
+    body = { action: 'start' };
+  } else {
+    body = readAnswer(st, text, lower, replyId);
+    if (!body) {
+      const r = render(say('choose_option'), st.choices, st.input);
+      return { handled: true, out: r };
+    }
+  }
+
+  const reply = await step(st, body, { cfg, say, receptionLine, phone });
+  if (reply.done) await endSession(phone);
+  else {
+    st.choices = reply.choices;
+    st.input = reply.input;
+    await saveSession(phone, st);
+  }
+  return { handled: true, out: render(reply.text, reply.choices, reply.input) };
+}
+
+/** Turn what the guest typed or pressed into an action for the current step. null = not understood. */
+function readAnswer(st, text, lower, replyId) {
+  let pick = null;
+  let m;
+  if (replyId && (m = /^c(\d+)$/.exec(replyId)) && st.choices[+m[1]]) pick = +m[1];
+  else if (st.choices.length && !['offer', 'night_offer'].includes(st.input) && /^\d{1,2}$/.test(lower) && st.choices[+lower - 1]) pick = +lower - 1;
+  else {
+    const i = st.choices.findIndex((c) => lower !== '' && (lower === String(c.label).toLowerCase() || lower === String(c.short || '').toLowerCase()));
+    if (i >= 0) pick = i;
+  }
+  if (pick !== null) return { action: st.choices[pick].action, value: st.choices[pick].value };
+  if (st.input) return { action: st.input, value: text };
+  return null;
+}
+
+async function apartments() {
+  return db.prepare('SELECT id, label, building, size_sqft, monthly_rent, nightly_rate FROM wa_apartments WHERE active = TRUE ORDER BY sort, id').all();
+}
+const reply = (text, choices = [], input = null) => ({ text, choices, input });
+const firstName = (name) => String(name || '').split(' ')[0];
+
+async function step(st, body, { cfg, say, receptionLine, phone }) {
+  const apt = st.apt ? await db.prepare('SELECT id, label, monthly_rent, nightly_rate FROM wa_apartments WHERE id = ? AND active = TRUE').get(st.apt) : null;
+  const restart = () => { Object.assign(st, newState()); return reply(say('lost'), restartChoice); };
+
+  switch (body.action) {
+    case 'start':
+    case 'restart': {
+      Object.assign(st, newState());
+      const list = await apartments();
+      if (!list.length) return { ...reply(say('hello_none', { assistant: cfg.assistant, reception: receptionLine })), done: true };
+      const lines = list.map((a) => `- ${a.label}${a.building ? `, ${a.building}` : ''}${a.size_sqft > 0 ? `, ${a.size_sqft} sq ft` : ''}: ${aed(monthPrices(a.monthly_rent, 12, cfg).asking)} per month (12 months)`);
+      return reply(`${say('hello', { assistant: cfg.assistant })}\n\n${lines.join('\n')}`,
+        list.map((a) => ({ label: `Choose: ${a.label}`, short: a.label.slice(0, 20), action: 'pick', value: a.id })));
+    }
+    case 'pick': {
+      const a = await db.prepare('SELECT id, label FROM wa_apartments WHERE id = ? AND active = TRUE').get(Number(body.value));
+      if (!a) return reply(say('choose_option'), st.choices, st.input);
+      Object.assign(st, newState(), { apt: a.id });
+      return reply(say('picked', { label: a.label }), [
+        { label: 'By the night', short: 'By the night', action: 'mode', value: 'night' },
+        { label: 'By the month', short: 'By the month', action: 'mode', value: 'month' },
+        { label: 'See the other apartments', short: 'Other apartments', action: 'restart' },
+      ]);
+    }
+    case 'mode': {
+      if (!apt) return restart();
+      Object.assign(st, { months: null, round: 0, quote: null, agreed: null, nights: null });
+      if (body.value === 'night') { st.mode = 'night'; return reply(say('ask_checkin'), [], 'night_ci'); }
+      st.mode = 'month';
+      return reply(say('ask_months'), Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1} ${i ? 'months' : 'month'}`, action: 'term', value: i + 1 })));
+    }
+    case 'term': {
+      if (!apt) return restart();
+      const months = Math.max(1, Math.min(12, Number(body.value) || 12));
+      const p = monthPrices(apt.monthly_rent, months, cfg);
+      Object.assign(st, { months, round: 0, quote: p.asking, agreed: null });
+      return reply(say('quote_month', { months, label: apt.label, price: aed(p.asking), best: months === 12 ? say('best_12') : '' }),
+        [{ label: `Accept ${aed(p.asking)}`, short: 'Accept', action: 'accept' }, { label: 'Change the length', short: 'Change length', action: 'mode', value: 'month' }], 'offer');
+    }
+    case 'offer': {
+      if (!apt || !st.months) return restart();
+      const offer = numberIn(body.value);
+      if (offer < 1000 || offer > 100000) return reply(say('bad_offer'), [], 'offer');
+      const p = monthPrices(apt.monthly_rent, st.months, cfg);
+      const r = answerOffer(p, offer, st.round);
+      if (r.result === 'accepted') {
+        Object.assign(st, { agreed: r.price, quote: r.price });
+        return reply(say('deal_month', { price: aed(r.price), months: st.months }), [{ label: 'Yes, reserve it', short: 'Yes, reserve it', action: 'accept' }]);
+      }
+      st.round += 1;
+      st.quote = r.price;
+      if (r.final) {
+        return reply(say('final_month', { price: aed(r.price), months: st.months }),
+          [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'accept' }, { label: 'No, thank you', short: 'No, thank you', action: 'decline' }], 'offer');
+      }
+      return reply(say('counter_month', { price: aed(r.price), months: st.months }), [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'accept' }], 'offer');
+    }
+    case 'accept': {
+      if (!apt || !st.months || !st.quote) return restart();
+      st.agreed = Number(st.quote);
+      return reply(say('accepted_month', { label: apt.label, price: aed(st.agreed), months: st.months }), [], 'lead_name');
+    }
+    case 'decline':
+      Object.assign(st, newState());
+      return reply(say('decline'), [{ label: 'Start again', short: 'Start again', action: 'restart' }]);
+
+    // by the night
+    case 'night_ci': {
+      const d = readDate(body.value);
+      if (!d || d < todayDubai()) return reply(say('bad_checkin'), [], 'night_ci');
+      st.nights = { ci: d };
+      return reply(say('ask_checkout', { checkin: d }), [], 'night_co');
+    }
+    case 'night_co': {
+      const co = readDate(body.value);
+      const n = co && st.nights ? nightsBetween(st.nights.ci, co) : 0;
+      if (!co || n < 1 || n > 90) return reply(say('bad_checkout'), [], 'night_co');
+      st.nights.co = co;
+      st.nights.count = n;
+      return reply(say('ask_guests', { checkout: co }), [], 'night_guests');
+    }
+    case 'night_guests': {
+      const g = /^\d{1,2}$/.test(String(body.value).trim()) ? Number(body.value) : 0;
+      if (g < 1 || g > 20) return reply(say('bad_guests'), [], 'night_guests');
+      if (!apt) return restart();
+      const rate = Number(apt.nightly_rate) || 0;
+      Object.assign(st.nights, { guests: g, rate, round: 0, quote: rate, agreed: 0 });
+      if (rate <= 0) return reply(say('night_tbc'), [], 'lead_name');
+      return reply(say('quote_night', { nights: st.nights.count, label: apt.label, price: aed(rate), total: aed(rate * st.nights.count) }),
+        [{ label: `Accept ${aed(rate)}`, short: 'Accept', action: 'night_accept' }, { label: 'Change the dates', short: 'Change dates', action: 'mode', value: 'night' }], 'night_offer');
+    }
+    case 'night_offer': {
+      const nt = st.nights;
+      if (!apt || !nt || !nt.rate) return restart();
+      const offer = numberIn(body.value);
+      if (offer < 20 || offer > 20000) return reply(say('bad_night_offer'), [], 'night_offer');
+      const r = answerOffer(nightPrices(nt.rate, cfg), offer, nt.round);
+      const total = (p) => aed(p * nt.count);
+      if (r.result === 'accepted') {
+        nt.agreed = r.price; nt.quote = r.price;
+        return reply(say('deal_night', { price: aed(r.price), total: total(r.price), nights: nt.count }), [{ label: 'Yes, reserve it', short: 'Yes, reserve it', action: 'night_accept' }]);
+      }
+      nt.round += 1;
+      nt.quote = r.price;
+      if (r.final) {
+        return reply(say('final_night', { price: aed(r.price), total: total(r.price) }),
+          [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'night_accept' }, { label: 'No, thank you', short: 'No, thank you', action: 'decline' }], 'night_offer');
+      }
+      return reply(say('counter_night', { price: aed(r.price), total: total(r.price) }), [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'night_accept' }], 'night_offer');
+    }
+    case 'night_accept': {
+      const nt = st.nights;
+      if (!apt || !nt || !nt.rate || !nt.quote) return restart();
+      nt.agreed = Number(nt.quote);
+      return reply(say('accepted_night', { label: apt.label, price: aed(nt.agreed), total: aed(nt.agreed * nt.count), nights: nt.count }), [], 'lead_name');
+    }
+
+    // the guest's details
+    case 'lead_name': {
+      const name = String(body.value).replace(/\s+/g, ' ').trim();
+      if (name.length < 2 || name.length > 100) return reply(say('bad_name'), [], 'lead_name');
+      st.name = name;
+      return reply(say('ask_eid', { first: firstName(name) }), [], 'lead_eid');
+    }
+    case 'lead_eid': {
+      const eid = String(body.value).replace(/\D/g, '');
+      if (eid.length !== 15 || !eid.startsWith('784')) return reply(say('bad_eid'), [], 'lead_eid');
+      if (!apt || !st.name) return restart();
+      const nt = st.nights;
+      const night = st.mode === 'night' && nt;
+      await db.prepare(
+        `INSERT INTO wa_rent_leads (phone, name, emirates_id, apartment, mode, months, nights, move_in, asking, agreed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(phone, st.name, `${eid.slice(0, 3)}-${eid.slice(3, 7)}-${eid.slice(7, 14)}-${eid.slice(14)}`, apt.label,
+        night ? 'night' : 'month', night ? 0 : st.months || 0, night ? nt.count : 0, night ? nt.ci : '',
+        night ? nt.rate || 0 : monthPrices(apt.monthly_rent, st.months || 12, cfg).asking, night ? nt.agreed || 0 : st.agreed || 0);
+      return { ...reply(say('thanks', { first: firstName(st.name) })), done: true };
+    }
+    default:
+      return reply(say('choose_option'), st.choices, st.input);
+  }
+}
+
+// ---- the screens' routes: /api/wa-inbox/rent/... -------------------------------------------------------------------
+export const waRentRoutes = Router();
+
+waRentRoutes.get('/settings', async (req, res) => {
+  const cfg = await config();
+  res.json({ on: cfg.on, assistant: cfg.assistant, extraPercent: cfg.extraPercent, monthSteps: cfg.monthSteps.join(','), nightSteps: cfg.nightSteps.join(','), receptionPhone: cfg.receptionPhone });
+});
+waRentRoutes.put('/settings', async (req, res) => {
+  const b = req.body || {};
+  const bad = (m) => res.status(400).json({ error: m });
+  if (typeof b.assistant === 'string') {
+    if (!b.assistant.trim() || b.assistant.length > 40) return bad('Give the assistant a name of up to 40 characters.');
+    await saveSetting('rent_assistant', b.assistant.trim());
+  }
+  if (b.extraPercent !== undefined) {
+    const n = Number(b.extraPercent);
+    if (!(n >= 0 && n <= 50)) return bad('The extra for a short contract must be between 0 and 50 percent.');
+    await saveSetting('rent_extra_percent', n);
+  }
+  for (const [field, name] of [['monthSteps', 'rent_month_steps'], ['nightSteps', 'rent_night_steps']]) {
+    if (b[field] === undefined) continue;
+    const parts = String(b[field]).split(',').map((x) => Number(x.trim()));
+    if (parts.length !== 2 || parts.some((n) => !(n >= 0 && n <= 5000))) return bad('Type the two steps as numbers, like 100,50.');
+    await saveSetting(name, parts.join(','));
+  }
+  if (typeof b.receptionPhone === 'string') await saveSetting('rent_reception_phone', b.receptionPhone.trim().slice(0, 40));
+  if (typeof b.on === 'boolean') await saveSetting('rent_on', b.on ? 'true' : 'false');
+  res.json({ ok: true });
+});
+
+waRentRoutes.get('/scripts', async (req, res) => {
+  const mine = Object.fromEntries((await db.prepare('SELECT key, text FROM wa_scripts').all()).map((r) => [r.key, r.text]));
+  res.json({ scripts: SCRIPT.map((s) => ({ key: s.key, label: s.label, vars: s.vars, text: mine[s.key] ?? s.text, changed: s.key in mine })) });
+});
+waRentRoutes.put('/scripts', async (req, res) => {
+  const texts = req.body?.texts;
+  if (!texts || typeof texts !== 'object') return res.status(400).json({ error: 'Nothing to save.' });
+  for (const [key, value] of Object.entries(texts)) {
+    if (!(key in DEFAULT) || typeof value !== 'string') continue;
+    const t = value.trim().slice(0, 1000);
+    if (!t || t === DEFAULT[key]) await db.prepare('DELETE FROM wa_scripts WHERE key = ?').run(key); // empty or unchanged = back to the original
+    else {
+      await db.prepare(
+        `INSERT INTO wa_scripts (key, text) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET text = EXCLUDED.text, updated_at = extract(epoch from now())`,
+      ).run(key, t);
+    }
+  }
+  res.json({ ok: true });
+});
+
+const aptFields = (b) => {
+  const label = String(b?.label ?? '').trim();
+  const out = {
+    label, building: String(b?.building ?? '').trim().slice(0, 100), size_sqft: Math.max(0, Math.round(Number(b?.size_sqft) || 0)),
+    monthly_rent: Math.round(Number(b?.monthly_rent) || 0), nightly_rate: Math.round(Number(b?.nightly_rate) || 0), active: b?.active !== false,
+  };
+  if (!label || label.length > 100) return { error: 'Give the apartment a name, like "1 bedroom with balcony".' };
+  if (out.monthly_rent < 1000 || out.monthly_rent > 100000) return { error: 'Type the opening monthly rent (for 12 months), in AED, between 1,000 and 100,000.' };
+  if (out.nightly_rate !== 0 && (out.nightly_rate < 20 || out.nightly_rate > 20000)) return { error: 'The nightly rate is 0 (reception confirms it) or between 20 and 20,000.' };
+  return { fields: out };
+};
+waRentRoutes.get('/apartments', async (req, res) => {
+  res.json({ apartments: await db.prepare('SELECT id, label, building, size_sqft, monthly_rent, nightly_rate, active, sort FROM wa_apartments ORDER BY sort, id').all() });
+});
+waRentRoutes.post('/apartments', async (req, res) => {
+  const { fields, error } = aptFields(req.body);
+  if (error) return res.status(400).json({ error });
+  const r = await db.prepare(
+    `INSERT INTO wa_apartments (label, building, size_sqft, monthly_rent, nightly_rate, active, sort)
+     VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM wa_apartments)) RETURNING id`,
+  ).run(fields.label, fields.building, fields.size_sqft, fields.monthly_rent, fields.nightly_rate, fields.active);
+  res.json({ id: r.id });
+});
+waRentRoutes.put('/apartments/:id', async (req, res) => {
+  const { fields, error } = aptFields(req.body);
+  if (error) return res.status(400).json({ error });
+  const r = await db.prepare('UPDATE wa_apartments SET label = ?, building = ?, size_sqft = ?, monthly_rent = ?, nightly_rate = ?, active = ? WHERE id = ?')
+    .run(fields.label, fields.building, fields.size_sqft, fields.monthly_rent, fields.nightly_rate, fields.active, Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ error: 'No such apartment.' });
+  res.json({ ok: true });
+});
+waRentRoutes.delete('/apartments/:id', async (req, res) => {
+  await db.prepare('DELETE FROM wa_apartments WHERE id = ?').run(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+waRentRoutes.get('/leads', async (req, res) => {
+  res.json({ leads: await db.prepare('SELECT id, phone, name, emirates_id, apartment, mode, months, nights, move_in, asking, agreed, created_at FROM wa_rent_leads ORDER BY id DESC LIMIT 300').all() });
+});

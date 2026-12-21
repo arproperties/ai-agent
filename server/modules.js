@@ -41,6 +41,7 @@ export const MODULES = [
   // One goal with steps, followed to the end (server/workflows.js). Only its maker sees it, and the text says so to the master.
   { key: 'workflows', label: 'Workflows', about: 'Follow a goal step by step until it is finished, in any order, with dates, notes, files, reminders and emails they send themselves. Private: nobody else sees what is inside, the master included.', company: true },
   // What the WhatsApp observer sent in (server/observer.js): every chat it collects, read only.
+  { key: 'whatsapp_inbox', label: 'WhatsApp inbox', about: 'The messages guests send to the ARS WhatsApp number: read them, reply, and set the automatic reply, the rent assistant, its apartments and its words. They see every chat.', company: true },
   { key: 'whatsapp_observer', label: 'WhatsApp observer', about: 'Read the WhatsApp chats the observer collects: every chat, its messages, photos, voice notes and files. Read only. They see all the chats, not just their own.', company: true },
   { key: 'memory', label: 'Memory', about: 'See and remove what Reem remembers about them.', everyone: true },
   { key: 'email', label: 'Email', about: 'Connect their own mailbox and see what Reem has sent from it.', everyone: true },

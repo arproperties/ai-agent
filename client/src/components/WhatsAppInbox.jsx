@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Search, Settings2 } from 'lucide-react';
+import { Loader2, Search, Send } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
+import { Apartments, Scripts, Leads } from './WaSettings';
 
 // What guests wrote to the ARS WhatsApp number (server/waInbox.js). Meta's webhook fills it;
-// this screen only reads. The master's, because it holds guests' private messages.
+// the master reads them here and can reply. The master's, because it holds guests' private messages.
 
 const shown = (phone) => {
   const m = /^971(\d{2})(\d{3})(\d{4})$/.exec(phone);
@@ -14,13 +15,14 @@ const when = (at) => new Date(Number(at) * 1000).toLocaleString([], { day: 'nume
 
 const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70';
 
-// The three things Meta's webhook needs, typed once here instead of in the server's .env.
-// The app secret is kept encrypted and is never shown again; leave it empty to keep it.
+// What Meta's webhook needs, typed once here instead of in the server's .env. The phone number ID and the access token
+// are what replying needs. The app secret and the access token are kept encrypted and never shown again; leave them empty to keep them.
 function Setup() {
   const [s, setS] = useState(null);
   const [verifyToken, setVerifyToken] = useState('');
   const [phoneId, setPhoneId] = useState('');
   const [appSecret, setAppSecret] = useState('');
+  const [accessToken, setAccessToken] = useState('');
   const [msg, setMsg] = useState('');
   useEffect(() => {
     api.get('/wa-inbox/settings').then((d) => { setS(d); setVerifyToken(d.verifyToken); setPhoneId(d.phoneId); }).catch((e) => setMsg(e.message));
@@ -29,8 +31,9 @@ function Setup() {
     e.preventDefault();
     setMsg('');
     try {
-      await api.put('/wa-inbox/settings', { verifyToken, phoneId, appSecret });
+      await api.put('/wa-inbox/settings', { verifyToken, phoneId, appSecret, accessToken });
       setAppSecret('');
+      setAccessToken('');
       setS(await api.get('/wa-inbox/settings'));
       setMsg('Saved.');
     } catch (err) { setMsg(err.message); }
@@ -47,23 +50,37 @@ function Setup() {
       <input value={verifyToken} onChange={(e) => setVerifyToken(e.target.value)} placeholder="Verify token (any words you choose)" aria-label="Verify token" className={FIELD} />
       <input value={appSecret} onChange={(e) => setAppSecret(e.target.value)} type="password" autoComplete="off"
         placeholder={s.appSecretSet ? 'App secret is set - type a new one to replace it' : 'App secret (Meta app → Settings → Basic)'} aria-label="App secret" className={FIELD} />
-      <input value={phoneId} onChange={(e) => setPhoneId(e.target.value)} placeholder="Phone number ID (optional)" aria-label="Phone number ID" className={FIELD} />
+      <input value={phoneId} onChange={(e) => setPhoneId(e.target.value)} placeholder="Phone number ID (Meta → WhatsApp → API Setup)" aria-label="Phone number ID" className={FIELD} />
+      <input value={accessToken} onChange={(e) => setAccessToken(e.target.value)} type="password" autoComplete="off"
+        placeholder={s.accessTokenSet ? 'Access token is set - type a new one to replace it' : 'Access token (permanent, from the Meta system user) - to reply'} aria-label="Access token" className={FIELD} />
       <div className="flex items-center gap-3">
         <button disabled={!verifyToken.trim()} className="rounded-xl bg-p1/80 px-4 py-2 text-sm font-medium disabled:opacity-40">Save</button>
         {msg && <span className="text-sm text-mute">{msg}</span>}
-        <span className={`ml-auto text-xs ${s.appSecretSet && s.verifyToken ? 'text-emerald-300' : 'text-amber-300'}`}>{s.appSecretSet && s.verifyToken ? 'Ready for Meta' : 'Not ready yet'}</span>
+        <span className={`ml-auto text-xs ${s.appSecretSet && s.verifyToken ? 'text-emerald-300' : 'text-amber-300'}`}>{s.appSecretSet && s.verifyToken ? 'Ready for Meta' : 'Not ready yet'}{s.accessTokenSet && s.phoneId ? ' · can reply' : ''}</span>
       </div>
     </form>
   );
 }
 
 export default function WhatsAppInbox({ onBack }) {
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [tab, setTab] = useState('messages');
   const [q, setQ] = useState('');
   const [chats, setChats] = useState(null);
   const [sel, setSel] = useState(null);
   const [thread, setThread] = useState([]);
   const [err, setErr] = useState('');
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  // New messages show up the moment they arrive: the server tells this screen (a live stream), and a slow refresh is the safety net.
+  useEffect(() => {
+    if (tab !== 'messages') return undefined;
+    const source = new EventSource('/api/wa-inbox/stream');
+    source.addEventListener('changed', () => setTick((n) => n + 1));
+    const i = setInterval(() => setTick((n) => n + 1), 60000);
+    return () => { source.close(); clearInterval(i); };
+  }, [tab]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -72,17 +89,41 @@ export default function WhatsAppInbox({ onBack }) {
         .catch((e) => setErr(e.message));
     }, 250);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, tick]);
 
   useEffect(() => {
     if (!sel) { setThread([]); return; }
     api.get(`/wa-inbox/chats/${sel}`).then((d) => setThread(d.messages)).catch((e) => setErr(e.message));
-  }, [sel]);
+  }, [sel, tick]);
+
+  const lastIn = [...thread].reverse().find((m) => m.direction === 'in');
+  const open = !!lastIn && Date.now() / 1000 - Number(lastIn.at) < 24 * 3600;
+  const send = async (e) => {
+    e.preventDefault();
+    if (!text.trim() || sending) return;
+    setSending(true);
+    setErr('');
+    try {
+      const d = await api.post(`/wa-inbox/chats/${sel}/reply`, { text: text.trim() });
+      setThread((t) => [...t, d.message]);
+      setText('');
+    } catch (x) { setErr(x.message); }
+    setSending(false);
+  };
 
   return (
-    <Page title="WhatsApp inbox" onBack={onBack}
-      action={<button onClick={() => setSetupOpen((v) => !v)} aria-label="Setup" className="grid size-10 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><Settings2 size={19} /></button>}>
-      {setupOpen && <Setup />}
+    <Page title="WhatsApp inbox" onBack={onBack}>
+      <div className="mb-4 flex flex-wrap gap-1.5" role="tablist">
+        {[['messages', 'Messages'], ['apartments', 'Apartments'], ['scripts', 'Scripts'], ['leads', 'Leads'], ['setup', 'Setup']].map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-p1/80' : 'bg-white/5 text-mute hover:bg-white/10'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'apartments' && <Apartments />}
+      {tab === 'scripts' && <Scripts />}
+      {tab === 'leads' && <Leads />}
+      {tab === 'setup' && <Setup />}
+      {tab === 'messages' && <>
       <div className="relative mb-3 max-w-md">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search number, name or words" aria-label="Search"
@@ -113,9 +154,22 @@ export default function WhatsAppInbox({ onBack }) {
                 <div className="mt-1 text-xs text-mute">{when(m.at)}</div>
               </div>
             ))}
+            {sel && (open ? (
+              <form onSubmit={send} className="sticky bottom-2 flex items-end gap-2 pt-2">
+                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={4096} placeholder="Reply on WhatsApp"
+                  aria-label="Reply" className="glass w-full resize-none rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70"
+                  onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(e); }} />
+                <button disabled={!text.trim() || sending} aria-label="Send" className="grid size-11 shrink-0 place-items-center rounded-full bg-p1/80 disabled:opacity-40">
+                  {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+                </button>
+              </form>
+            ) : (
+              <p className="pt-2 text-sm text-mute">WhatsApp only allows a free reply within 24 hours of their last message. They need to write first.</p>
+            ))}
           </div>
         </div>
       )}
+      </>}
     </Page>
   );
 }
