@@ -63,7 +63,7 @@ const aed = (n) => `AED ${Math.round(Number(n)).toLocaleString('en-US')}`;
 const fill = (text, vars = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 
 // ---- settings and scripts -----------------------------------------------------------------------------------------
-const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '', rent_alert_phone: '971562436573', rent_alert_near: '500', rent_alert_near_night: '50', rent_alert_template: '', rent_alert_lang: 'en' };
+const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '', rent_alert_phone: '971562436573', rent_alert_near: '500', rent_alert_near_night: '50', rent_alert_template: '', rent_alert_lang: 'en', rent_alert_send: 'false' };
 
 async function setting(name) {
   const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name);
@@ -93,6 +93,7 @@ async function config() {
     alertNearNight: Math.max(0, Number(await setting('rent_alert_near_night')) || 0),
     alertTemplate: (await setting('rent_alert_template')).trim(),
     alertLang: (await setting('rent_alert_lang')).trim() || 'en',
+    alertSend: (await setting('rent_alert_send')) === 'true', // off: kept in Reem only
   };
 }
 
@@ -266,7 +267,7 @@ export async function rentHandle(phone, text, replyId = '') {
   }
   // news for the person's own number (waInbox.js sends it): a client who gave their details, or one stuck near the lowest price
   const alert = reply.alert && cfg.alertPhone
-    ? { phone: cfg.alertPhone, text: reply.alert, template: cfg.alertTemplate, lang: cfg.alertLang } : undefined;
+    ? { phone: cfg.alertPhone, text: reply.alert, template: cfg.alertTemplate, lang: cfg.alertLang, send: cfg.alertSend } : undefined;
   return { handled: true, out: render(reply.text, reply.choices, reply.input), alert };
 }
 
@@ -500,7 +501,7 @@ export async function rentSummary() {
 /** The summary addressed to the manager, or null when no number is set. */
 export async function summaryAlert() {
   const cfg = await config();
-  return cfg.alertPhone ? { phone: cfg.alertPhone, text: await rentSummary(), template: cfg.alertTemplate, lang: cfg.alertLang } : null;
+  return cfg.alertPhone ? { phone: cfg.alertPhone, text: await rentSummary(), template: cfg.alertTemplate, lang: cfg.alertLang, send: cfg.alertSend } : null;
 }
 const SUMMARY_HOUR = 17; // 5 pm in Dubai
 /** The day's summary, once: the first time it is asked after 5 pm while the assistant is on. Else null. */
@@ -519,7 +520,7 @@ export const waRentRoutes = Router();
 waRentRoutes.get('/settings', async (req, res) => {
   const cfg = await config();
   res.json({ on: cfg.on, assistant: cfg.assistant, extraPercent: cfg.extraPercent, monthSteps: cfg.monthSteps.join(','), nightSteps: cfg.nightSteps.join(','), receptionPhone: cfg.receptionPhone,
-    alertPhone: cfg.alertPhone, alertNear: cfg.alertNear, alertNearNight: cfg.alertNearNight, alertTemplate: cfg.alertTemplate, alertLang: cfg.alertLang });
+    alertPhone: cfg.alertPhone, alertNear: cfg.alertNear, alertNearNight: cfg.alertNearNight, alertTemplate: cfg.alertTemplate, alertLang: cfg.alertLang, alertSend: cfg.alertSend });
 });
 waRentRoutes.put('/settings', async (req, res) => {
   const b = req.body || {};
@@ -552,6 +553,7 @@ waRentRoutes.put('/settings', async (req, res) => {
   }
   if (typeof b.alertTemplate === 'string') await saveSetting('rent_alert_template', b.alertTemplate.trim().slice(0, 100));
   if (typeof b.alertLang === 'string') await saveSetting('rent_alert_lang', b.alertLang.trim().slice(0, 10));
+  if (typeof b.alertSend === 'boolean') await saveSetting('rent_alert_send', b.alertSend ? 'true' : 'false');
   if (typeof b.receptionPhone === 'string') await saveSetting('rent_reception_phone', b.receptionPhone.trim().slice(0, 40));
   if (typeof b.on === 'boolean') await saveSetting('rent_on', b.on ? 'true' : 'false');
   res.json({ ok: true });

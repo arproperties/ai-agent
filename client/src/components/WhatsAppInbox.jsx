@@ -149,6 +149,7 @@ export default function WhatsAppInbox({ onBack }) {
             {thread.map((m) => (
               <div key={m.id} className={`max-w-[80%] whitespace-pre-line break-words rounded-2xl px-4 py-2.5 ${m.direction === 'out' ? 'ml-auto bg-p1/20' : 'bg-white/10'}`}>
                 {m.body}
+                {m.direction === 'out' && ['kept', 'failed'].includes(m.status) && <div className="pt-1 text-xs text-mute">Not sent on WhatsApp</div>}
                 <div className="mt-1 text-xs text-mute">{when(m.at)}</div>
               </div>
             ))}

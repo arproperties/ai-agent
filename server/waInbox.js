@@ -250,8 +250,15 @@ export async function accountReply(incoming) {
  * News for the person's own number. WhatsApp takes free text only within 24 hours of that number writing to us;
  * after that it takes an approved template, with the news as its one value. A miss shows in the inbox as failed.
  */
-async function sendAlert({ phone, text, template, lang }, id) {
+async function sendAlert({ phone, text, template, lang, send }, id) {
   const now = Math.floor(Date.now() / 1000);
+  const keepAlert = (waId, status) => db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Alert', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
+    .run(waId, phone, text, status, now);
+  if (!send) { // sending to the manager is paused: it is read in Reem
+    await keepAlert(`kept:${id}:alert`, 'kept');
+    changed(phone);
+    return;
+  }
   const open = await db.prepare("SELECT 1 AS x FROM wa_messages WHERE phone = ? AND direction = 'in' AND at > ? LIMIT 1").get(phone, now - WINDOW_SECONDS);
   let waId = `failed:${id}:alert`;
   let status = 'failed';
@@ -265,8 +272,7 @@ async function sendAlert({ phone, text, template, lang }, id) {
     } else throw new Error('that number has not written in 24 hours and no template is set');
     status = 'sent';
   } catch (e) { console.error('[whatsapp alert]', e.message); }
-  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Alert', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-    .run(waId, phone, text, status, now);
+  await keepAlert(waId, status);
   changed(phone);
 }
 

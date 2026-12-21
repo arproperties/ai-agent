@@ -255,7 +255,7 @@ test('the alert number hears of a client stuck near the price, and of one who le
 
 test('the alert goes as free text inside 24 hours, else as the template', async () => {
   await turnOn(); await addApt();
-  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert' });
+  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert', alertSend: true });
   await metaPost('wamid.a1', 'rent'); await settle();
   await metaPost('wamid.a2', 'x', 'c0'); await settle();
   await metaPost('wamid.a3', 'x', 'c1'); await settle();
@@ -279,7 +279,7 @@ test('the summary holds who is still talking, who said no and who left details',
   await chat('971500000014', ...toPrice, ['x', 'c0'], ['Sara Khan'], ['784199012345671']);
   await metaPost('wamid.s1', 'summary'); await settle(); // from a guest: not the manager
   assert.ok(!sent.some((p) => p.text?.body.startsWith('Booking summary')));
-  await call('PUT', '/rent/settings', { alertPhone: G });
+  await call('PUT', '/rent/settings', { alertPhone: G, alertSend: true });
   sent.length = 0;
   await metaPost('wamid.s2', 'Summary'); await settle();
   assert.equal(sent.length, 1);
@@ -292,7 +292,7 @@ test('the summary holds who is still talking, who said no and who left details',
 
 test('the summary goes by itself once a day, after 5 pm in Dubai', async () => {
   await turnOn();
-  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert' });
+  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert', alertSend: true });
   await summaryTick(new Date('2026-12-21T12:59:00Z')); // 4:59 pm
   assert.equal(sent.length, 0);
   await summaryTick(new Date('2026-12-21T13:00:00Z'));
@@ -301,6 +301,16 @@ test('the summary goes by itself once a day, after 5 pm in Dubai', async () => {
   assert.equal(sent[0].template.name, 'booking_alert');
   await summaryTick(new Date('2026-12-22T13:05:00Z'));
   assert.equal(sent.length, 2);
+});
+
+test('while sending to the manager is off, the summary is only kept in Reem', async () => {
+  await turnOn();
+  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert' });
+  await summaryTick(new Date('2026-12-23T13:00:00Z'));
+  assert.equal(sent.length, 0);
+  const row = await db.prepare("SELECT status, body FROM wa_messages WHERE phone = '971500000001'").get();
+  assert.equal(row.status, 'kept');
+  assert.match(row.body, /^Booking summary/);
 });
 
 test('your own rules answer by the words, and the chat stays where it was', async () => {
