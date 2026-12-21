@@ -85,7 +85,7 @@ async function openHomes(placeId, today) {
   const types = new Map();
   for (const u of await unitStates(today)) {
     const m = more.get(u.id);
-    if (!m) continue;
+    if (!m || u.state === 'blocked') continue; // not for rent, or an Airbnb: not told at all, not even its size
     const t = types.get(m.type) || { type: m.type, free: 0, soon: [], sizes: [], all: [], rents: [], priceless: false };
     types.set(m.type, t);
     const size = Number(m.size_sqft) > 0 && Number(m.size_sqft);
