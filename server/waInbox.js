@@ -6,6 +6,8 @@ import { EventEmitter } from 'node:events';
 import { rentHandle, waRentRoutes } from './waAssistant.js';
 import { agentHandle, waAgentRoutes } from './waAgents.js';
 import { accountHandle } from './waAccounts.js';
+import { reemHandle, waReemRoutes, HIDDEN } from './waReem.js';
+import { isMaster } from './access.js';
 
 // The screens that are open hear about a new message the moment it is kept (GET /stream), so nobody reloads.
 export const waEvents = new EventEmitter();
@@ -107,9 +109,11 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   try { fresh = await keep(readWebhook(payload, await setting('phone_id'))); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
   res.send('OK');
   if (fresh.length) { // after the answer: Meta must not wait. The rent assistant first; the automatic reply for the rest.
-    accountReply(fresh)
-      .then(async (account) => {
-        const others = fresh.filter((m) => !account.has(m.from));
+    reemReply(fresh)
+      .then(async (reem) => {
+        const notReem = fresh.filter((m) => !reem.has(m.from));
+        const account = await accountReply(notReem);
+        const others = notReem.filter((m) => !account.has(m.from));
         const rented = await assistantReply(others);
         const rest = others.filter((m) => !rented.has(m.from));
         const answered = await agentReply(rest);
@@ -174,6 +178,45 @@ export async function assistantReply(incoming) {
       }
     } catch (e) { console.error('[whatsapp assistant]', e.message); }
   }
+  return answered;
+}
+
+// one answer at a time for each guest, in the order they asked
+const reemQueue = new Map();
+const inTurn = (phone, fn) => {
+  const next = (reemQueue.get(phone) || Promise.resolve()).then(fn).catch((e) => console.error('[whatsapp reem]', e.message));
+  reemQueue.set(phone, next);
+  next.finally(() => { if (reemQueue.get(phone) === next) reemQueue.delete(phone); });
+  return next;
+};
+
+/** Listed people talking to their own Reem: before everything else, and hidden in the inbox. Returns their numbers. */
+export async function reemReply(incoming) {
+  const answered = new Set();
+  const work = [];
+  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
+  for (const m of incoming) {
+    if (m.type !== 'text' || !m.body) continue;
+    const job = inTurn(m.from, async () => {
+      const r = await reemHandle(m.from, m.body);
+      if (!r.handled) return;
+      answered.add(m.from);
+      // what they typed is theirs: the inbox others can open does not keep it
+      await db.prepare("UPDATE wa_messages SET body = ? WHERE wa_id = ? AND direction = 'in'").run(HIDDEN, m.id);
+      changed(m.from);
+      for (const [i, text] of (await r.answer()).entries()) {
+        let waId = `failed:${m.id}:reem:${i}`;
+        let status = 'failed';
+        try { waId = (await sendText(m.from, text)) || `reem:${m.id}:${i}`; status = 'sent'; }
+        catch (e) { console.error('[whatsapp reem] sending failed:', e.message); }
+        await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Reem', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
+          .run(waId, m.from, HIDDEN, status, Math.floor(Date.now() / 1000));
+        changed(m.from);
+      }
+    });
+    work.push(job);
+  }
+  await Promise.all(work);
   return answered;
 }
 
@@ -287,6 +330,7 @@ waInboxRoutes.get('/stream', (req, res) => {
 });
 waInboxRoutes.use('/rent', waRentRoutes);
 waInboxRoutes.use('/agents', waAgentRoutes);
+waInboxRoutes.use('/reem', waReemRoutes);
 waInboxRoutes.post('/chats/:phone/reply', async (req, res) => {
   const phone = String(req.params.phone).replace(/\D/g, '');
   const text = String(req.body?.text ?? '').trim();
@@ -325,6 +369,9 @@ waInboxRoutes.put('/settings', async (req, res) => {
     `INSERT INTO wa_settings (name, value) VALUES (?, ?)
      ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = extract(epoch from now())`,
   ).run(name, value);
+  if (req.user && !isMaster(req.user) && [verifyToken, appSecret, phoneId, accessToken].some((v) => v !== undefined)) {
+    return res.status(403).json({ error: 'Only the master can change the connection to Meta.' });
+  }
   if (typeof verifyToken === 'string') await save('verify_token', verifyToken.trim());
   if (typeof phoneId === 'string') await save('phone_id', phoneId.replace(/\D/g, ''));
   if (typeof appSecret === 'string' && appSecret.trim()) await save('app_secret', encrypt(appSecret.trim())); // empty = keep the one set

@@ -3,6 +3,7 @@ import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { Booking } from './WaSettings';
 import { TextRules, WordRules } from './WaRules';
+import { ReemAgent } from './WaReem';
 
 // The WhatsApp inbox's Agents screen (server/waAgents.js): the AI agents that answer guests, each from its own notes,
 // and the default reply for everything they do not cover.
@@ -85,6 +86,8 @@ export function Agents() {
           {msg && <span className="text-sm text-mute">{msg}</span>}
         </div>
       </form>
+
+      <ReemAgent />
 
       <form onSubmit={tryIt} className="space-y-2 rounded-2xl bg-white/5 p-4">
         <h3 className="font-medium">Try it</h3>

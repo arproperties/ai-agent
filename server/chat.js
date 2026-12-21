@@ -833,7 +833,8 @@ async function runChat(req, res) {
   // Any saifsys lease, whatever the talk is about (a renewal, an RDC case): master, Real Estate, Lease renewals.
   const leases = await leaseKit(user);
   // Websites, worked in Reem's browser while the person watches: with the Browser module, while the master has it on.
-  const browser = await browserKit(user, { conversationId: convId, onCard: (t) => send('browser', t) });
+  // not over WhatsApp (waReem.js): a website is worked while the person watches, and there is no screen there
+  const browser = !req.fromWhatsApp && await browserKit(user, { conversationId: convId, onCard: (t) => send('browser', t) });
   // Their own proactive agents: made and changed on a card, read back in words. Only with My agents.
   const mine = await myAgentKit(user, { conversationId: convId, onCard: (p) => send('myAgent', p) });
   // What the reply carries: pictures drawn for it, and saved files the agent showed.

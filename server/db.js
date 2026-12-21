@@ -2384,6 +2384,17 @@ await db.exec(`
     phone TEXT PRIMARY KEY,
     updated_at BIGINT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS wa_reem_people (
+    phone TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS wa_reem_sessions (
+    phone TEXT PRIMARY KEY,
+    step TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    conversation_id INTEGER,
+    updated_at BIGINT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS wa_agents (
     id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
