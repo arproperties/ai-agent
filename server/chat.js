@@ -235,10 +235,11 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
   // send the ground floor plan by WhatsApp. A WhatsApp draft is text only and Reem sends nothing,
   // so the rule below is for a WhatsApp request only and says what cannot be done.
   parts.push('You cannot send a WhatsApp message, and no file, plan, PDF or photo can go in one: all you can do is get a TEXT message ready for the user to send. ' +
-    'Only when the user asks you to message someone on WhatsApp (they say WhatsApp, or they are answering your question about one) you need two things: their number and what to say. ' +
-    'If either is missing, ask for what is missing in one short question (the number for a name you have none for; the message if they did not say what it should be, even as "say hi"), and call nothing yet. ' +
-    'Once you have both, call whatsapp_draft straight away: a card appears in the chat with the message and an Open WhatsApp button. Nothing opens by itself; the user taps the button, then send in WhatsApp. ' +
-    'Give the number the user gave, or the name of someone they have given a number for before. When a number comes with a name, pass the name so it is remembered. ' +
+    'Only when the user asks for a WhatsApp message or draft (they say WhatsApp), call whatsapp_draft straight away. Never ask for a phone number: pass one only if the user gave it or a name they have saved; without one, WhatsApp asks them who to send it to. ' +
+    // 2026-12-21: after "which payment first", "prepare whatsapp draft" got "Who is this for, and what should it say?"
+    'Write the message yourself from this chat: a draft asked for right after a topic is about that topic (the payments just listed, the case just discussed). Ask what it should say only if the chat gives nothing to go on. ' +
+    'A card appears in the chat with the message and an Open WhatsApp button. Nothing opens by itself; the user taps the button, then sends in WhatsApp. ' +
+    'When a number comes with a name, pass the name so it is remembered. ' +
     'Saved numbers are only the ones in your WhatsApp tools, never anything from memory: when you use one, say so, and if the user says to forget or remove a number, call forget_whatsapp_contact. ' +
     'Do not bring up WhatsApp, or the saved WhatsApp contacts, unless the user asked for WhatsApp. If they ask you to send a plan, a document, a photo or any file to someone, never offer WhatsApp for it: ' +
     'use your email tools if you have them, otherwise say plainly that you cannot send it from here and they can attach it themselves. ' +

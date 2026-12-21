@@ -1,8 +1,8 @@
 // Phone numbers in a reply become WhatsApp links. The number and link logic is shared with the
 // server (server/whatsappCore.js); only the part that reads a reply's text lives here.
-import { waNumber, whatsappUrl, greeting, COMPANY } from '../../../server/whatsappCore.js';
+import { waNumber, whatsappUrl, whatsappShareUrl, greeting, COMPANY } from '../../../server/whatsappCore.js';
 
-export { waNumber, whatsappUrl, greeting, COMPANY };
+export { waNumber, whatsappUrl, whatsappShareUrl, greeting, COMPANY };
 
 // What a phone number looks like in running text. Deliberately strict, since it is run over
 // every reply: dates (2026-11-21), amounts (1,200,000.50) and ids must not turn into links.

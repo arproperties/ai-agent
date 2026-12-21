@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MessageCircle, RotateCcw } from 'lucide-react';
-import { whatsappUrl } from '../lib/whatsapp';
+import { whatsappUrl, whatsappShareUrl } from '../lib/whatsapp';
 import { pastePlain } from '../lib/pastePlain.js';
 
 // A WhatsApp message Reem got ready (server/whatsapp.js): who it is for, the words, and a button.
@@ -12,14 +12,15 @@ export default function WhatsAppCard({ card }) {
   const [text, setText] = useState(card.message);
   const edited = text !== card.message;
   const empty = !text.trim();
-  // The link follows the box; an empty box has nothing to open with.
-  const url = empty ? null : whatsappUrl(card.phone, card.name, text);
+  // The link follows the box; an empty box has nothing to open with. No number: WhatsApp opens
+  // with the words typed and asks who to send them to.
+  const url = empty ? null : card.phone ? whatsappUrl(card.phone, card.name, text) : whatsappShareUrl(text);
 
   return (
     <div className="rounded-2xl border border-ok/40 bg-ok/[0.06] p-3.5 text-sm">
       <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-ok">
         <MessageCircle size={13} strokeWidth={2} />
-        WhatsApp · {card.name ? `${card.name} · ` : ''}+{card.phone}
+        WhatsApp{card.name ? ` · ${card.name}` : ''}{card.phone ? ` · +${card.phone}` : ' · pick the chat in WhatsApp'}
       </p>
       <textarea onPaste={pastePlain} value={text} onChange={(e) => setText(e.target.value)} dir="auto" aria-label="Message"
         rows={Math.min(8, Math.max(2, text.split('\n').length, Math.ceil(text.length / 70)))}
