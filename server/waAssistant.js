@@ -63,7 +63,7 @@ const aed = (n) => `AED ${Math.round(Number(n)).toLocaleString('en-US')}`;
 const fill = (text, vars = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 
 // ---- settings and scripts -----------------------------------------------------------------------------------------
-const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '' };
+const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '', rent_alert_phone: '971562436573', rent_alert_near: '500', rent_alert_near_night: '50', rent_alert_template: '', rent_alert_lang: 'en' };
 
 async function setting(name) {
   const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name);
@@ -88,6 +88,11 @@ async function config() {
     monthSteps: steps(await setting('rent_month_steps'), [100, 50]),
     nightSteps: steps(await setting('rent_night_steps'), [50, 20]),
     receptionPhone: (await setting('rent_reception_phone')).trim(),
+    alertPhone: (await setting('rent_alert_phone')).trim(),
+    alertNear: Math.max(0, Number(await setting('rent_alert_near')) || 0),
+    alertNearNight: Math.max(0, Number(await setting('rent_alert_near_night')) || 0),
+    alertTemplate: (await setting('rent_alert_template')).trim(),
+    alertLang: (await setting('rent_alert_lang')).trim() || 'en',
   };
 }
 
@@ -227,6 +232,7 @@ export async function rentHandle(phone, text, replyId = '') {
 
   if (st && ['stop', 'cancel', 'end', 'quit'].includes(lower)) {
     await endSession(phone);
+    await saidNo(phone);
     return { handled: true, out: [{ text: say('ended') }] };
   }
   if (!st && !TRIGGER.test(text)) return NOT_HANDLED;
@@ -249,13 +255,19 @@ export async function rentHandle(phone, text, replyId = '') {
   }
 
   const reply = await step(st, body, { cfg, say, receptionLine, phone });
+  if (body.action === 'decline') await saidNo(phone);
+  else if (reply.done && reply.alert) await db.prepare('DELETE FROM wa_rent_talks WHERE phone = ?').run(phone); // now a booking request
+  else await noteTalk(phone, st, reply.input);
   if (reply.done) await endSession(phone);
   else {
     st.choices = reply.choices;
     st.input = reply.input;
     await saveSession(phone, st);
   }
-  return { handled: true, out: render(reply.text, reply.choices, reply.input) };
+  // news for the person's own number (waInbox.js sends it): a client who gave their details, or one stuck near the lowest price
+  const alert = reply.alert && cfg.alertPhone
+    ? { phone: cfg.alertPhone, text: reply.alert, template: cfg.alertTemplate, lang: cfg.alertLang } : undefined;
+  return { handled: true, out: render(reply.text, reply.choices, reply.input), alert };
 }
 
 /** Turn what the guest typed or pressed into an action for the current step. null = not understood. */
@@ -297,10 +309,20 @@ async function keepLead(st, apt, { cfg, say, phone }) {
     night ? 'night' : 'month', night ? 0 : st.months || 0, night ? nt.count : 0, night ? nt.ci : '',
     night ? nt.rate || 0 : monthPrices(apt.monthly_rent, st.months || 12, cfg).asking, night ? nt.agreed || 0 : st.agreed || 0,
     JSON.stringify(st.answers.filter((a, i) => i !== eid)));
-  return { ...reply(say('thanks', { first: firstName(st.name) })), done: true };
+  const term = night ? `${nt.count} night(s) from ${nt.ci}, ${nt.agreed ? `${aed(nt.agreed)} per night` : 'price to be confirmed'}` : `${st.months} months at ${aed(st.agreed)} per month`;
+  const more = st.answers.filter((a, i) => i !== eid).map((a) => `${a.question} ${a.answer}`);
+  const alert = [`New booking request: ${st.name}, +${phone}`, `${apt.label}: ${term}`, ...more, 'Full details are on the Booking agent in the WhatsApp inbox.'].join('\n');
+  return { ...reply(say('thanks', { first: firstName(st.name) })), done: true, alert };
+}
+/** Told once a chat: after the final price, an offer this close below it. */
+function stuck(st, { offer, floor, near, phone, what }) {
+  if (st.alerted || offer >= floor || floor - offer > near) return undefined;
+  st.alerted = true;
+  return `Client stuck near the price: +${phone}\n${what}\nThey offer ${aed(offer)}, the final price is ${aed(floor)}. Reply to them from the WhatsApp inbox.`;
 }
 
 async function step(st, body, { cfg, say, receptionLine, phone }) {
+  const withAlert = (r, alert) => ({ ...r, alert });
   const apt = st.apt ? await db.prepare('SELECT id, label, monthly_rent, nightly_rate FROM wa_apartments WHERE id = ? AND active = TRUE').get(st.apt) : null;
   const restart = () => { Object.assign(st, newState()); return reply(say('lost'), restartChoice); };
 
@@ -326,7 +348,7 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
     }
     case 'mode': {
       if (!apt) return restart();
-      Object.assign(st, { months: null, round: 0, quote: null, agreed: null, nights: null });
+      Object.assign(st, { months: null, round: 0, quote: null, agreed: null, nights: null, offer: null });
       if (body.value === 'night') { st.mode = 'night'; return reply(say('ask_checkin'), [], 'night_ci'); }
       st.mode = 'month';
       return reply(say('ask_months'), Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1} ${i ? 'months' : 'month'}`, action: 'term', value: i + 1 })));
@@ -335,7 +357,7 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
       if (!apt) return restart();
       const months = Math.max(1, Math.min(12, Number(body.value) || 12));
       const p = monthPrices(apt.monthly_rent, months, cfg);
-      Object.assign(st, { months, round: 0, quote: p.asking, agreed: null });
+      Object.assign(st, { months, round: 0, quote: p.asking, agreed: null, offer: null });
       return reply(say('quote_month', { months, label: apt.label, price: aed(p.asking), best: months === 12 ? say('best_12') : '' }),
         [{ label: `Accept ${aed(p.asking)}`, short: 'Accept', action: 'accept' }, { label: 'Change the length', short: 'Change length', action: 'mode', value: 'month' }], 'offer');
     }
@@ -343,6 +365,7 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
       if (!apt || !st.months) return restart();
       const offer = numberIn(body.value);
       if (offer < 1000 || offer > 100000) return reply(say('bad_offer'), [], 'offer');
+      st.offer = offer;
       const p = monthPrices(apt.monthly_rent, st.months, cfg);
       const r = answerOffer(p, offer, st.round);
       if (r.result === 'accepted') {
@@ -352,8 +375,9 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
       st.round += 1;
       st.quote = r.price;
       if (r.final) {
-        return reply(say('final_month', { price: aed(r.price), months: st.months }),
-          [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'accept' }, { label: 'No, thank you', short: 'No, thank you', action: 'decline' }], 'offer');
+        return withAlert(reply(say('final_month', { price: aed(r.price), months: st.months }),
+          [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'accept' }, { label: 'No, thank you', short: 'No, thank you', action: 'decline' }], 'offer'),
+        stuck(st, { offer, floor: r.price, near: cfg.alertNear, phone, what: `${apt.label}, ${st.months} months, per month` }));
       }
       return reply(say('counter_month', { price: aed(r.price), months: st.months }), [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'accept' }], 'offer');
     }
@@ -396,6 +420,7 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
       if (!apt || !nt || !nt.rate) return restart();
       const offer = numberIn(body.value);
       if (offer < 20 || offer > 20000) return reply(say('bad_night_offer'), [], 'night_offer');
+      nt.offer = offer;
       const r = answerOffer(nightPrices(nt.rate, cfg), offer, nt.round);
       const total = (p) => aed(p * nt.count);
       if (r.result === 'accepted') {
@@ -405,8 +430,9 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
       nt.round += 1;
       nt.quote = r.price;
       if (r.final) {
-        return reply(say('final_night', { price: aed(r.price), total: total(r.price) }),
-          [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'night_accept' }, { label: 'No, thank you', short: 'No, thank you', action: 'decline' }], 'night_offer');
+        return withAlert(reply(say('final_night', { price: aed(r.price), total: total(r.price) }),
+          [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'night_accept' }, { label: 'No, thank you', short: 'No, thank you', action: 'decline' }], 'night_offer'),
+        stuck(st, { offer, floor: r.price, near: cfg.alertNearNight, phone, what: `${apt.label}, ${nt.count} night(s) from ${nt.ci}, per night` }));
       }
       return reply(say('counter_night', { price: aed(r.price), total: total(r.price) }), [{ label: `Accept ${aed(r.price)}`, short: 'Accept', action: 'night_accept' }], 'night_offer');
     }
@@ -440,12 +466,60 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
   }
 }
 
+// ---- the manager's summary -----------------------------------------------------------------------------------------
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+const saidNo = (phone) => db.prepare("UPDATE wa_rent_talks SET status = 'no', updated_at = ? WHERE phone = ?").run(nowSeconds(), phone);
+/** Keep where a chat with a price stands, so the summary has it even if the client goes quiet. */
+async function noteTalk(phone, st, input) {
+  const nt = st.nights;
+  const night = st.mode === 'night';
+  const price = night ? nt?.quote && (nt.agreed || nt.quote) : st.months && (st.agreed || st.quote);
+  if (!st.apt || !price) return;
+  const apt = await db.prepare('SELECT label FROM wa_apartments WHERE id = ?').get(st.apt);
+  const what = `${apt?.label || 'Apartment'}, ${night ? `${nt.count} night(s) from ${nt.ci}, per night` : `${st.months} months, per month`}`;
+  await db.prepare(
+    `INSERT INTO wa_rent_talks (phone, what, offer, price, status, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (phone) DO UPDATE SET what = EXCLUDED.what, offer = EXCLUDED.offer, price = EXCLUDED.price, status = EXCLUDED.status, updated_at = EXCLUDED.updated_at`,
+  ).run(phone, what, Math.round((night ? nt.offer : st.offer) || 0), Math.round(price), ['lead_name', 'q'].includes(input) ? 'accepted' : 'talking', nowSeconds());
+}
+
+/** The last 24 hours of the Booking agent, in words. */
+export async function rentSummary() {
+  const since = nowSeconds() - 24 * 60 * 60;
+  const leads = await db.prepare('SELECT phone, name, apartment, mode, months, nights, move_in, agreed FROM wa_rent_leads WHERE created_at > ? ORDER BY id').all(since);
+  const talks = await db.prepare('SELECT phone, what, offer, price, status FROM wa_rent_talks WHERE updated_at > ? ORDER BY updated_at').all(since);
+  const booked = leads.map((l) => `+${l.phone} ${l.name}, ${l.apartment}: ${l.mode === 'night'
+    ? `${l.nights} night(s) from ${l.move_in}, ${l.agreed ? `${aed(l.agreed)} per night` : 'price to be confirmed'}`
+    : `${l.months} months at ${aed(l.agreed)} per month`}`);
+  const of = (status) => talks.filter((t) => t.status === status).map((t) => `+${t.phone}, ${t.what}: ${t.offer ? `offered ${aed(t.offer)}, ` : ''}our price ${aed(t.price)}`);
+  const parts = [['New booking requests', booked], ['Accepted a price, no details yet', of('accepted')], ['Still talking', of('talking')], ['Said no', of('no')]]
+    .filter(([, lines]) => lines.length)
+    .map(([title, lines]) => [`${title} (${lines.length}):`, ...lines.slice(0, 15).map((l) => `- ${l}`), ...(lines.length > 15 ? [`- and ${lines.length - 15} more`] : [])].join('\n'));
+  return ['Booking summary, last 24 hours', ...(parts.length ? parts : ['Nothing new.'])].join('\n');
+}
+/** The summary addressed to the manager, or null when no number is set. */
+export async function summaryAlert() {
+  const cfg = await config();
+  return cfg.alertPhone ? { phone: cfg.alertPhone, text: await rentSummary(), template: cfg.alertTemplate, lang: cfg.alertLang } : null;
+}
+const SUMMARY_HOUR = 17; // 5 pm in Dubai
+/** The day's summary, once: the first time it is asked after 5 pm while the assistant is on. Else null. */
+export async function dailySummary(now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', hourCycle: 'h23' }).format(now));
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(now);
+  if (hour < SUMMARY_HOUR || (await setting('rent_summary_day')) === day || !(await config()).on) return null;
+  const alert = await summaryAlert();
+  if (alert) await saveSetting('rent_summary_day', day);
+  return alert;
+}
+
 // ---- the screens' routes: /api/wa-inbox/rent/... -------------------------------------------------------------------
 export const waRentRoutes = Router();
 
 waRentRoutes.get('/settings', async (req, res) => {
   const cfg = await config();
-  res.json({ on: cfg.on, assistant: cfg.assistant, extraPercent: cfg.extraPercent, monthSteps: cfg.monthSteps.join(','), nightSteps: cfg.nightSteps.join(','), receptionPhone: cfg.receptionPhone });
+  res.json({ on: cfg.on, assistant: cfg.assistant, extraPercent: cfg.extraPercent, monthSteps: cfg.monthSteps.join(','), nightSteps: cfg.nightSteps.join(','), receptionPhone: cfg.receptionPhone,
+    alertPhone: cfg.alertPhone, alertNear: cfg.alertNear, alertNearNight: cfg.alertNearNight, alertTemplate: cfg.alertTemplate, alertLang: cfg.alertLang });
 });
 waRentRoutes.put('/settings', async (req, res) => {
   const b = req.body || {};
@@ -465,6 +539,19 @@ waRentRoutes.put('/settings', async (req, res) => {
     if (parts.length !== 2 || parts.some((n) => !(n >= 0 && n <= 5000))) return bad('Type the two steps as numbers, like 100,50.');
     await saveSetting(name, parts.join(','));
   }
+  if (typeof b.alertPhone === 'string') {
+    const n = b.alertPhone.replace(/[\s+()-]/g, '');
+    if (n && !/^[1-9]\d{7,14}$/.test(n)) return bad('Type the alert number with its country code, like 971501234567.');
+    await saveSetting('rent_alert_phone', n);
+  }
+  for (const [field, name] of [['alertNear', 'rent_alert_near'], ['alertNearNight', 'rent_alert_near_night']]) {
+    if (b[field] === undefined) continue;
+    const n = Number(b[field]);
+    if (!(n >= 0 && n <= 5000)) return bad('How near the price is a number of AED, from 0 to 5,000.');
+    await saveSetting(name, n);
+  }
+  if (typeof b.alertTemplate === 'string') await saveSetting('rent_alert_template', b.alertTemplate.trim().slice(0, 100));
+  if (typeof b.alertLang === 'string') await saveSetting('rent_alert_lang', b.alertLang.trim().slice(0, 10));
   if (typeof b.receptionPhone === 'string') await saveSetting('rent_reception_phone', b.receptionPhone.trim().slice(0, 40));
   if (typeof b.on === 'boolean') await saveSetting('rent_on', b.on ? 'true' : 'false');
   res.json({ ok: true });

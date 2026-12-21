@@ -2380,6 +2380,15 @@ await db.exec(`
     created_at BIGINT DEFAULT ${NOW}
   );
   ALTER TABLE wa_rent_leads ADD COLUMN IF NOT EXISTS answers TEXT NOT NULL DEFAULT '[]';
+  -- chats that have a price but no details yet, for the manager's summary: still talking, accepted, or said no
+  CREATE TABLE IF NOT EXISTS wa_rent_talks (
+    phone TEXT PRIMARY KEY,
+    what TEXT NOT NULL,
+    offer INTEGER NOT NULL DEFAULT 0,
+    price INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'talking',
+    updated_at BIGINT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS wa_account_sessions (
     phone TEXT PRIMARY KEY,
     updated_at BIGINT NOT NULL

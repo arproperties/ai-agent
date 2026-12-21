@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
 import { encrypt, decrypt } from './secrets.js';
 import { EventEmitter } from 'node:events';
-import { rentHandle, waRentRoutes } from './waAssistant.js';
+import { rentHandle, waRentRoutes, summaryAlert, dailySummary } from './waAssistant.js';
 import { agentHandle, waAgentRoutes } from './waAgents.js';
 import { accountHandle } from './waAccounts.js';
 import { reemHandle, waReemRoutes, HIDDEN } from './waReem.js';
@@ -109,9 +109,11 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   try { fresh = await keep(readWebhook(payload, await setting('phone_id'))); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
   res.send('OK');
   if (fresh.length) { // after the answer: Meta must not wait. The rent assistant first; the automatic reply for the rest.
-    reemReply(fresh)
-      .then(async (reem) => {
-        const notReem = fresh.filter((m) => !reem.has(m.from));
+    summaryReply(fresh)
+      .then(async (summed) => {
+        const asked = fresh.filter((m) => !summed.has(m.id));
+        const reem = await reemReply(asked);
+        const notReem = asked.filter((m) => !reem.has(m.from));
         const account = await accountReply(notReem);
         const others = notReem.filter((m) => !account.has(m.from));
         const rented = await assistantReply(others);
@@ -167,6 +169,7 @@ export async function assistantReply(incoming) {
       const r = await rentHandle(m.from, m.body, m.replyId || '');
       if (!r.handled) continue;
       answered.add(m.from);
+      if (r.alert) await sendAlert(r.alert, m.id);
       for (const [i, out] of r.out.entries()) {
         let waId = `failed:${m.id}:${i}`;
         let status = 'failed';
@@ -241,6 +244,58 @@ export async function accountReply(incoming) {
     } catch (e) { console.error('[whatsapp accounts]', e.message); }
   }
   return answered;
+}
+
+/**
+ * News for the person's own number. WhatsApp takes free text only within 24 hours of that number writing to us;
+ * after that it takes an approved template, with the news as its one value. A miss shows in the inbox as failed.
+ */
+async function sendAlert({ phone, text, template, lang }, id) {
+  const now = Math.floor(Date.now() / 1000);
+  const open = await db.prepare("SELECT 1 AS x FROM wa_messages WHERE phone = ? AND direction = 'in' AND at > ? LIMIT 1").get(phone, now - WINDOW_SECONDS);
+  let waId = `failed:${id}:alert`;
+  let status = 'failed';
+  try {
+    if (open) waId = (await sendText(phone, text)) || `alert:${id}`;
+    else if (template) {
+      waId = (await sendMeta({
+        messaging_product: 'whatsapp', to: phone, type: 'template',
+        template: { name: template, language: { code: lang }, components: [{ type: 'body', parameters: [{ type: 'text', text: text.replace(/\s*\n\s*/g, ' | ').slice(0, 900) }] }] },
+      })) || `alert:${id}`;
+    } else throw new Error('that number has not written in 24 hours and no template is set');
+    status = 'sent';
+  } catch (e) { console.error('[whatsapp alert]', e.message); }
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Alert', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
+    .run(waId, phone, text, status, now);
+  changed(phone);
+}
+
+/** The manager types "summary" and gets it at once. Returns the ids of those messages. Never throws. */
+export async function summaryReply(incoming) {
+  const answered = new Set();
+  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
+  for (const m of incoming) {
+    if (m.type !== 'text' || m.body.toLowerCase() !== 'summary') continue;
+    try {
+      const alert = await summaryAlert();
+      if (alert?.phone !== m.from) continue;
+      answered.add(m.id);
+      await sendAlert(alert, m.id);
+    } catch (e) { console.error('[whatsapp summary]', e.message); }
+  }
+  return answered;
+}
+
+/** The 5 pm summary to the manager. */
+export async function summaryTick(now = new Date()) {
+  if (!(await setting('access_token')) || !(await setting('phone_id'))) return;
+  const alert = await dailySummary(now);
+  if (alert) await sendAlert(alert, `summary:${now.toISOString().slice(0, 10)}`);
+}
+export function startWaSummary() {
+  const tick = () => summaryTick().catch((e) => console.error('[whatsapp summary]', e.message));
+  setInterval(tick, 5 * 60_000).unref();
+  tick();
 }
 
 /** The AI agents answer what the rent assistant did not take. Returns the guests they dealt with. Never throws. */

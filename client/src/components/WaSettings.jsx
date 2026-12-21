@@ -170,6 +170,8 @@ export function Booking() {
   useEffect(() => { api.get('/wa-inbox/rent/rules').then((d) => setRules(d.rules || [])).catch((e) => setRuleNote(e.message)); }, []);
   const saveRules = async () => {
     try {
+      const { alertPhone, alertNear, alertNearNight, alertTemplate, alertLang } = s;
+      await api.put('/wa-inbox/rent/settings', { alertPhone, alertNear, alertNearNight, alertTemplate, alertLang });
       await api.put('/wa-inbox/rent/rules', { rules });
       setRules((await api.get('/wa-inbox/rent/rules')).rules);
       setRuleNote('Saved.');
@@ -255,9 +257,16 @@ export function Booking() {
           <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-sm underline">{open ? 'Close script' : 'Edit script'}</button>
         </div>
         <p className="text-sm text-mute">Offers your apartments, quotes and negotiates a price, and takes the client's details. It does not create the booking.</p>
+        <div className="space-y-2 rounded-xl border border-white/10 p-3 text-sm">
+          <label className="flex flex-wrap items-center gap-2">Manager's WhatsApp number<input value={s.alertPhone} onChange={setRent('alertPhone')} inputMode="tel" placeholder="971501234567" className="glass w-48 rounded-xl px-3 py-2 outline-none focus:border-p1/70" /></label>
+          <p className="text-xs text-mute">It is told when a client leaves their details, and when one is stuck just under your final price. It gets a summary at 5 pm every day, and any time it sends the word summary.</p>
+          <div className="flex flex-wrap items-center gap-2">Stuck means within AED<input value={s.alertNear} onChange={setRent('alertNear')} inputMode="numeric" aria-label="Near the monthly price" className={SMALL} />a month, or AED<input value={s.alertNearNight} onChange={setRent('alertNearNight')} inputMode="numeric" aria-label="Near the nightly price" className={SMALL} />a night</div>
+          <div className="flex flex-wrap items-center gap-2">Meta template<input value={s.alertTemplate} onChange={setRent('alertTemplate')} placeholder="booking_alert" className="glass w-44 rounded-xl px-3 py-2 outline-none focus:border-p1/70" />language<input value={s.alertLang} onChange={setRent('alertLang')} aria-label="Template language" className={SMALL} /></div>
+          <p className="text-xs text-mute">Needed to reach the number when it has not written to you in the last 24 hours.</p>
+        </div>
         <WordRules list={rules} onChange={(next) => { setRules(next); setRuleNote(''); }} />
         <div className="flex items-center gap-3">
-          <button type="button" onClick={saveRules} className={BTN}>Save rules</button>
+          <button type="button" onClick={saveRules} className={BTN}>Save</button>
           {ruleNote && <span className="text-sm text-mute">{ruleNote}</span>}
         </div>
         {!open && msg && <p className="text-sm text-red-300">{msg}</p>}
