@@ -10,7 +10,7 @@ import { allLimits, isMine, myBatches, myLimit, myTenants, myTexts, onlyMine, wh
 import { buildingOf, ownPlace, textLines } from './placeTexts.js';
 import { keepOwn, mustPlace, placeById } from './placeStore.js';
 import { usPhone } from './usFormat.js';
-import { aiOn, aiOverview, answerSoon, answerWaiting, NEEDS, resumeAnswers, saveAi, setTalk, talkOf, tryAi } from './smsAnswer.js';
+import { aiOn, aiOverview, answerSoon, answerWaiting, NEEDS, resumeAnswers, saveAi, setTalk, takeBack, talkOf, tryAi } from './smsAnswer.js';
 
 // Text messages (SMS), through Telnyx. Staff asked on 2026-12-15 for: texts to one person and to
 // many at once, automatic texts (server/smsAuto.js), texts set for later, tenants replying into
@@ -512,12 +512,13 @@ export async function thread(phone, { read = true } = {}) {
 }
 
 /** Somebody of the office takes a conversation over from the AI, or gives it back. */
-async function whoAnswers({ phone, ai } = {}, by) {
+export async function whoAnswers({ phone, ai } = {}, by) {
   const p = e164(phone);
   if (!p) throw bad('Not a phone number');
   await notAnothers(p);
   await setTalk(p, ai ? 'ai' : 'person', { by });
-  return talkOf(p);
+  const answering = !!ai && await takeBack(p); // the text that is still waiting gets its answer too
+  return { ...(await talkOf(p)), answering };
 }
 
 /** A tenant's texts, for their profile: by their id, or to the number they have now. */

@@ -6,7 +6,7 @@ import { createBooking } from '../server/leasing.js';
 import { saveDefaults } from '../server/leaseTerms.js';
 import { addPlace } from '../server/placeStore.js';
 import { setUsual } from '../server/rentPrices.js';
-import { getSmsSettings, saveSmsSettings, sendOne, sendWaiting, takeEvent, thread, threads, useSender } from '../server/sms.js';
+import { getSmsSettings, saveSmsSettings, sendOne, sendWaiting, takeEvent, thread, threads, useSender, whoAnswers } from '../server/sms.js';
 import { aiOn, aiOverview, answerWaiting, factsOf, saveAi, setTalk, strays, talkOf, think, tryAi, useThinker, wordsFor } from '../server/smsAnswer.js';
 import { needed } from '../server/modules.js';
 import { actionFor } from '../server/actions.js';
@@ -155,6 +155,29 @@ test('a reply typed by the office, or Take over, keeps the AI out for three days
   await setTalk(PAT, 'person', { by: boss });
   const k = await talkOf(PAT);
   assert.deepEqual([k.person, k.needs], [true, false]);
+});
+
+test('given back to the AI, the text that waits is answered, but not one already answered or old', async () => {
+  const { boss } = await park();
+  says('Yes, the 2 bedroom is open now.');
+  await sendOne({ phone: PAT, body: 'Hi from the office', reply: true }, boss);
+  await comes('Is the 2 bedroom open?');
+  assert.equal(await answerWaiting(NOW), 0, 'the office has it');
+  assert.equal((await whoAnswers({ phone: PAT, ai: true }, boss.id)).answering, true);
+  assert.equal(await answerWaiting(NOW), 1);
+  assert.equal((await rows()).filter((m) => m.direction === 'in').at(-1).ai, 'answered');
+  assert.match((await outs()).at(-1).body, /the 2 bedroom is open now/);
+  assert.equal((await whoAnswers({ phone: PAT, ai: true }, boss.id)).answering, false, 'not twice');
+
+  await whoAnswers({ phone: PAT, ai: false }, boss.id);
+  await comes('And a 1 bedroom?');
+  await sendOne({ phone: PAT, body: 'Yes, call us', reply: true }, boss);
+  assert.equal((await whoAnswers({ phone: PAT, ai: true }, boss.id)).answering, false, 'the office answered it');
+  await whoAnswers({ phone: PAT, ai: false }, boss.id);
+  await comes('Thanks, and parking?');
+  await later(3600_000 + 1000);
+  assert.equal((await whoAnswers({ phone: PAT, ai: true }, boss.id)).answering, false, 'too old: the office has it');
+  assert.equal(await answerWaiting(NOW), 0);
 });
 
 test('PERSON, a picture and danger never wait for the AI', async () => {

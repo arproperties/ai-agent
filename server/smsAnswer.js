@@ -319,6 +319,16 @@ export async function answerWaiting({ now = Date.now(), pause = PAUSE } = {}) {
   for (let i = 0; i < ids.length; i += 5) await Promise.all(ids.slice(i, i + 5).map(each));
   return n;
 }
+/** Given back to the AI: their last text, if nobody has answered it and it is recent, is answered now. */
+export async function takeBack(phone, now = Date.now()) {
+  const m = await db.prepare(`SELECT i.id, i.place_id FROM sms_messages i WHERE i.phone = ? AND i.direction = 'in' AND i.ai IS NULL AND i.created_at > ?
+    AND NOT EXISTS (SELECT 1 FROM sms_messages o WHERE o.phone = i.phone AND o.direction = 'out' AND o.status <> 'cancelled' AND o.id > i.id)
+    ORDER BY i.id DESC LIMIT 1`).get(phone, now - LATE);
+  if (!m || !(await aiOn(m.place_id)) || await optedOut(phone)) return false;
+  await db.prepare("UPDATE sms_messages SET ai = 'wait' WHERE id = ? AND ai IS NULL").run(m.id);
+  answerSoon();
+  return true;
+}
 /** Look again once they have had time to finish what they are writing. */
 export function answerSoon() {
   if (process.env.NODE_TEST_CONTEXT) return; // the tests call answerWaiting themselves
