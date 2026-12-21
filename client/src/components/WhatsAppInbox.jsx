@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Search, Send, Settings2 } from 'lucide-react';
+import { Loader2, Search, Send } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
+import { Apartments, Scripts, Leads } from './WaSettings';
 
 // What guests wrote to the ARS WhatsApp number (server/waInbox.js). Meta's webhook fills it;
 // the master reads them here and can reply. The master's, because it holds guests' private messages.
@@ -22,17 +23,15 @@ function Setup() {
   const [phoneId, setPhoneId] = useState('');
   const [appSecret, setAppSecret] = useState('');
   const [accessToken, setAccessToken] = useState('');
-  const [autoOn, setAutoOn] = useState(false);
-  const [autoText, setAutoText] = useState('');
   const [msg, setMsg] = useState('');
   useEffect(() => {
-    api.get('/wa-inbox/settings').then((d) => { setS(d); setVerifyToken(d.verifyToken); setPhoneId(d.phoneId); setAutoOn(d.autoReplyOn); setAutoText(d.autoReplyText || ''); }).catch((e) => setMsg(e.message));
+    api.get('/wa-inbox/settings').then((d) => { setS(d); setVerifyToken(d.verifyToken); setPhoneId(d.phoneId); }).catch((e) => setMsg(e.message));
   }, []);
   const save = async (e) => {
     e.preventDefault();
     setMsg('');
     try {
-      await api.put('/wa-inbox/settings', { verifyToken, phoneId, appSecret, accessToken, autoReplyOn: autoOn, autoReplyText: autoText });
+      await api.put('/wa-inbox/settings', { verifyToken, phoneId, appSecret, accessToken });
       setAppSecret('');
       setAccessToken('');
       setS(await api.get('/wa-inbox/settings'));
@@ -54,12 +53,6 @@ function Setup() {
       <input value={phoneId} onChange={(e) => setPhoneId(e.target.value)} placeholder="Phone number ID (Meta → WhatsApp → API Setup)" aria-label="Phone number ID" className={FIELD} />
       <input value={accessToken} onChange={(e) => setAccessToken(e.target.value)} type="password" autoComplete="off"
         placeholder={s.accessTokenSet ? 'Access token is set - type a new one to replace it' : 'Access token (permanent, from the Meta system user) - to reply'} aria-label="Access token" className={FIELD} />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={autoOn} onChange={(e) => setAutoOn(e.target.checked)} />
-        Reply automatically when a guest writes (once every 12 hours per guest)
-      </label>
-      <textarea value={autoText} onChange={(e) => setAutoText(e.target.value)} rows={3} maxLength={1000} aria-label="Automatic reply"
-        placeholder="The automatic reply, for example: Thank you for your message. Our team will reply shortly." className={FIELD} />
       <div className="flex items-center gap-3">
         <button disabled={!verifyToken.trim()} className="rounded-xl bg-p1/80 px-4 py-2 text-sm font-medium disabled:opacity-40">Save</button>
         {msg && <span className="text-sm text-mute">{msg}</span>}
@@ -70,7 +63,7 @@ function Setup() {
 }
 
 export default function WhatsAppInbox({ onBack }) {
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [tab, setTab] = useState('messages');
   const [q, setQ] = useState('');
   const [chats, setChats] = useState(null);
   const [sel, setSel] = useState(null);
@@ -112,9 +105,18 @@ export default function WhatsAppInbox({ onBack }) {
   };
 
   return (
-    <Page title="WhatsApp inbox" onBack={onBack}
-      action={<button onClick={() => setSetupOpen((v) => !v)} aria-label="Setup" className="grid size-10 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><Settings2 size={19} /></button>}>
-      {setupOpen && <Setup />}
+    <Page title="WhatsApp inbox" onBack={onBack}>
+      <div className="mb-4 flex flex-wrap gap-1.5" role="tablist">
+        {[['messages', 'Messages'], ['apartments', 'Apartments'], ['scripts', 'Scripts'], ['leads', 'Leads'], ['setup', 'Setup']].map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-p1/80' : 'bg-white/5 text-mute hover:bg-white/10'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'apartments' && <Apartments />}
+      {tab === 'scripts' && <Scripts />}
+      {tab === 'leads' && <Leads />}
+      {tab === 'setup' && <Setup />}
+      {tab === 'messages' && <>
       <div className="relative mb-3 max-w-md">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search number, name or words" aria-label="Search"
@@ -160,6 +162,7 @@ export default function WhatsAppInbox({ onBack }) {
           </div>
         </div>
       )}
+      </>}
     </Page>
   );
 }

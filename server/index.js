@@ -171,7 +171,7 @@ app.use('/api/email', emailRoutes);
 app.use('/api/imports', needsModule('shelf'), importRoutes);
 app.use('/api/messenger', messengerRoutes); // people-to-people chat, separate from the AI chats
 app.use('/api/todos', needsModule('todos'), todoRoutes);
-app.use('/api/wa-inbox', requireMaster, waInboxRoutes); // the messages guests sent to the ARS WhatsApp number (master only)
+app.use('/api/wa-inbox', needsModule('whatsapp_inbox'), waInboxRoutes); // the messages guests sent to the ARS WhatsApp number, replies, the rent assistant (the master and whoever he ticks)
 app.use('/api/observer', needsModule('whatsapp_observer'), observerViewRoutes); // what the WhatsApp observer sent: chats, messages, files (the master and whoever he ticks, read only)
 app.use('/api/whatsapp', whatsappRoutes); // each person's saved WhatsApp numbers: the Settings screen's list
 app.use('/api/needs-you', needsYouRoutes); // what Reem has got ready that waits on this person's tap, across their chats

@@ -2,6 +2,7 @@ import { Router, raw } from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
 import { encrypt, decrypt } from './secrets.js';
+import { rentHandle, waRentRoutes } from './waAssistant.js';
 
 // The ARS WhatsApp number's inbox. Meta's WhatsApp Cloud API posts every message a guest
 // sends to /api/whatsapp-webhook; Reem keeps them in wa_messages and the master reads them
@@ -59,7 +60,7 @@ export function readWebhook(payload, only = '') {
       const names = new Map((v.contacts || []).map((c) => [String(c.wa_id), String(c.profile?.name || '').trim()]));
       for (const m of v.messages || []) {
         if (!m?.id || !m.from) continue;
-        out.incoming.push({ id: String(m.id), from: String(m.from).replace(/\D/g, ''), name: names.get(String(m.from)) || '', type: String(m.type || ''), body: wordsOf(m), at: Number(m.timestamp) || Math.floor(Date.now() / 1000) });
+        out.incoming.push({ id: String(m.id), from: String(m.from).replace(/\D/g, ''), name: names.get(String(m.from)) || '', type: String(m.type || ''), body: wordsOf(m), replyId: String(m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || ''), at: Number(m.timestamp) || Math.floor(Date.now() / 1000) });
       }
       for (const s of v.statuses || []) if (s?.id && s.status) out.statuses.push({ id: String(s.id), status: String(s.status) });
     }
@@ -68,13 +69,16 @@ export function readWebhook(payload, only = '') {
 }
 
 async function keep(parsed) {
+  const fresh = []; // the ones not seen before: Meta repeats a post, and nobody should be answered twice
   for (const m of parsed.incoming) {
+    if (!(await db.prepare('SELECT 1 AS x FROM wa_messages WHERE wa_id = ?').get(m.id))) fresh.push(m);
     await db.prepare(
       `INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES (?, 'in', ?, ?, ?, ?, ?)
        ON CONFLICT (wa_id) DO NOTHING`,
     ).run(m.id, m.from, m.name, m.type, m.body, m.at);
   }
   for (const s of parsed.statuses) await db.prepare('UPDATE wa_messages SET status = ? WHERE wa_id = ?').run(s.status, s.id);
+  return fresh;
 }
 
 /** Meta's door: no sign-in. Mounted before the JSON parser, because the signature is over the raw bytes. */
@@ -90,10 +94,14 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   if (!(await signedByMeta(req.body, req.get('x-hub-signature-256')))) return res.status(403).send('Forbidden');
   let payload;
   try { payload = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).send('Bad request'); }
-  let parsed = null;
-  try { parsed = readWebhook(payload, await setting('phone_id')); await keep(parsed); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
+  let fresh = [];
+  try { fresh = await keep(readWebhook(payload, await setting('phone_id'))); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
   res.send('OK');
-  if (parsed?.incoming?.length) autoReply(parsed).catch((e) => console.error('[whatsapp auto reply]', e.message)); // after the answer: Meta must not wait
+  if (fresh.length) { // after the answer: Meta must not wait. The rent assistant first; the automatic reply for the rest.
+    assistantReply(fresh)
+      .then((answered) => autoReply({ incoming: fresh.filter((m) => !answered.has(m.from)) }))
+      .catch((e) => console.error('[whatsapp reply]', e.message));
+  }
 });
 
 // Replying. Free text is allowed by WhatsApp only within 24 hours of the guest's last message; after that a template is needed.
@@ -101,9 +109,8 @@ let waSender = null;
 export function useWaSender(fn) { waSender = fn || null; } // for tests: replaces the call to Meta
 const WINDOW_SECONDS = 24 * 60 * 60;
 
-/** One text to Meta's Cloud API. Returns Meta's id for the new message, or throws an Error with Meta's reason. */
-async function sendText(to, text) {
-  const payload = { messaging_product: 'whatsapp', to, type: 'text', text: { body: text } };
+/** One message to Meta's Cloud API. Returns Meta's id for the new message, or throws an Error with Meta's reason. */
+async function sendMeta(payload) {
   if (waSender) return waSender(payload);
   const token = await setting('access_token');
   const phoneId = await setting('phone_id');
@@ -116,6 +123,42 @@ async function sendText(to, text) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Meta said ${r.status}: ${j?.error?.message || 'no reason given'}`);
   return String(j?.messages?.[0]?.id || '');
+}
+const sendText = (to, text) => sendMeta({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } });
+
+/** A message of the assistant ({ text } or { body, buttons }) as Meta's message body. */
+export function metaPayload(to, m) {
+  if (Array.isArray(m.buttons) && m.buttons.length) {
+    return {
+      messaging_product: 'whatsapp', to, type: 'interactive',
+      interactive: { type: 'button', body: { text: String(m.body || '') }, action: { buttons: m.buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: String(b.id), title: String(b.title).slice(0, 20) } })) } },
+    };
+  }
+  return { messaging_product: 'whatsapp', to, type: 'text', text: { body: String(m.text || '') } };
+}
+const wordsOfOut = (m) => (Array.isArray(m.buttons) && m.buttons.length ? `${m.body} [${m.buttons.map((b) => b.title).join(' | ')}]` : String(m.text || ''));
+
+/** The rent assistant answers the guests who are talking to it. Returns the numbers it answered. Never throws. */
+export async function assistantReply(incoming) {
+  const answered = new Set();
+  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
+  for (const m of incoming) {
+    if (!['text', 'interactive', 'button'].includes(m.type) || !m.body) continue;
+    try {
+      const r = await rentHandle(m.from, m.body, m.replyId || '');
+      if (!r.handled) continue;
+      answered.add(m.from);
+      for (const [i, out] of r.out.entries()) {
+        let waId = `failed:${m.id}:${i}`;
+        let status = 'failed';
+        try { waId = (await sendMeta(metaPayload(m.from, out))) || `out:${m.id}:${i}`; status = 'sent'; }
+        catch (e) { console.error('[whatsapp assistant] sending failed:', e.message); }
+        await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Assistant', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
+          .run(waId, m.from, wordsOfOut(out), status, Math.floor(Date.now() / 1000));
+      }
+    } catch (e) { console.error('[whatsapp assistant]', e.message); }
+  }
+  return answered;
 }
 
 const AUTO_QUIET_SECONDS = 12 * 60 * 60;
@@ -163,6 +206,7 @@ waInboxRoutes.get('/chats/:phone', async (req, res) => {
 });
 
 /** The Setup box. The app secret is never sent back: only whether it is set. */
+waInboxRoutes.use('/rent', waRentRoutes);
 waInboxRoutes.post('/chats/:phone/reply', async (req, res) => {
   const phone = String(req.params.phone).replace(/\D/g, '');
   const text = String(req.body?.text ?? '').trim();

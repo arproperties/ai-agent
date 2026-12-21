@@ -81,7 +81,7 @@ if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || noti
 
 // The module (server/modules.js) each screen belongs to. A screen not listed has its own rule.
 const PANEL_MODULE = { files: 'shelf', todos: 'todos', translate: 'translate', meetings: 'meetings', transcribe: 'transcribe',
-  duties: 'duties', diary: 'diary', drawing: 'drawing', myagents: 'my_agents', workflows: 'workflows', observer: 'whatsapp_observer', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
+  duties: 'duties', diary: 'diary', drawing: 'drawing', myagents: 'my_agents', workflows: 'workflows', observer: 'whatsapp_observer', wainbox: 'whatsapp_inbox', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
 
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
@@ -363,7 +363,7 @@ export default function App() {
         {panel === 'mailrouting' && me.role === 'master' && <MailRoutingPage onBack={() => setPanel(null)} />}
         {panel === 'addressbook' && me.role === 'master' && <AddressBookPage onBack={() => setPanel(null)} />}
         {panel === 'whatsapp' && <WhatsAppContactsPage onBack={() => setPanel(null)} />}
-        {panel === 'wainbox' && me.role === 'master' && <WhatsAppInboxPage onBack={() => setPanel(null)} />}
+        {panel === 'wainbox' && <WhatsAppInboxPage onBack={() => setPanel(null)} />}
         {panel === 'observer' && <WhatsAppObserverPage onBack={() => setPanel(null)} />}
         {panel === 'needsyou' && !me.external && <NeedsYouPage onBack={() => setPanel(null)} onOpenChat={(id) => openChat(id)} />}
         {panel === 'feeds' && me.role === 'master' && <FeedsPage key={feedsView || 'menu'} start={feedsView} onBack={() => { setFeedsView(null); setPanel(null); }} />}

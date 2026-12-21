@@ -141,7 +141,7 @@ export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantC
             {user.role === 'master' && <Row role="menuitem" icon={<BookUser size={17} strokeWidth={1.75} />} label="Address book" active={addressBookOpen} onClick={go(onAddressBook)} />}
             {/* The WhatsApp numbers Reem has for the people they message: their own list, edited by hand. */}
             {onWhatsApp && <Row role="menuitem" icon={<MessageCircle size={17} strokeWidth={1.75} />} label="WhatsApp contacts" active={whatsappOpen} onClick={go(onWhatsApp)} />}
-            {user.role === 'master' && onWaInbox && <Row role="menuitem" icon={<MessageCircle size={17} strokeWidth={1.75} />} label="WhatsApp inbox" active={waInboxOpen} onClick={go(onWaInbox)} />}
+            {has('whatsapp_inbox') && onWaInbox && <Row role="menuitem" icon={<MessageCircle size={17} strokeWidth={1.75} />} label="WhatsApp inbox" active={waInboxOpen} onClick={go(onWaInbox)} />}
             {/* What the WhatsApp observer sent in: chats, messages and files, read only. The master and whoever he ticks. */}
             {has('whatsapp_observer') && onObserver && <Row role="menuitem" icon={<Eye size={17} strokeWidth={1.75} />} label="WhatsApp observer" active={observerOpen} onClick={go(onObserver)} />}
             {/* Only the master manages people; the server refuses anyone else. */}
