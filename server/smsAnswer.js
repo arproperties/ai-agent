@@ -96,10 +96,13 @@ async function openHomes(placeId, today) {
   return [...types.values()].sort((a, b) => a.type.localeCompare(b.type, undefined, { numeric: true }));
 }
 
-/** One type of apartment, in a line: "2BR: 3 open now; 850 to 900 sq ft; rent $1,100 to $1,250 a month". */
+/**
+ * One type of apartment, in a line: "2BR: open now; 850 to 900 sq ft; rent $1,100 to $1,250 a month". How many are empty is
+ * nobody's business, and one whose lease ends soon may still be renewed.
+ */
 function homeLine(h) {
-  const soon = h.soon.length && `${h.soon.length} opening soon (${[...new Set(h.soon)].sort().slice(0, 3).map(usDate).join(', ')})`;
-  const open = [h.free && `${h.free} open now`, soon].filter(Boolean).join(', ');
+  const soon = h.soon.length && `may open from ${usDate([...h.soon].sort()[0])} if the people there move out`;
+  const open = h.free ? 'open now' : soon;
   const rent = open && (h.priceless ? 'the office tells the rent' : `rent ${range(h.rents, usd)} a month`);
   return `${h.type}: ${[open || 'none open now, there is a waitlist', h.sizes.length && `${range(h.sizes, (n) => String(Math.round(n)))} sq ft`, rent].filter(Boolean).join('; ')}`;
 }
