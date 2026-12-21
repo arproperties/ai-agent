@@ -74,6 +74,10 @@ test('the sizes it gives are of the apartments that are open', async () => {
   await db.prepare('UPDATE prop_units SET size_sqft = 2000 WHERE id = ?').run(units[2].id); // 103: let
   assert.match((await factsOf(p.id)).words, /1BR: open now; 650 to 700 sq ft;/);
   assert.match((await factsOf(p.id)).words, /2BR: open now; 900 sq ft;/);
+  await db.prepare('UPDATE prop_units SET size_sqft = 500, blocked = true WHERE id = ?').run(units[0].id); // 101: kept off the market
+  assert.match((await factsOf(p.id)).words, /1BR: open now; 700 sq ft;/);
+  await db.prepare('UPDATE prop_units SET blocked = true WHERE id = ?').run(units[3].id); // the only 2BR
+  assert.doesNotMatch((await factsOf(p.id)).words, /2BR/, 'a blocked unit is not told, not even its size');
 });
 
 test('off, everything is as before; on, a simple question is answered at once and counts as read', async () => {
