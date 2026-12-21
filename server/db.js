@@ -2382,17 +2382,7 @@ await db.exec(`
   ALTER TABLE wa_rent_leads ADD COLUMN IF NOT EXISTS answers TEXT NOT NULL DEFAULT '[]';
   CREATE TABLE IF NOT EXISTS wa_account_sessions (
     phone TEXT PRIMARY KEY,
-    step TEXT NOT NULL,
-    employee_code TEXT NOT NULL DEFAULT '',
-    name TEXT NOT NULL DEFAULT '',
     updated_at BIGINT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS wa_account_log (
-    id SERIAL PRIMARY KEY,
-    phone TEXT NOT NULL,
-    employee_code TEXT NOT NULL DEFAULT '',
-    event TEXT NOT NULL,
-    at BIGINT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS wa_agents (
     id SERIAL PRIMARY KEY,

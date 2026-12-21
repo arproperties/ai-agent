@@ -3,7 +3,7 @@ import { db } from './db.js';
 import { claude } from './ai.js';
 import { MASTER_MODEL } from './config.js';
 import { billAs } from './billing.js';
-import { accountsOn } from './waAccounts.js';
+import { accountsOn, accountsReply } from './waAccounts.js';
 import { loadRules, saveRules } from './waRules.js';
 
 // The WhatsApp AI agents. Each has a name and notes: what it may answer, and the facts to answer from. A guest's
@@ -112,7 +112,7 @@ export const waAgentRoutes = Router();
 
 waAgentRoutes.get('/', async (req, res) => {
   const cfg = await config();
-  res.json({ on: cfg.on, fallback: cfg.fallback, accounts: await accountsOn(), accountingRules: await loadRules('accounts_rules'), agents: await db.prepare('SELECT id, name, instructions, active FROM wa_agents ORDER BY sort, id').all() });
+  res.json({ on: cfg.on, fallback: cfg.fallback, accounts: await accountsOn(), accountsReply: await accountsReply(), accountingRules: await loadRules('accounts_rules'), agents: await db.prepare('SELECT id, name, instructions, active FROM wa_agents ORDER BY sort, id').all() });
 });
 
 /** The whole screen is saved at once: the switch, the default reply and the list of agents. */
@@ -131,6 +131,7 @@ waAgentRoutes.put('/', async (req, res) => {
     const error = await saveRules('accounts_rules', b.accountingRules);
     if (error) return bad(error);
   }
+  if (typeof b.accountsReply === 'string') await saveSetting('accounts_reply', b.accountsReply.trim().slice(0, 1000));
   const have = (await db.prepare('SELECT id FROM wa_agents').all()).map((r) => r.id);
   for (const id of have.filter((id) => !agents.some((a) => a.id === id))) await db.prepare('DELETE FROM wa_agents WHERE id = ?').run(id);
   for (const [sort, a] of agents.entries()) {

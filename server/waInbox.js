@@ -187,12 +187,13 @@ export async function accountReply(incoming) {
       const r = await accountHandle(m.from, m.body);
       if (!r.handled) continue;
       answered.add(m.from);
+      if (!r.text) continue; // left for a person to answer
       let waId = `failed:${m.id}:account`;
       let status = 'failed';
       try { waId = (await sendText(m.from, r.text)) || `account:${m.id}`; status = 'sent'; }
       catch (e) { console.error('[whatsapp accounts] sending failed:', e.message); }
       await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Accounts', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-        .run(waId, m.from, r.keep || r.text, status, Math.floor(Date.now() / 1000));
+        .run(waId, m.from, r.text, status, Math.floor(Date.now() / 1000));
       changed(m.from);
     } catch (e) { console.error('[whatsapp accounts]', e.message); }
   }

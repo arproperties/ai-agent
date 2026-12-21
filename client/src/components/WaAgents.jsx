@@ -47,7 +47,9 @@ export function Agents() {
             <div className="flex-1 font-medium">3. Accounting agent <span className="text-sm font-normal text-mute">/accounts · built in</span></div>
             <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={data.accounts} onChange={(e) => setData({ ...data, accounts: e.target.checked })} />Automatic reply</label>
           </div>
-          <p className="text-sm text-mute">An employee types /accounts, then their employee code, name and work email. If all three match HR and they write from the mobile number HR has for them, it shows their own salary. No AI is used, and the inbox keeps no figures.</p>
+          <label className="block text-xs text-mute">When someone types /accounts, send this. Anything your rules do not cover is left for you to answer in Messages.
+            <textarea value={data.accountsReply || ''} onChange={(e) => setData({ ...data, accountsReply: e.target.value })} rows={2} maxLength={1000} className={`${FIELD} mt-1 text-sm text-white`} />
+          </label>
       <WordRules list={data.accountingRules || []} onChange={(accountingRules) => setData({ ...data, accountingRules })} />
         </section>
   );
