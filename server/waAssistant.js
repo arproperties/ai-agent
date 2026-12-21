@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { db } from './db.js';
+import { loadRules, saveRules, ruleReply } from './waRules.js';
 
 // The WhatsApp rent assistant. A guest writes "rent" (or "studio", "apartment" ...) to the ARS number and the
 // assistant shows the apartments, quotes a price by the month or by the night, negotiates a little and takes
-// their name and Emirates ID. Everything it needs is kept in Reem: the apartments (wa_apartments), the words it
+// their name and asks the person's own questions (the Emirates ID to begin with). Everything it needs is kept in Reem: the apartments (wa_apartments), the words it
 // says (wa_scripts, edited on the WhatsApp inbox's Scripts screen) and the people it takes details from
 // (wa_rent_leads). It is off until the person switches it on.
 //
@@ -46,6 +47,9 @@ export const SCRIPT = [
   { key: 'bad_name', label: 'When the name is not understood', text: 'Please type your name.', vars: '' },
   { key: 'ask_eid', label: 'Asking for the Emirates ID', text: 'Thank you, {first}. Now please type your Emirates ID number (15 digits, starting with 784).', vars: '{first}' },
   { key: 'bad_eid', label: 'When the Emirates ID is not understood', text: 'Please type your Emirates ID number: 15 digits, starting with 784 (for example 784-1990-1234567-1).', vars: '' },
+  { key: 'bad_number', label: 'When a number was asked and something else came', text: 'Please type a number.', vars: '' },
+  { key: 'bad_date', label: 'When a date was asked and is not understood', text: 'Please type the date like 25/12/2026.', vars: '' },
+  { key: 'bad_text', label: 'When the answer is empty or too long', text: 'Please type a short answer.', vars: '' },
   { key: 'thanks', label: 'After the details are taken', text: 'Thank you, {first}! Our team will contact you very soon.', vars: '{first}' },
   { key: 'decline', label: 'When they say no thank you', text: 'No problem, thank you for your time. If you change your mind, I am here.', vars: '' },
   { key: 'ended', label: 'When they end the chat (stop, cancel)', text: 'Okay, I have ended our chat. Message "rent" any time to start again.', vars: '' },
@@ -91,6 +95,49 @@ async function scripts() {
   const mine = Object.fromEntries((await db.prepare('SELECT key, text FROM wa_scripts').all()).map((r) => [r.key, r.text]));
   return (key, vars) => fill(mine[key] ?? DEFAULT[key] ?? '', vars);
 }
+
+// ---- the questions ------------------------------------------------------------------------------------------------
+// Asked one at a time after the name. The person adds, changes, removes and orders them on the Scripts screen.
+// Until they save a list of their own it is the one question: the Emirates ID.
+const QUESTION_TYPES = ['text', 'number', 'date', 'eid', 'choice'];
+async function questions() {
+  const saved = await setting('rent_questions');
+  if (saved) {
+    try { return JSON.parse(saved); } catch { /* fall back to the first list */ }
+  }
+  const mine = await db.prepare("SELECT text FROM wa_scripts WHERE key = 'ask_eid'").get();
+  return [{ text: mine?.text ?? DEFAULT.ask_eid, type: 'eid', options: [] }];
+}
+/** A list from the screen, tidied, or what is wrong with it. */
+function readQuestions(list) {
+  if (!Array.isArray(list) || list.length > 10) return { error: 'Up to 10 questions.' };
+  const out = [];
+  for (const q of list) {
+    const text = String(q?.text ?? '').trim();
+    const type = QUESTION_TYPES.includes(q?.type) ? q.type : 'text';
+    if (!text || text.length > 500) return { error: 'Every question needs its words, up to 500 characters.' };
+    const options = type === 'choice' ? (Array.isArray(q.options) ? q.options : []).map((o) => String(o).trim()).filter(Boolean) : [];
+    if (type === 'choice' && (options.length < 2 || options.length > 10 || options.some((o) => o.length > 20)
+      || new Set(options.map((o) => o.toLowerCase())).size !== options.length)) {
+      return { error: 'A question with choices needs 2 to 10 different choices, each up to 20 characters.' };
+    }
+    out.push({ text, type, options });
+  }
+  return { list: out };
+}
+/** The guest's answer as it is kept, or null when it does not fit the question. */
+function readReply(q, value) {
+  const t = String(value).replace(/\s+/g, ' ').trim();
+  if (q.type === 'eid') {
+    const d = t.replace(/\D/g, '');
+    return d.length === 15 && d.startsWith('784') ? `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7, 14)}-${d.slice(14)}` : null;
+  }
+  if (q.type === 'number') return /^\d[\d,.]*$/.test(t) ? t : null;
+  if (q.type === 'date') return readDate(t);
+  if (q.type === 'choice') return q.options.find((o) => o.toLowerCase() === t.toLowerCase()) ?? null;
+  return t && t.length <= 300 ? t : null;
+}
+const WRONG = { eid: 'bad_eid', number: 'bad_number', date: 'bad_date', choice: 'choose_option', text: 'bad_text' };
 
 // ---- prices -------------------------------------------------------------------------------------------------------
 const round50 = (n) => Math.round(n / 50) * 50;
@@ -183,7 +230,11 @@ export async function rentHandle(phone, text, replyId = '') {
     return { handled: true, out: [{ text: say('ended') }] };
   }
   if (!st && !TRIGGER.test(text)) return NOT_HANDLED;
-  if (st && WANTS_A_PERSON.test(text)) return { handled: true, out: [{ text: receptionLine }] };
+  if (st && st.input !== 'q' && WANTS_A_PERSON.test(text)) return { handled: true, out: [{ text: receptionLine }] };
+
+  // the person's own rules come before the script; the chat stays where it was
+  const own = await ruleReply('booking_rules', text);
+  if (own) return { handled: true, out: [{ text: own }] };
 
   let body;
   if (!st) {
@@ -227,6 +278,27 @@ async function apartments() {
 }
 const reply = (text, choices = [], input = null) => ({ text, choices, input });
 const firstName = (name) => String(name || '').split(' ')[0];
+
+/** Ask the question the guest is on; wrong = the script to say first when their answer did not fit. */
+function ask(st, say, wrong = '') {
+  const q = st.questions[st.qi];
+  const words = fill(q.text, { first: firstName(st.name) });
+  return reply(wrong ? say(wrong) : words, q.options.map((o) => ({ label: o, short: o, action: 'q', value: o })), 'q');
+}
+/** Every question answered: keep the lead. */
+async function keepLead(st, apt, { cfg, say, phone }) {
+  const nt = st.nights;
+  const night = st.mode === 'night' && nt;
+  const eid = st.questions.findIndex((q) => q.type === 'eid');
+  await db.prepare(
+    `INSERT INTO wa_rent_leads (phone, name, emirates_id, apartment, mode, months, nights, move_in, asking, agreed, answers)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(phone, st.name, eid >= 0 ? st.answers[eid].answer : '', apt.label,
+    night ? 'night' : 'month', night ? 0 : st.months || 0, night ? nt.count : 0, night ? nt.ci : '',
+    night ? nt.rate || 0 : monthPrices(apt.monthly_rent, st.months || 12, cfg).asking, night ? nt.agreed || 0 : st.agreed || 0,
+    JSON.stringify(st.answers.filter((a, i) => i !== eid)));
+  return { ...reply(say('thanks', { first: firstName(st.name) })), done: true };
+}
 
 async function step(st, body, { cfg, say, receptionLine, phone }) {
   const apt = st.apt ? await db.prepare('SELECT id, label, monthly_rent, nightly_rate FROM wa_apartments WHERE id = ? AND active = TRUE').get(st.apt) : null;
@@ -349,22 +421,19 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
     case 'lead_name': {
       const name = String(body.value).replace(/\s+/g, ' ').trim();
       if (name.length < 2 || name.length > 100) return reply(say('bad_name'), [], 'lead_name');
-      st.name = name;
-      return reply(say('ask_eid', { first: firstName(name) }), [], 'lead_eid');
+      if (!apt) return restart();
+      // the list as it is now stays with this chat, so an edit does not shift it half way
+      Object.assign(st, { name, questions: await questions(), qi: 0, answers: [] });
+      return st.questions.length ? ask(st, say) : keepLead(st, apt, { cfg, say, phone });
     }
-    case 'lead_eid': {
-      const eid = String(body.value).replace(/\D/g, '');
-      if (eid.length !== 15 || !eid.startsWith('784')) return reply(say('bad_eid'), [], 'lead_eid');
-      if (!apt || !st.name) return restart();
-      const nt = st.nights;
-      const night = st.mode === 'night' && nt;
-      await db.prepare(
-        `INSERT INTO wa_rent_leads (phone, name, emirates_id, apartment, mode, months, nights, move_in, asking, agreed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(phone, st.name, `${eid.slice(0, 3)}-${eid.slice(3, 7)}-${eid.slice(7, 14)}-${eid.slice(14)}`, apt.label,
-        night ? 'night' : 'month', night ? 0 : st.months || 0, night ? nt.count : 0, night ? nt.ci : '',
-        night ? nt.rate || 0 : monthPrices(apt.monthly_rent, st.months || 12, cfg).asking, night ? nt.agreed || 0 : st.agreed || 0);
-      return { ...reply(say('thanks', { first: firstName(st.name) })), done: true };
+    case 'q': {
+      const q = st.questions?.[st.qi];
+      if (!apt || !q) return restart();
+      const answer = readReply(q, body.value);
+      if (answer === null) return ask(st, say, WRONG[q.type]);
+      st.answers.push({ question: fill(q.text, { first: firstName(st.name) }), answer });
+      st.qi += 1;
+      return st.qi < st.questions.length ? ask(st, say) : keepLead(st, apt, { cfg, say, phone });
     }
     default:
       return reply(say('choose_option'), st.choices, st.input);
@@ -403,7 +472,8 @@ waRentRoutes.put('/settings', async (req, res) => {
 
 waRentRoutes.get('/scripts', async (req, res) => {
   const mine = Object.fromEntries((await db.prepare('SELECT key, text FROM wa_scripts').all()).map((r) => [r.key, r.text]));
-  res.json({ scripts: SCRIPT.map((s) => ({ key: s.key, label: s.label, vars: s.vars, text: mine[s.key] ?? s.text, changed: s.key in mine })) });
+  // the Emirates ID question is one of the questions now, edited there
+  res.json({ scripts: SCRIPT.filter((s) => s.key !== 'ask_eid').map((s) => ({ key: s.key, label: s.label, vars: s.vars, text: mine[s.key] ?? s.text, changed: s.key in mine })) });
 });
 waRentRoutes.put('/scripts', async (req, res) => {
   const texts = req.body?.texts;
@@ -419,6 +489,25 @@ waRentRoutes.put('/scripts', async (req, res) => {
       ).run(key, t);
     }
   }
+  res.json({ ok: true });
+});
+
+waRentRoutes.get('/rules', async (req, res) => {
+  res.json({ rules: await loadRules('booking_rules') });
+});
+waRentRoutes.put('/rules', async (req, res) => {
+  const error = await saveRules('booking_rules', req.body?.rules);
+  if (error) return res.status(400).json({ error });
+  res.json({ ok: true });
+});
+
+waRentRoutes.get('/questions', async (req, res) => {
+  res.json({ questions: await questions() });
+});
+waRentRoutes.put('/questions', async (req, res) => {
+  const { list, error } = readQuestions(req.body?.questions);
+  if (error) return res.status(400).json({ error });
+  await saveSetting('rent_questions', JSON.stringify(list));
   res.json({ ok: true });
 });
 
@@ -459,5 +548,6 @@ waRentRoutes.delete('/apartments/:id', async (req, res) => {
 });
 
 waRentRoutes.get('/leads', async (req, res) => {
-  res.json({ leads: await db.prepare('SELECT id, phone, name, emirates_id, apartment, mode, months, nights, move_in, asking, agreed, created_at FROM wa_rent_leads ORDER BY id DESC LIMIT 300').all() });
+  const rows = await db.prepare('SELECT id, phone, name, emirates_id, apartment, mode, months, nights, move_in, asking, agreed, answers, created_at FROM wa_rent_leads ORDER BY id DESC LIMIT 300').all();
+  res.json({ leads: rows.map((l) => ({ ...l, answers: JSON.parse(l.answers || '[]') })) });
 });

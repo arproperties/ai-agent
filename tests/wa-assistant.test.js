@@ -196,6 +196,56 @@ test('settings are checked', async () => {
   assert.deepEqual([s.monthSteps, s.extraPercent, s.on], ['120,60', 5, false]);
 });
 
+const toName = async () => { // up to "please type your name", 12 months at the opening price
+  await turnOn(); await addApt();
+  await say('rent'); await say('x', 'c0'); await say('x', 'c1'); await say('12'); await say('x', 'c0');
+};
+const putQuestions = (questions) => call('PUT', '/rent/questions', { questions });
+
+test('the questions start as the Emirates ID alone, and a list of your own replaces it', async () => {
+  const first = (await (await call('GET', '/rent/questions')).json()).questions;
+  assert.deepEqual(first.map((q) => q.type), ['eid']);
+  assert.equal((await putQuestions([
+    { text: 'When do you move in, {first}?', type: 'date' },
+    { text: 'How many people?', type: 'number' },
+    { text: 'Do you need parking?', type: 'choice', options: ['Yes', 'No'] },
+    { text: 'Where do you work?', type: 'text' },
+  ])).status, 200);
+  await toName();
+  assert.match(words(await say('Sara Khan')), /^When do you move in, Sara\?/);
+  assert.match(words(await say('soon')), /date like/);
+  assert.match(words(await say('25/12/2030')), /How many people/);
+  assert.match(words(await say('a few')), /type a number/);
+  const r = await say('3');
+  assert.deepEqual(buttons(r), ['Yes', 'No']);
+  assert.match(words(await say('maybe')), /choose one of the options/);
+  assert.match(words(await say('No', 'c1')), /Where do you work/);
+  assert.match(words(await say('Travel agent')), /Thank you, Sara!/);
+  const lead = (await (await call('GET', '/rent/leads')).json()).leads[0];
+  assert.equal(lead.emirates_id, '');
+  assert.deepEqual(lead.answers.map((a) => a.answer), ['2030-12-25', '3', 'No', 'Travel agent']);
+});
+
+test('with every question deleted the name is enough, and a bad list is refused', async () => {
+  assert.equal((await putQuestions([{ text: ' ', type: 'text' }])).status, 400);
+  assert.equal((await putQuestions([{ text: 'Pick', type: 'choice', options: ['Only'] }])).status, 400);
+  assert.equal((await putQuestions([])).status, 200);
+  await toName();
+  assert.match(words(await say('Omar Ali')), /Thank you, Omar!/);
+  assert.equal((await db.prepare('SELECT * FROM wa_rent_leads').all()).length, 1);
+});
+
+test('your own rules answer by the words, and the chat stays where it was', async () => {
+  await turnOn(); await addApt();
+  assert.equal((await call('PUT', '/rent/rules', { rules: [{ words: 'parking', reply: '' }] })).status, 400);
+  await call('PUT', '/rent/rules', { rules: [{ words: 'parking, car', reply: 'Parking is free.' }, { words: '', reply: '' }] });
+  assert.equal((await say('parking')).handled, false); // not about renting and no chat going
+  await say('rent'); await say('x', 'c0'); await say('x', 'c1');
+  assert.equal(words(await say('is there Parking?')), 'Parking is free.');
+  assert.doesNotMatch(words(await say('the carpet')), /Parking/); // whole words only
+  assert.match(words(await say('12')), /per month/);
+});
+
 // Meta's post -> the assistant answers with buttons, once even if Meta repeats the post
 const metaPost = (id, text, replyId) => {
   const m = replyId
