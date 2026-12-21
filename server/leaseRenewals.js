@@ -18,7 +18,7 @@ import { renderPdf } from './replyDoc.js';
 import { quoteOf } from './emailQuote.js';
 import { needsModule, userModules } from './modules.js';
 import { inbox, fileInSent, ownWords, claimTenantMail, checkTenantMail } from './tenantCare.js';
-import { askSaifsys, actSaifsys, saifsysConfigured, saifsysActionsConfigured, dubaiDate } from './saifsys/client.js';
+import { askSaifsys, actSaifsys, fileFromSaifsys, saifsysConfigured, saifsysActionsConfigured, dubaiDate } from './saifsys/client.js';
 import { readReply, readDocs, advise, nextAsk, caseSummary, rewriteReply, teamEmail, replyIdeas, noticeEmail } from './leaseRenewalAi.js';
 import { caseMailbox } from './caseMail.js';
 import { leaseFile, leaseText } from './leases.js';
@@ -103,7 +103,7 @@ async function indexRent() { return null; }
 
 // Everything that reaches outside, swappable for the tests.
 const D = {
-  ask: askSaifsys, act: actSaifsys, readReply, readDocs, indexRent, advise, nextAsk, caseSummary, rewriteReply, replyIdeas, checkMail: checkTenantMail,
+  ask: askSaifsys, act: actSaifsys, saifsysFile: fileFromSaifsys, readReply, readDocs, indexRent, advise, nextAsk, caseSummary, rewriteReply, replyIdeas, checkMail: checkTenantMail,
   send: sendRaw, file: fileInSent, fetch: fetchMessage, push: sendPush, todo: createTodo, actor: async () => (await inbox())?.email,
   mirror: (action, body) => saifsys(action, body),
   teamEmail, noticeEmail, mailbox: caseMailbox, kick: outboxKick,
@@ -764,6 +764,44 @@ const portalStep = (r, e) => {
   return db.prepare(`INSERT INTO lease_renewal_events (renewal_id, kind, title, data, at) VALUES (?, 'step', ?, ?, ?)`)
     .run(r.id, `${e.tenant ? 'Tenant, in the portal' : `${e.by || 'Staff'}, in saifsys`}: ${did}${said}`, JSON.stringify({ via: e.tenant ? 'portal' : 'saifsys', saifsys_event: e.id }), e.ts || secs());
 };
+
+/**
+ * A saifsys line on the timeline, opened: what saifsys holds about it. For "sent the renewal
+ * notice", the email (to whom, the subject, sent or failed) and whether the notice PDF can be
+ * opened, with the offer it made and when the tenant first opened it. saifsys keeps no wording
+ * of the notice email, so the PDF is the notice itself. Read when tapped, never kept.
+ */
+export async function saifsysStep(renewalId, eventId) {
+  const r = await getRenewal(renewalId);
+  if (!r) throw bad('Not found', 404);
+  const ev = await db.prepare(`SELECT id, at, data FROM lease_renewal_events WHERE id = ? AND renewal_id = ? AND data->>'saifsys_event' IS NOT NULL`).get(Number(eventId) || 0, r.id);
+  if (!ev) throw bad('That line did not come from saifsys.', 404);
+  const { renewals = [] } = await D.ask('realestate', 'renewal_history', { lease_id: r.lease_id });
+  const w = renewals.find((x) => x.workflow_id === r.workflow_id);
+  const e = w?.events?.find((x) => x.id === Number(ev.data.saifsys_event));
+  if (!w || !e) throw bad('saifsys no longer has this line.', 404);
+  const isNotice = e.type === 'admin_send_renewal_notice';
+  // The notice email this line is about: the one sent nearest to it (a notice sent twice has two).
+  const emails = w.notice?.emails || [];
+  const email = isNotice && emails.length ? emails.reduce((a, b) => (Math.abs(b.ts - e.ts) < Math.abs(a.ts - e.ts) ? b : a)) : null;
+  return {
+    type: e.type, text: e.text || null, by: e.by || null, at: e.ts || Number(ev.at), tenant: !!e.tenant,
+    renewal: {
+      workflow_id: w.workflow_id, status: w.status, current_rent: w.current_rent, proposed_rent: w.proposed_rent, cheques: w.cheques,
+      notice_sent_by: w.notice_sent_by, tenant_opened_at: w.tenant_opened_at, tenant_decision: w.tenant_decision,
+    },
+    // saifsys's door before 2026-12-21 sends no notice details at all: said so, not "no email".
+    notice: isNotice ? { pdf: !!w.notice?.pdf, email, sent_times: emails.length, known: !!w.notice } : null,
+  };
+}
+
+/** The notice PDF saifsys made for this renewal (the latest, as attached to its last email). */
+export async function saifsysNoticeFile(renewalId) {
+  const r = await getRenewal(renewalId);
+  if (!r?.workflow_id) throw bad('Not found', 404);
+  const res = await D.saifsysFile('realestate', 'renewal_notice_file', { workflow_id: r.workflow_id });
+  return { buffer: Buffer.from(await res.arrayBuffer()), name: `Renewal notice ${r.lease?.building || ''} ${r.lease?.unit || ''}`.replace(/\s+/g, ' ').trim() + '.pdf' };
+}
 
 /** saifsys's log for the renewal Reem has: every line, oldest first. */
 async function saifsysLog(leaseId, workflowId) {
@@ -2688,6 +2726,14 @@ leaseRenewalRoutes.get('/:id', wrap(async (req, res) => {
       ...(e.kind === 'note' ? { mine: by === req.user.id || isMaster(req.user) } : {}),
     })),
   });
+}));
+
+// A saifsys line on the timeline, opened; and the renewal notice PDF it sent.
+leaseRenewalRoutes.get('/:id/saifsys-step/:event', wrap(async (req, res) => { res.json(await saifsysStep(req.params.id, req.params.event)); }));
+leaseRenewalRoutes.get('/:id/saifsys-notice', wrap(async (req, res) => {
+  const f = await saifsysNoticeFile(req.params.id);
+  res.set('Cache-Control', 'private, no-store').set('X-Content-Type-Options', 'nosniff')
+    .set('Content-Disposition', `inline; filename="${encodeURIComponent(f.name)}"`).type('application/pdf').send(f.buffer);
 }));
 
 leaseRenewalRoutes.get('/:id/files/:file', wrap(async (req, res) => {
