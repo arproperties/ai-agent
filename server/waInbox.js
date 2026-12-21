@@ -11,15 +11,17 @@ import { encrypt, decrypt } from './secrets.js';
 // (the app secret encrypted); the same names in .env are the fallback:
 //   verify_token  WHATSAPP_VERIFY_TOKEN  any words you choose; the same words go in Meta's webhook form
 //   app_secret    WHATSAPP_APP_SECRET    the app's secret (Meta app → Settings → Basic): proves a post is Meta's
-//   phone_id      WHATSAPP_PHONE_ID      optional: keep only posts about this number ("Phone number ID")
+//   phone_id      WHATSAPP_PHONE_ID      keep only posts about this number ("Phone number ID"); also the number replies are sent from
+//   access_token  WHATSAPP_ACCESS_TOKEN  the permanent token of the Meta system user (encrypted): needed only to reply from the inbox
+//   auto_reply_on / auto_reply_text      the automatic reply: one fixed text, sent when a guest writes and nobody has written to them for 12 hours
 
-const NAMES = { verify_token: 'WHATSAPP_VERIFY_TOKEN', app_secret: 'WHATSAPP_APP_SECRET', phone_id: 'WHATSAPP_PHONE_ID' };
+const NAMES = { verify_token: 'WHATSAPP_VERIFY_TOKEN', app_secret: 'WHATSAPP_APP_SECRET', phone_id: 'WHATSAPP_PHONE_ID', access_token: 'WHATSAPP_ACCESS_TOKEN', auto_reply_on: 'WHATSAPP_AUTO_REPLY', auto_reply_text: 'WHATSAPP_AUTO_REPLY_TEXT' };
 const fromEnv = (name) => String(process.env[NAMES[name]] || '').trim();
 
 async function setting(name) {
   const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name);
   if (!row?.value) return fromEnv(name);
-  return name === 'app_secret' ? decrypt(row.value) : row.value;
+  return name === 'app_secret' || name === 'access_token' ? decrypt(row.value) : row.value;
 }
 
 const same = (a, b) => {
@@ -88,9 +90,57 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   if (!(await signedByMeta(req.body, req.get('x-hub-signature-256')))) return res.status(403).send('Forbidden');
   let payload;
   try { payload = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).send('Bad request'); }
-  try { await keep(readWebhook(payload, await setting('phone_id'))); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
+  let parsed = null;
+  try { parsed = readWebhook(payload, await setting('phone_id')); await keep(parsed); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
   res.send('OK');
+  if (parsed?.incoming?.length) autoReply(parsed).catch((e) => console.error('[whatsapp auto reply]', e.message)); // after the answer: Meta must not wait
 });
+
+// Replying. Free text is allowed by WhatsApp only within 24 hours of the guest's last message; after that a template is needed.
+let waSender = null;
+export function useWaSender(fn) { waSender = fn || null; } // for tests: replaces the call to Meta
+const WINDOW_SECONDS = 24 * 60 * 60;
+
+/** One text to Meta's Cloud API. Returns Meta's id for the new message, or throws an Error with Meta's reason. */
+async function sendText(to, text) {
+  const payload = { messaging_product: 'whatsapp', to, type: 'text', text: { body: text } };
+  if (waSender) return waSender(payload);
+  const token = await setting('access_token');
+  const phoneId = await setting('phone_id');
+  const r = await fetch(`https://graph.facebook.com/${process.env.WHATSAPP_API_VERSION || 'v25.0'}/${phoneId}/messages`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Meta said ${r.status}: ${j?.error?.message || 'no reason given'}`);
+  return String(j?.messages?.[0]?.id || '');
+}
+
+const AUTO_QUIET_SECONDS = 12 * 60 * 60;
+
+/** The automatic reply: one fixed text, at most once in 12 hours per guest (a reply typed by hand counts too). Never throws. Returns how many were sent. */
+export async function autoReply(parsed) {
+  if ((await setting('auto_reply_on')).toLowerCase() !== 'true') return 0;
+  const text = (await setting('auto_reply_text')).trim();
+  if (!text || !(await setting('access_token')) || !(await setting('phone_id'))) return 0;
+  let sent = 0;
+  const seen = new Set();
+  for (const m of parsed.incoming) {
+    if (seen.has(m.from)) continue;
+    seen.add(m.from);
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const recent = await db.prepare("SELECT 1 AS x FROM wa_messages WHERE phone = ? AND direction = 'out' AND at > ? LIMIT 1").get(m.from, now - AUTO_QUIET_SECONDS);
+      if (recent) continue;
+      const waId = (await sendText(m.from, text)) || `auto:${m.id}`;
+      await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Automatic reply', 'text', ?, 'sent', ?) ON CONFLICT (wa_id) DO NOTHING").run(waId, m.from, text, now);
+      sent++;
+    } catch (e) { console.error('[whatsapp auto reply]', e.message); }
+  }
+  return sent;
+}
 
 /** The master's screen: the people who wrote, and one person's messages. */
 export const waInboxRoutes = Router();
@@ -113,16 +163,39 @@ waInboxRoutes.get('/chats/:phone', async (req, res) => {
 });
 
 /** The Setup box. The app secret is never sent back: only whether it is set. */
+waInboxRoutes.post('/chats/:phone/reply', async (req, res) => {
+  const phone = String(req.params.phone).replace(/\D/g, '');
+  const text = String(req.body?.text ?? '').trim();
+  if (!phone) return res.status(400).json({ error: 'No number.' });
+  if (!text || text.length > 4096) return res.status(400).json({ error: 'Type a message of up to 4096 characters.' });
+  if (!(await setting('access_token')) || !(await setting('phone_id'))) {
+    return res.status(409).json({ error: 'Sending is not set up yet: save the access token and the phone number ID in Setup.' });
+  }
+  const last = await db.prepare("SELECT MAX(at) AS at FROM wa_messages WHERE phone = ? AND direction = 'in'").get(phone);
+  if (!last?.at || Math.floor(Date.now() / 1000) - Number(last.at) > WINDOW_SECONDS) {
+    return res.status(409).json({ error: 'WhatsApp only allows a free reply within 24 hours of their last message. They need to write first, or use an approved template.' });
+  }
+  let waId;
+  try { waId = (await sendText(phone, text)) || `out:${phone}:${Date.now()}`; }
+  catch (e) { console.error('[whatsapp reply]', e.message); return res.status(502).json({ error: e.message }); }
+  const at = Math.floor(Date.now() / 1000);
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, '', 'text', ?, 'sent', ?) ON CONFLICT (wa_id) DO NOTHING").run(waId, phone, text, at);
+  const row = await db.prepare('SELECT id, direction, name, kind, body, status, at FROM wa_messages WHERE wa_id = ?').get(waId);
+  res.json({ message: row });
+});
 waInboxRoutes.get('/settings', async (req, res) => {
   res.json({
     verifyToken: await setting('verify_token'),
     phoneId: await setting('phone_id'),
     appSecretSet: !!(await setting('app_secret')),
+    accessTokenSet: !!(await setting('access_token')),
+    autoReplyOn: (await setting('auto_reply_on')).toLowerCase() === 'true',
+    autoReplyText: await setting('auto_reply_text'),
     webhookPath: '/api/whatsapp-webhook',
   });
 });
 waInboxRoutes.put('/settings', async (req, res) => {
-  const { verifyToken, appSecret, phoneId } = req.body || {};
+  const { verifyToken, appSecret, phoneId, accessToken, autoReplyOn, autoReplyText } = req.body || {};
   const save = (name, value) => db.prepare(
     `INSERT INTO wa_settings (name, value) VALUES (?, ?)
      ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = extract(epoch from now())`,
@@ -130,5 +203,8 @@ waInboxRoutes.put('/settings', async (req, res) => {
   if (typeof verifyToken === 'string') await save('verify_token', verifyToken.trim());
   if (typeof phoneId === 'string') await save('phone_id', phoneId.replace(/\D/g, ''));
   if (typeof appSecret === 'string' && appSecret.trim()) await save('app_secret', encrypt(appSecret.trim())); // empty = keep the one set
+  if (typeof accessToken === 'string' && accessToken.trim()) await save('access_token', encrypt(accessToken.trim())); // empty = keep the one set
+  if (typeof autoReplyText === 'string') await save('auto_reply_text', autoReplyText.trim().slice(0, 1000));
+  if (typeof autoReplyOn === 'boolean') await save('auto_reply_on', autoReplyOn ? 'true' : 'false');
   res.json({ ok: true });
 });
