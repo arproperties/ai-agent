@@ -1,13 +1,15 @@
 import '../tests/helpers/db.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import express from 'express';
 import { db } from '../server/db.js';
-import { waInboxRoutes, useWaSender, autoReply } from '../server/waInbox.js';
+import { waInboxRoutes, waWebhookRoutes, useWaSender, autoReply } from '../server/waInbox.js';
 
 process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
 
 const app = express();
+app.use('/hook', waWebhookRoutes);
 app.use(express.json());
 app.use('/inbox', waInboxRoutes);
 const server = app.listen(0);
@@ -109,4 +111,28 @@ test('no automatic reply without the token and phone id, and a failure from Meta
   useWaSender(async (p) => { sent.push(p); return 'x'; });
   assert.equal(await autoReply(incoming('971501113333')), 0);
   assert.equal(sent.length, 0);
+});
+
+test('the live stream tells an open screen when a message arrives or is sent, so nobody has to reload', async () => {
+  const ctl = new AbortController();
+  const res = await fetch(`${base()}/inbox/stream`, { signal: ctl.signal });
+  assert.match(res.headers.get('content-type'), /text\/event-stream/);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let seen = '';
+  (async () => { for (;;) { const { value, done } = await reader.read(); if (done) break; seen += value; } })().catch(() => {});
+  const heard = async (re) => { for (let i = 0; i < 30 && !re.test(seen); i++) await new Promise((r) => setTimeout(r, 100)); return re.test(seen); };
+  assert.ok(await heard(/retry: 3000/), 'the stream is open');
+
+  // a guest writes: Meta's post
+  const body = Buffer.from(JSON.stringify({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '555' }, contacts: [{ wa_id: '971507776666', profile: { name: 'Lina' } }],
+    messages: [{ id: 'wamid.LIVE', from: '971507776666', type: 'text', text: { body: 'hello' }, timestamp: String(now()) }] } }] }] }));
+  await fetch(`${base()}/hook`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${createHmac('sha256', 's').update(body).digest('hex')}` } });
+  assert.ok(await heard(/event: changed\ndata: \{"phone":"971507776666"\}/), 'a new message is announced');
+
+  // staff reply from the screen
+  seen = '';
+  await guestWrote('971501112222', 60);
+  await reply('971501112222', 'On my way');
+  assert.ok(await heard(/event: changed\ndata: \{"phone":"971501112222"\}/), 'a reply is announced');
+  ctl.abort();
 });

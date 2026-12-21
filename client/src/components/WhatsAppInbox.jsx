@@ -73,7 +73,14 @@ export default function WhatsAppInbox({ onBack }) {
   const [sending, setSending] = useState(false);
   const [tick, setTick] = useState(0);
 
-  useEffect(() => { const i = setInterval(() => setTick((n) => n + 1), 20000); return () => clearInterval(i); }, []); // new messages show up without a refresh
+  // New messages show up the moment they arrive: the server tells this screen (a live stream), and a slow refresh is the safety net.
+  useEffect(() => {
+    if (tab !== 'messages') return undefined;
+    const source = new EventSource('/api/wa-inbox/stream');
+    source.addEventListener('changed', () => setTick((n) => n + 1));
+    const i = setInterval(() => setTick((n) => n + 1), 60000);
+    return () => { source.close(); clearInterval(i); };
+  }, [tab]);
 
   useEffect(() => {
     const t = setTimeout(() => {

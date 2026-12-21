@@ -2,7 +2,13 @@ import { Router, raw } from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
 import { encrypt, decrypt } from './secrets.js';
+import { EventEmitter } from 'node:events';
 import { rentHandle, waRentRoutes } from './waAssistant.js';
+
+// The screens that are open hear about a new message the moment it is kept (GET /stream), so nobody reloads.
+export const waEvents = new EventEmitter();
+waEvents.setMaxListeners(200);
+const changed = (phone) => waEvents.emit('changed', { phone: String(phone || '') });
 
 // The ARS WhatsApp number's inbox. Meta's WhatsApp Cloud API posts every message a guest
 // sends to /api/whatsapp-webhook; Reem keeps them in wa_messages and the master reads them
@@ -78,6 +84,7 @@ async function keep(parsed) {
     ).run(m.id, m.from, m.name, m.type, m.body, m.at);
   }
   for (const s of parsed.statuses) await db.prepare('UPDATE wa_messages SET status = ? WHERE wa_id = ?').run(s.status, s.id);
+  if (fresh.length || parsed.statuses.length) changed(fresh[0]?.from);
   return fresh;
 }
 
@@ -155,6 +162,7 @@ export async function assistantReply(incoming) {
         catch (e) { console.error('[whatsapp assistant] sending failed:', e.message); }
         await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Assistant', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
           .run(waId, m.from, wordsOfOut(out), status, Math.floor(Date.now() / 1000));
+        changed(m.from);
       }
     } catch (e) { console.error('[whatsapp assistant]', e.message); }
   }
@@ -180,6 +188,7 @@ export async function autoReply(parsed) {
       const waId = (await sendText(m.from, text)) || `auto:${m.id}`;
       await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Automatic reply', 'text', ?, 'sent', ?) ON CONFLICT (wa_id) DO NOTHING").run(waId, m.from, text, now);
       sent++;
+      changed(m.from);
     } catch (e) { console.error('[whatsapp auto reply]', e.message); }
   }
   return sent;
@@ -206,6 +215,16 @@ waInboxRoutes.get('/chats/:phone', async (req, res) => {
 });
 
 /** The Setup box. The app secret is never sent back: only whether it is set. */
+/** The live stream. Stays open; the screen reconnects by itself if it drops. */
+waInboxRoutes.get('/stream', (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write('retry: 3000\n\n');
+  const send = (e) => res.write(`event: changed\ndata: ${JSON.stringify(e)}\n\n`);
+  waEvents.on('changed', send);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000); // nginx closes a quiet connection after 60s
+  req.on('close', () => { clearInterval(ping); waEvents.off('changed', send); });
+});
 waInboxRoutes.use('/rent', waRentRoutes);
 waInboxRoutes.post('/chats/:phone/reply', async (req, res) => {
   const phone = String(req.params.phone).replace(/\D/g, '');
@@ -225,6 +244,7 @@ waInboxRoutes.post('/chats/:phone/reply', async (req, res) => {
   const at = Math.floor(Date.now() / 1000);
   await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, '', 'text', ?, 'sent', ?) ON CONFLICT (wa_id) DO NOTHING").run(waId, phone, text, at);
   const row = await db.prepare('SELECT id, direction, name, kind, body, status, at FROM wa_messages WHERE wa_id = ?').get(waId);
+  changed(phone);
   res.json({ message: row });
 });
 waInboxRoutes.get('/settings', async (req, res) => {
