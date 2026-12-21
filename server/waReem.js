@@ -34,19 +34,35 @@ const end = (phone) => db.prepare('DELETE FROM wa_reem_sessions WHERE phone = ?'
 /** The Reem account listed for this number, unless it is disabled. */
 const listed = (phone) => db.prepare('SELECT u.* FROM wa_reem_people p JOIN users u ON u.id = p.user_id WHERE p.phone = ? AND COALESCE(u.disabled, FALSE) = FALSE').get(phone);
 
+const expired = (s) => now() - Number(s.updated_at) > (s.step === 'in' ? VERIFIED_SECONDS : s.step === 'locked' ? 60 * 60 : ASKING_SECONDS);
+
+/** Will this typed message be Reem's? Asked before it is kept, so the inbox never holds its words. */
+export async function isReemTalk(phone, message) {
+  if (!(await reemOn()) || !(await listed(phone))) return false;
+  const s = await session(phone);
+  return (!!s && !expired(s)) || /^\/?reem$/i.test(String(message || '').trim());
+}
+
 /** Ask the app's own chat, as this person, and collect what it would have streamed to their screen. */
 export async function askReem(user, text, conversationId) {
   let buffer = '';
   const listeners = {};
   const res = {
     locals: {}, destroyed: false, writableEnded: false, failed: null,
-    writeHead() {}, on(name, fn) { listeners[name] = fn; },
+    writeHead() {}, on(name, fn) { (listeners[name] ||= []).push(fn); },
     write(chunk) { buffer += chunk; },
-    end() { this.writableEnded = true; listeners.close?.(); },
+    end() { this.writableEnded = true; for (const fn of listeners.close || []) fn(); },
     status(code) { return { json: (j) => { this.failed = j.error || `error ${code}`; } }; },
   };
   const req = { user, body: { text, conversationId }, files: [], fromWhatsApp: true };
-  await billAs({ userId: user.id, job: 'chat', note: null }, () => runChat(req, res));
+  try {
+    await billAs({ userId: user.id, job: 'chat', note: null }, () => runChat(req, res));
+  } catch (e) {
+    console.error('[whatsapp reem]', e.message);
+    res.failed = 'Reem could not answer that. Please send it again.';
+  } finally {
+    if (!res.writableEnded) res.end(); // closing is what stops the chat's "still working" timer
+  }
 
   let answer = ''; let error = res.failed; let conversation = conversationId; let card = false;
   for (const part of buffer.split('\n\n')) {
@@ -88,7 +104,7 @@ export async function reemHandle(phone, message) {
   const t = String(message || '').trim();
   const say = (words) => ({ handled: true, answer: async () => [words] });
   let s = await session(phone);
-  if (s && now() - Number(s.updated_at) > (s.step === 'in' ? VERIFIED_SECONDS : s.step === 'locked' ? 60 * 60 : ASKING_SECONDS)) { await end(phone); s = null; }
+  if (s && expired(s)) { await end(phone); s = null; }
 
   if (!s) {
     if (!/^\/?reem$/i.test(t)) return { handled: false };

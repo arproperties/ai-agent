@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import { rentHandle, waRentRoutes, summaryAlert, dailySummary } from './waAssistant.js';
 import { agentHandle, waAgentRoutes } from './waAgents.js';
 import { accountHandle } from './waAccounts.js';
-import { reemHandle, waReemRoutes, HIDDEN } from './waReem.js';
+import { reemHandle, isReemTalk, waReemRoutes, HIDDEN } from './waReem.js';
 import { isMaster } from './access.js';
 
 // The screens that are open hear about a new message the moment it is kept (GET /stream), so nobody reloads.
@@ -80,12 +80,17 @@ export function readWebhook(payload, only = '') {
 
 async function keep(parsed) {
   const fresh = []; // the ones not seen before: Meta repeats a post, and nobody should be answered twice
+  const private_ = new Set(); // numbers talking to Reem in this post: their words are never stored
   for (const m of parsed.incoming) {
+    if (m.type === 'text' && m.body && (private_.has(m.from) || await isReemTalk(m.from, m.body))) {
+      m.reem = true;
+      private_.add(m.from);
+    }
     if (!(await db.prepare('SELECT 1 AS x FROM wa_messages WHERE wa_id = ?').get(m.id))) fresh.push(m);
     await db.prepare(
       `INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES (?, 'in', ?, ?, ?, ?, ?)
        ON CONFLICT (wa_id) DO NOTHING`,
-    ).run(m.id, m.from, m.name, m.type, m.body, m.at);
+    ).run(m.id, m.from, m.name, m.type, m.reem ? HIDDEN : m.body, m.at);
   }
   for (const s of parsed.statuses) await db.prepare('UPDATE wa_messages SET status = ? WHERE wa_id = ?').run(s.status, s.id);
   if (fresh.length || parsed.statuses.length) changed(fresh[0]?.from);
@@ -109,21 +114,30 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   try { fresh = await keep(readWebhook(payload, await setting('phone_id'))); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
   res.send('OK');
   if (fresh.length) { // after the answer: Meta must not wait. The rent assistant first; the automatic reply for the rest.
+    const failed = (e) => console.error('[whatsapp reply]', e.message);
     summaryReply(fresh)
-      .then(async (summed) => {
+      .then((summed) => {
         const asked = fresh.filter((m) => !summed.has(m.id));
-        const reem = await reemReply(asked);
-        const notReem = asked.filter((m) => !reem.has(m.from));
-        const account = await accountReply(notReem);
-        const others = notReem.filter((m) => !account.has(m.from));
-        const rented = await assistantReply(others);
-        const rest = others.filter((m) => !rented.has(m.from));
-        const answered = await agentReply(rest);
-        return autoReply({ incoming: rest.filter((m) => !answered.has(m.from)) });
+        answerGuests(asked.filter((m) => !m.reem)).catch(failed);
+        // a Reem answer can take minutes, so nobody else waits for it
+        const mine = asked.filter((m) => m.reem);
+        reemReply(mine)
+          .then((done) => answerGuests(mine.filter((m) => !done.has(m.from))))
+          .catch(failed);
       })
-      .catch((e) => console.error('[whatsapp reply]', e.message));
+      .catch(failed);
   }
 });
+
+/** Everyone who is not talking to Reem: accounts, then the rent assistant, the agents and the greeting. */
+async function answerGuests(incoming) {
+  const account = await accountReply(incoming);
+  const others = incoming.filter((m) => !account.has(m.from));
+  const rented = await assistantReply(others);
+  const rest = others.filter((m) => !rented.has(m.from));
+  const answered = await agentReply(rest);
+  return autoReply({ incoming: rest.filter((m) => !answered.has(m.from)) });
+}
 
 // Replying. Free text is allowed by WhatsApp only within 24 hours of the guest's last message; after that a template is needed.
 let waSender = null;

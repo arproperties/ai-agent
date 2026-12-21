@@ -63,7 +63,7 @@ const aed = (n) => `AED ${Math.round(Number(n)).toLocaleString('en-US')}`;
 const fill = (text, vars = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 
 // ---- settings and scripts -----------------------------------------------------------------------------------------
-const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '', rent_alert_phone: '971562436573', rent_alert_near: '500', rent_alert_near_night: '50', rent_alert_template: '', rent_alert_lang: 'en', rent_alert_send: 'false' };
+const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '', rent_alert_phone: '', rent_alert_near: '500', rent_alert_near_night: '50', rent_alert_template: '', rent_alert_lang: 'en', rent_alert_send: 'false' };
 
 async function setting(name) {
   const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name);
@@ -239,8 +239,14 @@ export async function rentHandle(phone, text, replyId = '') {
   if (!st && !TRIGGER.test(text)) return NOT_HANDLED;
   if (st && st.input !== 'q' && WANTS_A_PERSON.test(text)) return { handled: true, out: [{ text: receptionLine }] };
 
-  // the person's own rules come before the script; the chat stays where it was
-  const own = await ruleReply('booking_rules', text);
+  // a chat that was asked for the Emirates ID before the questions could be edited carries on as that one question
+  if (st?.input === 'lead_eid') Object.assign(st, { input: 'q', questions: [{ text: say('ask_eid'), type: 'eid', options: [] }], qi: 0, answers: [] });
+
+  // the person's own rules come before the script; the chat stays where it was. Not when the message answers
+  // a question: a name, or words that fit ("I need parking"), would be lost to the rule.
+  const question = st?.input === 'q' ? st.questions?.[st.qi] : null;
+  const answering = st?.input === 'lead_name' || (!!question && readReply(question, text) !== null);
+  const own = answering ? null : await ruleReply('booking_rules', text);
   if (own) return { handled: true, out: [{ text: own }] };
 
   let body;

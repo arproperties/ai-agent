@@ -237,7 +237,7 @@ test('with every question deleted the name is enough, and a bad list is refused'
 
 test('the alert number hears of a client stuck near the price, and of one who leaves their details', async () => {
   await turnOn(); await addApt();
-  assert.equal((await (await call('GET', '/rent/settings')).json()).alertPhone, '971562436573', 'the manager until changed');
+  assert.equal((await (await call('GET', '/rent/settings')).json()).alertPhone, '', 'nobody until a number is typed');
   assert.equal((await call('PUT', '/rent/settings', { alertPhone: '123' })).status, 400);
   await call('PUT', '/rent/settings', { alertPhone: '+971 50 000 0001', alertTemplate: 'booking_alert' });
   await say('rent'); await say('x', 'c0'); await say('x', 'c1'); await say('12');
@@ -311,6 +311,21 @@ test('while sending to the manager is off, the summary is only kept in Reem', as
   const row = await db.prepare("SELECT status, body FROM wa_messages WHERE phone = '971500000001'").get();
   assert.equal(row.status, 'kept');
   assert.match(row.body, /^Booking summary/);
+});
+
+test('a rule word inside an answer does not swallow it, and an older Emirates ID chat carries on', async () => {
+  await turnOn(); await addApt();
+  await call('PUT', '/rent/rules', { rules: [{ words: 'parking', reply: 'Parking is free.' }] });
+  await call('PUT', '/rent/questions', { questions: [{ text: 'Anything you need?', type: 'text' }] });
+  await say('rent'); await say('x', 'c0'); await say('x', 'c1'); await say('12'); await say('x', 'c0'); await say('Sara Khan');
+  assert.match(words(await say('I need parking')), /Sara/);
+  assert.equal((await db.prepare('SELECT answers FROM wa_rent_leads').get()).answers.includes('I need parking'), true);
+
+  await db.prepare('INSERT INTO wa_rent_sessions (phone, state, updated_at) VALUES (?, ?, ?)').run(G, JSON.stringify({
+    input: 'lead_eid', choices: [], apt: (await db.prepare('SELECT id FROM wa_apartments').get()).id, mode: 'month', months: 12, agreed: 7900, quote: 7900, name: 'Sara Khan',
+  }), Math.floor(Date.now() / 1000));
+  await say('784199012345671');
+  assert.equal((await db.prepare('SELECT COUNT(*)::int AS n FROM wa_rent_leads').get()).n, 2);
 });
 
 test('your own rules answer by the words, and the chat stays where it was', async () => {

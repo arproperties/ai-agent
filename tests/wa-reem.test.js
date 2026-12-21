@@ -1,15 +1,17 @@
 import '../tests/helpers/db.js';
 import test from 'node:test';
+import { createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { db } from '../server/db.js';
-import { waInboxRoutes, reemReply, useWaSender } from '../server/waInbox.js';
+import { waWebhookRoutes, waInboxRoutes, reemReply, useWaSender } from '../server/waInbox.js';
 import { useReemChat, forWhatsApp } from '../server/waReem.js';
 
 process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
 
 let who = { id: 0, role: 'master' };
 const app = express();
+app.use('/hook', waWebhookRoutes);
 app.use(express.json());
 app.use((req, res, next) => { req.user = who; next(); });
 app.use('/inbox', waInboxRoutes);
@@ -85,6 +87,37 @@ test('taking someone off the list closes their chat, and only the master may cha
   assert.equal((await call('PUT', '/settings', { appSecret: 'mine' })).status, 403);
   assert.equal((await call('PUT', '/settings', { autoReplyOn: true, autoReplyText: 'hi' })).status, 200);
   assert.deepEqual((await (await call('GET', '/reem')).json()), { master: false, on: true });
+});
+
+const post = (from, text) => {
+  const m = { id: `wamid.W${++n}`, from, type: 'text', text: { body: text }, timestamp: String(Math.floor(Date.now() / 1000)) };
+  const body = Buffer.from(JSON.stringify({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '555' }, messages: [m] } }] }] }));
+  return fetch(`http://127.0.0.1:${server.address().port}/hook`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${createHmac('sha256', 'shh').update(body).digest('hex')}` } });
+};
+const settle = () => new Promise((r) => setTimeout(r, 500));
+
+test('while Reem is still working, its question is not in the inbox and other guests are answered', async () => {
+  await call('PUT', '/settings', { autoReplyOn: true, autoReplyText: 'We will reply shortly.' });
+  await type('reem'); await type('sam.wa@example.com');
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  useReemChat(async (req, res) => { await slow; res.end(); });
+  await post(G, 'first secret'); await settle();
+  await post(G, 'second secret'); await settle(); // waits behind the first
+  await post('971500000002', 'hello'); await settle();
+  assert.ok(sent.includes('We will reply shortly.'));
+  const mine = await db.prepare("SELECT body FROM wa_messages WHERE phone = ? AND direction = 'in'").all(G);
+  assert.ok(!mine.some((r) => r.body.includes('secret')));
+  release(); await settle();
+});
+
+test('when Reem fails the person is told, and the chat is closed properly', async () => {
+  const { askReem } = await import('../server/waReem.js');
+  let closed = false;
+  useReemChat(async (req, res) => { res.on('close', () => { closed = true; }); throw new Error('boom'); });
+  const r = await askReem({ id: userId }, 'hello', null);
+  assert.match(r.answer, /could not answer/);
+  assert.equal(closed, true);
 });
 
 test('long answers are cut into messages WhatsApp takes', () => {
