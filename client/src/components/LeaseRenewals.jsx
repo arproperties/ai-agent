@@ -1012,7 +1012,7 @@ const Line = ({ label, value }) => (
 
 const TITLES = {
   start: 'Renewal offer', counter: 'Counter-offer', index: 'RERA index rent', accept: 'Agree', not_renewing: 'Not renewing',
-  reply: 'Reply', fix: 'What to fix', convert: 'Renew in saifsys', remind: 'Dispute reminder',
+  reply: 'Reply', fix: 'What to fix', figures: 'Change figures', convert: 'Renew in saifsys', remind: 'Dispute reminder',
 };
 
 /**
@@ -1349,8 +1349,13 @@ function TeamMail({ id, onClose, onSent }) {
 }
 
 /** A step that needs a figure first: the counter rent, the index increase, or the agreed rent. */
-function AskFigure({ r, action, onClose, onNext }) {
-  const [value, setValue] = useState(action === 'accept' ? String(Math.round(r.renewal.tenantOffer ?? r.renewal.offer)) : '');
+function AskFigure({ r, action, onClose, onNext, onSaved }) {
+  // Change figures starts from the figures the renewal has now, and saves with no email.
+  const quiet = action === 'figures';
+  const [value, setValue] = useState(action === 'accept' ? String(Math.round(r.renewal.tenantOffer ?? r.renewal.offer)) : quiet ? String(Math.round(r.renewal.offer)) : '');
+  const [cheques, setCheques] = useState(String(r.renewal.cheques || 4));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [mode, setMode] = useState('pct'); // for the index: the % the calculator allows, or the rent it gives
   const current = Number(r.annual_rent);
   const index = action === 'index';
@@ -1365,6 +1370,13 @@ function AskFigure({ r, action, onClose, onNext }) {
   const ask = index
     ? (mode === 'pct' ? { id: r.renewal.id, action, pct: Number(value) } : { id: r.renewal.id, action, rent: Number(value) })
     : { id: r.renewal.id, action, rent: Number(value), ...feesAsk };
+  const save = async () => {
+    setBusy(true); setError('');
+    try {
+      await api.post(`/lease-renewals/${r.renewal.id}/figures`, { rent: Number(value), cheques: Number(cheques), ...feesAsk });
+      onSaved();
+    } catch (e) { setError(e.message); setBusy(false); }
+  };
   return (
     <Sheet title={TITLES[action]} onClose={onClose}>
       <div className="space-y-4">
@@ -1387,9 +1399,19 @@ function AskFigure({ r, action, onClose, onNext }) {
           </div>
         ) : (
           <label className="block space-y-1.5 text-sm">
-            <span>{action === 'accept' ? 'The rent agreed' : index ? 'The index rent' : 'Your counter-offer'}</span>
+            <span>{action === 'accept' ? 'The rent agreed' : index ? 'The index rent' : quiet ? 'Yearly rent' : 'Your counter-offer'}</span>
             <Money value={value} onChange={setValue} autoFocus />
           </label>
+        )}
+        {quiet && (
+          <div className="space-y-1.5 text-sm">
+            <span>Cheques</span>
+            <div className="flex flex-wrap gap-1.5">
+              {[1, 2, 3, 4, 6, 12].map((n) => (
+                <button key={n} onClick={() => setCheques(String(n))} className={`rounded-full px-4 py-2 text-sm ${cheques === String(n) ? 'bg-p1/30 text-txt' : 'bg-white/5 text-mute'}`}>{n}</button>
+              ))}
+            </div>
+          </div>
         )}
         {preview !== null && <p className="text-sm">The offer will be <b>{aed(preview)}</b> a year.</p>}
         {f && (
@@ -1406,8 +1428,14 @@ function AskFigure({ r, action, onClose, onNext }) {
             </label>
           </div>
         )}
-        {feesMoved && <p className="text-xs text-mute">saifsys's renewal and the contract change to these fees when you tap Send. The next screen shows the new total and cheques first.</p>}
-        <div className="flex justify-end"><Btn primary disabled={value === ''} onClick={() => onNext(ask)}><Mail size={14} /> Write the email</Btn></div>
+        {feesMoved && !quiet && <p className="text-xs text-mute">saifsys's renewal and the contract change to these fees when you tap Send. The next screen shows the new total and cheques first.</p>}
+        {quiet && <p className="text-xs text-mute">Saved in Reem and in saifsys (the renewal and the draft lease). No email goes to the tenant; the next email or contract carries these figures.</p>}
+        <Problem text={error} />
+        <div className="flex justify-end">
+          {quiet
+            ? <Btn primary busy={busy} disabled={value === ''} onClick={save}><Check size={14} /> Save figures</Btn>
+            : <Btn primary disabled={value === ''} onClick={() => onNext(ask)}><Mail size={14} /> Write the email</Btn>}
+        </div>
       </div>
     </Sheet>
   );
@@ -1521,6 +1549,7 @@ function Renewal({ id, onBack, chat = null }) {
   const act = {
     accept: { label: `Agree ${aed(rn.tenantOffer ?? rn.offer)}`, icon: Check, run: () => setSheet({ figure: 'accept' }) },
     counter: { label: 'Counter', icon: HandCoins, run: () => setSheet({ figure: 'counter' }) },
+    figures: { label: 'Change figures, no email', icon: HandCoins, run: () => setSheet({ figure: 'figures' }) },
     index: { label: 'RERA index rent', icon: Scale, run: () => setSheet({ figure: 'index' }) },
     reply: { label: 'Reply', icon: Reply, run: () => setSheet({ compose: { id, action: 'reply' } }) },
     remind: { label: 'Send the reminder', icon: BellRing, run: () => setSheet({ compose: { id, action: 'remind' } }) },
@@ -1713,7 +1742,7 @@ function Renewal({ id, onBack, chat = null }) {
           </aside>
         </div>
       </div>
-      {sheet?.figure && <AskFigure r={r} action={sheet.figure} onClose={() => setSheet(null)} onNext={(ask) => setSheet({ compose: ask })} />}
+      {sheet?.figure && <AskFigure r={r} action={sheet.figure} onClose={() => setSheet(null)} onNext={(ask) => setSheet({ compose: ask })} onSaved={done} />}
       {sheet?.compose && <Compose ask={sheet.compose} onClose={() => setSheet(null)} onSent={done} />}
       {sheet?.lease && <LeaseSheet id={sheet.lease} onClose={() => setSheet(null)} />}
       {sheet?.hold && <HoldSheet lease={r} onClose={() => setSheet(null)} onDone={done} />}
@@ -1987,7 +2016,7 @@ function nextStep(r) {
     return { tone: 'wait', icon: Clock, title: 'Waiting for the papers', sub: rn.auto ? 'The signed agreement and the cheque photos. Reem checks them and asks for fixes; when they match, staff tap Renew in saifsys.' : 'The signed agreement and the cheque photos. Reem checks them when they arrive.', main: ['reply'], more: ['papers_ok', 'convert', ...end] };
   }
   // offer_sent / negotiating
-  const all = ['accept', 'agreed_quiet', 'counter', 'index', 'reply', ...end];
+  const all = ['accept', 'agreed_quiet', 'counter', 'figures', 'index', 'reply', ...end];
   const rest = (main) => all.filter((k) => !main.includes(k));
   if (rn.dispute && rn.waiting === 'reply') {
     const main = ['index', 'reply'];
