@@ -8,7 +8,8 @@ import { EVENTS } from './smsEvents.js';
 import { agreedNumbers, hasAgreed, NOT_AGREED } from './textConsent.js';
 import { allLimits, isMine, myBatches, myLimit, myTenants, myTexts, onlyMine, whoseNumber } from './buildingAccess.js';
 import { buildingOf, ownPlace, textLines } from './placeTexts.js';
-import { keepOwn, mustPlace } from './placeStore.js';
+import { keepOwn, mustPlace, placeById } from './placeStore.js';
+import { usPhone } from './usFormat.js';
 
 // Text messages (SMS), through Telnyx. Staff asked on 2026-12-15 for: texts to one person and to
 // many at once, automatic texts (server/smsAuto.js), texts set for later, tenants replying into
@@ -283,10 +284,11 @@ export function offerTime(now = nowMs()) {
  * Put one text in line. `to`: { phone, name?, tenant_id?, booking_id?, prospect_id?, application_id? }.
  * kind: manual | reply | bulk | auto. event_key: an automatic text is written once only; a second
  * try with the same key does nothing and returns null. send_at: unix ms to wait for (scheduled).
+ * line: the number to go from, when it is not the one of their property (an answer to HELP goes from the number they wrote to).
  * needs: the yes it takes, 'texts' or 'offers' (server/textConsent.js); an offer also waits for the hours offers may go.
  * Throws for a bad number, an opted-out one or somebody who never agreed, so a person sees why; the automatic texts skip those.
  */
-export async function queueSms(to, body, { kind = 'manual', event = null, event_key = null, batch_id = null, send_at = null, by = null, needs = 'texts' } = {}) {
+export async function queueSms(to, body, { kind = 'manual', event = null, event_key = null, batch_id = null, send_at = null, by = null, needs = 'texts', line: given = null } = {}) {
   const phone = e164(to.phone);
   if (!phone) throw bad(`${to.name ? `${to.name}: ` : ''}there is no phone number to text, or it is not a full number.`);
   const words = text(body, MAX);
@@ -301,7 +303,7 @@ export async function queueSms(to, body, { kind = 'manual', event = null, event_
     else if (ids.some((k) => Number(to[k]) === who[k])) known = { ...to, name: who.name };
   }
   const s = await getSmsSettings();
-  const line = await lineFor(known, s, phone);
+  const line = given || await lineFor(known, s, phone);
   if (!(await mayText(phone, kind, known, needs, line.place_id))) throw bad(`${known.name || phone} has not agreed to ${needs === 'offers' ? 'offers by text' : 'texts'} yet. When they say yes in writing, tick it on their page.`, 409);
   if (line.why) throw bad(line.why, 409);
   if (needs === 'offers') send_at = offerTime(Math.max(nowMs(), Number(send_at) || 0)) ?? send_at;
@@ -401,6 +403,18 @@ export function startSms() {
 
 const STOP = /^(stop|stopall|unsubscribe|cancel|end|quit|optout|opt out|revoke)$/i;
 const START = /^(start|unstop|yes|subscribe)$/i;
+const HELP = /^help$/i;
+
+/**
+ * The answer to a text that says only HELP, day or night, from the number they wrote to: who is texting and how to reach
+ * them. The words next to every box about texts promise it, and so does what the phone companies approved.
+ */
+async function answerHelp(phone, line, id) {
+  const p = line.place_id ? await placeById(line.place_id) : null;
+  const call = usPhone(p?.phone) || p?.phone;
+  const how = [call && `call ${call}`, p?.email && `email ${p.email}`].filter(Boolean).join(' or ') || 'write your question here and the office will answer';
+  await queueSms({ phone }, `${line.name}: For help, ${how}. Message and data rates may apply. Reply STOP to opt out.`, { kind: 'reply', event: 'help', event_key: `help:${id}`, line });
+}
 
 /** Telnyx signs what it sends with its public key (Portal → Keys & Credentials → Public key). */
 export function signedByTelnyx(raw, headers, key = process.env.TELNYX_PUBLIC_KEY, now = nowMs()) {
@@ -433,13 +447,15 @@ export async function takeEvent(event) {
   const body = text(p.text, MAX) || (p.media?.length ? '[picture]' : '');
   if (p.id && await db.prepare('SELECT 1 FROM sms_messages WHERE provider_id = ?').get(p.id)) return { duplicate: true };
   const who = await whoIs(phone);
-  const at = (await textLines(await getSmsSettings())).ofNumber(e164(p.to?.[0]?.phone_number)); // the property whose number they wrote to
+  const lines = await textLines(await getSmsSettings());
+  const at = lines.ofNumber(e164(p.to?.[0]?.phone_number)); // the property whose number they wrote to
   const { id } = await db.prepare(`INSERT INTO sms_messages (direction, phone, body, status, kind, name, tenant_id, booking_id, prospect_id, application_id, provider_id, place_id)
     VALUES ('in', ?, ?, 'received', 'reply', ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
     .run(phone, body, who.name || null, who.tenant_id || null, who.booking_id || null, who.prospect_id || null, who.application_id || null, p.id || null, at?.place_id ?? null);
-  const word = body.trim();
+  const word = body.trim().replace(/[.!]+$/, '');
   if (STOP.test(word)) await db.prepare("INSERT INTO sms_optouts (phone, source, note) VALUES (?, 'stop', ?) ON CONFLICT (phone) DO NOTHING").run(phone, `Replied "${word}"`);
   else if (START.test(word)) await db.prepare("DELETE FROM sms_optouts WHERE phone = ? AND source = 'stop'").run(phone);
+  else if (HELP.test(word)) await answerHelp(phone, at || lines.ofPlace(null), id).catch((e) => console.error('[sms] help:', e.message));
   // The office hears of it on their phones: whoever holds Text messages, and works with that person's property.
   const limits = await allLimits();
   const people = [];

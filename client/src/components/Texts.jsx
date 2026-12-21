@@ -28,6 +28,7 @@ const STATUS = {
   cancelled: ['Cancelled', 'bg-white/5 text-mute', Ban], received: ['Received', 'bg-p1/15 text-p1', Inbox],
 };
 const KIND = { manual: 'Typed', reply: 'Reply', bulk: 'Bulk', auto: 'Automatic' };
+const kindOf = (m) => KIND[m.event === 'help' ? 'auto' : m.kind]; // HELP is answered by the app itself
 
 export function StatusBadge({ m }) {
   if (m.test && m.status === 'sent') return <span className="shrink-0 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn" title="Texts are not switched on yet: nobody received this.">Test, not sent</span>;
@@ -90,7 +91,7 @@ function Thread({ phone, onBack, onChanged }) {
             <div className={`max-w-[80%] rounded-2xl px-3.5 py-2 text-sm ${m.direction === 'in' ? 'bg-white/[0.06]' : 'bg-p1/20'}`}>
               <p className="whitespace-pre-wrap break-words">{m.body}</p>
               <p className="mt-1 flex flex-wrap items-center justify-end gap-1.5 text-[11px] text-mute">
-                {m.direction === 'out' && <>{KIND[m.kind]}{m.sent_by ? ` · ${m.sent_by}` : ''} · </>}{when(m.send_at && m.status === 'scheduled' ? m.send_at : m.created_at)}
+                {m.direction === 'out' && <>{kindOf(m)}{m.sent_by ? ` · ${m.sent_by}` : ''} · </>}{when(m.send_at && m.status === 'scheduled' ? m.send_at : m.created_at)}
                 {m.direction === 'out' && <StatusBadge m={m} />}
               </p>
               {m.status === 'failed' && m.error && <p className="text-[11px] text-bad">{m.error}</p>}
@@ -318,7 +319,7 @@ function SentList({ scheduled }) {
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2"><span className="font-medium">{m.name || phoneOf(m.phone)}</span><span className="text-xs text-mute">{m.name ? phoneOf(m.phone) : ''}</span></p>
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-txt/80">{m.body}</p>
-                <p className="mt-1 text-xs text-mute">{KIND[m.kind]}{m.sent_by ? ` · ${m.sent_by}` : ''} · {m.status === 'scheduled' || (scheduled && m.send_at) ? `goes ${when(m.send_at)}` : when(m.sent_at || m.created_at)}{m.error ? ` · ${m.error}` : ''}</p>
+                <p className="mt-1 text-xs text-mute">{kindOf(m)}{m.sent_by ? ` · ${m.sent_by}` : ''} · {m.status === 'scheduled' || (scheduled && m.send_at) ? `goes ${when(m.send_at)}` : when(m.sent_at || m.created_at)}{m.error ? ` · ${m.error}` : ''}</p>
               </div>
               <div className="flex items-center gap-1"><StatusBadge m={m} />
                 {['queued', 'scheduled'].includes(m.status) && canDo('edit') && <button onClick={() => cancel(m)} className={`${TOOL} hover:text-bad`} title="Cancel" aria-label="Cancel"><X size={15} /></button>}</div>
@@ -464,6 +465,7 @@ function Automatic() {
           <div className="sm:col-span-2"><span className="mb-1 block text-xs text-txt/80">Quiet hours: automatic and bulk texts wait until they end</span>
             <div className="flex items-center gap-2 text-sm"><Select value={String(s.quiet.from)} onChange={(e) => setS({ ...s, quiet: { ...s.quiet, from: Number(e.target.value) } })} options={HOURS} className={`${FIELD} w-32 py-2`} />
               to <Select value={String(s.quiet.to)} onChange={(e) => setS({ ...s, quiet: { ...s.quiet, to: Number(e.target.value) } })} options={HOURS} className={`${FIELD} w-32 py-2`} /></div></div>
+          <p className="text-xs text-mute sm:col-span-2">Somebody who texts only HELP is answered at once with the property’s name, phone and email, from Properties. STOP and START work by themselves too.</p>
         </div>
       </div>
 
@@ -570,7 +572,7 @@ export function TenantTexts({ tenant }) {
             <ul className="max-h-96 divide-y divide-stroke/60 overflow-y-auto">
               {list.map((m) => (
                 <li key={m.id} className="flex items-start gap-2 py-2 text-sm">
-                  <span className={`mt-0.5 shrink-0 text-[11px] ${m.direction === 'in' ? 'text-p1' : 'text-mute'}`}>{m.direction === 'in' ? 'From them' : KIND[m.kind]}</span>
+                  <span className={`mt-0.5 shrink-0 text-[11px] ${m.direction === 'in' ? 'text-p1' : 'text-mute'}`}>{m.direction === 'in' ? 'From them' : kindOf(m)}</span>
                   <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{m.body}<span className="block text-[11px] text-mute">{when(m.created_at)}{m.sent_by ? ` · ${m.sent_by}` : ''}</span></span>
                   {m.direction === 'out' && <StatusBadge m={m} />}
                 </li>

@@ -136,8 +136,20 @@ test('a property’s texts go from its own number, and from nobody else’s befo
     await queueSms({ phone: '+17135550123' }, 'Yes, we do');
     await sendWaiting({ hour: 12 });
     assert.deepEqual(sent.at(-1), ['+17135550100', '+17135550123'], 'and is answered from the number they wrote to');
+    // HELP is answered at once by the number they wrote to, with that property's name, whoever they are and at any hour.
+    const help = async (id, from, to, words = 'Help') => { await takeEvent({ data: { event_type: 'message.received', payload: { id, text: words, from: { phone_number: from }, to: [{ phone_number: to }] } } }); await sendWaiting({ hour: 3 }); };
+    await db.prepare("UPDATE prop_places SET phone = '7135550166', email = 'office@example.com' WHERE id = ?").run(oakId);
+    const before = sent.length;
+    await help('h1', '+14095550188', '+17135550100', 'HELP.');
+    await help('h1', '+14095550188', '+17135550100');
+    assert.deepEqual(sent.slice(before), [['+17135550100', '+14095550188']], 'once, though they rent from the other property');
+    assert.equal((await db.prepare("SELECT body FROM sms_messages WHERE event = 'help'").get()).body, 'Oak Court: For help, call 713-555-0166 or email office@example.com. Message and data rates may apply. Reply STOP to opt out.');
+    await help('h2', '+17135550123', '+17135550100', 'I need help with my sink');
+    assert.equal(sent.length, before + 1, 'a question is for the office');
     await savePlaceTexts(oakId, { live: false });
     await assert.rejects(text(ann), /not on yet/);
+    await help('h3', '+17135550123', '+17135550100');
+    assert.equal(sent.length, before + 1, 'nothing goes from a number that is off');
   } finally { if (was === undefined) delete process.env.TELNYX_API_KEY; else process.env.TELNYX_API_KEY = was; setAsk(null); useSender(null); }
 });
 
