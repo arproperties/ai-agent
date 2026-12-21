@@ -2206,12 +2206,11 @@ const titleOf = (e, r) => {
   return same ? `Tenant agrees to ${aed(e.reading.amount)}, with conditions in the email` : e.title;
 };
 
-// A saifsys date and time ("2026-08-25 10:12:00") as "25 Aug 2026, 10:12", read as written.
+// A saifsys date and time ("2026-09-03 07:40:32"): saifsys's database keeps UTC, so shown in Dubai time.
 const sqlDate = (v) => {
-  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
-  if (!m) return String(v);
-  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
-  return `${Number(m[3])} ${mon} ${m[1]}, ${m[4]}:${m[5]}`;
+  const d = new Date(`${String(v).replace(' ', 'T')}Z`);
+  return Number.isNaN(d.getTime()) ? String(v)
+    : d.toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
 // saifsys's own words for how an email went.
