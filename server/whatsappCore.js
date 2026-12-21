@@ -43,3 +43,13 @@ export function whatsappUrl(raw, name, message) {
   const text = message === undefined || message === null || message === '' ? greeting(name) : String(message);
   return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : null;
 }
+
+/**
+ * WhatsApp with the message typed but no person chosen: WhatsApp asks who to send it to.
+ * For a draft with no number, so Reem never has to ask for one (said 2026-12-21: "I hate
+ * being asked the WhatsApp number every time").
+ */
+export function whatsappShareUrl(message) {
+  const text = String(message || '').trim();
+  return text ? `https://wa.me/?text=${encodeURIComponent(text)}` : null;
+}

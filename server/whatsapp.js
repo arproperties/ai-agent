@@ -8,7 +8,7 @@
 // not as a model's recollection of it. Every query is scoped to the one person (user_id).
 import { Router } from 'express';
 import { db } from './db.js';
-import { waNumber, whatsappUrl } from './whatsappCore.js';
+import { waNumber, whatsappUrl, whatsappShareUrl } from './whatsappCore.js';
 
 const keyOf = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -115,21 +115,20 @@ whatsappRoutes.delete('/:id', wrap(async (req, res) => {
 export const WHATSAPP_TOOLS = [
   {
     name: 'whatsapp_draft',
-    description: 'Get a TEXT message ready for someone to send on WhatsApp: a card appears in the chat with the message and an Open WhatsApp button; the user taps it and then taps send. ' +
+    description: 'Get a TEXT message ready to send on WhatsApp: a card appears in the chat with the message and an Open WhatsApp button; the user taps it and then taps send. ' +
       'Nothing opens by itself and nothing is sent by Reem. No file, plan, PDF or photo can go with it: never use this to "send" a document. ' +
-      'Use it only when the user asked for a WhatsApp message, once you have both the number of the person (or a saved name) and what the message should say, which they may have given as little as "say hi". ' +
-      'If the message was not said at all, ask for it first. Do not offer a choice of wordings or hand over a link: write the message and call this. ' +
-      '"to" is a phone number the user just gave, or the name of someone whose number was saved before. ' +
-      'If the user gives a number and says whose it is, pass "name" too and it is remembered for next time. ' +
-      'If there is no saved number for a name, this tells you so: then ask the user for the WhatsApp number of that person, and call this again with it.',
+      'Use it when the user asks for a WhatsApp message or draft. Never ask for a phone number: "to" is optional. Without one, WhatsApp asks them who to send it to. ' +
+      'Write the message yourself from this conversation: "prepare a WhatsApp draft" right after talking about something means a message about that thing (for example, after which payments are due, a message to whoever is owed or asked about them). ' +
+      'Ask what it should say only when the chat gives nothing to go on. Do not offer a choice of wordings or hand over a link: write the message and call this. ' +
+      'If the user gives a number and says whose it is, pass "name" too and it is remembered for next time.',
     input_schema: {
       type: 'object',
       properties: {
-        to: { type: 'string', description: 'A phone number (e.g. 971 54 438 7902, 0544387902, +44 7911 123456) or the name of a saved contact.' },
+        to: { type: 'string', description: 'Optional. A phone number the user gave (e.g. 0544387902, +44 7911 123456) or a name (their saved number is used if there is one). Leave it out when no number was given.' },
         message: { type: 'string', description: 'The message to type, written for the person who will receive it, in the language they speak.' },
         name: { type: 'string', description: 'Whose number "to" is, when the user said. It is saved so the name alone works next time.' },
       },
-      required: ['to', 'message'],
+      required: ['message'],
     },
   },
   {
@@ -169,30 +168,29 @@ const handlers = {
   whatsapp_draft: async (userId, ctx, input) => {
     const to = String(input.to || '').trim();
     const message = String(input.message || '').trim();
-    if (!to) throw new Error('Who is it for? Ask the user for a name or a number.');
-    if (!message) throw new Error('Write the message first, then call this again.');
-    let phone = waNumber(to);
+    if (!message) throw new Error('Write the message first, from what was said in this chat, then call this again.');
+    let phone = to ? waNumber(to) : null;
     let who = String(input.name || '').trim();
     let remembered = false;
     let fromSaved = false;
     if (phone) {
       if (who) { await saveContact(userId, who, to); remembered = true; }
-    } else if (/\d{6,}/.test(to.replace(/\D/g, '')) && !/[a-z]/i.test(to)) {
-      throw new Error(`"${to}" is not a number WhatsApp can open (a landline, or a number with no country code). Ask for their mobile number with its country code.`);
-    } else {
+    } else if (to && /[a-z]/i.test(to)) {
+      // A name: use the saved number when there is exactly one. With none (or several), the card
+      // still comes up and WhatsApp asks who to send it to: never stop to ask for a number.
       const hits = await findContacts(userId, to);
-      if (!hits.length) throw new Error(`There is no WhatsApp number saved for "${to}". Ask the user for ${to}'s WhatsApp number (with the country code unless it is a UAE mobile), then call whatsapp_draft again with it and their name.`);
-      if (hits.length > 1) throw new Error(`More than one saved contact fits "${to}": ${hits.map((h) => h.name).join(', ')}. Ask which one.`);
-      phone = hits[0].phone;
-      who = who || hits[0].name;
-      fromSaved = true;
+      if (hits.length === 1) { phone = hits[0].phone; who = who || hits[0].name; fromSaved = true; }
+      else who = who || to;
     }
-    ctx.onCard?.({ id: `${Date.now()}-${++cardSeq}`, name: who || null, phone, message, url: whatsappUrl(phone, who, message) });
-    return `A WhatsApp card is now on the user's screen for ${who || `+${phone}`} (+${phone}) with this message: "${message}". ` +
-      'It has an Open WhatsApp button: nothing opens by itself, they tap it and then tap send in WhatsApp. Nothing has been sent and you must not say it was. ' +
+    const url = phone ? whatsappUrl(phone, who, message) : whatsappShareUrl(message);
+    ctx.onCard?.({ id: `${Date.now()}-${++cardSeq}`, name: who || null, phone: phone || '', message, url });
+    return `A WhatsApp card is now on the user's screen${who ? ` for ${who}` : ''}${phone ? ` (+${phone})` : ''} with this message: "${message}". ` +
+      (phone ? 'It has an Open WhatsApp button: they tap it and then tap send in WhatsApp. '
+        : 'It has no number: the Open WhatsApp button opens WhatsApp with the message typed and they pick the chat there. Do not ask for a number. ') +
+      'Nothing has been sent and you must not say it was. ' +
       (fromSaved ? `The number is one they saved earlier: say so in a few words (using the saved number for ${who}), so a wrong one is easy to catch. ` : '') +
-      (remembered ? `The number is saved as ${who}, so the name alone works next time. ` : !who ? 'The number is not saved under a name: if they say whose it is, call save_whatsapp_contact. ' : '') +
-      'Reply in one short line: that the draft is ready on the card, and the message in plain words. It is a WhatsApp message only: say nothing about email or any other kind of draft.';
+      (remembered ? `The number is saved as ${who}, so the name alone works next time. ` : '') +
+      'Reply in one short line: that the draft is ready on the card. It is a WhatsApp message only: say nothing about email or any other kind of draft.';
   },
 
   forget_whatsapp_contact: async (userId, ctx, input) => {
