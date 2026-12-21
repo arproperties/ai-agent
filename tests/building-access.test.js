@@ -220,6 +220,7 @@ test('nothing of the other property can be changed, added to, or deleted', async
     ['DELETE', `/leasing/inspection-photos/${o.photo}`], ['PUT', `/leasing/archive/${o.archive}`, {}], ['DELETE', `/leasing/archive/${o.archive}`], ['POST', '/leasing/archive', { unit_id: o.unit }],
     ['DELETE', `/leasing/archive/payments/${o.oldpay}`], ['DELETE', `/leasing/archive/work-orders/${o.oldwork}`], ['DELETE', `/leasing/archive/files/${o.oldfile}`],
     ['POST', '/leasing/sms/send', { tenant_id: o.tenant, body: 'x' }], ['GET', `/leasing/sms/tenant/${o.tenant}`],
+    ['POST', '/leasing/sms/thread/ai', { phone: o.number, ai: true }],
     ['POST', '/leasing/sms/send', { phone: o.number, body: 'x' }], ['POST', '/leasing/sms/send', { phone: o.number, tenant_id: mine.tenant, body: 'x' }], // nor under the name of one of theirs
     ['POST', `/leasing/sms/messages/${o.texts[1]}/cancel`], ['POST', `/leasing/sms/bulk/${o.batch}/cancel`], ['POST', '/leasing/sms/optouts', { phone: o.number }], ['DELETE', '/leasing/sms/optouts/+14095550209'],
     ['POST', `/leasing/portal/accounts/${o.tenant}/invite`, { email: 'x@example.com' }], ['POST', `/leasing/portal/accounts/${o.tenant}/invite/text`, {}], ['POST', `/leasing/portal/accounts/${o.tenant}/access`, { on: false }],
@@ -390,6 +391,8 @@ test('what belongs to every property is closed, and comes back when the limit is
   assert.ok((await listModuleAccess(manager.id)).modules.every((m) => !m.closed));
   assert.ok((await holders('sms')).has(manager.id));
   assert.equal((await call('GET', '/leasing/sms/approval')).status, 403);
+  for (const [method, path, body] of [['GET', '/leasing/sms/ai'], ['PUT', '/leasing/sms/ai', { place_id: 1, on: true }], ['POST', '/leasing/sms/ai/try', { place_id: 1, messages: [{ them: true, body: 'Hi' }] }]])
+    assert.equal((await call(method, path, body)).status, 403, `${method} ${path}: the AI's settings are the master's`);
   for (const [method, path, body] of [['GET', '/properties/renewals'], ['GET', '/leasing/sms/settings'], ['PUT', '/leasing/sms/settings', { live: true }], ['DELETE', `/leasing/portal/announcements/${toall}`],
     ['POST', '/properties/documents', { title: 'x', company_id: company }], ['POST', `/properties/companies/${company}/docs`, { title: 'x' }], ['GET', `/properties/companies/${company}/docs`],
     ['GET', '/accounts/zego/payouts'], ['PUT', '/leasing/applications/settings', {}], ['POST', '/properties/companies', { name: 'x' }], ['GET', '/leasing/tenants/import/read/1'],

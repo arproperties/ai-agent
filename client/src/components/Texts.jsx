@@ -8,6 +8,7 @@ import { usDate, usPhone } from '../lib/usFormat';
 import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
+import AiAnswers, { WhoAnswers } from './TextsAi';
 
 // Text messages (server/sms.js, smsAuto.js): the office's inbox of replies, a text to one person,
 // one text to many (its own tick, Bulk texts), texts set for later, everything sent with whether it
@@ -28,7 +29,7 @@ const STATUS = {
   cancelled: ['Cancelled', 'bg-white/5 text-mute', Ban], received: ['Received', 'bg-p1/15 text-p1', Inbox],
 };
 const KIND = { manual: 'Typed', reply: 'Reply', bulk: 'Bulk', auto: 'Automatic' };
-const kindOf = (m) => KIND[m.event === 'help' ? 'auto' : m.kind]; // HELP is answered by the app itself
+const kindOf = (m) => (m.event === 'ai' ? 'AI' : KIND[m.event === 'help' ? 'auto' : m.kind]); // HELP is answered by the app itself
 
 export function StatusBadge({ m }) {
   if (m.test && m.status === 'sent') return <span className="shrink-0 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn" title="Texts are not switched on yet: nobody received this.">Test, not sent</span>;
@@ -85,6 +86,7 @@ function Thread({ phone, onBack, onChanged }) {
         <div className="min-w-0 flex-1"><p className="truncate font-medium">{t?.name || phoneOf(phone)}</p><p className="text-xs text-mute">{t?.name ? phoneOf(phone) : 'Not matched to a tenant or prospect'}</p></div>
         {t?.opted_out && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">Opted out</span>}
       </div>
+      {t && <WhoAnswers t={t} onChanged={load} />}
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto py-3">
         {!t ? <Loader2 size={18} className="mx-auto animate-spin text-mute" /> : t.messages.map((m) => (
           <div key={m.id} className={`flex ${m.direction === 'in' ? 'justify-start' : 'justify-end'}`}>
@@ -131,7 +133,8 @@ function InboxTab({ start, onRead }) {
                 <button onClick={() => setOpen(r.phone)} className={`flex w-full gap-3 px-3.5 py-3 text-left hover:bg-white/5 ${open === r.phone ? 'bg-p1/10' : ''}`}>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2"><span className={`truncate text-sm ${r.unread ? 'font-semibold' : ''}`}>{r.name || phoneOf(r.phone)}</span>{r.opted_out && <Ban size={12} className="shrink-0 text-bad" />}</span>
-                    <span className="block truncate text-xs text-mute">{r.direction === 'out' ? 'You: ' : ''}{r.body}</span>
+                    <span className="block truncate text-xs text-mute">{r.direction === 'out' ? (r.event === 'ai' ? 'AI: ' : 'You: ') : ''}{r.body}</span>
+                    {r.needs && <span className="mt-1 inline-block rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Needs a person</span>}
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1"><span className="text-[11px] text-mute">{when(r.created_at)}</span>
                     {r.unread > 0 && <span className="rounded-full bg-p1 px-1.5 text-[11px] font-medium text-white">{r.unread}</span>}</span>
@@ -468,6 +471,8 @@ function Automatic() {
           <p className="text-xs text-mute sm:col-span-2">Somebody who texts only HELP is answered at once with the property’s name, phone and email, from Properties. STOP and START work by themselves too.</p>
         </div>
       </div>
+
+      <AiAnswers />
 
       {groups.map((g) => (
         <div key={g} className={`${CARD} space-y-3`}>

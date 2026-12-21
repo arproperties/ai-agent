@@ -271,12 +271,12 @@ const ROUTES = [
   ['*', '/leasing/applications/:id(?:/.+)?', 'application'],
   // Text messages: each list shows theirs (myTexts), and a number of another property's person is refused (server/sms.js).
   ['GET', '/leasing/sms/(?:overview|unread|people|threads|thread|sent|bulk)', OPEN],
-  ['POST', '/leasing/sms/(?:send|bulk|bulk/preview)', OPEN],
+  ['POST', '/leasing/sms/(?:send|bulk|bulk/preview|thread/ai)', OPEN],
   ['*', '/leasing/sms/messages/:id/cancel', 'text'],
   ['*', '/leasing/sms/bulk/:id/cancel', 'batch'],
   ['*', '/leasing/sms/(?:templates|optouts)(?:/[^/]+)?', OPEN], // whose each one is, is checked there
   ['GET', '/leasing/sms/tenant/:id', 'tenant'],
-  ['*', '/leasing/sms/(?:settings|approval)', null], // every property's, and the master's alone
+  ['*', '/leasing/sms/(?:settings|approval|ai|ai/try)', null], // every property's, and the master's alone
   // The calendar (server/calendar.js) and the bonus sheets (server/bonuses.js): a sheet is a whole property's.
   ['*', '/leasing/calendar(?:/notes|/links|/stays|/sync)?', OPEN],
   ['*', '/leasing/calendar/notes/:id(?:/done)?', 'calendarnote'],

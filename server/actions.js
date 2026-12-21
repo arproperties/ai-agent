@@ -68,6 +68,8 @@ const OVERRIDES = [
   [/^\/leasing\/bookings\/[^/]+\/signing(\/cancel)?$/, 'edit'],
   [/^\/leasing\/bookings\/[^/]+\/signing\/text$/, 'add'], // the signing link sent by text: a text is added
   [/^\/leasing\/sms\/(messages|bulk)\/[^/]+\/cancel$/, 'edit'], // a text not sent yet, or a whole bulk send, stopped
+  [/^\/leasing\/sms\/ai\/try$/, null], // what the AI would answer: nothing is sent or kept
+  [/^\/leasing\/sms\/thread\/ai$/, 'add'], // taking a conversation over from the AI, or giving it back: whoever may answer it
   [/^\/leasing\/sms\/bulk\/preview$/, null], // who a bulk text would go to: nothing changes // sending a lease to be signed online, or stopping its link
   [/^\/leasing\/applications\/[^/]+\/decision$/, 'edit'],
   [/^\/leasing\/applications\/[^/]+\/screening$/, 'add'], // sending the background check: a property manager does it without being able to change anything (2026-12-16)

@@ -125,7 +125,7 @@ const CREATES = ['/leasing/tenants', '/leasing/services', '/leasing/sources', '/
   '/leasing/calendar/notes', '/leasing/calendar/notes/1/done', '/leasing/calendar/tours/1/confirm', '/leasing/calendar/links', '/leasing/calendar/stays', '/leasing/calendar/stays/1/unit',
   '/leasing/bonuses/1/1/send',
   '/accounts/expenses', '/accounts/repeats', '/leasing/tenants/import', '/leasing/bookings/import',
-  '/leasing/sms/send', '/leasing/sms/bulk', '/leasing/sms/templates', '/leasing/sms/optouts', '/leasing/reservations', '/properties/sites', '/properties/sites/1/buildings', '/properties/sites/1/units'];
+  '/leasing/sms/send', '/leasing/sms/thread/ai', '/leasing/sms/bulk', '/leasing/sms/templates', '/leasing/sms/optouts', '/leasing/reservations', '/properties/sites', '/properties/sites/1/buildings', '/properties/sites/1/units'];
 
 test('every POST behind a covered path is classified on purpose', () => {
   const posts = MOUNTS.flatMap(([at, router]) => router.stack.filter((l) => l.route?.methods?.post)
