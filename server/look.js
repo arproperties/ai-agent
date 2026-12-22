@@ -22,7 +22,7 @@ export function calendarLookFor(look) {
     if (!COLOR.test(String(c))) throw Object.assign(new Error('Pick a color.'), { status: 400 });
     colors[kind] = c.toLowerCase();
   }
-  return JSON.stringify({ colors, bars: ['light', 'full', 'dots'].includes(look.bars) ? look.bars : 'light' });
+  return JSON.stringify({ colors, bars: ['blocks', 'full', 'soft'].includes(look.bars) ? look.bars : 'blocks' });
 }
 /** What was kept, as the app reads it. */
 export const lookOf = (kept) => { try { return kept ? JSON.parse(kept) : null; } catch { return null; } };
