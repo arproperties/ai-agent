@@ -14,6 +14,8 @@ const isHost = (el) => el.type === 'JSXFragment' || (el.openingElement.name.type
 const stringy = (n) => isLit(n) || n.type === 'TemplateLiteral' || (n.type === 'ParenthesizedExpression' && stringy(n.expression)) || (n.type === 'BinaryExpression' && n.operator === '+' && (stringy(n.left) || stringy(n.right)));
 const attr = (el, name) => (el.openingElement?.attributes || []).find((a) => a.type === 'JSXAttribute' && a.name.name === name);
 const asIs = (el) => attr(el, 'translate')?.value?.value === 'no'; // what somebody typed: shown as they typed it
+// Text that keeps its line breaks is what somebody wrote: a note, a message. It is shown as it was written.
+const written = (el) => /whitespace-pre-wrap/.test(attr(el, 'className')?.value?.value || '');
 
 // The parser leaves &rsquo; and the like as they are written.
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', ldquo: '\u201c', rdquo: '\u201d', lsquo: '\u2018', rsquo: '\u2019', hellip: '\u2026', mdash: '\u2014', ndash: '\u2013', middot: '\u00b7', rarr: '\u2192', larr: '\u2190', times: '\u00d7', copy: '\u00a9', bull: '\u2022' };

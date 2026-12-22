@@ -18,8 +18,8 @@ const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-
 const GO = 'flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50';
 const QUIET = 'flex shrink-0 items-center gap-1.5 rounded-full border border-stroke px-3.5 py-2 text-sm hover:bg-white/5 disabled:opacity-50';
 const CHIP = (on) => `flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${on ? 'border-stroke bg-white/[0.06] text-txt' : 'border-stroke/50 text-mute opacity-60'}`;
-// Every kind of thing has its own color and its own small picture, the same everywhere on the page. A day is painted in
-// the color of what is on it, the whole box; two things on a day share the box (or they are lines, for who likes that).
+// Every kind of thing has its own color and its own small picture, the same everywhere on the page. Each is a
+// line in its full color; who likes it bolder can have the whole box of the day painted, and who likes it quiet, light lines.
 const TONE = {
   tour: { c: '#8b5cf6', Icon: Footprints, word: 'Tours' },
   asked: { c: '#eab308', Icon: CircleHelp, word: 'Tour requests' },
@@ -39,8 +39,8 @@ const kindOf = (i) => (i.kind !== 'stay' ? i.kind : i.blocked ? 'closed' : TONE[
 const COLORS = [['#38bdf8', 'Blue'], ['#4f6ef7', 'Dark blue'], ['#a855f7', 'Purple'], ['#f472b6', 'Pink'], ['#ef4444', 'Red'], ['#fb923c', 'Orange'], ['#facc15', 'Yellow'], ['#22c55e', 'Green'], ['#b07d52', 'Brown'], ['#94a3b8', 'Gray']];
 // What somebody picked for themselves (the Colors button): a color for a kind, and how things are drawn. The page puts
 // here what the server kept for them before anything is drawn.
-let mine = { colors: {}, bars: 'blocks' };
-const BARS = ['blocks', 'full', 'soft'];
+const BARS = ['full', 'soft', 'blocks']; // the first is the usual one
+let mine = { colors: {}, bars: BARS[0] };
 const toneOf = (k) => mine.colors[k] || TONE[k].c;
 const colorOf = (i) => (i.kind === 'note' && i.color) || toneOf(kindOf(i));
 /** Drawn in its full color: somebody staying, a note that asks for it, or everything for who likes it so. */
@@ -143,11 +143,11 @@ function Colors({ value, onChange, of = 'Color of the note' }) {
 }
 
 const PICK = (on) => `flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs ${on ? 'border-p1 bg-p1/10' : 'border-stroke text-mute hover:bg-white/5'}`;
-/** A note shares the box of its day with what else is on it, or takes the whole day. */
+/** A note is a line on its day, or it tints the whole day. */
 function NoteLook({ color, value, onChange }) {
   return (
     <div role="radiogroup" aria-label="How the note is painted" className="flex gap-2">
-      {[['', 'Shares the day', <span key="a" className="flex h-6 w-10 flex-col gap-px overflow-hidden rounded"><span className="flex-1" style={{ background: color }} /><span className="flex-1 bg-white/20" /></span>], ['day', 'Whole day', <span key="b" className="h-6 w-10 rounded" style={{ background: color }} />]].map(([k, name, look]) => (
+      {[['', 'A line', <span key="a" className="grid h-6 w-full place-items-center"><span className="h-3 w-full rounded" style={{ background: color }} /></span>], ['day', 'Whole day', <span key="b" className="grid h-6 w-10 place-items-center rounded px-1" style={{ background: `color-mix(in srgb, ${color} 35%, transparent)` }}><span className="h-1.5 w-full rounded" style={{ background: color }} /></span>]].map(([k, name, look]) => (
         <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)} className={PICK(value === k)}>{look}{name}</button>
       ))}
     </div>
@@ -157,13 +157,13 @@ function NoteLook({ color, value, onChange }) {
 /** Everybody's own colors for the calendar. They are worn as they are picked, and kept with the account. */
 function Paint({ kinds, onPick, error, onClose }) {
   const [open, setOpen] = useState(null);
-  const changed = Object.keys(mine.colors).length > 0 || mine.bars !== 'blocks';
+  const changed = Object.keys(mine.colors).length > 0 || mine.bars !== BARS[0];
   const tint = toneOf('tour');
   return (
     <Sheet title="Calendar colors" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <div role="radiogroup" aria-label="How things are drawn" className="flex gap-2">
-          {[['blocks', 'Whole day', <span key="a" className="h-6 w-10 rounded" style={{ background: tint }} />], ['full', 'Lines', <span key="b" className="h-3 w-full rounded" style={{ background: tint }} />], ['soft', 'Light lines', <span key="c" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset calc(5px * var(--way, 1)) 0 ${tint}` }} />]].map(([k, name, look]) => (
+          {[['full', 'Lines', <span key="a" className="h-3 w-full rounded" style={{ background: tint }} />], ['soft', 'Light lines', <span key="c" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset calc(5px * var(--way, 1)) 0 ${tint}` }} />], ['blocks', 'Whole day', <span key="b" className="h-6 w-10 rounded" style={{ background: tint }} />]].map(([k, name, look]) => (
             <button key={k} type="button" role="radio" aria-checked={mine.bars === k} onClick={() => onPick({ ...mine, bars: k })} className={PICK(mine.bars === k)}><span className="grid h-6 w-full place-items-center">{look}</span>{name}</button>
           ))}
         </div>
@@ -179,7 +179,7 @@ function Paint({ kinds, onPick, error, onClose }) {
         </ul>
         <p className="text-xs text-mute">Only you see these colors, on every device you sign in on. A note keeps the color that was picked for it.</p>
         {error && <p className="text-sm text-bad">Not saved: {error}</p>}
-        {changed && <button type="button" onClick={() => onPick({ colors: {}, bars: 'blocks' })} className={QUIET}><RefreshCw size={14} /> Back to the usual colors</button>}
+        {changed && <button type="button" onClick={() => onPick({ colors: {}, bars: BARS[0] })} className={QUIET}><RefreshCw size={14} /> Back to the usual colors</button>}
       </div>
     </Sheet>
   );
@@ -365,7 +365,7 @@ export default function Agenda({ onGo }) {
   const last = iso(new Date(+month.slice(0, 4), +month.slice(5, 7), 0));
   const from = plus(first, -day(first).getDay());
   const to = plus(last, 6 - day(last).getDay());
-  const load = () => api.get(`/leasing/calendar?from=${from}&to=${to}`).then((r) => { if (!saving.current) setLook({ colors: r.look?.colors || {}, bars: BARS.includes(r.look?.bars) ? r.look.bars : 'blocks' }); setData(r); setError(''); }).catch((e) => setError(e.message));
+  const load = () => api.get(`/leasing/calendar?from=${from}&to=${to}`).then((r) => { if (!saving.current) setLook({ colors: r.look?.colors || {}, bars: BARS.includes(r.look?.bars) ? r.look.bars : BARS[0] }); setData(r); setError(''); }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [month]);
   useEffect(() => { api.get('/properties/places').then(setPlaces).catch(() => {}); }, []);
   const options = useMemo(() => { if (!places) return null; const n = new Map(places.buildings.map((b) => [b.id, b.name])); return places.units.filter((u) => n.has(u.building_id)).map((u) => ({ value: String(u.id), label: `${u.unit_no} · ${n.get(u.building_id)}` })); }, [places]);
@@ -451,14 +451,13 @@ export default function Agenda({ onGo }) {
                 const seen = seenOn(d);
                 const more = (lines[d] || []).filter(Boolean).length - seen.filter(Boolean).length;
                 const before = n % 7 ? seenOn(days[n - 1]) : [];
-                const top = blocks ? seen[0] : wash;
-                const ink = top && !(blocks && leaves(top, d)) ? inkOn(colorOf(top)) : undefined;
+                const top = blocks && seen[0];
                 return (
-                  <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d} style={wash ? { '--color-mute': ink, background: colorOf(wash) } : undefined}
+                  <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d} style={wash ? { '--color-mute': 'var(--color-txt)', background: `color-mix(in srgb, ${colorOf(wash)} 35%, transparent)` } : undefined}
                     className={`@container relative flex min-w-0 flex-col border-stroke/60 text-left align-top ${blocks ? '' : 'gap-0.5 p-1 md:p-1.5'} ${full ? 'min-h-0 overflow-hidden' : 'min-h-20 md:min-h-24'} ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
                     {picked === d && <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 ring-[3px] ring-inset ring-txt" />}
-                    <span style={blocks && top ? { background: colorOf(top) } : undefined} className={`flex shrink-0 ${blocks ? `p-0.5 md:p-1 ${top && leaves(top, d) ? 'w-3/5 @min-[6rem]:w-1/2' : 'w-full'}` : ''}`}>
-                      <span style={d !== today() && top ? { color: blocks ? inkOn(colorOf(top)) : ink } : undefined} className={`grid size-6 place-items-center rounded-full text-xs ${d === today() ? 'bg-gradient-to-br from-p1 to-p2 font-semibold text-white ring-2 ring-bg' : top ? 'font-semibold' : 'text-mute'}`}>{day(d).getDate()}</span>
+                    <span style={top ? { background: colorOf(top) } : undefined} className={`flex shrink-0 ${blocks ? `p-0.5 md:p-1 ${top && leaves(top, d) ? 'w-3/5 @min-[6rem]:w-1/2' : 'w-full'}` : ''}`}>
+                      <span style={d !== today() && top ? { color: inkOn(colorOf(top)) } : undefined} className={`grid size-6 place-items-center rounded-full text-xs ${d === today() ? 'bg-gradient-to-br from-p1 to-p2 font-semibold text-white ring-2 ring-bg' : top ? 'font-semibold' : 'text-mute'}`}>{day(d).getDate()}</span>
                     </span>
                     {blocks ? seen.map((i, k) => <Block key={i.key} i={i} d={d} on={k === 0} alone={seen.length === 1 && !more} named={n % 7 === 0 || !before.includes(i)} />) : Array.from(seen, (i, k) => (i ? <Bar key={i.key} i={i} d={d} start={n % 7 === 0} end={n % 7 === 6} full={full} named={!before.includes(i)} /> : <span key={k} className={`shrink-0 ${LINE}`} />))}
                     {more > 0 && <span className={`text-[9px] font-medium leading-3 md:text-[11px] md:leading-4 ${blocks ? 'px-1 py-0.5 @min-[6rem]:px-2' : 'text-mute'}`}>+{more}<span className="max-md:hidden"> more</span></span>}
