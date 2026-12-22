@@ -8,6 +8,7 @@ import { bad, isDate, bookingRef, todayHere } from './leasing.js';
 import { holders } from './modules.js';
 import { usDate } from './usFormat.js';
 import { allLimits, CREW_JOBS, myLimit, onlyMine, mustBeMine, sees } from './buildingAccess.js';
+import { listWithWords, meanings, readsIn, translate, withMeaning, withWords } from './ownWords.js';
 
 // Work orders: a repair to a unit, from the report to the fix. It belongs to the unit, and
 // carries the lease and tenant the unit had on the day it was reported, which the server
@@ -125,7 +126,7 @@ function fields(body = {}, today, { partial = false } = {}) {
 async function tellUrgent(w, by, push) {
   const { getSettings } = await import('./leasingAlerts.js');
   if (!(await getSettings()).workorder.on) return;
-  await tellManagers(w, `Urgent: ${w.category || 'work order'} · ${placeOf(w)}, ${w.building}`, `${w.ref}: ${w.detail.slice(0, 140)}`, by, push);
+  await tellManagers(w, `Urgent: ${w.category || 'work order'} · ${placeOf(w)}, ${w.building}`, `${w.ref}: ${(await withMeaning(w.detail)).slice(0, 220)}`, by, push);
 }
 
 /**
@@ -144,6 +145,8 @@ export async function tellManagers(w, title, body, by, push, at = {}) {
   const send = push || (await import('./push.js')).sendPush;
   await send(to, { title, body, url: at.url || '/?leasing=workorders', tag: at.tag || `work-order-${w.id}` });
 }
+/** The language a person keeps the app in, to say to them what others wrote. */
+const theirLang = async (id) => (await db.prepare('SELECT lang FROM users WHERE id = ?').get(id))?.lang || 'en';
 const quietly = (p) => p.catch((e) => console.error('[work-orders] push:', e.message)); // the work order is what matters, not the buzz after it
 
 /** The maintenance person or the cleaner a work order was just given to, told on their phone. A cleaning made at night is told in the morning (ringCrew). */
@@ -154,7 +157,7 @@ async function tellCrew(w, push, again = false, title = null) {
   const send = push || (await import('./push.js')).sendPush;
   const waits = again && w.rings > 0; // rung before, and not taken
   await send([w.assigned_user_id], { title: `${waits ? 'Waiting for you · ' : ''}${title || (w.priority === 'urgent' ? 'Urgent job' : 'New job')}: ${w.category || 'repair'} · ${placeOf(w)}`,
-    body: `${waits ? 'Not accepted yet. ' : ''}${w.building} · ${w.ref}: ${w.detail.slice(0, 140)}`, url: '/?leasing=workorders', tag: `work-order-${w.id}`, loud: true });
+    body: `${waits ? 'Not accepted yet. ' : ''}${w.building} · ${w.ref}: ${(await withMeaning(w.detail, await theirLang(w.assigned_user_id))).slice(0, 220)}`, url: '/?leasing=workorders', tag: `work-order-${w.id}`, loud: true });
 }
 
 /** A notice about one of their jobs to one person, on their phone. */
@@ -277,7 +280,7 @@ export async function createWorkOrder(body = {}, by, today = todayHere(), { push
   const made = await getWorkOrder(id, today);
   // Raised all the same if a buzz fails: the work order is what matters.
   if (made.priority === 'urgent') await quietly(tellUrgent(made, by, push));
-  else if (mine && !self) await quietly(tellManagers(made, `Reported · ${placeOf(made)}`, `${firstName((await db.prepare('SELECT name FROM users WHERE id = ?').get(by))?.name)} found this in ${inPlace(made)}, ${made.building}: ${made.detail}`.slice(0, 200), by, push));
+  else if (mine && !self) await quietly(tellManagers(made, `Reported · ${placeOf(made)}`, `${firstName((await db.prepare('SELECT name FROM users WHERE id = ?').get(by))?.name)} found this in ${inPlace(made)}, ${made.building}: ${await withMeaning(made.detail)}`.slice(0, 260), by, push));
   if (made.assigned_user_id && made.assigned_user_id !== by) await quietly(tellCrew(made, push));
   return made;
 }
@@ -426,7 +429,7 @@ export async function updateWorkOrder(id, body = {}, by, today = todayHere(), { 
   const after = await getWorkOrder(now.id, today);
   if (set.assigned_user_id && set.assigned_user_id !== by) await quietly(tellCrew(after, push));
   if (isCrew && set.status === 'done') {
-    await quietly(tellManagers(after, `Done · ${after.ref}`, `${after.assigned_to} finished the ${what(after)} in ${inPlace(after)}, ${after.building}: ${after.resolution}`.slice(0, 200), by, push));
+    await quietly(tellManagers(after, `Done · ${after.ref}`, `${after.assigned_to} finished the ${what(after)} in ${inPlace(after)}, ${after.building}: ${await withMeaning(after.resolution)}`.slice(0, 260), by, push));
   }
   return after;
 }
@@ -518,7 +521,7 @@ export async function declineWorkOrder(id, by, why, today = todayHere(), { push 
     await db.prepare("UPDATE lease_work_orders SET assigned_user_id = NULL, assigned_to = NULL, accepted_at = NULL, coming_at = NULL, coming_minutes = NULL, status = 'open' WHERE id = ?").run(w.id);
     await log(w.id, 'declined', `${w.assigned_to} cannot take it${reason ? `: ${reason}` : ''}`, by);
   });
-  await quietly(tellManagers(w, `Needs somebody · ${w.ref}`, `${w.assigned_to} cannot take the ${what(w)} in ${inPlace(w)}, ${w.building}${reason ? `: ${reason}` : ''}. Give it to somebody else.`.slice(0, 200), by, push));
+  await quietly(tellManagers(w, `Needs somebody · ${w.ref}`, `${w.assigned_to} cannot take the ${what(w)} in ${inPlace(w)}, ${w.building}${reason ? `: ${await withMeaning(reason)}` : ''}. Give it to somebody else.`.slice(0, 260), by, push));
   return { ok: true, ref: w.ref };
 }
 
@@ -545,7 +548,7 @@ export async function addWorkOrderNote(id, note, by, today = todayHere(), { push
   if (!words) throw bad('Write the note.');
   await log(now.id, 'note', words, by);
   // What the office writes on a job of the cleaner's or maintenance's, while it is going, is meant for them.
-  if (!myLimit()?.crew && now.assigned_user_id && now.assigned_user_id !== by && LIVE.includes(now.status)) await quietly(tellPerson(now.assigned_user_id, `Note from the office · ${placeOf(now)}`, `${now.ref}: ${words}`, now, push));
+  if (!myLimit()?.crew && now.assigned_user_id && now.assigned_user_id !== by && LIVE.includes(now.status)) await quietly(tellPerson(now.assigned_user_id, `Note from the office · ${placeOf(now)}`, `${now.ref}: ${await withMeaning(words, await theirLang(now.assigned_user_id))}`, now, push));
   return getWorkOrder(now.id, today);
 }
 
@@ -627,7 +630,7 @@ export async function askMaterial(id, body = {}, photo, by, { push } = {}) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(w.id, m.name, m.qty, m.model_no, m.note, f.file_path ?? null, f.file_name ?? null, f.file_mime ?? null, by ?? null);
   await log(w.id, 'material', `Asked for ${thing(m)}${m.note ? `: ${m.note}` : ''}`, by);
   const who = by ? firstName((await db.prepare('SELECT name FROM users WHERE id = ?').get(by))?.name) : null;
-  await quietly(tellManagers(w, `Material needed · ${placeOf(w)}`, `${who || 'Maintenance'} needs ${thing(m)} for the ${what(w)} job ${w.ref}, ${w.building}.`, by, push));
+  await quietly(tellManagers(w, `Material needed · ${placeOf(w)}`, `${who || 'Maintenance'} needs ${thing({ ...m, name: await withMeaning(m.name) })} for the ${what(w)} job ${w.ref}, ${w.building}.`, by, push));
   return getWorkOrder(w.id);
 }
 
@@ -767,29 +770,37 @@ const MAX_FILES = 10; // in one go; more can be added after
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: MAX_FILES } });
 const isMaster = (req) => req.user.role === 'master';
 
-workOrderRoutes.get('/work-orders', wrap(async (req, res) => res.json({ work_orders: await listWorkOrders(req.query), master: isMaster(req) })));
+// A job as it goes to a screen: what was written on it in another language has its meaning beside it (server/ownWords.js).
+const inWords = (req, w) => withWords(w, readsIn(req, myLimit()));
+workOrderRoutes.get('/work-orders', wrap(async (req, res) => res.json({ work_orders: await listWithWords(await listWorkOrders(req.query), readsIn(req, myLimit())), master: isMaster(req) })));
 workOrderRoutes.get('/work-orders/units', wrap(async (req, res) => res.json(await workOrderUnits())));
 workOrderRoutes.get('/work-orders/areas', wrap(async (req, res) => res.json(await workOrderAreas()))); // the office, the laundry room
 workOrderRoutes.get('/work-orders/link', wrap(async (req, res) => res.json(await workOrderLink(req.query.unit_id, req.query.on))));
 workOrderRoutes.get('/work-orders/crew', wrap(async (req, res) => res.json(await crewFor(req.query)))); // the maintenance people and cleaners who can be picked
-workOrderRoutes.get('/work-orders/materials', wrap(async (req, res) => res.json(await openMaterials())));
+workOrderRoutes.get('/work-orders/materials', wrap(async (req, res) => {
+  const list = await openMaterials();
+  const texts = list.flatMap((m) => [m.name, m.note]).filter(Boolean);
+  translate(texts, 'en');
+  const means = await meanings(texts);
+  res.json(list.map((m) => ({ ...m, said: { name: means.get(m.name), note: means.get(m.note) } })));
+}));
 workOrderRoutes.get('/work-orders/materials/:id/file', wrap(async (req, res) => sendDoc(req, res, await getMaterialPhoto(req.params.id))));
-workOrderRoutes.post('/work-orders/materials/:id', wrap(async (req, res) => res.json(await answerMaterial(req.params.id, req.body, req.user.id))));
-workOrderRoutes.post('/work-orders/:id/materials', upload.single('photo'), wrap(async (req, res) => res.json(await askMaterial(req.params.id, req.body, req.file, req.user.id))));
+workOrderRoutes.post('/work-orders/materials/:id', wrap(async (req, res) => res.json(await inWords(req, await answerMaterial(req.params.id, req.body, req.user.id)))));
+workOrderRoutes.post('/work-orders/:id/materials', upload.single('photo'), wrap(async (req, res) => res.json(await inWords(req, await askMaterial(req.params.id, req.body, req.file, req.user.id)))));
 workOrderRoutes.get('/work-orders/files/:id/file', wrap(async (req, res) => sendDoc(req, res, await getWorkOrderFile(req.params.id))));
 workOrderRoutes.delete('/work-orders/files/:id', wrap(async (req, res) => res.json(await removeWorkOrderFile(req.params.id, req.user.id))));
 const smsAuto = () => import('./smsAuto.js'); // the tenant's texts: received, scheduled, moved, done, cancelled
 workOrderRoutes.post('/work-orders', wrap(async (req, res) => {
   const made = await createWorkOrder(req.body, req.user.id);
   await smsAuto().then((m) => m.onWorkOrder(null, made));
-  res.json(made);
+  res.json(await inWords(req, made));
 }));
-workOrderRoutes.get('/work-orders/:id', wrap(async (req, res) => { const w = await getWorkOrder(req.params.id); res.json({ ...w, mine: w.assigned_user_id === req.user.id, master: isMaster(req) }); }));
+workOrderRoutes.get('/work-orders/:id', wrap(async (req, res) => { const w = await inWords(req, await getWorkOrder(req.params.id)); res.json({ ...w, mine: w.assigned_user_id === req.user.id, master: isMaster(req) }); }));
 workOrderRoutes.put('/work-orders/:id', wrap(async (req, res) => {
   const before = await getWorkOrder(req.params.id);
   const after = await updateWorkOrder(req.params.id, req.body, req.user.id);
   await smsAuto().then((m) => m.onWorkOrder(before, after));
-  res.json(after);
+  res.json(await inWords(req, after));
 }));
 workOrderRoutes.delete('/work-orders/:id', wrap(async (req, res) => res.json(await removeWorkOrder(req.params.id))));
 // The maintenance person's steps; the tenant hears of them as of any change (server/smsAuto.js).
@@ -797,10 +808,10 @@ const step = (fn) => wrap(async (req, res) => {
   const before = await getWorkOrder(req.params.id);
   const after = await fn(req);
   await smsAuto().then((m) => m.onWorkOrder(before, after));
-  res.json(after);
+  res.json(await inWords(req, after));
 });
 workOrderRoutes.post('/work-orders/:id/accept', step((req) => acceptWorkOrder(req.params.id, req.user.id)));
 workOrderRoutes.post('/work-orders/:id/coming', step((req) => comingToWorkOrder(req.params.id, req.user.id, req.body?.minutes)));
 workOrderRoutes.post('/work-orders/:id/decline', wrap(async (req, res) => res.json(await declineWorkOrder(req.params.id, req.user.id, req.body?.why))));
-workOrderRoutes.post('/work-orders/:id/notes', wrap(async (req, res) => res.json(await addWorkOrderNote(req.params.id, req.body?.note, req.user.id))));
+workOrderRoutes.post('/work-orders/:id/notes', wrap(async (req, res) => res.json(await inWords(req, await addWorkOrderNote(req.params.id, req.body?.note, req.user.id)))));
 workOrderRoutes.post('/work-orders/:id/files', upload.array('files', MAX_FILES), wrap(async (req, res) => res.json(await addWorkOrderFiles(req.params.id, req.files, req.user.id, undefined, req.body?.moment))));

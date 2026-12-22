@@ -3,6 +3,8 @@ import { db } from './db.js';
 import { bad, todayHere } from './leasing.js';
 import { CREW_JOBS, myLimit, onlyMine } from './buildingAccess.js';
 import { turnBoard } from './makeReady.js';
+import { listWithWords } from './ownWords.js';
+import { placed, whereBoard } from './whereabouts.js';
 import { getWorkOrder, giveWorkOrder, listWorkOrders, LIVE, remindCrew, sendBack } from './workOrders.js';
 
 // The property manager's screen over both the cleaner and maintenance: what each of them is doing now, what waits for
@@ -72,7 +74,14 @@ export async function crewWaiting(now = Math.floor(Date.now() / 1000)) {
 
 export const crewRoutes = Router(); // under /api/leasing
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
-crewRoutes.get('/crew', wrap(async (req, res) => res.json(await crewBoard())));
+crewRoutes.get('/crew', wrap(async (req, res) => {
+  const d = await crewBoard();
+  // What they wrote in another language, with the English beside it (server/ownWords.js).
+  const [loose, others, check, ...jobs] = await Promise.all([d.loose, d.others, d.check, ...d.people.map((p) => p.jobs)].map((l) => listWithWords(l, 'en')));
+  // And where each is, and whether they were at the property for what they finished (server/whereabouts.js).
+  const [where, at] = [new Map((await whereBoard(req.user)).people.map((p) => [p.id, p])), await placed(check)];
+  res.json({ ...d, loose, others, check: check.map((w) => ({ ...w, was: at.get(w.id) || null })), people: d.people.map((p, n) => ({ ...p, jobs: jobs[n], where: where.get(p.id) || null })) });
+}));
 crewRoutes.get('/crew/count', wrap(async (req, res) => res.json(await crewWaiting())));
 // The tenant of a repair hears of it as of any change to it (server/smsAuto.js).
 const told = (fn) => wrap(async (req, res) => {

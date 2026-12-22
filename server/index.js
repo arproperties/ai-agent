@@ -8,6 +8,7 @@ import { dictationRoute } from './dictation.js';
 import { spoken, prepare, cachedPath, claim, streamTo } from './tts.js';
 import { command } from './voiceCommand.js';
 import { authRoutes, requireUser, requireMaster } from './auth.js';
+import { myLocationRoutes, startWhereabouts, whereRoutes } from './whereabouts.js';
 import { agentOut, agentIn, agentLinks } from './agents.js';
 import { chatAgents, canUseAgent, isMaster } from './access.js';
 import { deleteMessage, chat } from './chat.js';
@@ -98,6 +99,7 @@ app.use('/api/portal', portalRoutes); // the tenant portal: tenants' own account
 app.use('/api/r', linkRoutes); // a private link a text carries, like a payment's receipt (server/sms.js) // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
 app.use('/api/stays', stayFeedRoutes); // a unit's taken nights, for Airbnb and Vrbo to read by its own private link (server/airbnb.js)
 app.use('/api', requireUser); // everything below needs a signed-in user
+app.use('/api/my-location', myLocationRoutes); // a staff member's phone says where it is (server/whereabouts.js)
 app.use('/api', actorContext); // every change from here on is this person's, in the activity log
 app.use('/api', buildingContext); // whose properties they work with: every list below shows only those (server/buildingAccess.js)
 app.use('/api', moduleGate); // the leasing and property screens are modules, ticked per person (server/modules.js)
@@ -129,6 +131,7 @@ app.use('/api/leasing/reports', reportRoutes); // rent roll, aging, collections,
 app.use('/api/leasing/alerts', alertRoutes); // what needs attention today, and the master's alert rules
 app.use('/api/leasing/region', regionRoutes); // the business's currency, time zone and phone country code (master sets)
 app.use('/api/leasing/payments', receiptRoutes); // the receipt PDF for one payment
+app.use('/api/leasing', whereRoutes); // where the staff are, live, and where they were
 app.use('/api/leasing', crewRoutes); // the manager's screen over the cleaner and maintenance
 app.use('/api/leasing', makeReadyRoutes); // a moved-out unit: pre-clean, repairs, final clean
 app.use('/api/leasing', inspectionRoutes); // a unit's condition over time: make-ready, move-in and move-out inspections
@@ -476,6 +479,7 @@ app.listen(PORT, '0.0.0.0', () => {
   startReminders();
   // A job given to maintenance rings their phone again every few minutes until they accept it (server/workOrders.js).
   startCrewRinger();
+  startWhereabouts(); // the properties' places on the map, and old locations cleared away
   // Rent due, overdue, leases ending: the same kind of buzz, on its own ten-minute timer.
   startLeasingAlerts();
   // Texts: sends what is waiting every half minute, and puts the automatic ones in line every five (server/sms.js, smsAuto.js).

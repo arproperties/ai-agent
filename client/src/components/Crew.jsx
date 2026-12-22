@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
-import { BellOff, BellRing, Check, CheckCheck, ClipboardCheck, HardHat, Loader2, Navigation, Paperclip, Sparkles, TriangleAlert, Undo2, UserRound, Wrench } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { BellOff, BellRing, Check, CheckCheck, ClipboardCheck, HardHat, Loader2, MapPin, Navigation, Paperclip, Sparkles, TriangleAlert, Undo2, UserRound, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { written } from '../lib/say';
 import { usDate as fmt } from '../lib/usFormat';
 import MakeReady from './MakeReady';
+import Meaning from './Meaning';
 import Page from './Page';
+import { DayBar, WasThere, WhereLine } from './WhereLine';
 import { clock, CrewPick, fileUrl, Moment, Pill, WorkOrderForm, WorkOrderView } from './WorkOrders';
 
 // The property manager's screen over the cleaner and maintenance, both on one page: what each of them is doing right now,
@@ -13,12 +15,14 @@ import { clock, CrewPick, fileUrl, Moment, Pill, WorkOrderForm, WorkOrderView } 
 // a job is given to somebody else, a phone is rung again, and work that is not right goes back. It reads itself again
 // every half a minute, so it can stay open. Cut to the manager's own property by the server (server/crew.js).
 
+const Where = lazy(() => import('./Where')); // the map comes only when it is opened
+
 const CARD = 'rounded-2xl border border-stroke bg-surface p-4';
 const GO = 'flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60';
 const OUTLINE = 'flex shrink-0 items-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm hover:bg-white/5';
 const SMALL = 'flex items-center gap-1.5 rounded-full border border-stroke/70 px-3 py-1.5 text-xs text-mute hover:bg-white/5 hover:text-txt';
 const CHIP = (on) => `flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-2 text-xs sm:px-3.5 sm:text-sm ${on ? 'border-p1 bg-p1/15 text-txt' : 'border-stroke/70 text-mute hover:text-txt'}`;
-const TABS = [['now', 'Right now', HardHat], ['ready', 'Make ready', Sparkles], ['check', 'To check', ClipboardCheck]];
+const TABS = [['now', 'Right now', HardHat], ['where', 'Where', MapPin], ['ready', 'Make ready', Sparkles], ['check', 'To check', ClipboardCheck]];
 const KIND = { cleaner: ['Cleaner', Sparkles, 'from-fuchsia-400 to-pink-500'], maintenance: ['Maintenance', Wrench, 'from-sky-400 to-blue-500'] };
 const title = (w) => [w.category || 'Repair', w.unit_no ? `Unit ${w.unit_no}` : w.area].join(' · ');
 const took = (w) => (w.started_at && w.finished_at ? Math.max(1, Math.round((w.finished_at - w.started_at) / 60)) : 0);
@@ -34,6 +38,7 @@ function Job({ w, onOpen, act, place }) {
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{title(w)}</span><Pill w={w} /></span>
         <span className="mt-0.5 block text-xs text-mute">{[place && w.building, !w.assigned_user_id && w.assigned_to, say, w.scheduled_on && `for ${fmt(w.scheduled_on)}`, w.cleaning && w.before_photos + w.after_photos > 0 && `${w.before_photos} before, ${w.after_photos} after`].filter(Boolean).join(' · ')}</span>
         <span className="mt-1 block truncate text-sm text-txt/80" translate="no">{written(w.detail)}</span>
+        <Meaning text={w.said?.detail} one className="!mt-0.5" />
       </button>
       {canDo('add') && (giving ? (
         <form onSubmit={(e) => { e.preventDefault(); act(() => api.post(`/leasing/work-orders/${w.id}/give`, giving)).then((ok) => ok && setGiving(null)); }} className="mt-2 space-y-2">
@@ -50,7 +55,7 @@ function Job({ w, onOpen, act, place }) {
   );
 }
 
-function Person({ p, place, onOpen, act }) {
+function Person({ p, place, onOpen, act, now: clockNow, onWhere }) {
   const [name, Ico, tint] = KIND[p.job];
   const [all, setAll] = useState(false);
   const now = p.jobs[0];
@@ -65,6 +70,7 @@ function Person({ p, place, onOpen, act }) {
         </div>
         <p className="shrink-0 text-right text-xs text-mute"><span className="block text-txt">{p.done_today} done today</span>{p.done_week} in 7 days</p>
       </div>
+      {p.where && <div className="mt-3 space-y-2"><WhereLine p={p.where} now={clockNow} onClick={onWhere} /><DayBar parts={p.where.today.strip} from={p.where.today.from} now={clockNow} /></div>}
       {!p.rings && <p className="mt-3 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-xs"><BellOff size={14} className="mt-0.5 shrink-0 text-warn" /> Their phone does not ring yet. Ask them to open JNRPro on their phone and turn on notifications.</p>}
       {p.jobs.length > 0 ? <ul className="mt-4 divide-y divide-stroke/60 border-t border-stroke/60 pt-3">{(all ? p.jobs : p.jobs.slice(0, 4)).map((w) => <Job key={w.id} w={w} onOpen={onOpen} act={act} place={place} />)}</ul>
         : <p className="mt-3 text-sm text-mute">Nothing to do right now.</p>}
@@ -85,6 +91,8 @@ function Finished({ w, place, onOpen, act }) {
         <span className="block text-sm font-medium">{title(w)}</span>
         <span className="block text-xs text-mute">{[place && w.building, w.assigned_to, w.finished_at ? `done ${new Date(w.finished_at * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}` : `done ${fmt(w.done_on)}`, mins > 0 && (mins < 600 ? `took ${mins} min` : '')].filter(Boolean).join(' · ')}</span>
         {w.resolution && w.resolution !== 'Cleaned' && <span className="mt-1 block text-sm text-txt/80">{w.resolution}</span>}
+        <Meaning text={w.said?.resolution} />
+        {w.was && w.was.there !== null && <span className="mt-1.5 block"><WasThere was={w.was} /></span>}
       </button>
       {(w.before_photos > 0 || w.after_photos > 0) && (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -107,6 +115,7 @@ function Finished({ w, place, onOpen, act }) {
 export default function Crew({ onBack }) {
   const [d, setD] = useState(null);
   const [tab, setTab] = useState(null);
+  const [who, setWho] = useState(null); // whose day the map opens on
   const [open, setOpen] = useState(null); // a work order being looked at
   const [form, setForm] = useState(null); // { preset } for a new one, or { start } for one being changed
   const [said, setSaid] = useState('');
@@ -130,15 +139,15 @@ export default function Crew({ onBack }) {
   return (
     <Page title="Crew" onBack={onBack} action={canDo('add') && (
       <div className="flex gap-2 max-sm:gap-1.5">
-        <button onClick={() => setForm({ preset: { category: 'Cleaning' } })} className={`${GO} max-sm:px-3 max-sm:text-xs`}><Sparkles size={15} /> Send the cleaner</button>
-        <button onClick={() => setForm({})} className={`${OUTLINE} max-sm:px-3 max-sm:text-xs`}><Wrench size={15} /> New repair</button>
+        <button onClick={() => setForm({ preset: { category: 'Cleaning' } })} className={`${GO} max-sm:px-3 max-sm:text-xs max-[430px]:[&>svg]:hidden`}><Sparkles size={15} /> Send the cleaner</button>
+        <button onClick={() => setForm({})} className={`${OUTLINE} max-sm:px-3 max-sm:text-xs max-[430px]:[&>svg]:hidden`}><Wrench size={15} /> New repair</button>
       </div>
     )}>
       {error && <p className="mb-3 text-sm text-bad">{error}</p>}
       {!d ? !error && <Loader2 size={18} className="mx-auto my-8 animate-spin text-mute" /> : (
         <div className="max-w-5xl space-y-4">
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            {TABS.map(([k, name, Ico]) => <button key={k} onClick={() => { setTab(k); setSaid(''); }} aria-pressed={at === k} className={CHIP(at === k)}><Ico size={15} /> {name}{wait[k] > 0 && <span className="rounded-full bg-bad px-1.5 text-[11px] font-medium text-white">{wait[k]}</span>}</button>)}
+            {TABS.map(([k, name, Ico]) => <button key={k} onClick={() => { setTab(k); setWho(null); setSaid(''); }} aria-pressed={at === k} className={CHIP(at === k)}><Ico size={15} /> {name}{wait[k] > 0 && <span className="rounded-full bg-bad px-1.5 text-[11px] font-medium text-white">{wait[k]}</span>}</button>)}
           </div>
           {said && <p className="flex items-center gap-2 rounded-2xl border border-ok/40 bg-ok/10 px-4 py-2.5 text-sm"><Check size={16} className="shrink-0 text-ok" /> {said}</p>}
 
@@ -150,7 +159,7 @@ export default function Crew({ onBack }) {
               </section>
             )}
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-              {d.people.map((p) => <Person key={p.id} p={p} place={place} onOpen={setOpen} act={act} />)}
+              {d.people.map((p) => <Person key={p.id} p={p} place={place} onOpen={setOpen} act={act} now={d.now} onWhere={() => { setWho(p.id); setTab('where'); }} />)}
               {missing.map((j) => (
                 <section key={j} className="rounded-2xl border border-dashed border-stroke p-4">
                   <p className="text-sm font-medium">{j === 'cleaner' ? 'No cleaner has an account yet' : 'No maintenance person has an account yet'}</p>
@@ -166,6 +175,8 @@ export default function Crew({ onBack }) {
               </section>
             )}
           </>}
+
+          {at === 'where' && <Suspense fallback={<Loader2 size={18} className="mx-auto my-8 animate-spin text-mute" />}><Where key={who || 'all'} start={who} /></Suspense>}
 
           {at === 'ready' && <MakeReady turns={d.turns} onOpen={setOpen} onChange={load} />}
 
