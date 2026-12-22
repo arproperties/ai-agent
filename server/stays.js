@@ -237,7 +237,17 @@ export async function staysBetween(from, to) {
     s.clash = s.blocked ? null : s.lease ? `${s.lease} has a lease on this unit then` : other ? `Also booked on ${other.site} from ${usDate(other.start)}` : null;
     delete s.lease;
   }
-  return out;
+  // A site that copies the other's bookings closes those nights: they are already here as the stay itself.
+  const next = (d) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
+  return out.filter((s) => {
+    if (!s.blocked || !s.unit_id) return true;
+    let nights = 0;
+    for (let d = s.start > from ? s.start : from; d < s.end && d <= to; d = next(d)) {
+      nights += 1;
+      if (!out.some((o) => !o.blocked && o.unit_id === s.unit_id && o.start <= d && o.end > d)) return true;
+    }
+    return !nights;
+  });
 }
 
 // ---------- by itself ----------

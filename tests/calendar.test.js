@@ -93,6 +93,21 @@ test('the same nights on two sites are one stay, and a clash is told', async () 
   } finally { back(); }
 });
 
+test('nights one site closes because the other is booked are not told twice', async () => {
+  const p = await place();
+  // Two stays one after the other on Airbnb; Vrbo closes them as one, and closes a week of its own.
+  const back = useGet(async (url) => (url === AIRBNB
+    ? ics(event('a', '20261220', '20261223', 'Reserved', HM), event('b', '20261223', '20261226', 'Reserved'))
+    : ics(event('c', '20261220', '20261226', 'Blocked'), event('d', '20270110', '20270117', 'Blocked'), event('e', '20270201', '20270203', 'Reserved - Kim'))));
+  try {
+    await addLink({ unit_id: p.u1, url: AIRBNB }, p.master.id, T);
+    await addLink({ unit_id: p.u1, url: VRBO }, p.master.id, T);
+    const seen = (await staysBetween('2026-12-01', '2027-02-28')).map((s) => [s.site, s.start, s.end, s.blocked]);
+    assert.deepEqual(seen, [['Airbnb', '2026-12-20', '2026-12-23', false], ['Airbnb', '2026-12-23', '2026-12-26', false], ['Vrbo', '2027-01-10', '2027-01-17', true], ['Vrbo', '2027-02-01', '2027-02-03', false]]);
+    assert.equal((await staysBetween('2027-01-12', '2027-01-13')).length, 1, 'closed nights on their own are still told');
+  } finally { back(); }
+});
+
 test('tours, tours asked for, notes, move-ins and lease ends are on one calendar', async () => {
   const p = await place();
   await addProspect({ full_name: 'Tess Tour', phone: '4095550111', building_id: p.a.id, viewing_date: '2026-12-18', viewing_time: '14:30' }, p.master.id, T);

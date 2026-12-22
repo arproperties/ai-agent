@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Link2, List, Loader2, Maximize2, Minimize2, Phone, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BedDouble, CalendarDays, Check, ChevronLeft, ChevronRight, CircleHelp, DoorOpen, Footprints, KeyRound, Link2, List, Loader2, Lock, Maximize2, Minimize2, Phone, Plus, RefreshCw, StickyNote, Trash2, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { today } from '../lib/region';
@@ -18,10 +18,26 @@ const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-
 const GO = 'flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50';
 const QUIET = 'flex shrink-0 items-center gap-1.5 rounded-full border border-stroke px-3.5 py-2 text-sm hover:bg-white/5 disabled:opacity-50';
 const CHIP = (on) => `flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${on ? 'border-stroke bg-white/[0.06] text-txt' : 'border-stroke/50 text-mute opacity-60'}`;
-const DOT = { tour: 'bg-violet-400', asked: 'bg-warn', stay: 'bg-rose-400', note: 'bg-sky-400', movein: 'bg-ok', moveout: 'bg-orange-400', repair: 'bg-slate-400' };
+// Every kind of thing has its own color and its own small picture, the same everywhere on the page. Somebody staying is
+// a full bar in the color of the site they booked on; the rest are light bars.
+const TONE = {
+  tour: { c: '#8b5cf6', Icon: Footprints, word: 'Tours' },
+  asked: { c: '#eab308', Icon: CircleHelp, word: 'Tour requests' },
+  Airbnb: { c: '#e11d48', Icon: BedDouble, word: 'Airbnb' },
+  Vrbo: { c: '#2563eb', Icon: BedDouble, word: 'Vrbo' },
+  'Booking.com': { c: '#1e3a8a', Icon: BedDouble, word: 'Booking.com' },
+  Other: { c: '#a21caf', Icon: BedDouble, word: 'Other stays' },
+  closed: { c: '#8a8fa3', Icon: Lock, word: 'Closed nights' },
+  note: { c: '#38bdf8', Icon: StickyNote, word: 'Notes' },
+  movein: { c: '#22c55e', Icon: KeyRound, word: 'Move-ins' },
+  moveout: { c: '#f97316', Icon: DoorOpen, word: 'Lease ends' },
+  repair: { c: '#14b8a6', Icon: Wrench, word: 'Repairs' },
+};
+const STAYS = ['Airbnb', 'Vrbo', 'Booking.com', 'Other', 'closed'];
+const kindOf = (i) => (i.kind !== 'stay' ? i.kind : i.blocked ? 'closed' : TONE[i.site] ? i.site : 'Other');
 // A note has the color picked for it, any color at all. These are the ones a tap away; the first is a note's usual one.
 const COLORS = [['#38bdf8', 'Blue'], ['#4f6ef7', 'Dark blue'], ['#a855f7', 'Purple'], ['#f472b6', 'Pink'], ['#ef4444', 'Red'], ['#fb923c', 'Orange'], ['#facc15', 'Yellow'], ['#22c55e', 'Green'], ['#b07d52', 'Brown'], ['#94a3b8', 'Gray']];
-const colorOf = (i) => (i.kind === 'note' ? i.color || COLORS[0][0] : null);
+const colorOf = (i) => (i.kind === 'note' && i.color) || TONE[kindOf(i)].c;
 /** Black or white, whichever is read on this color. */
 const inkOn = (c) => { const [r, g, b] = [1, 3, 5].map((n) => parseInt(c.slice(n, n + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#000' : '#fff'; };
 const WORD = { tour: 'Tour', asked: 'Asked for a tour', stay: 'Online stay', note: 'Note', movein: 'Move-in', moveout: 'Lease ends', repair: 'Repair' };
@@ -38,7 +54,51 @@ const part = (i, d) => (i.kind !== 'stay' || i.blocked ? '' : d === i.date ? 'Ar
 function Units({ value, onChange, options }) {
   return <Select value={value} onChange={onChange} options={options || []} placeholder={options ? 'Choose the unit' : 'Loading…'} className={FIELD} wrap="mt-1 block" />;
 }
-const Dot = ({ i, className }) => <span className={`shrink-0 rounded-full ${colorOf(i) ? '' : DOT[i.kind]} ${className}`} style={colorOf(i) ? { background: colorOf(i) } : undefined} />;
+const Dot = ({ i, className }) => <span className={`shrink-0 rounded-full ${className}`} style={kindOf(i) === 'closed' ? { boxShadow: `inset 0 0 0 1.5px ${colorOf(i)}` } : { background: colorOf(i) }} />;
+/** The picture of what it is, on its color. */
+function Mark({ i, className = 'size-7' }) {
+  const { Icon } = TONE[kindOf(i)];
+  return <span className={`grid shrink-0 place-items-center rounded-lg ${className}`} style={{ background: colorOf(i), color: inkOn(colorOf(i)) }}><Icon size={14} /></span>;
+}
+
+/**
+ * Where each thing of a week goes in its days: { day: [item or nothing, …] }. What lasts several days keeps the same
+ * line in all of them, so that it is one bar. Closed nights are not in it: they are one gray line under the rest.
+ */
+function linesOf(week, items) {
+  const lines = Object.fromEntries(week.map((d) => [d, []]));
+  const here = items.filter((i) => kindOf(i) !== 'closed' && i.date <= week.at(-1) && (i.until || i.date) >= week[0]);
+  const lasts = (i) => i.until && i.until > i.date;
+  for (const i of here.filter(lasts)) {
+    const its = week.filter((d) => on(i, d));
+    let n = 0;
+    while (its.some((d) => lines[d][n])) n += 1;
+    for (const d of its) lines[d][n] = i;
+  }
+  for (const i of here.filter((x) => !lasts(x))) {
+    let n = 0;
+    while (lines[i.date][n]) n += 1;
+    lines[i.date][n] = i;
+  }
+  return lines;
+}
+/** One thing in a day of the month. A bar goes on into the next day until its last one. */
+function Bar({ i, d, start, end, full, named }) {
+  const stay = i.kind === 'stay';
+  const begins = d === i.date;
+  const ends = d === (i.until || i.date);
+  const { Icon } = TONE[kindOf(i)];
+  const said = begins || start || named;
+  const color = colorOf(i);
+  return (
+    <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')}
+      style={stay ? { background: color, color: '#fff' } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset 3px 0 ${color}` : undefined }}
+      className={`hidden min-w-0 shrink-0 items-center gap-1 md:flex ${full ? 'h-5 text-xs' : 'h-[18px] text-[11px]'} ${begins ? 'rounded-l pl-1.5' : `${start ? '' : '-ml-1.5'} pl-1.5`} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1.5'} ${i.done ? 'text-mute line-through' : ''}`}>
+      {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 ${stay ? '' : 'text-bad'}`} /> : <Icon size={11} className="shrink-0" style={stay ? undefined : { color }} />)}
+      {said && <span className="truncate">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
+    </span>
+  );
+}
 const L = ({ text, children }) => <label className="block text-xs text-txt/80">{text}{children}</label>;
 
 function Colors({ value, onChange }) {
@@ -97,7 +157,6 @@ const HOW = [
   ['Vrbo', 'Calendar → Availability → Connect calendars → Export your Vrbo calendar → Copy link. On some accounts it is Calendar → Import & Export → Export Calendar.'],
   ['Booking.com', 'Rates & Availability → Sync calendars → Export. Copy the link.'],
 ];
-const FROM = { Airbnb: 'bg-rose-400', Vrbo: 'bg-sky-400', 'Booking.com': 'bg-indigo-400', Other: 'bg-slate-400' };
 
 function Links({ options, onClose, onSaved }) {
   const [list, setList] = useState(null);
@@ -143,7 +202,7 @@ function Links({ options, onClose, onSaved }) {
               <ul className="divide-y divide-stroke rounded-2xl border border-stroke">
                 {list.map((l) => (
                   <li key={l.id} className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
-                    <span className={`size-2.5 shrink-0 rounded-full ${FROM[l.site] || FROM.Other}`} />
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: (TONE[l.site] || TONE.Other).c }} />
                     <span className="min-w-0 flex-1"><span className="block truncate">{l.site} · Unit {l.unit_no}</span>
                       <span className={`block text-xs ${l.last_error ? 'text-bad' : 'text-mute'}`}>{l.last_error || `${l.coming} coming stay${l.coming === 1 ? '' : 's'} · ${l.building}`}</span></span>
                     {canDo('delete') && <button onClick={() => window.confirm('Disconnect this calendar? Its coming stays leave the calendar here. Nothing changes on their site.') && run(() => api.del(`/leasing/calendar/links/${l.id}`))} aria-label={`Disconnect ${l.site} of unit ${l.unit_no}`} className="grid size-8 place-items-center rounded-full text-mute hover:bg-white/10"><Trash2 size={14} /></button>}
@@ -167,9 +226,9 @@ function Item({ i, options, onClose, onSaved, onGo }) {
   const [busy, setBusy] = useState(false);
   const run = async (fn) => { setBusy(true); setError(''); try { await fn(); onSaved(); onClose(); } catch (e) { setError(e.message); setBusy(false); } };
   return (
-    <Sheet title={i.title} icon={<span className={`size-3 rounded-full ${DOT[i.kind]}`} />} onClose={onClose}>
+    <Sheet title={i.title} icon={<Mark i={i} />} onClose={onClose}>
       <div className="space-y-3 text-sm">
-        <p>{WORD[i.kind]} · {i.until && i.until !== i.date ? `${fmt(i.date)} to ${fmt(i.until)}` : long(i.date)}{i.time ? ` at ${time12(i.time)}` : ''}</p>
+        <p>{kindOf(i) === 'closed' ? 'Closed' : WORD[i.kind]} · {i.until && i.until !== i.date ? `${fmt(i.date)} to ${fmt(i.until)}` : long(i.date)}{i.time ? ` at ${time12(i.time)}` : ''}</p>
         {(i.unit || i.building) && <p className="text-mute">{[i.unit && `Unit ${i.unit}`, i.building].filter(Boolean).join(' · ')}</p>}
         {i.sub && <p className="text-mute">{i.sub}</p>}
         {i.note && <p className="whitespace-pre-wrap">{i.note}</p>}
@@ -204,11 +263,11 @@ function Item({ i, options, onClose, onSaved, onGo }) {
 
 function Row({ i, d, onOpen }) {
   return (
-    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-white/[0.03]" style={colorOf(i) ? { boxShadow: `inset 4px 0 ${colorOf(i)}` } : undefined}>
-      <Dot i={i} className="mt-1.5 size-2.5" />
+    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-white/[0.03]" style={{ boxShadow: `inset 4px 0 ${colorOf(i)}` }}>
+      <Mark i={i} className="mt-0.5 size-7" />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}{i.title}</span>
-        <span className="block truncate text-xs text-mute">{[WORD[i.kind], i.unit && `Unit ${i.unit}`, i.building, i.sub].filter(Boolean).join(' · ')}</span>
+        <span className="block truncate text-xs text-mute">{[kindOf(i) !== 'closed' && WORD[i.kind], i.unit && `Unit ${i.unit}`, i.building, i.sub].filter(Boolean).join(' · ')}</span>
         {i.clash && <span className="flex items-center gap-1 text-xs text-bad"><AlertTriangle size={12} /> {i.clash}</span>}
       </span>
       {(i.kind === 'asked' || i.no_unit) && <span className="shrink-0 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">{i.no_unit ? 'Pick the unit' : 'Pick a time'}</span>}
@@ -221,7 +280,7 @@ export default function Agenda({ onGo }) {
   const [picked, setPicked] = useState(today());
   const [view, setView] = useState(() => (window.innerWidth < 768 ? 'list' : 'month'));
   const [data, setData] = useState(null);
-  const [off, setOff] = useState(() => { try { return JSON.parse(localStorage.getItem('agenda-off')) || []; } catch { return []; } });
+  const [off, setOff] = useState(() => { try { const was = JSON.parse(localStorage.getItem('agenda-off')) || []; return was.includes('stay') ? [...was.filter((k) => k !== 'stay'), ...STAYS] : was; } catch { return []; } });
   const [places, setPlaces] = useState(null);
   const [open, setOpen] = useState(null); // 'note', 'links', or { item }
   const [error, setError] = useState('');
@@ -257,7 +316,9 @@ export default function Agenda({ onGo }) {
 
   const move = (by) => { const m = iso(new Date(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)).slice(0, 7); setMonth(m); setPicked(m === today().slice(0, 7) ? today() : `${m}-01`); };
   const flip = (k) => { const next = off.includes(k) ? off.filter((x) => x !== k) : [...off, k]; setOff(next); try { localStorage.setItem('agenda-off', JSON.stringify(next)); } catch { /* not kept */ } };
-  const items = (data?.items || []).filter((i) => !off.includes(i.kind));
+  const items = (data?.items || []).filter((i) => !off.includes(kindOf(i)));
+  // Airbnb and Vrbo can always be tapped; the other sites once somebody booked there.
+  const chips = (data?.kinds || []).flatMap((k) => (k.key === 'stay' ? STAYS.filter((s) => ['Airbnb', 'Vrbo'].includes(s) || (data.items || []).some((i) => kindOf(i) === s)) : [k.key]));
   const days = []; for (let d = from; d <= to; d = plus(d, 1)) days.push(d);
   const weeks = days.length / 7;
   useEffect(() => {
@@ -267,7 +328,14 @@ export default function Agenda({ onGo }) {
     return () => see.disconnect();
   }, [full, view, !data, weeks]);
   const listed = days.filter((d) => d.startsWith(month) && (month !== today().slice(0, 7) || d >= today()) && items.some((i) => on(i, d) && (i.kind !== 'stay' || d === i.date || d === i.until)));
-  const ofDay = (d) => items.filter((i) => on(i, d));
+  const ofDay = (d) => { const its = items.filter((i) => on(i, d)); return [...its.filter((i) => kindOf(i) !== 'closed'), ...its.filter((i) => kindOf(i) === 'closed')]; };
+  const lines = useMemo(() => { const all = {}; for (let n = 0; n < days.length; n += 7) Object.assign(all, linesOf(days.slice(n, n + 7), items)); return all; }, [data, off, from]);
+  // The lines of a day there is room for.
+  const seenOn = (d) => {
+    const all = lines[d] || [];
+    const most = Math.max(1, room - (items.some((i) => kindOf(i) === 'closed' && on(i, d)) ? 1 : 0));
+    return all.length > most ? all.slice(0, full ? Math.max(1, most - 1) : most) : all;
+  };
   const show = (i) => setOpen(i.kind === 'note' ? { note: i } : { item: i });
 
   const page = (
@@ -286,27 +354,30 @@ export default function Agenda({ onGo }) {
         {canDo('add') && <button onClick={() => setOpen('note')} className={GO}><Plus size={16} /> Add a note</button>}
       </div>
       <div className="flex shrink-0 gap-1.5 overflow-x-auto pb-1">
-        {(data?.kinds || []).map((k) => <button key={k.key} onClick={() => flip(k.key)} aria-pressed={!off.includes(k.key)} className={CHIP(!off.includes(k.key))}><span className={`size-2 rounded-full ${DOT[k.key]}`} />{k.label}</button>)}
+        {chips.map((k) => { const { c, Icon, word } = TONE[k]; return <button key={k} onClick={() => flip(k)} aria-pressed={!off.includes(k)} className={CHIP(!off.includes(k))}><span className="-ml-1.5 grid size-5 place-items-center rounded-full" style={{ background: c, color: inkOn(c) }}><Icon size={11} /></span>{word}</button>; })}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
       {!data && !error && <p className="flex items-center gap-2 py-10 text-sm text-mute"><Loader2 size={16} className="animate-spin" /> Loading…</p>}
 
       {data && view === 'month' && (
-        <div className={`grid gap-4 lg:grid-cols-[1fr_20rem] ${full ? 'min-h-0 flex-1 grid-rows-[minmax(0,1fr)_30%] lg:grid-rows-[minmax(0,1fr)]' : ''}`}>
+        <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] ${full ? 'min-h-0 flex-1 grid-rows-[minmax(0,1fr)_30%] lg:grid-rows-[minmax(0,1fr)]' : ''}`}>
           <div className={`overflow-hidden rounded-2xl border border-stroke ${full ? 'flex min-h-0 flex-col' : ''}`}>
             <div className="grid shrink-0 grid-cols-7 border-b border-stroke bg-white/[0.03] text-center text-[11px] text-mute">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d} className="py-2">{d}</span>)}</div>
             <div ref={grid} className={`grid grid-cols-7 ${full ? 'min-h-0 flex-1 auto-rows-[minmax(0,1fr)]' : ''}`}>
               {days.map((d, n) => {
                 const its = ofDay(d);
-                const fits = its.length > room ? (full ? room - 1 : 3) : its.length;
+                const shut = its.filter((i) => kindOf(i) === 'closed');
+                const seen = seenOn(d);
+                const more = (lines[d] || []).slice(seen.length).filter(Boolean).length;
+                const before = n % 7 ? seenOn(days[n - 1]) : [];
                 return (
                   <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d}
                     className={`flex min-w-0 flex-col gap-0.5 border-stroke/60 p-1 text-left align-top md:p-1.5 ${full ? 'min-h-0 overflow-hidden' : 'min-h-16 md:min-h-24'} ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
                     <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${d === today() ? 'bg-gradient-to-br from-p1 to-p2 font-medium text-white' : 'text-mute'}`}>{day(d).getDate()}</span>
                     <span className="flex flex-wrap gap-0.5 md:hidden">{its.slice(0, 6).map((i) => <Dot key={i.key} i={i} className="size-2" />)}</span>
-                    {its.slice(0, fits).map((i) => <span key={i.key} style={colorOf(i) ? { background: `color-mix(in srgb, ${colorOf(i)} 30%, transparent)`, borderLeft: `3px solid ${colorOf(i)}` } : undefined}
-                      className={`hidden w-full shrink-0 items-center gap-1 truncate md:flex ${full ? 'text-xs leading-5' : 'text-[11px] leading-4'} ${colorOf(i) ? 'rounded px-1' : ''} ${i.done ? 'text-mute line-through' : ''}`}>{i.clash ? <AlertTriangle size={11} className="shrink-0 text-bad" /> : !colorOf(i) && <Dot i={i} className="size-1.5" />}<span className="truncate">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit && i.kind !== 'tour' ? `#${i.unit} ` : ''}{i.title}</span></span>)}
-                    {its.length > fits && <span className="hidden text-[11px] text-mute md:block">+ {its.length - fits} more</span>}
+                    {Array.from(seen, (i, k) => (i ? <Bar key={i.key} i={i} d={d} start={n % 7 === 0} end={n % 7 === 6} full={full} named={!before.includes(i)} /> : <span key={k} className={`hidden shrink-0 md:block ${full ? 'h-5' : 'h-[18px]'}`} />))}
+                    {more > 0 && <span className="hidden text-[11px] leading-4 text-mute md:block">+ {more} more</span>}
+                    {shut.length > 0 && <span className="mt-auto hidden w-full items-center gap-1 text-[11px] leading-4 text-mute md:flex"><Lock size={10} className="shrink-0" /><span className="truncate">{shut.map((i) => i.unit).filter(Boolean).join(', ')} closed</span></span>}
                   </button>
                 );
               })}
