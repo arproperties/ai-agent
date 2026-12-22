@@ -12,6 +12,8 @@ const READ_ICONS = { cards: ClipboardCheck, tenants: MessageSquareReply, mail: M
  * with the day's four numbers wired to it, the priority queue on the left, the AI crew and its
  * live log on the right. Powers on with a short boot sequence, once per session.
  */
+const SHOW_DISPLAY = false;
+
 export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
   const { b } = m;
   const now = useClock();
@@ -64,7 +66,9 @@ export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
         {tools && <span className="hud-tools">{tools}</span>}
       </header>
 
-      <div className={`hud-body ${booting ? 'hud-dim' : 'hud-on'}`}>
+      {/* Hidden for now (2026-12-22): the boss wants the sorted inbox first. Set
+          SHOW_DISPLAY back to true to bring the queue, core, numbers and crew back. */}
+      {SHOW_DISPLAY && <div className={`hud-body ${booting ? 'hud-dim' : 'hud-on'}`}>
         {/* left: the priority queue */}
         <section className="hud-panel hud-left">
           <h3>PRIORITY QUEUE <span>{String(m.priority.length).padStart(2, '0')}</span></h3>
@@ -143,7 +147,7 @@ export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
           )}
         </section>
         </div>
-      </div>
+      </div>}
 
       {/* The boss's inbox, sorted by Reem: full width under the display, Needs you first. */}
       {m.inbox && <div className={`hud-inbox-wrap ${booting ? 'hud-dim' : 'hud-on'}`}><Inbox inbox={m.inbox} onAsk={onAsk} hud /></div>}
