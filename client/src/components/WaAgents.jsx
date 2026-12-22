@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { TextRules } from './WaRules';
+import Picker from './Picker';
 import { ReemAgent } from './WaReem';
 
 // "Who answers" in the WhatsApp inbox's Setup (server/waAgents.js): each row picks an agent made on the Agents page,
@@ -52,10 +53,8 @@ export function Agents() {
           <section className="space-y-2 rounded-2xl bg-white/5 p-4">
             <div className="flex items-center gap-2">
               {a.agent_id || a.pick ? (
-                <select value={a.agent_id || ''} onChange={(e) => setAgent(i, { agent_id: Number(e.target.value) || null, pick: true })} aria-label="Agent that answers" className={`${FIELD} flex-1`}>
-                  <option value="">Pick an agent</option>
-                  {data.choices.map((c) => <option key={c.id} value={c.id} disabled={used.has(c.id) && c.id !== a.agent_id}>{c.name}</option>)}
-                </select>
+                <div className="min-w-0 flex-1"><Picker value={a.agent_id || ''} onChange={(v) => setAgent(i, { agent_id: Number(v) || null, pick: true })} placeholder="Pick an agent" searchPlaceholder="Search agents"
+                  options={data.choices.filter((c) => !used.has(c.id) || c.id === a.agent_id).map((c) => ({ value: c.id, label: c.name }))} /></div>
               ) : (
                 <input value={a.name} onChange={(e) => setAgent(i, { name: e.target.value })} maxLength={40} aria-label="Agent name" placeholder="Name, like Reception" className={`${FIELD} flex-1`} />
               )}

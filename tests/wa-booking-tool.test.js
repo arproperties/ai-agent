@@ -48,8 +48,9 @@ test.beforeEach(async () => {
   user = { id, role: 'master', email: 'tool.wa@example.com' };
 });
 
-const input = { unit: '204', guest: 'Ali Hassan', check_in: '2027-01-05', check_out: '2027-01-10', vat_mode: 'none' };
-const run = async (kit, name) => (await kit.run({ id: 't1', name, input })).content;
+const input = { unit: '204', guest: 'Ali Hassan', check_in: '2027-01-05', check_out: '2027-01-10', vat_mode: 'none', agreed_total: 1000 };
+const run = async (kit, name, extra = {}) => (await kit.run({ id: 't1', name, input: { ...input, ...extra } })).content;
+const left = () => db.prepare("SELECT COUNT(*)::int AS n FROM ars_booking_requests WHERE status = 'pending'").get();
 
 test('over WhatsApp the agent gets a quote tool and a create tool, with no fixed questions and no card step', async () => {
   const kit = await bookingKit(user, { fromWhatsApp: true });
@@ -74,4 +75,14 @@ test('if the price changed nothing is made and the agent is told to ask again', 
   const kit = await bookingKit(user, { fromWhatsApp: true });
   assert.match(await run(kit, 'ars_create_booking'), /NOT created[\s\S]*1,200\.00[\s\S]*ask again/);
   assert.equal(created.length, 0);
+  assert.equal((await left()).n, 0); // no card is left behind to be tapped later
+});
+
+test('a booking is never made at a total other than the one the person agreed to', async () => {
+  const kit = await bookingKit(user, { fromWhatsApp: true });
+  assert.match(await run(kit, 'ars_create_booking', { agreed_total: 900 }), /NOT created[\s\S]*not the total the person agreed to/);
+  assert.equal(created.length, 0);
+  assert.equal((await left()).n, 0);
+  const tool = kit.definitions.find((d) => d.name === 'ars_create_booking');
+  assert.ok(tool.input_schema.required.includes('agreed_total'));
 });

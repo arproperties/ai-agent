@@ -76,25 +76,39 @@ test('agents are added, changed, removed and checked, and can be tried without s
   assert.equal(sent.length, 0);
 });
 
-test('a row picked from the Agents page answers from that agent\'s prompt, and only my own agents are offered', async () => {
+test('a row picked from the Agents page answers from that agent\'s prompt; only my own agents are offered; a deleted agent leaves no row', async () => {
   const user = (await db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES ('T', 'wa-pick@test.local', 'x', 'master') RETURNING id").get()).id;
   const other = (await db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES ('O', 'wa-other@test.local', 'x', 'master') RETURNING id").get()).id;
   const agent = await db.prepare("INSERT INTO agents (user_id, name, persona) VALUES (?, 'WhatsApp ARS Booking', 'Studio AED 3,000 a month.') RETURNING id").get(user);
   const theirs = await db.prepare("INSERT INTO agents (user_id, name, persona) VALUES (?, 'Someone else', 'x') RETURNING id").get(other);
+  const assigned = await db.prepare("INSERT INTO agents (user_id, name, persona) VALUES (?, 'Lawyer', 'private notes') RETURNING id").get(other);
+  await db.prepare("INSERT INTO agent_assignments (user_id, agent_id, mode) VALUES (?, ?, 'chat')").run(user, assigned.id);
   who.user = { id: user, role: 'master' };
   try {
     assert.equal((await save({ agents: [{ agent_id: 999999, active: true }] })).status, 400);
     assert.equal((await save({ agents: [{ agent_id: theirs.id, active: true }] })).status, 400);
+    assert.equal((await save({ agents: [{ agent_id: assigned.id, active: true }] })).status, 400); // only assigned, not mine
     assert.equal((await save({ agents: [{ agent_id: agent.id, active: true }] })).status, 200);
     const list = await (await call('GET', '/agents')).json();
     assert.equal(list.agents[0].name, 'WhatsApp ARS Booking');
     assert.deepEqual(list.choices.map((c) => c.name), ['WhatsApp ARS Booking']);
     await incoming('how much is a studio?');
     assert.match(asked[0].system, /name="WhatsApp ARS Booking">\nStudio AED 3,000 a month\./);
+
+    // someone else's choice still shows its agent on my screen
+    who.user = { id: other, role: 'master' };
+    const seen = await (await call('GET', '/agents')).json();
+    assert.ok(seen.choices.some((c) => c.id === agent.id));
+    who.user = { id: user, role: 'master' };
+
+    // deleting the agent takes its row with it, so Setup can still be saved
+    await db.prepare('DELETE FROM agents WHERE id = ?').run(agent.id);
+    assert.equal((await (await call('GET', '/agents')).json()).agents.length, 0);
+    assert.equal((await save({ agents: [] })).status, 200);
   } finally {
     who.user = { id: 0, role: 'master' };
     await db.prepare('DELETE FROM wa_agents').run();
-    await db.prepare('DELETE FROM agents WHERE id IN (?, ?)').run(agent.id, theirs.id);
+    await db.prepare('DELETE FROM agents WHERE id IN (?, ?, ?, ?)').run(agent.id, theirs.id, assigned.id, 0);
     await db.prepare('DELETE FROM users WHERE id IN (?, ?)').run(user, other);
   }
 });

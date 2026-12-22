@@ -130,9 +130,13 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
 
 /** Everyone who is not talking to Reem: the agents picked in Setup answer, then the greeting. */
 async function answerGuests(incoming) {
-  const others = incoming;
-  const answered = await agentReply(others);
-  return autoReply({ incoming: others.filter((m) => !answered.has(m.from)) });
+  // one number at a time, so two messages from it can never both get the greeting
+  const byNumber = new Map();
+  for (const m of incoming) byNumber.set(m.from, [...(byNumber.get(m.from) || []), m]);
+  await Promise.all([...byNumber].map(([phone, msgs]) => inTurn(`guest:${phone}`, async () => {
+    const answered = await agentReply(msgs);
+    await autoReply({ incoming: msgs.filter((m) => !answered.has(m.from)) });
+  })));
 }
 
 // Replying. Free text is allowed by WhatsApp only within 24 hours of the guest's last message; after that a template is needed.

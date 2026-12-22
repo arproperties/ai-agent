@@ -3,9 +3,6 @@ import { db } from './db.js';
 import { claude } from './ai.js';
 import { MASTER_MODEL } from './config.js';
 import { billAs } from './billing.js';
-import { accountsOn, accountsReply } from './waAccounts.js';
-import { loadRules, saveRules } from './waRules.js';
-import { listedAgents } from './access.js';
 
 // The WhatsApp AI agents. Each has a name and notes: what it may answer, and the facts to answer from. A guest's
 // message that the rent assistant does not take is read once by Claude, which picks the agent it belongs to and
@@ -113,9 +110,15 @@ export async function agentHandle(phone, text, waId = '') {
 // ---- the screen's routes: /api/wa-inbox/agents/... ---------------------------------------------------------------
 export const waAgentRoutes = Router();
 
+// Agents this person may pick: the ones they own (not ones they were only assigned, whose private notes would then
+// shape what strangers are told), plus the ones already chosen here, so every row shows its agent.
+async function choices(user) {
+  return db.prepare(`SELECT id, name FROM agents WHERE user_id = ? OR id IN (SELECT agent_id FROM wa_agents WHERE agent_id IS NOT NULL) ORDER BY name`).all(user.id);
+}
+
 waAgentRoutes.get('/', async (req, res) => {
   const cfg = await config();
-  res.json({ on: cfg.on, fallback: cfg.fallback, accounts: await accountsOn(), accountsReply: await accountsReply(), accountingRules: await loadRules('accounts_rules'), agents: await db.prepare('SELECT id, agent_id, name, instructions, active FROM wa_agents ORDER BY sort, id').all(), choices: (await listedAgents(req.user)).map((a) => ({ id: a.id, name: a.name })).sort((x, y) => x.name.localeCompare(y.name)) });
+  res.json({ on: cfg.on, fallback: cfg.fallback, agents: await db.prepare('SELECT id, agent_id, name, instructions, active FROM wa_agents ORDER BY sort, id').all(), choices: await choices(req.user) });
 });
 
 /** The whole screen is saved at once: the switch, the default reply and the list of agents. */
@@ -126,11 +129,7 @@ waAgentRoutes.put('/', async (req, res) => {
   if (fallback.length > 1000) return bad('The default reply can be up to 1,000 characters.');
   if (!Array.isArray(b.agents) || b.agents.length > 10) return bad('Up to 10 agents.');
   const agents = b.agents.map((a) => ({ id: Number(a?.id) || 0, agentId: Number(a?.agent_id) || 0, name: String(a?.name ?? '').trim(), instructions: String(a?.instructions ?? '').trim(), active: a?.active !== false }));
-  // the agents this person uses in Reem, plus any already chosen here by someone else
-  const kept = new Set((await db.prepare('SELECT agent_id FROM wa_agents WHERE agent_id IS NOT NULL').all()).map((r) => r.agent_id));
-  const mine = await listedAgents(req.user);
-  const picked = new Map(mine.map((r) => [r.id, r.name]));
-  for (const r of await db.prepare('SELECT id, name FROM agents').all()) if (kept.has(r.id) && !picked.has(r.id)) picked.set(r.id, r.name);
+  const picked = new Map((await choices(req.user)).map((r) => [r.id, r.name]));
   for (const a of agents) {
     if (a.agentId) {
       if (!picked.has(a.agentId)) return bad('Pick an agent from the list.');
@@ -141,11 +140,6 @@ waAgentRoutes.put('/', async (req, res) => {
     if (!a.name || a.name.length > 40) return bad('Every agent needs a name of up to 40 characters.');
     if (!a.instructions || a.instructions.length > 8000) return bad(`${a.name}: write what it knows and may answer, up to 8,000 characters.`);
   }
-  if (b.accountingRules !== undefined) {
-    const error = await saveRules('accounts_rules', b.accountingRules);
-    if (error) return bad(error);
-  }
-  if (typeof b.accountsReply === 'string') await saveSetting('accounts_reply', b.accountsReply.trim().slice(0, 1000));
   const have = (await db.prepare('SELECT id FROM wa_agents').all()).map((r) => r.id);
   for (const id of have.filter((id) => !agents.some((a) => a.id === id))) await db.prepare('DELETE FROM wa_agents WHERE id = ?').run(id);
   for (const [sort, a] of agents.entries()) {
@@ -153,7 +147,6 @@ waAgentRoutes.put('/', async (req, res) => {
     else await db.prepare('INSERT INTO wa_agents (agent_id, name, instructions, active, sort) VALUES (?, ?, ?, ?, ?)').run(a.agentId || null, a.name, a.instructions, a.active, sort);
   }
   await saveSetting('agents_default', fallback);
-  if (typeof b.accounts === 'boolean') await saveSetting('accounts_on', b.accounts ? 'true' : 'false');
   if (typeof b.on === 'boolean') await saveSetting('agents_on', b.on ? 'true' : 'false');
   res.json({ ok: true });
 });

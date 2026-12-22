@@ -260,8 +260,9 @@ function definitions(user, chatCreate = false) {
       {
         name: 'ars_create_booking',
         description: 'Create the ARS booking in saifsys now. Call it only once the person has agreed, in this chat, to every detail and to the price. ' +
-          'It makes a real booking. If it says the price changed, nothing was made: tell the person the new price and ask again.',
-        input_schema: { type: 'object', properties: props, required: [...required, 'vat_mode'] },
+          'It makes a real booking. Pass agreed_total: the total the person agreed to. If saifsys now charges a different total, nothing is made: ' +
+          'tell the person the new price and ask again.',
+        input_schema: { type: 'object', properties: { ...props, agreed_total: { type: 'number', description: 'The total price the person agreed to, in the unit\'s currency.' } }, required: [...required, 'vat_mode', 'agreed_total'] },
       },
     ];
   }
@@ -303,10 +304,20 @@ export async function bookingKit(user, ctx = {}) {
       }
     },
     ars_create_booking: async (input) => {
-      const card = await proposeBooking(user, { ...input, internal_notes: input.internal_notes || 'Entered from WhatsApp' }, ctx.conversationId);
+      const { agreed_total: agreed, ...rest } = input;
+      const card = await proposeBooking(user, { ...rest, internal_notes: rest.internal_notes || 'Entered from WhatsApp' }, ctx.conversationId);
+      // never a different price than the one the person said yes to, and never a card left behind to be tapped later
+      const drop = () => decideBooking(user, card.id, false);
+      if (!(Math.abs(Number(card.quote?.price?.total) - Number(agreed)) < 0.005)) {
+        await drop();
+        return `NOT created: saifsys now charges ${quoteLine(card.quote)} That is not the total the person agreed to. Tell them the new price and ask again.`;
+      }
       const r = await decideBooking(user, card.id, true);
       if (r.status === 'created') return `Created in saifsys: ${r.result?.booking_number || 'booking'} (${r.result?.status || 'pending'}).`;
-      if (r.status === 'pending') return `NOT created: ${r.note || 'the price changed.'} New price: ${quoteLine(r.quote)} Tell the person and ask again.`;
+      if (r.status === 'pending') {
+        await drop();
+        return `NOT created: ${r.note || 'the price changed.'} New price: ${quoteLine(r.quote)} Tell the person and ask again.`;
+      }
       throw new Error(`Not created: ${r.error || r.status}`);
     },
     ars_propose_booking: async (input) => {
