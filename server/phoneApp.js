@@ -1,9 +1,10 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { sessionHash } from './auth.js';
+import { db } from './db.js';
 import { byKey, notesFor, phoneKey } from './phones.js';
-import { hear, mustShare, onDuty } from './whereabouts.js';
+import { hear, mustShare, onDuty, rules } from './whereabouts.js';
 
 // What the installed app asks the server for (phone/, client/src/lib/phoneApp.js, and server/phones.js for its key).
 
@@ -28,6 +29,23 @@ phoneRoutes.post('/where', known, wrap(async (req, res) => {
   res.json({ ok: true, kept: true });
 }));
 
+// The same from an iPhone, where the free app Traccar Client sends it: a form with id (the key), lat, lon, accuracy and
+// timestamp (seconds). Without a signal it keeps its places and sends them later, one by one, so each is judged and kept
+// at its own time. Whatever is not a 2xx it sends again for ever: it always hears yes, also when nothing is kept.
+const OLD = 12 * 3600;
+phoneRoutes.post('/place', express.urlencoded({ extended: false, limit: '4kb' }), wrap(async (req, res) => {
+  const { id, lat, lon, accuracy, timestamp } = req.body || {};
+  const it = await byKey(String(id || ''));
+  const now = Math.floor(Date.now() / 1000);
+  const at = Math.min(now, Math.floor(Number(timestamp)) || now);
+  const p = { lat: lat ? Number(lat) : NaN, lng: lon ? Number(lon) : NaN, accuracy: Number(accuracy) >= 0 ? Number(accuracy) : 100 };
+  const kept = !!it && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && at > now - OLD && (await mustShare(it.user)) && (await onDuty(it.user.id, at))
+    // The open page may have said something newer already: time does not go back.
+    && !(await db.prepare('SELECT 1 FROM staff_locations WHERE user_id = ? AND at >= ?').get(it.user.id, at));
+  if (kept) await hear(it.user.id, p, at);
+  res.json({ ok: true, kept });
+}));
+
 // The notices waiting for this phone. `after`: the last one it has.
 phoneRoutes.get('/notes', known, wrap(async (req, res) => res.json({ notes: await notesFor(req.phone, req.query.after) })));
 
@@ -39,7 +57,11 @@ getAppRoutes.get('/jnrpro.apk', (req, res) => {
   res.sendFile(APK);
 });
 
-/** Under /api/my-location, signed in: the key for this phone, and whether there is an app for it to install. */
+/** Under /api/my-location, signed in: the key for this phone, whether there is an app for it to install, and when the phone was last heard by its key. */
 export const myPhoneRoutes = Router();
-myPhoneRoutes.get('/phone', wrap(async (req, res) => res.json({ must: await mustShare(req.user), android: existsSync(APK) })));
+myPhoneRoutes.get('/phone', wrap(async (req, res) => {
+  const { from, to } = await rules();
+  const mine = await db.prepare('SELECT last_at::float8 AS at FROM staff_phones WHERE session_hash = ?').get(sessionHash(req) || '');
+  res.json({ must: await mustShare(req.user), android: existsSync(APK), hours: [from, to], heard: mine?.at || null, now: Math.floor(Date.now() / 1000) });
+}));
 myPhoneRoutes.post('/phone', wrap(async (req, res) => res.json({ key: await phoneKey(sessionHash(req), req.user.id, req.body?.kind, req.body?.key) })));

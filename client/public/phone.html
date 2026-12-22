@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>JNRPro app for staff</title>
+<title>JNRPro on your phone</title>
 <link rel="icon" href="/icons/home-192.png">
 <style>
 :root{color-scheme:dark}
@@ -32,8 +32,10 @@ li{margin:0 0 10px}
   <div class="lang"><button data-l="en">English</button><button data-l="es">Español</button></div>
 
   <section lang="en" data-in="en">
-    <h1>JNRPro app for staff</h1>
+    <h1>JNRPro on your phone</h1>
     <p>For the people who work at our properties. Tenants do not need it.</p>
+    <div class="lang"><button data-p="android">Android</button><button data-p="ios">iPhone</button></div>
+    <div data-on="android">
     <a class="get" href="/api/get/jnrpro.apk">Download for Android</a>
     <h2>How to install it</h2>
     <ol>
@@ -44,13 +46,27 @@ li{margin:0 0 10px}
       <li>Press <b>Turn on location</b>, then <b>While using the app</b>, and allow notifications.</li>
       <li>If it asks to run in the background, press <b>Allow</b>.</li>
     </ol>
-    <div class="box"><p><b>What it shares.</b> Your manager and the office see where you are while you work, also with the app closed or the phone locked, and it is kept for 30 days. With the app closed, that is only in working hours or while you are on a job. Your phone shows a line at the top while it is on. Signing out stops it.</p></div>
-    <div class="box"><p><b>iPhone.</b> The iPhone app is not ready yet. Until then use jnrpro.co in Safari.</p></div>
+    </div>
+    <div data-on="ios" hidden>
+    <a class="get" href="https://apps.apple.com/us/app/traccar-client/id843156974">1. Get Traccar Client</a>
+    <p>A free app from the App Store, made by another company. It keeps your location on when JNRPro is closed.</p>
+    <a class="get" href="/">2. Open JNRPro</a>
+    <ol>
+      <li>Do this on the iPhone, in Safari or in the JNRPro you have on the Home Screen. Sign in as you always do.</li>
+      <li>Press <b>Keep my location on</b>. It is at the top of your jobs. Managers find it in <b>Crew</b>, under <b>Where</b>.</li>
+      <li>Press <b>Connect</b>. In Traccar Client press <b>OK</b>.</li>
+      <li>There, turn on <b>Continuous tracking</b>. Pick <b>Allow While Using App</b>. When it asks again later, pick <b>Change to Always Allow</b>.</li>
+      <li>Do not swipe Traccar Client away. After the phone was off, open it once.</li>
+    </ol>
+    </div>
+    <div class="box"><p><b>What it shares.</b> Your manager and the office see where you are while you work, also with the app closed or the phone locked, and it is kept for 30 days. With the app closed, that is only in working hours or while you are on a job. Your phone shows it while it is on. After you sign out nothing is kept.</p></div>
   </section>
 
   <section lang="es" data-in="es" hidden>
-    <h1>App de JNRPro para el personal</h1>
-    <p>Para quienes trabajan en nuestras propiedades. Los inquilinos no la necesitan.</p>
+    <h1>JNRPro en tu teléfono</h1>
+    <p>Para quienes trabajan en nuestras propiedades. Los inquilinos no lo necesitan.</p>
+    <div class="lang"><button data-p="android">Android</button><button data-p="ios">iPhone</button></div>
+    <div data-on="android">
     <a class="get" href="/api/get/jnrpro.apk">Descargar para Android</a>
     <h2>Cómo instalarla</h2>
     <ol>
@@ -61,8 +77,20 @@ li{margin:0 0 10px}
       <li>Pulsa <b>Activar la ubicación</b>, luego <b>Mientras se usa la app</b>, y permite las notificaciones.</li>
       <li>Si pide funcionar en segundo plano, pulsa <b>Permitir</b>.</li>
     </ol>
-    <div class="box"><p><b>Qué comparte.</b> Tu encargado y la oficina ven dónde estás mientras trabajas, también con la app cerrada o el teléfono bloqueado, y se guarda 30 días. Con la app cerrada, solo en horario de trabajo o mientras haces un trabajo. El teléfono muestra un aviso arriba mientras está activa. Al cerrar sesión se detiene.</p></div>
-    <div class="box"><p><b>iPhone.</b> La app para iPhone todavía no está lista. Mientras tanto usa jnrpro.co en Safari.</p></div>
+    </div>
+    <div data-on="ios" hidden>
+    <a class="get" href="https://apps.apple.com/us/app/traccar-client/id843156974">1. Descargar Traccar Client</a>
+    <p>Una app gratis de la App Store, hecha por otra empresa. Mantiene tu ubicación activa cuando JNRPro está cerrado.</p>
+    <a class="get" href="/">2. Abrir JNRPro</a>
+    <ol>
+      <li>Hazlo en el iPhone, en Safari o en el JNRPro que tienes en la pantalla de inicio. Inicia sesión como siempre.</li>
+      <li>Pulsa <b>Mantener mi ubicación activa</b>. Está arriba de tus trabajos. Los encargados lo tienen en <b>Equipo</b>, en <b>Dónde</b>.</li>
+      <li>Pulsa <b>Conectar</b>. En Traccar Client pulsa <b>Aceptar</b>.</li>
+      <li>Allí, activa <b>Seguimiento continuo</b>. Elige <b>Permitir al usarse la app</b>. Cuando vuelva a preguntar, elige <b>Cambiar a Permitir siempre</b>.</li>
+      <li>No cierres Traccar Client deslizándola. Si el teléfono se apagó, ábrela una vez.</li>
+    </ol>
+    </div>
+    <div class="box"><p><b>Qué comparte.</b> Tu encargado y la oficina ven dónde estás mientras trabajas, también con la app cerrada o el teléfono bloqueado, y se guarda 30 días. Con la app cerrada, solo en horario de trabajo o mientras haces un trabajo. El teléfono lo muestra mientras está activa. Después de cerrar sesión no se guarda nada.</p></div>
   </section>
 </main>
 <script>
@@ -74,6 +102,12 @@ li{margin:0 0 10px}
     document.documentElement.lang = l;
   }
   keys.forEach(function (b) { b.onclick = function () { show(b.dataset.l); }; });
+  function phone(p) {
+    document.querySelectorAll('[data-on]').forEach(function (s) { s.hidden = s.dataset.on !== p; });
+    document.querySelectorAll('[data-p]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.p === p)); });
+  }
+  document.querySelectorAll('[data-p]').forEach(function (b) { b.onclick = function () { phone(b.dataset.p); }; });
+  phone(/iPad|iPhone|iPod/.test(navigator.userAgent) ? 'ios' : 'android');
   show(/^es/i.test(navigator.language) ? 'es' : 'en');
 })();
 </script>

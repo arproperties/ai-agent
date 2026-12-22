@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { db } from './db.js';
 
-// The staff's phones that have JNRPro installed as an app (phone/, an Android and an iPhone app around jnrpro.co).
+// The staff's phones that say where they are by themselves, with JNRPro closed or the screen locked.
 //
-// A web page is told where it is only while it is open. The installed app goes on with the app closed or the screen
-// locked, from the phone's own side and not from the page, so it cannot use the page's sign-in: it gets a key of its own.
+// Android: JNRPro installed as an app (phone/). iPhone: JNRPro in Safari as before, and next to it the free app Traccar Client
+// from the App Store, which sends the phone's place to an address it is given (client/src/components/GetStaffApp.jsx). An
+// iPhone app of our own is in phone/ios too, but nobody can install that without a paid membership at Apple.
+//
+// Either one works from the phone's own side and not from the page, so it cannot use the page's sign-in: it gets a key of its own.
 // The key does two things and nothing else: say where this phone is, and pick up this person's notices, since an app
 // around a page has no push of its own. It belongs to the sign-in it was given to: signing out, a new password or a
 // closed account ends the sign-in, and the key with it.
@@ -17,7 +20,7 @@ await db.exec(`
     session_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     key_hash TEXT NOT NULL UNIQUE,
-    kind TEXT NOT NULL, -- android, ios
+    kind TEXT NOT NULL, -- android: our app, which rings as well; ios: only the place
     made_at BIGINT NOT NULL,
     last_at BIGINT -- when it last sent or asked anything
   );
@@ -36,12 +39,16 @@ const sha = (s) => createHash('sha256').update(String(s)).digest('hex');
 const KEEP = 3600; // a notice older than this is no news any more
 export const HEARD = 10 * 60; // asked within this: the app is alive on that phone, and it can ring
 
-/** This phone's key. `had`: the one it says it has; it keeps it while it is still good, else it gets a new one. */
+/**
+ * This phone's key. `had`: the one it says it has. It keeps that, also over a new sign-in: an iPhone's other app was given it
+ * by hand, and would have to be connected again each time. It then belongs to whoever is signed in on that phone now.
+ */
 export async function phoneKey(session, userId, kind, had = null) {
   if (!session) throw Object.assign(new Error('Sign in again.'), { status: 401 });
+  const key = /^[\w-]{43}$/.test(String(had || '')) ? String(had) : randomBytes(32).toString('base64url');
   const row = await db.prepare('SELECT key_hash, user_id FROM staff_phones WHERE session_hash = ?').get(session);
-  if (row && had && row.key_hash === sha(had) && row.user_id === userId) return had;
-  const key = randomBytes(32).toString('base64url');
+  if (row && row.key_hash === sha(key) && row.user_id === userId) return key;
+  await db.prepare('DELETE FROM staff_phones WHERE key_hash = ? AND session_hash <> ?').run(sha(key), session);
   await db.prepare(`INSERT INTO staff_phones (session_hash, user_id, key_hash, kind, made_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (session_hash) DO UPDATE SET user_id = EXCLUDED.user_id, key_hash = EXCLUDED.key_hash, kind = EXCLUDED.kind, made_at = EXCLUDED.made_at`).run(session, userId, sha(key), kind === 'ios' ? 'ios' : 'android', nowSec());
   return key;
@@ -61,7 +68,7 @@ export async function byKey(key, now = nowSec()) {
 /** Leave a notice for each phone with the app these people have. How many phones it waits for. */
 export async function noteFor(userIds, { title, body, url = '/', tag = null, loud = false }, now = nowSec()) {
   const phones = await db.prepare(`SELECT p.session_hash AS phone FROM staff_phones p JOIN sessions s ON s.token_hash = p.session_hash
-    WHERE p.user_id = ANY(?::int[]) AND s.expires_at > ? AND p.last_at > ?`).all(userIds, now, now - 7 * 86400);
+    WHERE p.user_id = ANY(?::int[]) AND p.kind = 'android' AND s.expires_at > ? AND p.last_at > ?`).all(userIds, now, now - 7 * 86400);
   for (const { phone } of phones) {
     // The same thing said again takes the place of the one still waiting, as it does on the phone's screen.
     if (tag) await db.prepare('DELETE FROM phone_notes WHERE phone = ? AND tag = ?').run(phone, tag);
@@ -77,6 +84,6 @@ export async function notesFor(phone, after = 0, now = nowSec()) {
   return db.prepare('SELECT id::float8 AS id, title, body, url, tag, loud FROM phone_notes WHERE phone = ? ORDER BY id LIMIT 20').all(phone);
 }
 
-/** Whether a phone of this person can ring: notifications on in a browser, or the app alive on a phone. SQL, with `u` the person's id column. */
-export const RINGS = (u) => `(EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = ${u}) OR EXISTS (SELECT 1 FROM staff_phones f WHERE f.user_id = ${u} AND f.last_at > extract(epoch from now()) - ${HEARD}))`;
+/** Whether a phone of this person can ring: notifications on in a browser, or our app alive on an Android phone. SQL, with `u` the person's id column. */
+export const RINGS = (u) => `(EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = ${u}) OR EXISTS (SELECT 1 FROM staff_phones f WHERE f.user_id = ${u} AND f.kind = 'android' AND f.last_at > extract(epoch from now()) - ${HEARD}))`;
 export const canRing = async (userId) => !!(await db.prepare(`SELECT ${RINGS('u.id')} AS yes FROM users u WHERE u.id = ?`).get(userId))?.yes;

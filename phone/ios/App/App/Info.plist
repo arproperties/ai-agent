@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>JNRPro shows your manager and the office where you are while you work, also with the app closed. It is kept only in working hours or while you are on a job, for 30 days.</string>
+	<string>JNRPro shows your manager and the office where you are while you work. With the app closed, that is only in working hours or while you are on a job. It is kept for 30 days.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>JNRPro shows your manager and the office where you are while you work.</string>
 	<key>NSCameraUsageDescription</key>

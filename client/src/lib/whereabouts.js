@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api';
 import * as words from './say';
+import { iphoneKey } from './iphonePlace';
 import { follow, inApp, openPhoneSettings, placeAllowed, unfollow } from './phoneApp';
 
 // Where this phone is, for a staff member (server/whereabouts.js). While the admin has it on, the app opens only with the
@@ -131,6 +132,7 @@ export function useWhereabouts() {
       if (!r.must) { unfollow(); return; }
       must = true;
       setHours(r.hours || null);
+      iphoneKey().catch(() => {}); // a new sign-in on an iPhone that was connected before
       if (!inApp() && !navigator.geolocation) { tell({ state: 'none' }); return; }
       look();
     }).catch(() => {});

@@ -133,10 +133,10 @@ test('notices wait for the app, once each, and a phone with it can ring', async 
   const key = await keyFor(cookie);
   const ringsNow = async () => (await call('GET', '/leasing/crew', { cookie: mia })).body.people?.find((p) => p.id === rosa)?.rings;
   assert.equal(await canRing(rosa), false, 'the app never asked yet');
+  assert.equal(await ringsNow(), false);
   assert.deepEqual((await call('GET', '/phone/notes?after=0', { key })).body, { notes: [] });
   assert.equal(await canRing(rosa), true);
-  const seen = await ringsNow();
-  if (seen !== undefined) assert.equal(seen, true, 'and the manager sees it');
+  assert.equal(await ringsNow(), true, 'and the manager sees it');
   assert.equal(await sendPush([rosa], { title: 'New job', body: '101', url: '/?leasing=work', tag: 'wo-1', loud: true }), 1);
   await sendPush([rosa], { title: 'New job, still waiting', body: '101', url: '/?leasing=work', tag: 'wo-1', loud: true });
   await sendPush([rosa], { title: 'A message', body: 'Hello', url: 'https://elsewhere.example' });
@@ -152,8 +152,76 @@ test('notices wait for the app, once each, and a phone with it can ring', async 
   assert.equal(board.app.kind, 'android', 'the manager sees who has the app');
 });
 
+// The iPhone's way: Traccar Client posts a form, and sends again for ever whatever is not a 2xx.
+const form = async (o) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/api/phone/place`, { method: 'POST', body: new URLSearchParams(o) }); return { status: r.status, body: await r.json() }; };
+
+test('an iPhone sends its place by the other app, at the time it was there', async () => {
+  const { rosa } = await place();
+  await hours(0, 0);
+  const now = Math.floor(Date.now() / 1000);
+  const mia = await signIn('mia@example.com');
+  const cookie = await signIn('rosa@example.com');
+  const { key } = (await call('POST', '/my-location/phone', { cookie, body: { kind: 'ios' } })).body;
+  assert.equal((await call('GET', '/my-location/phone', { cookie })).body.heard, null, 'connected to nothing yet');
+  const at = (ago, more = {}) => ({ id: key, lat: '30.08', lon: '-94.1', timestamp: String(now - ago), accuracy: '12.5', altitude: '9.1', speed: '0.0', batt: '80', charge: 'false', ...more });
+  assert.deepEqual(await form(at(7200)), { status: 200, body: { ok: true, kept: true } }, 'kept on the phone while it had no signal');
+  assert.deepEqual((await form(at(60))).body, { ok: true, kept: true });
+  assert.deepEqual((await form(at(3600))).body, { ok: true, kept: false }, 'older than what is known');
+  assert.deepEqual((await db.prepare('SELECT at::float8 AS at, until::float8 AS until, accuracy::float8 AS accuracy FROM staff_points WHERE user_id = ? ORDER BY at').all(rosa)).map((p) => [p.at, p.until, Math.round(p.accuracy)]), [[now - 7200, now - 7200, 13], [now - 60, now - 60, 13]]);
+  for (const odd of [{ id: key, notificationToken: 'abc' }, { id: key, timestamp: String(now) }, at(0, { lat: 'x' }), at(0, { lat: '95' }), at(20 * 3600), { ...at(0), id: 'nobody' }, {}])
+    assert.deepEqual(await form(odd), { status: 200, body: { ok: true, kept: false } });
+  assert.equal(await points(rosa), 2);
+  const mine = (await call('GET', '/my-location/phone', { cookie })).body;
+  assert.ok(mine.now - mine.heard < 5, 'the page can say that it works');
+  assert.deepEqual(mine.hours, [0, 0]);
+  const b = (await call('GET', '/leasing/crew/where', { cookie: mia })).body.people.find((p) => p.id === rosa);
+  assert.equal(b.app.kind, 'ios');
+  assert.equal(await canRing(rosa), false, 'it does not ring: that is the browser\'s part');
+  assert.equal(await sendPush([rosa], { title: 'New job', body: '101', url: '/', loud: true }), 0, 'and nothing waits where nobody picks it up');
+});
+
+test('an iPhone is kept to the working hours too, by the time it was there', async () => {
+  const { rosa } = await place();
+  const h = hourHere();
+  const { key } = (await call('POST', '/my-location/phone', { cookie: await signIn('rosa@example.com'), body: { kind: 'ios' } })).body;
+  const now = Math.floor(Date.now() / 1000);
+  const send = async (ago) => (await form({ id: key, lat: '30.08', lon: '-94.1', timestamp: String(now - ago), accuracy: '10' })).body.kept;
+  await hours((h + 1) % 24, (h + 2) % 24);
+  assert.equal(await send(0), false);
+  await hours((h + 22) % 24, (h + 23) % 24); // it was two hours ago
+  assert.equal(await send(0), false);
+  assert.equal(await send(2 * 3600), true);
+  assert.equal(await points(rosa), 1);
+});
+
+test('an iPhone stays connected over a new sign-in, and is then theirs who signed in', async () => {
+  const { rosa, mia } = await place();
+  await hours(0, 0);
+  const send = async (key) => (await form({ id: key, lat: '30.08', lon: '-94.1', accuracy: '10' })).body.kept;
+  const give = async (cookie, key) => (await call('POST', '/my-location/phone', { cookie, body: { kind: 'ios', key } })).body.key;
+  const a = await signIn('rosa@example.com');
+  const key = await give(a);
+  await call('POST', '/auth/logout', { cookie: a });
+  assert.equal(await send(key), false, 'signed out: nothing is kept');
+  const b = await signIn('rosa@example.com');
+  assert.equal(await give(b, key), key);
+  assert.equal(await send(key), true);
+  const c = await signIn('mia@example.com');
+  assert.equal(await give(c, key), key, 'somebody else on the same phone, and the first sign-in is still there');
+  assert.equal(await send(key), true);
+  assert.deepEqual([await points(rosa), await points(mia)], [1, 1]);
+  assert.notEqual(await give(c, 'short'), 'short', 'only a key as we make them');
+});
+
 test('the Android app is there for anybody, or says it is not', async () => {
+  await place();
   const r = await fetch(`http://127.0.0.1:${server.address().port}/api/get/jnrpro.apk`);
   assert.ok([200, 404].includes(r.status));
   if (r.status === 200) assert.equal(r.headers.get('content-type'), 'application/vnd.android.package-archive');
+  const there = r.status === 200;
+  const [rosa, mia] = [await signIn('rosa@example.com'), await signIn('mia@example.com')];
+  for (const cookie of [rosa, mia]) assert.partialDeepStrictEqual((await call('GET', '/my-location/phone', { cookie })).body, { must: true, android: there, hours: [7, 19] });
+  await db.prepare("UPDATE users SET role = 'master' WHERE email = 'mia@example.com'").run();
+  assert.partialDeepStrictEqual((await call('GET', '/my-location/phone', { cookie: mia })).body, { must: false, android: there }, 'an admin needs no app');
+  assert.equal((await call('GET', '/my-location/phone')).status, 401);
 });

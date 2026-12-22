@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Clock, Loader2, MapPin, MapPinPlus, Smartpho
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate } from '../lib/usFormat';
+import GetStaffApp from './GetStaffApp';
 import { DayBar, DayKey, DOT, long, WasThere, WhereLine, whereWords } from './WhereLine';
 import { clock } from './WorkOrders';
 
@@ -207,9 +208,10 @@ export default function Where({ start = null }) {
           <p className="text-xs text-mute">With the app closed, a phone is followed only in these hours, or while they are on a job they started. The same hour twice means day and night.</p>
         </div>
       )}
+      <GetStaffApp />
       <a href="/phone.html" target="_blank" rel="noreferrer" className={`${CARD} flex items-center gap-3 text-left hover:bg-white/5`}>
         <Smartphone size={18} className="text-p1" />
-        <span className="min-w-0 flex-1 text-sm"><span className="block font-medium">The phone app for staff</span><span className="block text-xs text-mute">Send them this page: <span translate="no">jnrpro.co/phone.html</span></span></span>
+        <span className="min-w-0 flex-1 text-sm"><span className="block font-medium">The phone app for staff</span><span className="block text-xs text-mute">For Android and iPhone. Send them this page: <span translate="no">jnrpro.co/phone.html</span></span></span>
       </a>
     </div>
   );

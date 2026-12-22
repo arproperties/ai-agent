@@ -1,9 +1,10 @@
 # The staff's phone app (phone/), built where there is a phone's tools: Android on Linux, iPhone on a Mac.
 #
-# The Android app comes out without a signature, after a trial on an emulated phone (phone/trial/run.sh). It is left on the
-# branch phone-build, with the trial's lines and pictures; it is signed on the office's computer (phone/sign.mjs) and put in
+# The Android app comes out without a signature, and is tried on two emulated phones (phone/trial/run.sh). It is left on the
+# branch phone-build, with the trials' lines and pictures; it is signed on the office's computer (phone/sign.mjs) and put in
 # server/app/jnrpro.apk, which is what staff install. The iPhone app is only checked to build: installing one takes Apple's
-# membership. No key of any kind is in here.
+# paid membership, so an iPhone sends its place with another app (client/src/components/GetStaffApp.jsx). No key of any kind
+# is in here.
 name: Phone app
 on:
   push:
@@ -43,34 +44,62 @@ jobs:
           node sign.mjs out/jnrpro-unsigned.apk real.apk keys
           SIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
           for a in trial real; do $SIGNER verify --verbose $a.apk; done | tee out/signature.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built
+          path: |
+            phone/out
+            phone/trial.apk
+            phone/real.apk
+  trial:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { api: [30, 35] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { name: built, path: phone }
+      - name: Let the emulator use the machine's own speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - name: Trial on an emulated phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-boot-timeout: 400
           disable-animations: true
-          pre-emulator-launch-script: |
-            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sleep 2
           script: bash phone/trial/run.sh trial.apk real.apk
       - if: always()
+        run: mkdir -p phone/trial-${{ matrix.api }} && rm -f phone/out/jnrpro-unsigned.apk phone/out/build.txt phone/out/signature.txt && mv phone/out/* phone/trial-${{ matrix.api }}/ || true
+      - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: android, path: phone/out, if-no-files-found: warn }
+        with: { name: "trial-${{ matrix.api }}", path: "phone/trial-${{ matrix.api }}", if-no-files-found: warn }
   android-out:
-    needs: android
+    needs: [android, trial]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
-        with: { name: android, path: out }
+        with: { path: all }
       - name: Leave it on its branch
         env:
           TOKEN: ${{ github.token }}
         run: |
-          cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} ${{ needs.android.result }}" > result.txt
+          mkdir out && cp all/built/out/* out/ && for a in 30 35; do [ -d all/trial-$a ] && cp -r all/trial-$a out/$a; done
+          cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} built ${{ needs.android.result }} trial ${{ needs.trial.result }}" > result.txt
           git init -q -b phone-build && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
           git add -A && git commit -q -m "Build ${{ github.run_number }}"
           git push -q --force "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" phone-build
@@ -92,15 +121,6 @@ jobs:
           xcodebuild -version | tee out/build.txt
           set -o pipefail
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee full.txt | grep -E "error:|warning: .*(deprecat|plist)|BUILD " | tee -a out/build.txt
-      - name: Open it once
-        working-directory: phone
-        shell: bash
-        run: |
-          APP=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)
-          ID=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0));console.log(Object.entries(d.devices).filter(([k])=>/iOS/.test(k)).flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name)).at(-1).udid)")
-          xcrun simctl boot $ID && xcrun simctl bootstatus $ID -b > /dev/null
-          xcrun simctl install $ID "$APP" && xcrun simctl launch $ID co.jnrpro.staff | tee -a out/build.txt
-          sleep 25 && xcrun simctl io $ID screenshot out/iphone.png
       - name: Leave what it said on its branch
         if: always()
         env:
