@@ -1,6 +1,6 @@
 import { db, tx } from './db.js';
 import { isMaster } from './access.js';
-import { limitOf, WHOLE_MODULES } from './buildingAccess.js';
+import { CREW_JOBS, limitOf, WHOLE_MODULES } from './buildingAccess.js';
 
 // The app's modules: one for each place in the left menu (client Sidebar.jsx `places`),
 // in the menu's order. The master has them all. Everyone else has Chats, and whatever is
@@ -84,13 +84,13 @@ export async function setModuleAccess(userId, wanted) {
 
 /**
  * Everyone who holds a module, masters included, disabled accounts left out: who a push about it may go to. Not the
- * maintenance people: they are told about the work orders given to them, and see no other (server/workOrders.js).
+ * maintenance people and the cleaners: they are told about the work orders given to them, and see no other (server/workOrders.js).
  */
 export async function holders(key) {
   const rows = await db.prepare(`SELECT id FROM users WHERE role = 'master' AND NOT disabled
     UNION SELECT m.user_id AS id FROM module_access m JOIN users u ON u.id = m.user_id
-      WHERE m.module = ? AND NOT u.disabled AND u.job IS DISTINCT FROM 'maintenance'
-        AND NOT (?::boolean AND EXISTS (SELECT 1 FROM building_limits l WHERE l.user_id = u.id))`).all(key, WHOLE_MODULES.includes(key));
+      WHERE m.module = ? AND NOT u.disabled AND NOT (coalesce(u.job, '') = ANY(?::text[]))
+        AND NOT (?::boolean AND EXISTS (SELECT 1 FROM building_limits l WHERE l.user_id = u.id))`).all(key, CREW_JOBS, WHOLE_MODULES.includes(key));
   return new Set(rows.map((r) => r.id));
 }
 
@@ -131,7 +131,7 @@ const RULES = [
   [/^\/leasing\/tenants(\/|$)/, ['tenants', 'leasing', 'reports'], ['tenants', 'leasing']],
   [/^\/leasing\/services(\/|$)/, ['leasing', 'properties'], ['leasing', 'properties']],
   [/^\/leasing\/sources(\/|$)/, ['sources', 'leasing', 'prospects'], ['sources', 'leasing']], // a prospect picks where they came from
-  [/^\/leasing\/(units\/[^/]+\/inspections|inspections|inspection-photos)(\/|$)/, ['leasing', 'properties'], ['leasing', 'properties']],
+  [/^\/leasing\/(units\/[^/]+\/(inspections|turn)|inspections|inspection-photos|turns)(\/|$)/, ['leasing', 'properties'], ['leasing', 'properties']],
   [/^\/leasing\/(available|bookings|reservations|installments|payments|charges|slips|docs)(\/|$)/, ['leasing'], ['leasing']], // charges: taking off one added by hand; slips: Riley reading a payment slip
   [/^\/leasing\/places\/?$/, ANYONE, MASTER], // the names of their own properties, for the switch in the menu
   [/^\/leasing\/lease-defaults$/, ['leasing'], MASTER], // what a new lease's contract starts from; changing the usual amounts is the master's

@@ -27,20 +27,23 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
 // ---------- who is limited, and to what ----------
 
+/** The accounts that do the work orders (users.job): each sees only the ones given to it. */
+export const CREW_JOBS = ['maintenance', 'cleaner'];
+
 // Whether there is no property but theirs: every building is theirs, or part of a property they work at.
 const ALONE = `NOT EXISTS (SELECT 1 FROM prop_buildings o WHERE NOT (o.id = ANY(l.building_ids))
   AND NOT EXISTS (SELECT 1 FROM prop_buildings h WHERE h.id = ANY(l.building_ids) AND h.place_id = o.place_id))`;
 
 /**
- * { user_id, ids, whole } for a limited person; null for the master and everyone with no limit. A maintenance account
- * (users.job) is limited whatever is ticked, and `crew` besides: it sees only the work orders given to it.
+ * { user_id, ids, whole } for a limited person; null for the master and everyone with no limit. A maintenance or a
+ * cleaner's account (users.job) is limited whatever is ticked, and `crew` besides: it sees only the work orders given to it.
  */
 export async function limitOf(user) {
   if (!user || isMaster(user)) return null;
   const r = await db.prepare(`SELECT u.job, l.building_ids, l.whole AND ${ALONE} AS whole FROM users u LEFT JOIN building_limits l ON l.user_id = u.id WHERE u.id = ?`).get(user.id);
-  if (r?.job === 'maintenance') {
+  if (CREW_JOBS.includes(r?.job)) {
     const ids = r.building_ids || (await db.prepare('SELECT id FROM prop_buildings ORDER BY id').all()).map((b) => b.id);
-    return { user_id: user.id, ids, whole: false, crew: true };
+    return { user_id: user.id, ids, whole: false, crew: true, job: r.job };
   }
   return r?.building_ids ? { user_id: user.id, ids: r.building_ids, whole: r.whole } : null;
 }
@@ -168,9 +171,10 @@ const WHERE = {
   doc: `SELECT u.building_id FROM lease_documents x ${LEASE} x.booking_id ${UNIT} b.unit_id WHERE x.id = ?`,
   inspection: `SELECT u.building_id FROM prop_inspections x ${UNIT} x.unit_id WHERE x.id = ?`,
   inspectionphoto: `SELECT u.building_id FROM prop_inspection_photos x JOIN prop_inspections i ON i.id = x.inspection_id ${UNIT} i.unit_id WHERE x.id = ?`,
-  workorder: `SELECT u.building_id FROM lease_work_orders x ${UNIT} x.unit_id WHERE x.id = ?`,
-  workorderfile: `SELECT u.building_id FROM lease_work_order_files x JOIN lease_work_orders w ON w.id = x.work_order_id ${UNIT} w.unit_id WHERE x.id = ?`,
-  workordermaterial: `SELECT u.building_id FROM lease_work_order_materials x JOIN lease_work_orders w ON w.id = x.work_order_id ${UNIT} w.unit_id WHERE x.id = ?`,
+  workorder: 'SELECT coalesce(u.building_id, x.building_id) AS building_id FROM lease_work_orders x LEFT JOIN prop_units u ON u.id = x.unit_id WHERE x.id = ?', // its own building when it is about no unit
+  workorderfile: 'SELECT coalesce(u.building_id, w.building_id) AS building_id FROM lease_work_order_files x JOIN lease_work_orders w ON w.id = x.work_order_id LEFT JOIN prop_units u ON u.id = w.unit_id WHERE x.id = ?',
+  workordermaterial: 'SELECT coalesce(u.building_id, w.building_id) AS building_id FROM lease_work_order_materials x JOIN lease_work_orders w ON w.id = x.work_order_id LEFT JOIN prop_units u ON u.id = w.unit_id WHERE x.id = ?',
+  turn: `SELECT u.building_id FROM unit_turns x ${UNIT} x.unit_id WHERE x.id = ?`,
   archive: `SELECT u.building_id FROM lease_archive x ${UNIT} x.unit_id WHERE x.id = ?`,
   archivefile: `SELECT u.building_id FROM lease_archive_files x ${ARCHIVE} WHERE x.id = ?`,
   archivepayment: `SELECT u.building_id FROM lease_archive_payments x ${ARCHIVE} WHERE x.id = ?`,
@@ -264,7 +268,7 @@ const ROUTES = [
   ['GET', '/leasing/alerts(?:/count)?', OPEN],
   ['*', '/leasing/alerts/reminder/:id', 'installment'],
   ['GET', '/leasing/reports/[^/]+', OPEN],
-  ['*', '/leasing/work-orders(?:/units|/link|/crew)?', OPEN],
+  ['*', '/leasing/work-orders(?:/units|/areas|/link|/crew)?', OPEN],
   ['*', '/leasing/work-orders/files/:id(?:/file)?', 'workorderfile'],
   ['*', '/leasing/work-orders/materials', OPEN],
   ['*', '/leasing/work-orders/materials/:id(?:/file)?', 'workordermaterial'],
@@ -315,7 +319,8 @@ const ROUTES = [
   ['GET', '/leasing/services', OPEN],
   ['POST', '/leasing/services', 'inbuilding'], // one with no building would be every property's
   ['*', '/leasing/services/:id', 'ownservice'],
-  ['*', '/leasing/units/:id/inspections', 'unit'],
+  ['*', '/leasing/units/:id/(?:inspections|turn)', 'unit'],
+  ['*', '/leasing/turns/:id/(?:repairs|ready)', 'turn'],
   ['GET', '/leasing/inspections', OPEN],
   ['*', '/leasing/inspections/:id(?:/photos|/report|/review)?', 'inspection'],
   ['*', '/leasing/inspection-photos/:id', 'inspectionphoto'],

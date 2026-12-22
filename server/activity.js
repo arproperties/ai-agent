@@ -168,7 +168,7 @@ const buildingOf = (j) => `coalesce(
   (SELECT u.building_id FROM prop_units u WHERE u.id = ${ID(j, 'unit_id')}),
   (SELECT u.building_id FROM lease_bookings b ${OF_UNIT} b.unit_id WHERE b.id = ${ID(j, 'booking_id')}),
   (SELECT u.building_id FROM lease_installments i JOIN lease_bookings b ON b.id = i.booking_id ${OF_UNIT} b.unit_id WHERE i.id = ${ID(j, 'installment_id')}),
-  (SELECT u.building_id FROM lease_work_orders w ${OF_UNIT} w.unit_id WHERE w.id = ${ID(j, 'work_order_id')}),
+  (SELECT coalesce(u.building_id, w.building_id) FROM lease_work_orders w LEFT JOIN prop_units u ON u.id = w.unit_id WHERE w.id = ${ID(j, 'work_order_id')}),
   (SELECT u.building_id FROM prop_inspections n ${OF_UNIT} n.unit_id WHERE n.id = ${ID(j, 'inspection_id')}),
   (SELECT u.building_id FROM lease_archive a ${OF_UNIT} a.unit_id WHERE a.id = ${ID(j, 'archive_id')}),
   (SELECT a.building_id FROM lease_applications a WHERE a.id = ${ID(j, 'application_id')}),

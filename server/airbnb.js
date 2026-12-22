@@ -17,6 +17,7 @@ import { staysBetween } from './stays.js';
 // calendar tells the sites that every night is taken) until the office marks it back, which is also when it is cleaned.
 //
 // Cleaning: the day a guest leaves, the unit needs cleaning from OUT on, and a work order for it is there by itself.
+// It goes by itself to the property's cleaner (users.job), unless somebody else's name is typed on the unit.
 // Finishing that work order, or tapping "Mark it clean" here, is the same thing: who cleaned it and when is kept.
 
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -129,7 +130,7 @@ async function makeCleaning(u, { stay_id = null, booking_id = null, due, dirty_a
   const next = (await coming(u.unit_id, today)).find((g) => g.start >= due);
   const { id } = await db.prepare('INSERT INTO airbnb_cleanings (unit_id, stay_id, booking_id, due_on, dirty_at, why) VALUES (?, ?, ?, ?, ?, ?) RETURNING id').run(u.unit_id, stay_id, booking_id, due, dirty_at, why);
   const w = await createWorkOrder({
-    unit_id: u.unit_id, category: 'Cleaning', reported_by: 'Airbnb', scheduled_on: due > today ? due : today, assigned_to: u.cleaner || '', auto_assign: false, // the cleaner's, not maintenance's
+    unit_id: u.unit_id, category: 'Cleaning', reported_by: 'Airbnb', scheduled_on: due > today ? due : today, assigned_to: u.cleaner || '', auto_assign: 'cleaner', // a cleaner's, never maintenance's
     priority: next?.start === due ? 'urgent' : 'normal',
     detail: [`Airbnb cleaning: ${called(u)}.`, `${why}.`, next ? `The next guest arrives ${next.start === due ? 'the same day' : usDate(next.start)}.` : ''].filter(Boolean).join(' '),
   }, by ?? null, today);
@@ -161,7 +162,7 @@ export async function turnovers(today = todayHere()) {
   for (const g of left) {
     // The same guest can be there twice (a booking and a lease, or two sites): one cleaning a day.
     if (await db.prepare('SELECT 1 FROM airbnb_cleanings WHERE unit_id = ? AND due_on >= ?::date').get(g.unit_id, g.due)) continue;
-    await makeCleaning(g, { stay_id: g.stay_id, booking_id: g.booking_id, due: g.due, dirty_at: msHere(g.due, OUT), why: `Guest out ${usDate(g.due)}` }, null, today);
+    await makeCleaning(g, { stay_id: g.stay_id, booking_id: g.booking_id, due: g.due, dirty_at: msHere(g.due, OUT), why: `Guest out ${usDate(g.due)}${g.stay_id ? ' by 11 AM' : ''}` }, null, today);
     made++;
   }
   return made;

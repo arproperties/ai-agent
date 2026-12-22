@@ -158,6 +158,7 @@ async function keepUp(id, by, today = todayHere()) {
       const b = waiting.length && await getBooking(waiting[0].id);
       if (b && (b.reserved_on || waiting.length === 1) && await takeInspection(b, by, today)) i = await getInspection(id);
     }
+    if (i.kind === 'move_out') await (await import('./makeReady.js')).afterMoveOut(i, by); // the cleaner can be sent
     if (!i.booking_id) return;
     const b = await getBooking(i.booking_id);
     if (i.kind === 'move_in' && b.status === 'draft') {
@@ -291,7 +292,7 @@ export function nextStep(list, lease, today = todayHere(), waiting = false) {
  * The lease a unit's page is about when it is not opened from one: the tenant who is in; else
  * the confirmed lease to come; else a draft waiting for its move-in; else the one that last ended.
  */
-async function leaseOf(unitId, today) {
+export async function leaseOf(unitId, today) {
   const one = async (where, order) => (await db.prepare(`SELECT id FROM lease_bookings WHERE unit_id = ? AND ${where} ORDER BY ${order} LIMIT 1`).get(unitId, today))?.id;
   const last = await one("status = 'confirmed' AND start_date <= ?", 'start_date DESC, id DESC');
   if (last && !(await getBooking(last)).moved_out) return last;
@@ -327,7 +328,7 @@ const SOON = 14; // days before a lease ends that its move-out inspection is lis
 
 /**
  * What there is to inspect, over the person's own buildings: the empty units, with whether each was inspected
- * for its next lease and who waits for it; the move-outs; the units people live in, with the day each was last
+ * for its next lease and who waits for it; the move-outs; the units being cleaned and repaired after one (server/makeReady.js); the units people live in, with the day each was last
  * gone through (no day is ever due: the office does one when it wants to); the residents' own move-in
  * inspections; and the last ones done.
  */
@@ -351,7 +352,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
   const held = new Set((await db.prepare(`SELECT b.id FROM lease_bookings b WHERE b.status = 'confirmed' AND b.end_date < ?::date AND ${HELD}`).all(today)).map((b) => b.id));
   const of = (u) => ({ unit_id: u.unit_id, unit_no: u.unit_no, type: u.type, building_id: u.building_id, company_id: u.company_id, building: u.building });
   const lease = (b) => b && { id: b.id, ref: b.ref, tenant: b.tenant, stage: b.stage, start_date: b.start_date, end_date: b.end_date };
-  const out = { today, before: [], move_out: [], living: [], residents: [], recent: [] };
+  const out = { today, before: [], move_out: [], turns: [], living: [], residents: [], recent: [] };
   for (const u of units) {
     const its = all.filter((i) => i.unit_id === u.unit_id);
     const own = leases.filter((b) => b.unit_id === u.unit_id);
@@ -383,6 +384,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
   out.before = out.before.filter((r) => r.state !== 'leased').sort((a, b) => !a.lease - !b.lease || (a.lease ? a.lease.start_date.localeCompare(b.lease.start_date) : rank[a.state] - rank[b.state]));
   out.move_out.sort((a, b) => a.day.localeCompare(b.day));
   out.living.sort((a, b) => !a.begun - !b.begun || (a.last?.date || '').localeCompare(b.last?.date || ''));
+  out.turns = await (await import('./makeReady.js')).turnBoard({ building_id }, today);
   const { residentsList } = await import('./tenantInspection.js');
   out.residents = (await residentsList(leases, all, today)).map((r) => ({ ...of(place.get(r.unit_id)), ...r }));
   out.recent = all.filter((i) => i.complete && place.has(i.unit_id)).slice(0, 60).map((i) => ({ ...of(place.get(i.unit_id)), id: i.id, kind: i.kind, date: i.date, tenant: i.tenant, ref: i.ref, done_by: i.kind === 'tenant' ? i.signed_name : i.done_by, fair: i.fair, damaged: i.damaged }));

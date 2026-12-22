@@ -148,6 +148,14 @@ async function unfinishedInspection(req) {
   return false;
 }
 
+// A photo that came out wrong, taken off again by whoever sent it, while the job is still going.
+const WORK_FILE = /^\/leasing\/work-orders\/files\/(\d+)$/;
+async function ownPhoto(req) {
+  const hit = req.method === 'DELETE' && WORK_FILE.exec(req.path.toLowerCase().replace(/\/$/, ''));
+  return !!hit && !!(await db.prepare(`SELECT 1 FROM lease_work_order_files f JOIN lease_work_orders w ON w.id = f.work_order_id
+    WHERE f.id = ? AND f.uploaded_by = ? AND f.moment IS NOT NULL AND w.status IN ('open', 'assigned', 'in_progress')`).get(Number(hit[1]), req.user.id));
+}
+
 async function fillingIn(req) {
   if (req.method !== 'PUT') return false;
   const path = req.path.toLowerCase().replace(/\/$/, '');
@@ -165,7 +173,7 @@ export function actionGate(req, res, next) {
   (async () => {
     const have = await userActions(req.user);
     if (have.includes(action) || (action === 'edit' && have.includes('add') && (await finishingDraft(req) || await fillingIn(req)))
-      || (have.includes('add') && await unfinishedInspection(req))) return next();
+      || (have.includes('add') && (await unfinishedInspection(req) || await ownPhoto(req)))) return next();
     res.status(403).json({ error: `You are not allowed to ${action} here. Ask the master.` });
   })().catch(next);
 }
