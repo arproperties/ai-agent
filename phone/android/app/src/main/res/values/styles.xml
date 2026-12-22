@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- The strips above and under the page, which is dark (capacitor.config.json has the white signs on them). -->
+        <item name="android:windowBackground">@color/night</item>
     </style>
 
 

@@ -67,7 +67,8 @@ adb uninstall $APP >/dev/null
 # The real one, as staff get it: it opens jnrpro.co at its sign-in.
 adb install -r "$2" >/dev/null 2>&1
 adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 20; shot 3-real
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > $OUT/ui.xml
-grep -qiE "sign in|email" $OUT/ui.xml && ok "the real app opens jnrpro.co at the sign-in" || no "the real app does not show the sign-in"
+# A page says what is on it only to somebody who asked before: the first time there is nothing.
+for _ in 1 2 3 4; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > $OUT/ui.xml; grep -qiE 'sign in|password' $OUT/ui.xml && break; sleep 4; done
+grep -qiE "sign in|password" $OUT/ui.xml && ok "the real app opens jnrpro.co at the sign-in" || no "the real app does not show the sign-in"
 adb shell dumpsys package $APP | grep -E "versionCode|versionName" | tr -s ' ' >> $T
 ! grep -q '^FAIL' $T
