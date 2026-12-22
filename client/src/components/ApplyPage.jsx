@@ -171,7 +171,7 @@ export default function ApplyPage() {
                 <CheckCircle2 size={44} className="mx-auto text-ok" />
                 <h2 className="mt-3 text-xl font-medium">Application received</h2>
                 <p className="mt-2">Your reference is <b>{done.reference}</b>. Please write it down.</p>
-                <p className="mx-auto mt-3 max-w-md text-sm text-mute">This does not mean you are approved. The leasing office will contact you about the fees. They may also ask Checkr, our background check company, to email you a link: you enter your Social Security number there, never in this form.</p>
+                <p className="mx-auto mt-3 max-w-md text-sm text-mute">This does not mean you are approved. The leasing office will contact you about the fees. For the background check they may ask for your Social Security number, or have Checkr, a background check company, email you a link to enter it. Never write it in this form, in an email or in a text.</p>
               </div>
             ) : (
               <>

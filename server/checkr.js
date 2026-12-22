@@ -47,6 +47,12 @@ export const CHECKS = [
   ['credit_report', 'Credit report'], ['eviction_history', 'Eviction history'], ['income_verification', 'Income verification'],
 ];
 
+// What can be ordered: everything, or the same without the income check, for less.
+export const PACKAGES = ['complete', 'essential'];
+const LEFT_OUT = { essential: ['income_verification'] };
+/** The checks an order was for. One that came back anyway is shown too. */
+export const checksOf = (pkg, results = {}) => CHECKS.filter(([k]) => !LEFT_OUT[pkg]?.includes(k) || results[k]);
+
 async function call(path, { method = 'GET', body, key, live, use = keyFor(live), wait = 30000 } = {}) {
   if (!use) throw bad('Background checks are not set up yet: the Checkr key is missing.', 503);
   try {
@@ -69,15 +75,15 @@ async function json(res) {
 const PRACTICE = { 'herbert humphrey': '111-11-1111', 'madelyn webster': '222-22-2222', 'norma davies': '333-33-3333', 'tim watkins': '444-44-4444', 'hudson green': '555-55-5555' };
 
 /** Ask Checkr to screen someone. `key` makes a second press of the button the same order, not another one. */
-export async function placeOrder({ first_name, last_name, email, phone, property }, key) {
+export async function placeOrder({ first_name, last_name, email, phone, property }, key, pkg = 'complete') {
   const live = checkrMode() === 'live';
   const practice = !live && PRACTICE[`${first_name} ${last_name}`.toLowerCase()];
   const order = {
-    package: 'complete', property,
+    package: pkg, property,
     applicant: { first_name, last_name, email, ...(live && phone ? { phone } : {}), ...(practice ? { dob: '1996-04-27', ssn: practice } : {}) },
     ...(live ? { payer: 'applicant' } : {}), // the test key refuses it
   };
-  return json(await call('/orders', { method: 'POST', body: { order }, key }));
+  return json(await call('/orders', { method: 'POST', body: { order }, key: pkg === 'complete' ? key : `${key}-${pkg}` })); // another package is another order
 }
 
 export const getOrder = async (id, live) => json(await call(`/orders/${encodeURIComponent(id)}`, { live }));

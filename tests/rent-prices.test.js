@@ -72,6 +72,22 @@ test('rules that cover the same number twice, or make no sense, are refused', as
   await assert.rejects(saveRules(at, { lease: [{ from: 1, to: 5, change: '' }] }), /how much to add/);
 });
 
+test("the score typed from AmRent's report counts too, and the newest of the two is used", async () => {
+  const { place: at, u1 } = await place();
+  await setUsual(u1, 1500);
+  await saveRules(at, RULES);
+  const p = await person({ unit_id: u1 });
+  await check(p.id, 560);
+  const amrent = (score, when) => db.prepare('UPDATE lease_applications SET amrent = ?, screening_at = 1000 WHERE prospect_id = ?').run(JSON.stringify({ checks: { credit_report: 'clear' }, score, at: when }), p.id);
+  const ask = async () => (await priceFor(p.id, { months: 12 }, boss)).suggested;
+  await amrent(800, 2000);
+  assert.equal(await ask(), 1375);
+  await amrent(800, 500);
+  assert.equal(await ask(), 1550);
+  await amrent(null, 2000);
+  assert.equal(await ask(), 1550, 'a report with no score leaves the other one');
+});
+
 test("the background check's score counts over a typed one; a practice check does not", async () => {
   const { place: at, u1 } = await place();
   await setUsual(u1, 1500);

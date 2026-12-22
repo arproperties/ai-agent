@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, CircleCheck, CircleAlert, Clock, Copy, FileText, Loader2, RefreshCw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, CircleCheck, CircleAlert, Clock, Copy, ExternalLink, FileText, Loader2, RefreshCw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
 import { SECTIONS, FILE_KINDS, shown } from '../../../server/applicationForm.js';
-import { screeningResult, missingResults } from '../../../server/screeningResult.js';
+import { AMRENT_CHECKS, screeningResult, missingResults } from '../../../server/screeningResult.js';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate, usPhone } from '../lib/usFormat';
@@ -60,6 +60,28 @@ function CheckrKey({ v, onSaved }) {
   );
 }
 
+/** What Checkr is asked for. The applicant pays it, so the smaller one is cheaper for them. */
+const PACKAGES = [['complete', 'Complete', '$44.99', 'Criminal, evictions, credit and income'], ['essential', 'Essential', '$34.99', 'The same without the income check']];
+function CheckrPackage({ v, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const pick = async (k) => { setBusy(true); setError(''); try { onSaved(await api.put('/leasing/applications/settings/package', { package: k })); } catch (e) { setError(e.message); } setBusy(false); };
+  return (
+    <div className={`${CARD} space-y-3`}>
+      <h3 className="font-medium">Checkr package</h3>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {PACKAGES.map(([k, l, price, what]) => (
+          <button key={k} disabled={busy} aria-pressed={v.checkr_package === k} onClick={() => pick(k)} className={`rounded-xl border p-3 text-left text-sm ${v.checkr_package === k ? 'border-p1 bg-p1/15' : 'border-stroke hover:bg-white/5'}`}>
+            <span className="flex justify-between gap-2"><b className="font-medium">{l}</b><span>{price}</span></span><span className="mt-0.5 block text-xs text-mute">{what}</span>
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      <p className="text-xs text-mute">Checkr&rsquo;s own prices in December 2026, paid by the applicant. Court fees can come on top. Checks already sent stay as they are.</p>
+    </div>
+  );
+}
+
 function Settings({ onClose }) {
   const [v, setV] = useState(null);
   const [error, setError] = useState('');
@@ -77,6 +99,7 @@ function Settings({ onClose }) {
         <>
           <ApplicationRules v={v} setV={setV} path="/leasing/applications/settings" />
           {'checkr_key' in v && <CheckrKey v={v} onSaved={(s) => setV({ ...v, checkr: s.checkr, checkr_key: s.checkr_key })} />}
+          {'checkr_package' in v && <CheckrPackage v={v} onSaved={(s) => setV({ ...v, checkr_package: s.checkr_package })} />}
           <p className="text-xs text-mute">Background checks: {v.checkr === 'live' ? 'on, with the real Checkr account.' : v.checkr === 'test' ? 'practice mode. Results are made up and no one is contacted.' : 'not set up (the Checkr key is missing).'}</p>
         </>
       )}
@@ -95,8 +118,88 @@ function Income({ name, income }) {
   );
 }
 
+// AmRent, whose site has no key to connect with: staff order there, with the applicant's details
+// copied from here, and type back what the report says (server/applications.js saveAmrent).
+const AMRENT = 'https://www.creditbureaureports.com/iconnect/login.html';
+const SAYS = [['clear', 'Clear'], ['consider', 'Look closer'], ['none', 'Not in the report']];
+/** The applicant's details in the order AmRent's own form asks for them. */
+function forAmrent({ answers: a, phone, email }) {
+  const other = (a.other_income || []).reduce((n, x) => n + (Number(x.amount) || 0), 0);
+  return [['First name', a.first_name], ['Middle name', a.middle_name], ['Last name', a.last_name], ['Address', a.home_street], ['ZIP', a.home_zip], ['City', a.home_city], ['State', a.home_state],
+    ['Date of birth', a.birth_date && usDate(a.birth_date)], ['Phone', phone && usPhone(phone)], ['Email', email],
+    ...(a.has_prev === 'yes' ? [['Previous address', a.prev_street], ['Previous ZIP', a.prev_zip], ['Previous city', a.prev_city], ['Previous state', a.prev_state]] : []),
+    ['Annual income', Number(a.job_income) > 0 && String(Math.round(a.job_income * 12))], ['Other income (monthly)', other > 0 && String(Math.round(other))]].filter(([, x]) => x);
+}
+
+function AmrentForm({ app, act, busy, onClose }) {
+  const was = app.amrent;
+  const [checks, setChecks] = useState(() => Object.fromEntries((was?.checks || []).map((c) => [c.key, c.status ?? 'none'])));
+  const [score, setScore] = useState(was?.score ?? '');
+  const [ref, setRef] = useState(was?.ref ?? '');
+  const [copied, setCopied] = useState('');
+  const copy = async (label, x) => { try { await navigator.clipboard.writeText(x); setCopied(label); } catch { setCopied(''); } };
+  const save = (e) => { e.preventDefault(); act(async () => { const r = await api.post(`/leasing/applications/${app.id}/amrent`, { checks, score, ref: ref.trim() }); onClose(); return r; }); };
+  return (
+    <form onSubmit={save} className="space-y-4">
+      <div className="space-y-2">
+        <p className="text-sm font-medium">1. Order it at AmRent</p>
+        <a href={AMRENT} target="_blank" rel="noreferrer" className={`${PRIMARY} w-full`}><ExternalLink size={15} /> Open AmRent</a>
+        <p className="text-xs text-mute">Sign in, tick AmRent Report, TransUnion and AmRent, and copy these in. Ask {app.answers.first_name} for their Social Security number and type it only at AmRent, never here.</p>
+        <ul className="divide-y divide-stroke/60 rounded-xl border border-stroke text-sm">
+          {forAmrent(app).map(([label, x]) => (
+            <li key={label} className="flex items-center gap-2 py-1 pl-3 pr-1">
+              <span className="w-24 shrink-0 text-xs text-mute sm:w-32">{label}</span><span className="min-w-0 flex-1 break-words">{x}</span>
+              <button type="button" onClick={() => copy(label, x)} aria-label={`Copy ${label}`} title="Copy" className={`grid size-8 shrink-0 place-items-center rounded-full hover:bg-white/10 ${copied === label ? 'text-ok' : 'text-mute'}`}>{copied === label ? <Check size={15} /> : <Copy size={15} />}</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="space-y-3">
+        <p className="text-sm font-medium">2. Type what the report says</p>
+        {AMRENT_CHECKS.map(([k, label]) => (
+          <div key={k} role="group" aria-label={label}>
+            <p className="mb-1 text-xs text-txt/80">{label}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {SAYS.map(([x, l]) => <button key={x} type="button" aria-pressed={checks[k] === x} onClick={() => setChecks({ ...checks, [k]: x })} className={`rounded-full border px-3 py-1.5 text-xs ${checks[k] === x ? (x === 'clear' ? 'border-ok/60 bg-ok/15 text-ok' : x === 'consider' ? 'border-bad/60 bg-bad/15 text-bad' : 'border-p1/60 bg-p1/15 text-txt') : 'border-stroke text-mute hover:bg-white/5'}`}>{l}</button>)}
+            </div>
+          </div>
+        ))}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Credit score"><input inputMode="numeric" value={score} onChange={(e) => setScore(e.target.value)} maxLength={3} placeholder="Empty if none" className={FIELD} /></Field>
+          <Field label="AmRent reference number"><input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={40} placeholder="Reference #" className={FIELD} /></Field>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <button disabled={busy || AMRENT_CHECKS.some(([k]) => !checks[k])} className={`${PRIMARY} flex-1`}>{busy ? 'Saving…' : 'Save the results'}</button>
+        <button type="button" onClick={onClose} className={PLAIN}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function AmrentResult({ app, act, busy, may, onEdit }) {
+  const m = app.amrent;
+  const remove = () => confirm(`Take AmRent's results off ${app.full_name}'s application? The report stays at AmRent.`) && act(() => api.del(`/leasing/applications/${app.id}/amrent`));
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-mute">AmRent · typed in{m.by_name ? ` by ${m.by_name}` : ''} {when(m.at)}{m.ref ? ` · reference ${m.ref}` : ''}</p>
+      <ul className="divide-y divide-stroke/60 text-sm">
+        {m.checks.map((c) => { const [label, Ico, tone] = c.status ? CHECK[c.status] : CHECK.missing; return (
+          <li key={c.key} className="flex items-center gap-2 py-2"><span className="flex-1">{c.label}{c.key === 'credit_report' && m.score ? <span className="text-mute"> · score {m.score}</span> : null}</span><span className={`flex items-center gap-1.5 ${tone}`}><Ico size={15} /> {c.status === 'consider' ? 'Look closer' : label}</span></li>
+        ); })}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <a href={AMRENT} target="_blank" rel="noreferrer" className={PLAIN}><ExternalLink size={15} /> The report at AmRent</a>
+        {may && <button disabled={busy} onClick={onEdit} className={PLAIN}>Change</button>}
+        {canDo('delete') && <button disabled={busy} onClick={remove} className={PLAIN}>Take off</button>}
+      </div>
+    </div>
+  );
+}
+
 function Screening({ app, act, busy }) {
   const s = app.screening;
+  const [amrent, setAmrent] = useState(false); // AmRent's form, open
   const gone = s ? missingResults(s) : [];
   // Sending one is adding, not editing: a property manager may send it without being able to change anything.
   const may = canDo('add');
@@ -107,6 +210,8 @@ function Screening({ app, act, busy }) {
       <div className="flex items-center gap-2"><ShieldCheck size={17} className="text-p1" /><h3 className="flex-1 font-medium">Background check</h3>
         {s && <button disabled={busy} onClick={() => act(() => api.post(`/leasing/applications/${app.id}/screening/refresh`))} className={PLAIN}><RefreshCw size={14} className={busy ? 'animate-spin' : ''} /> Refresh</button>}
       </div>
+      {amrent ? <AmrentForm app={app} act={act} busy={busy} onClose={() => setAmrent(false)} /> : app.amrent && <AmrentResult app={app} act={act} busy={busy} may={may} onEdit={() => setAmrent(true)} />}
+      {s && (app.amrent || amrent) && <p className="border-t border-stroke pt-3 text-sm font-medium">Checkr</p>}
       {s && !s.live && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">Practice check: these results are made up. Do not decide from them.{s.replace && ' Send the real one below.'}</p>}
       {s && <p className="text-sm text-mute">{ORDER[s.status] || s.status} · sent {when(s.at)}</p>}
       {gone.length > 0 && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">{gone.length} of {s.checks.length} results came back empty. This is not an &ldquo;all clear&rdquo;: ask Checkr about the missing ones before you decide.</p>}
@@ -118,8 +223,20 @@ function Screening({ app, act, busy }) {
         </ul>
       )}
       {s?.report && <a href={`/api/leasing/applications/${app.id}/report`} target="_blank" rel="noreferrer" className={PLAIN}><FileText size={15} /> Open the full report</a>}
-      {(!s || s.status === 'canceled' || s.replace) && (may ? <button disabled={busy} onClick={send} className={`${PRIMARY} w-full`}>{s?.replace ? 'Send the real background check' : 'Send background check'}</button> : <p className="text-sm text-mute">Not sent yet. Your account needs Add to send it: ask the master.</p>)}
-      <p className="text-xs text-mute">&ldquo;Consider&rdquo; means read the report. It is not a denial. The color on income only helps you look: green is enough and steady, yellow is look closer, red is not enough or not confirmed. You decide.</p>
+      {!amrent && !app.amrent && may && (
+        <div className="space-y-1">
+          <button disabled={busy} onClick={() => setAmrent(true)} className={`${s?.live && s.status !== 'canceled' ? PLAIN : PRIMARY} w-full`}>Use AmRent</button>
+          <p className="text-xs text-mute">You order it on AmRent&rsquo;s site and the office pays. It has no income check: look at their pay stubs.</p>
+        </div>
+      )}
+      {!amrent && !app.amrent && (!s || s.status === 'canceled' || s.replace) && (may ? (
+        <div className="space-y-1">
+          <button disabled={busy} onClick={send} className={`${PLAIN} w-full`}>{s?.replace ? 'Send the real Checkr check' : 'Send with Checkr'}</button>
+          <p className="text-xs text-mute">Checkr emails the applicant, who pays Checkr. The results come back here by themselves.</p>
+        </div>
+      ) : <p className="text-sm text-mute">Not sent yet. Your account needs Add to send it: ask the master.</p>)}
+      {s ? <p className="text-xs text-mute">&ldquo;Consider&rdquo; means read the report. It is not a denial. The color on income only helps you look: green is enough and steady, yellow is look closer, red is not enough or not confirmed. You decide.</p>
+        : (amrent || app.amrent) && <p className="text-xs text-mute">&ldquo;Look closer&rdquo; means read the report. It is not a denial. You decide.</p>}
     </div>
   );
 }
@@ -137,12 +254,13 @@ function Office({ app, act, busy, onProspects }) {
   const practice = app.screening && !app.screening.live && app.screening.status !== 'canceled'
     ? `The background check on ${app.full_name} was only practice. Its results are made up, so do not count them.\n\n` : '';
   const decide = (decision, ask) => (!ask || confirm(ask)) && act(() => api.post(`/leasing/applications/${app.id}/decision`, { ...v, decision }));
-  const owesNotice = (app.status === 'denied' || app.status === 'conditions') && app.screening && !app.office.adverse_sent_on;
+  const owesNotice = (app.status === 'denied' || app.status === 'conditions') && (app.screening || app.amrent) && !app.office.adverse_sent_on;
+  const makers = [app.screening && 'Checkr, Inc., 2261 Market Street, Ste 85488, San Francisco, CA 94114, hello-tenant@checkr.com', app.amrent && 'AmRent Consumer Assistance, PO Box 530091, Atlanta, GA 30353, (888) 898-6196'].filter(Boolean).join('; and ');
   return (
     <div className={`${CARD} space-y-4`}>
       <div className="flex items-center gap-2"><h3 className="flex-1 font-medium">Office use</h3><Badge status={app.status} /></div>
       {app.decided_at && <p className="text-xs text-mute">Decided {when(app.decided_at)}{app.decided_by_name ? ` by ${app.decided_by_name}` : ''}</p>}
-      {owesNotice && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">If the background report played any part in this decision, the law requires an adverse action notice to the applicant. Checkr does not send it. Send it, then fill in the date below. The notice must name the company that made the report: Checkr, Inc., 2261 Market Street, Ste 85488, San Francisco, CA 94114, hello-tenant@checkr.com.</p>}
+      {owesNotice && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">If the background report played any part in this decision, the law requires an adverse action notice to the applicant. Nobody sends it for you. Send it, then fill in the date below. The notice must name the company that made the report: {makers}.</p>}
       <fieldset disabled={!may} className="space-y-4">
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">{TICKS.map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={!!v[k]} onChange={(e) => setV({ ...v, [k]: e.target.checked })} className="size-4 accent-p1" />{l}</label>)}</div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -207,7 +325,7 @@ function Detail({ id, onClose, onProspects }) {
             {canDo('delete') && <button onClick={remove} aria-label="Delete" title="Delete" className="grid size-9 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-bad"><Trash2 size={16} /></button>}
           </div>
           <div className="grid items-start gap-4 xl:grid-cols-[3fr_2fr]">
-            <div className="space-y-4 xl:order-2">
+            <div className="min-w-0 space-y-4 xl:order-2">
               <Screening app={app} act={act} busy={busy} />
               <Office key={`${app.status}${app.decided_at}`} app={app} act={act} busy={busy} onProspects={onProspects} />
               <div className={CARD}>
@@ -222,7 +340,7 @@ function Detail({ id, onClose, onProspects }) {
                 <p className="text-xs text-mute">Fees shown: application ${app.agreed.application_fee}{app.agreed.application_fee_couple != null ? ` ($${app.agreed.application_fee_couple} for a couple)` : ''}, deposit ${app.agreed.application_deposit}, returned payment ${app.agreed.returned_fee}.</p>
               </div>
             </div>
-            <div className="space-y-4"><Answers app={app} /></div>
+            <div className="min-w-0 space-y-4"><Answers app={app} /></div>
           </div>
         </>
       )}
@@ -246,6 +364,7 @@ export default function Applications({ onProspects }) {
   const link = `${window.location.origin}/apply`; // one for every property: people pick their city there
   const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setError(`The link is ${link}`); } };
   const check = (s) => (!s ? 'Not sent' : `${s.live ? '' : 'Practice: '}${RESULT[screeningResult(s)]}`);
+  const checkOf = (a) => a.amrent || a.screening; // AmRent's, when it was used
 
   return (
     <div className="space-y-4">
@@ -269,7 +388,7 @@ export default function Applications({ onProspects }) {
                   <button key={a.id} onClick={() => setOpen(a.id)} className={`${CARD} text-left hover:border-p1/50`}>
                     <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="truncate font-medium">{a.full_name}</p><p className="truncate text-xs text-mute">{[a.reference, a.building].filter(Boolean).join(' · ')}</p></div><Badge status={a.status} /></div>
                     <dl className="mt-3 divide-y divide-stroke/60 border-t border-stroke text-sm">
-                      {[['Received', when(a.created_at * 1000)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(a.screening), a.screening ? TONE[screeningResult(a.screening)] : '']].map(([l, x, tone = '']) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${tone}`}>{x}</dd></div>)}
+                      {[['Received', when(a.created_at * 1000)], ['Move-in wanted', usDate(a.move_in_date)], ['Background check', check(checkOf(a)), checkOf(a) ? TONE[screeningResult(checkOf(a))] : '']].map(([l, x, tone = '']) => <div key={l} className="flex gap-4 py-2"><dt className="text-mute">{l}</dt><dd className={`min-w-0 flex-1 truncate text-right ${tone}`}>{x}</dd></div>)}
                     </dl>
                   </button>
                 ))}

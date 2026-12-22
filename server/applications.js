@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs';
 import { db, tx } from './db.js';
 import { DATA_DIR } from './config.js';
 import { encrypt, decrypt } from './secrets.js';
-import { INCOME_TIMES, incomeResult } from './screeningResult.js';
+import { AMRENT_CHECKS, INCOME_TIMES, incomeResult } from './screeningResult.js';
 import { bad, isDate } from './leasing.js';
 import { saveFile, sendDoc } from './properties.js';
 import { addProspect } from './prospects.js';
@@ -13,7 +13,7 @@ import { getDefaults, placeDefaults, saveDefaults } from './leaseTerms.js';
 import { allPlaces, apart, keepOwn, mustPlace, over, placeOfBuilding } from './placeStore.js';
 import { usPhone } from './usFormat.js';
 import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, wordsFor, readSection } from './applicationForm.js';
-import { CHECKS, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
+import { PACKAGES, checksOf, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
 import { requireMaster } from './auth.js';
 import { isMaster } from './access.js';
 import { myLimit, sees } from './buildingAccess.js';
@@ -186,7 +186,7 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
 
 export const DECISIONS = ['approved', 'conditions', 'denied'];
 const SELECT = `SELECT a.id, a.full_name, a.phone, a.email, a.building_id, bl.name AS building, bl.place_id, ${day('a.move_in_date')} AS move_in_date, a.status, a.office, a.agreed, a.signature, a.signed_ip, a.created_at,
-    a.prospect_id, a.decided_at, d.name AS decided_by_name, a.screening_order, a.screening_report, a.screening_status, a.screening_live, a.screening_checks, a.screening_at, a.answers_enc,
+    a.prospect_id, a.decided_at, d.name AS decided_by_name, a.screening_order, a.screening_report, a.screening_status, a.screening_live, a.screening_checks, a.screening_at, a.screening_package, a.amrent, a.answers_enc,
     p.booking_id, b.status AS lease_status
   FROM lease_applications a LEFT JOIN prop_buildings bl ON bl.id = a.building_id LEFT JOIN users d ON d.id = a.decided_by
   LEFT JOIN lease_prospects p ON p.id = a.prospect_id LEFT JOIN lease_bookings b ON b.id = p.booking_id`;
@@ -194,14 +194,17 @@ const SELECT = `SELECT a.id, a.full_name, a.phone, a.email, a.building_id, bl.na
 // The answers the income is compared with: the rent staff typed, else the one the applicant was quoted.
 const compared = (office, answers, times) => ({ rent: office.rent || Number(answers.rent_quoted) || null, times, voucher: answers.voucher === 'yes', together: answers.has_co === 'yes' });
 
-function shape({ office, agreed, answers_enc, screening_order, screening_report, screening_status, screening_live, screening_checks, screening_at, booking_id, lease_status, place_id, ...a }, times) {
+function shape({ office, agreed, answers_enc, screening_order, screening_report, screening_status, screening_live, screening_checks, screening_at, screening_package, amrent, booking_id, lease_status, place_id, ...a }, times) {
   const r = screening_checks ? JSON.parse(screening_checks) : { checks: {}, score: null };
   const income = r.income && incomeResult(r.income, compared(office ? JSON.parse(office) : {}, JSON.parse(decrypt(answers_enc)), times));
   return { ...a, reference: refOf(a.id), office: office ? JSON.parse(office) : {}, agreed: agreed ? JSON.parse(agreed) : {},
     leased: !!booking_id && lease_status !== 'cancelled',
+    amrent: amrent ? readAmrent(JSON.parse(amrent)) : null,
     screening: screening_order ? { status: screening_status, live: screening_live, replace: practiceOnly({ screening_order, screening_live }), at: screening_at, report: !!screening_report, score: r.score, income: income || null,
-      checks: CHECKS.map(([key, label]) => ({ key, label, status: r.checks[key] ?? null })) } : null };
+      checks: checksOf(screening_package, r.checks).map(([key, label]) => ({ key, label, status: r.checks[key] ?? null })) } : null };
 }
+// The same shape as a finished Checkr check, so the screens read both the same way.
+const readAmrent = ({ checks, ...m }) => ({ ...m, status: 'completed', live: true, checks: AMRENT_CHECKS.map(([key, label]) => ({ key, label, status: checks[key] ?? null })) });
 
 export async function listApplications() {
   const usual = (await getSettings()).income_times;
@@ -290,10 +293,11 @@ export async function startScreening(id) {
     .run(...Array(2).fill(randomUUID()), a.id);
   const { screening_key } = await rowOf(a.id);
   const live = checkrMode() === 'live'; // which key places it decides whether it is real, not what the answer says
+  const pkg = await checkrPackage();
   const order = await placeOrder({ first_name: answers.first_name, last_name: answers.last_name, email: a.email, phone: a.phone,
-    property: { name: b.name, street: b.address, city: b.city, state: b.state, zipcode: b.zip } }, screening_key);
-  await db.prepare('UPDATE lease_applications SET screening_order = ?, screening_status = ?, screening_live = ?, screening_at = ?, screening_checks = NULL, screening_report = NULL WHERE id = ?')
-    .run(order.id, order.status, live, Date.now(), a.id);
+    property: { name: b.name, street: b.address, city: b.city, state: b.state, zipcode: b.zip } }, screening_key, pkg);
+  await db.prepare('UPDATE lease_applications SET screening_order = ?, screening_status = ?, screening_live = ?, screening_at = ?, screening_package = ?, screening_checks = NULL, screening_report = NULL WHERE id = ?')
+    .run(order.id, order.status, live, Date.now(), pkg, a.id);
   // It is sent now, whatever happens to this first look at the results.
   return refreshScreening(a.id).catch(() => getApplication(a.id));
 }
@@ -307,6 +311,44 @@ export async function refreshScreening(id) {
     await db.prepare('UPDATE lease_applications SET screening_status = ?, screening_report = ?, screening_checks = ? WHERE id = ? AND screening_order = ?')
       .run(order.status, report?.id ?? null, report ? JSON.stringify({ checks: report.checks, score: report.score, income: report.income }) : null, a.id, a.screening_order);
   }
+  return getApplication(a.id);
+}
+
+// Which Checkr package is ordered, the master's choice. The applicant pays it, so a smaller one costs them less.
+export const checkrPackage = async () => {
+  const kept = (await db.prepare("SELECT value FROM lease_settings WHERE key = 'checkr_package'").get())?.value;
+  return PACKAGES.includes(kept) ? kept : 'complete';
+};
+export async function saveCheckrPackage(value) {
+  if (!PACKAGES.includes(value)) throw bad('Choose one of the packages.');
+  await db.prepare("INSERT INTO lease_settings (key, value) VALUES ('checkr_package', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(value);
+}
+
+/**
+ * AmRent, the other screening company. It has given no key to connect with, so staff order on
+ * AmRent's own site and type here what the report says. The report stays at AmRent: only its
+ * number, each part's result and the score are kept, and never a Social Security number.
+ */
+export async function saveAmrent(id, { checks = {}, score, ref } = {}, by) {
+  const a = await rowOf(id);
+  const out = {};
+  for (const [k, label] of AMRENT_CHECKS) {
+    if (!['clear', 'consider', 'none'].includes(checks?.[k])) throw bad(`${label}: choose Clear, Look closer or Not in the report.`);
+    if (checks[k] !== 'none') out[k] = checks[k];
+  }
+  if (!Object.keys(out).length) throw bad('Say what at least one part of the report says.');
+  const n = score === '' || score == null ? null : Number(score);
+  if (n != null && (!Number.isInteger(n) || n < 300 || n > 850)) throw bad('A credit score is from 300 to 850. Leave it empty if the report has none.');
+  const number = text(ref, 40);
+  if (number && (!/^[\w-]+$/.test(number) || /^\d{3}-?\d{2}-?\d{4}$/.test(number))) throw bad('That is not AmRent’s reference number. Never type a Social Security number here.');
+  const who = by ? (await db.prepare('SELECT name FROM users WHERE id = ?').get(by))?.name : null;
+  await db.prepare('UPDATE lease_applications SET amrent = ? WHERE id = ?').run(JSON.stringify({ checks: out, score: n, ref: number, by_name: who ?? null, at: Date.now() }), a.id);
+  return getApplication(a.id);
+}
+/** Taken off again: typed on the wrong person. */
+export async function removeAmrent(id) {
+  const a = await rowOf(id);
+  await db.prepare('UPDATE lease_applications SET amrent = NULL WHERE id = ?').run(a.id);
   return getApplication(a.id);
 }
 
@@ -363,12 +405,13 @@ const noteKey = (what) => db.prepare(`INSERT INTO lease_settings (key, value) VA
 export const applicationRoutes = Router();
 const r = applicationRoutes;
 // `checkr`: live, test or null. `checkr_key`: only for the master, whether one was pasted here; never the key itself.
-const settings = async (s, user) => ({ ...(await s), checkr: checkrMode(), ...(isMaster(user) ? { checkr_key: checkrPasted() } : {}) });
+const settings = async (s, user) => ({ ...(await s), checkr: checkrMode(), ...(isMaster(user) ? { checkr_key: checkrPasted(), checkr_package: await checkrPackage() } : {}) });
 r.get('/applications', wrap(async (req, res) => res.json(await listApplications())));
 r.get('/applications/settings', wrap(async (req, res) => res.json(await settings(getSettings(), req.user))));
 r.put('/applications/settings', wrap(async (req, res) => res.json(await settings(saveSettings(req.body), req.user))));
 r.put('/applications/settings/checkr', requireMaster, wrap(async (req, res) => { await saveCheckrKey(req.body?.key); await noteKey('set'); res.json(await settings(getSettings(), req.user)); }));
 r.delete('/applications/settings/checkr', requireMaster, wrap(async (req, res) => { removeCheckrKey(); await noteKey('removed'); res.json(await settings(getSettings(), req.user)); }));
+r.put('/applications/settings/package', requireMaster, wrap(async (req, res) => { await saveCheckrPackage(req.body?.package); res.json(await settings(getSettings(), req.user)); }));
 r.get('/applications/files/:id', wrap(async (req, res) => {
   const f = await db.prepare('SELECT file_path, file_name, file_mime FROM lease_application_files WHERE id = ?').get(Number(req.params.id) || 0);
   if (!f) throw bad('Not found', 404);
@@ -391,4 +434,6 @@ r.post('/applications/:id/decision', wrap(async (req, res) => {
 }));
 r.post('/applications/:id/screening', wrap(async (req, res) => res.json(await startScreening(req.params.id))));
 r.post('/applications/:id/screening/refresh', wrap(async (req, res) => res.json(await refreshScreening(req.params.id))));
+r.post('/applications/:id/amrent', wrap(async (req, res) => res.json(await saveAmrent(req.params.id, req.body, req.user.id))));
+r.delete('/applications/:id/amrent', wrap(async (req, res) => res.json(await removeAmrent(req.params.id))));
 r.delete('/applications/:id', wrap(async (req, res) => res.json(await removeApplication(req.params.id))));

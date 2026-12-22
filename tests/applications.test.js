@@ -39,7 +39,7 @@ const { actionGate, setAppActions } = await import('../server/actions.js');
 const { create } = await import('../server/properties.js');
 const { saveDefaults, getDefaults } = await import('../server/leaseTerms.js');
 const { listProspects } = await import('../server/prospects.js');
-const { applyRoutes, applicationRoutes, saveSettings, getApplication, listApplications, decide, startScreening, refreshScreening, removeApplication, limit, fileKind } = await import('../server/applications.js');
+const { applyRoutes, applicationRoutes, saveSettings, getApplication, listApplications, decide, startScreening, refreshScreening, saveAmrent, removeAmrent, checkrPackage, saveCheckrPackage, removeApplication, limit, fileKind } = await import('../server/applications.js');
 const { TEXT_CONSENT, OFFER_CONSENT } = await import('../server/applicationForm.js');
 const { checkrMode, saveCheckrKey, removeCheckrKey, getOrder } = await import('../server/checkr.js');
 const { DATA_DIR } = await import('../server/config.js');
@@ -232,6 +232,59 @@ test('a practice check can be replaced by the real one once the real key is in, 
   } finally { removeCheckrKey(); }
 });
 
+const SAID = { credit_report: 'clear', criminal_history: 'clear', eviction_history: 'consider', identity: 'none' };
+test("AmRent: what its report says is typed in, shown like a check, and Checkr is never asked", async () => {
+  const b = await ready();
+  const id = await one(b);
+  const by = await makeUser('Sara');
+  assert.equal((await getApplication(id)).amrent, null);
+  const a = await saveAmrent(id, { checks: SAID, score: '655', ref: ' 123456 ' }, by);
+  assert.deepEqual([a.amrent.score, a.amrent.ref, a.amrent.by_name, a.amrent.live, a.amrent.status, a.screening, a.status], [655, '123456', 'Sara', true, 'completed', null, 'new']);
+  assert.deepEqual(a.amrent.checks.map((c) => [c.key, c.status]), [['credit_report', 'clear'], ['criminal_history', 'clear'], ['eviction_history', 'consider'], ['identity', null]]);
+  assert.equal((await listApplications())[0].amrent.score, 655, 'the list says it too');
+  assert.equal((await saveAmrent(id, { checks: { ...SAID, eviction_history: 'clear', identity: 'clear' }, score: '' }, by)).amrent.score, null, 'typed again, it is replaced');
+  assert.equal((await removeAmrent(id)).amrent, null);
+  assert.equal(asked.length, 0);
+});
+
+test('AmRent: a part left out, a wrong score or a Social Security number is refused, and nothing is kept', async () => {
+  const b = await ready();
+  const id = await one(b);
+  await assert.rejects(saveAmrent(id, {}), /Credit report: choose/);
+  await assert.rejects(saveAmrent(id, { checks: { ...SAID, identity: 'fine' } }), /Identity check: choose/);
+  await assert.rejects(saveAmrent(id, { checks: Object.fromEntries(Object.keys(SAID).map((k) => [k, 'none'])) }), /at least one/);
+  for (const score of ['299', '851', '6x0', '700.5']) await assert.rejects(saveAmrent(id, { checks: SAID, score }), /300 to 850/);
+  for (const ref of ['111-22-3333', '111223333', '<b>1</b>']) await assert.rejects(saveAmrent(id, { checks: SAID, ref }), /Social Security/);
+  assert.equal((await getApplication(id)).amrent, null);
+  await assert.rejects(saveAmrent(999999, { checks: SAID }), /not found/i);
+});
+
+test('AmRent beside Checkr: each keeps its own results', async () => {
+  const b = await ready();
+  const id = await one(b);
+  await startScreening(id);
+  await saveAmrent(id, { checks: SAID, score: 700 });
+  const a = await getApplication(id);
+  assert.deepEqual([a.screening.status, a.screening.score, a.amrent.score], ['waiting_for_applicant', null, 700]);
+  await removeAmrent(id);
+  assert.equal((await getApplication(id)).screening.status, 'waiting_for_applicant');
+});
+
+test('the Checkr package: the usual one asks for everything, the smaller one leaves the income check out, and a sent check keeps its own', async () => {
+  const b = await ready();
+  assert.equal(await checkrPackage(), 'complete');
+  await assert.rejects(saveCheckrPackage('starter'), /Choose one/);
+  const first = await one(b);
+  await startScreening(first);
+  await saveCheckrPackage('essential');
+  const second = (await send({ answers: good(b) }), (await listApplications()).find((x) => x.id !== first).id);
+  const s = (await startScreening(second)).screening;
+  assert.deepEqual(asked.map((x) => x.order.package), ['complete', 'essential']);
+  assert.ok(asked[1].key.endsWith('-essential') && !asked[0].key.endsWith('-complete'));
+  assert.ok(!s.checks.some((c) => c.key === 'income_verification'), 'nothing is said to be missing that was never ordered');
+  assert.ok((await getApplication(first)).screening.checks.some((c) => c.key === 'income_verification'));
+});
+
 test('says what the building is missing before asking Checkr', async () => {
   const b = await ready({ address: '5 Oak St' });
   await assert.rejects(startScreening(await one(b)), /city, state, ZIP code/);
@@ -270,8 +323,15 @@ test('only holders of Applications read one, and only Edit decides', async () =>
   // A property manager: Add alone sends the background check, and still changes and deletes nothing (2026-12-16).
   assert.equal(await call('POST', `/${id}/screening`), 200);
   assert.equal(asked.length, 1);
+  // AmRent's results: typed in with Add, taken off only with Delete; the package is the master's.
+  assert.equal(await call('POST', `/${id}/amrent`, { checks: SAID }), 200);
+  assert.equal(await call('DELETE', `/${id}/amrent`), 403);
+  assert.equal(await call('PUT', '/settings/package', { package: 'essential' }), 403);
+  await giveActions(sara, 'edit');
+  assert.equal(await call('PUT', '/settings/package', { package: 'essential' }), 403, 'the master alone');
   await setAppActions(sara, []);
   assert.equal(await call('POST', `/${id}/screening`), 403, 'someone who may only look cannot send one');
+  assert.equal(await call('POST', `/${id}/amrent`, { checks: SAID }), 403);
 });
 
 test('deleting one removes its files from the disk', async () => {
