@@ -114,9 +114,12 @@ async function personOf(id) {
 }
 /** The score on their real background check, when it is in. */
 async function reportScore(prospectId) {
-  const rows = await db.prepare('SELECT screening_checks FROM lease_applications WHERE prospect_id = ? AND screening_live AND screening_checks IS NOT NULL ORDER BY screening_at DESC NULLS LAST, id DESC').all(prospectId);
-  for (const r of rows) { const n = Number(JSON.parse(r.screening_checks).score); if (n >= 300 && n <= 850) return n; }
-  return null;
+  const rows = await db.prepare('SELECT screening_checks, screening_live, screening_at::float8 AS screening_at, amrent FROM lease_applications WHERE prospect_id = ? AND ((screening_live AND screening_checks IS NOT NULL) OR amrent IS NOT NULL) ORDER BY id DESC').all(prospectId);
+  const found = rows.flatMap((r) => { // Checkr's, and what was typed from AmRent's; the newest that has one
+    const am = r.amrent && JSON.parse(r.amrent);
+    return [...(r.screening_live && r.screening_checks ? [{ at: r.screening_at || 0, n: Number(JSON.parse(r.screening_checks).score) }] : []), ...(am ? [{ at: am.at || 0, n: Number(am.score) }] : [])];
+  });
+  return found.filter((x) => x.n >= 300 && x.n <= 850).sort((x, y) => y.at - x.at)[0]?.n ?? null;
 }
 const typedScore = (v) => {
   if (v === '' || v == null) return null;

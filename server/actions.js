@@ -74,6 +74,7 @@ const OVERRIDES = [
   [/^\/leasing\/applications\/[^/]+\/decision$/, 'edit'],
   [/^\/leasing\/applications\/[^/]+\/screening$/, 'add'], // sending the background check: a property manager does it without being able to change anything (2026-12-16)
   [/^\/leasing\/applications\/[^/]+\/screening\/refresh$/, null], // looking again at what Checkr says
+  [/^\/leasing\/applications\/[^/]+\/amrent$/, 'add'], // what AmRent's report said, typed in: the same people who may send a check
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/send$/, 'add'], // a property manager sends their own sheet
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/(line|decide|paid)$/, 'edit'], // the master's, checked in the router
   [/^\/leasing\/work-orders\/[^/]+\/(accept|decline|coming)$/, 'add'], // the maintenance person takes a job, gives it back or is on the way: only the one it is given to (server/workOrders.js)

@@ -5,6 +5,9 @@
 // or a part was never run. An empty result is not a clear one, so "all clear" needs every result
 // to be there and to say clear (2026-12-16: five empty ones were shown as all clear).
 
+// AmRent's report, in the parts staff read it in and type here (server/applications.js saveAmrent).
+export const AMRENT_CHECKS = [['credit_report', 'Credit report'], ['criminal_history', 'Criminal records'], ['eviction_history', 'Evictions (housing court)'], ['identity', 'Identity check']];
+
 /** 'canceled' | 'waiting' | 'review' | 'missing' | 'income' | 'clear' for { status, checks: [{ status }], income }. */
 export function screeningResult({ status, checks = [], income = null }) {
   if (status === 'canceled') return 'canceled';

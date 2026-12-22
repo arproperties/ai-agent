@@ -1466,6 +1466,8 @@ await db.exec(`
     created_at BIGINT DEFAULT ${NOW}
   );
   CREATE INDEX IF NOT EXISTS idx_lease_application_files ON lease_application_files(application_id);
+  ALTER TABLE lease_applications ADD COLUMN IF NOT EXISTS screening_package TEXT; -- what was ordered from Checkr; empty: complete
+  ALTER TABLE lease_applications ADD COLUMN IF NOT EXISTS amrent TEXT; -- what AmRent's report said, typed by staff (server/applications.js saveAmrent)
 `);
 // A lease sent to its tenant to sign on their phone (server/leaseSigning.js). token: the private
 // link's key. file_path: the contract exactly as sent, kept so what was signed is what was read;

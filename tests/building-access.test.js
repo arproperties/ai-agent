@@ -215,6 +215,7 @@ test('nothing of the other property can be changed, added to, or deleted', async
     ['PUT', `/leasing/prospects/${mine.prospect}`, { unit_id: o.unit }],
     ['PUT', `/leasing/applications/${o.application}`, { comments: 'x' }], ['POST', `/leasing/applications/${o.application}/decision`, { decision: 'approved' }], ['DELETE', `/leasing/applications/${o.application}`],
     ['POST', `/leasing/applications/${o.application}/screening`], ['GET', `/leasing/applications/${o.application}/report`],
+    ['POST', `/leasing/applications/${o.application}/amrent`, {}], ['DELETE', `/leasing/applications/${o.application}/amrent`],
     ['PUT', `/leasing/services/${o.service}`, { name: 'x' }], ['DELETE', `/leasing/services/${o.service}`], ['POST', '/leasing/services', { name: 'x', building_id: o.building }],
     ['POST', `/leasing/units/${o.unit}/inspections`, { kind: 'make_ready' }], ['PUT', `/leasing/inspections/${o.inspection}`, { notes: 'x' }], ['DELETE', `/leasing/inspections/${o.inspection}`],
     ['DELETE', `/leasing/inspection-photos/${o.photo}`], ['PUT', `/leasing/archive/${o.archive}`, {}], ['DELETE', `/leasing/archive/${o.archive}`], ['POST', '/leasing/archive', { unit_id: o.unit }],
