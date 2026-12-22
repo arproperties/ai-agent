@@ -367,6 +367,10 @@ function RepairView({ id, onBack }) {
         <p className="mt-1 text-xs text-mute">Reported {date(r.reported_on)} · Unit {r.unit_no}{r.priority === 'urgent' ? ' · urgent' : ''}</p>
         <p className="mt-3 whitespace-pre-wrap text-sm">{r.detail}</p>
         {r.scheduled_on && !['done', 'closed', 'cancelled'].includes(r.status) && <p className="mt-3 rounded-xl bg-p3/10 p-3 text-sm text-p3">Visit scheduled for {date(r.scheduled_on)}</p>}
+        {r.stage === 'coming' && r.coming && (
+          <p className="mt-3 rounded-xl bg-p2/10 p-3 text-sm text-p2">{r.technician || 'Maintenance'} is on the way: about {r.coming.minutes} minutes from {new Date(r.coming.at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.</p>
+        )}
+        {r.stage === 'accepted' && <p className="mt-3 rounded-xl bg-p3/10 p-3 text-sm text-p3">{r.technician || 'Maintenance'} from maintenance has your request.</p>}
         {r.resolution && ['done', 'closed'].includes(r.status) && <p className="mt-3 rounded-xl bg-ok/10 p-3 text-sm text-ok">Fixed {date(r.done_on)}: {r.resolution}</p>}
         {r.files.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2">

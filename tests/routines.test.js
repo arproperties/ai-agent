@@ -212,7 +212,7 @@ test('a paused routine stops asking but keeps its history', async () => {
   assert.equal(paused.paused, true);
   assert.equal(paused.due, false);
   assert.equal((await dueRoutines(user, now)).length, 0);
-  assert.equal(paused.history.length, 1, 'what was done is still there');
+  assert.equal((await getRoutine(user, r.id, now)).history.length, 1, 'what was done is still there'); // as of that day: it goes back 62 days
 
   const resumed = await updateRoutine(user, r.id, { paused: false });
   assert.equal((await getRoutine(user, resumed.id, now)).due, true);

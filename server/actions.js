@@ -76,6 +76,7 @@ const OVERRIDES = [
   [/^\/leasing\/applications\/[^/]+\/screening\/refresh$/, null], // looking again at what Checkr says
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/send$/, 'add'], // a property manager sends their own sheet
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/(line|decide|paid)$/, 'edit'], // the master's, checked in the router
+  [/^\/leasing\/work-orders\/[^/]+\/(accept|decline|coming)$/, 'add'], // the maintenance person takes a job, gives it back or is on the way: only the one it is given to (server/workOrders.js)
   [/^\/leasing\/airbnb\/units\/[^/]+\/longterm$/, 'edit'], // an Airbnb unit put back among the units for rent; its cleaning and closed nights are an add
   [/^\/leasing\/calendar\/notes\/[^/]+\/done$/, 'add'], // a note ticked off by whoever may write one
   [/^\/leasing\/calendar\/stays\/[^/]+\/unit$/, 'add'], // the unit of a stay read from an email, which has none yet
@@ -119,7 +120,7 @@ async function finishingDraft(req) {
 // raise one: started, marked done and closed. Cancelling or reopening it is an edit.
 const WORK_ORDER = /^\/leasing\/work-orders\/(\d+)$/;
 const EXPENSE = /^\/accounts\/expenses\/(\d+)$/;
-const LATER = ['assigned_to', 'scheduled_on'];
+const LATER = ['assigned_to', 'assigned_user_id', 'scheduled_on'];
 const ONWARD = ['in_progress', 'done', 'closed'];
 const FINISH = ['status', 'resolution', 'done_on'];
 
@@ -127,8 +128,8 @@ const FINISH = ['status', 'resolution', 'done_on'];
 export async function fillsWorkOrder(id, body) {
   const keys = Object.keys(body || {});
   if (!keys.length || keys.some((k) => !LATER.includes(k) || !String(body[k] ?? '').trim())) return false;
-  const w = await db.prepare('SELECT assigned_to, scheduled_on FROM lease_work_orders WHERE id = ?').get(Number(id));
-  return !!w && keys.every((k) => !w[k]);
+  const w = await db.prepare('SELECT assigned_to, assigned_user_id, scheduled_on FROM lease_work_orders WHERE id = ?').get(Number(id));
+  return !!w && keys.every((k) => (k === 'assigned_user_id' ? !w.assigned_to && !w.assigned_user_id : !w[k]));
 }
 
 /** Whether these changes to a work order only move it on: work started, done (and what was done), or closed. */

@@ -68,7 +68,7 @@ const form = (...files) => {
 
 test('a work order is raised, read, listed and filtered over HTTP', async () => {
   const { u1, u2, bk } = await tower();
-  const ac = await raise({ unit_id: u1.id, category: 'AC', detail: 'AC not cooling', reported_by: 'Sara' });
+  const ac = await raise({ unit_id: u1.id, category: 'AC', detail: 'AC not cooling', reported_by: 'Sara', reported_on: '2026-10-01' }); // a day of Sara's lease
   assert.equal(ac.status, 'open');
   assert.equal(ac.tenant, 'Sara');
   assert.equal(ac.booking_id, bk.id);

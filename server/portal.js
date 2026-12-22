@@ -7,7 +7,7 @@ import { DATA_DIR, VAPID_PUBLIC_KEY } from './config.js';
 import { hashPassword, verifyPassword } from './auth.js';
 import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, bookingRef, listBookings, getBooking, bookingPayments, ledger, logEvent, monthlyRent, METHODS, todayHere, money } from './leasing.js';
-import { createWorkOrder, getWorkOrder, listWorkOrders, updateWorkOrder, addWorkOrderFiles, getWorkOrderFile, STATUS as WO_STATUS, LIVE } from './workOrders.js';
+import { createWorkOrder, getWorkOrder, listWorkOrders, updateWorkOrder, addWorkOrderFiles, getWorkOrderFile, STAGE as WO_STATUS, LIVE } from './workOrders.js';
 import { holders } from './modules.js';
 import { allLimits, myLimit, myPortalTenants, myTenants, onlyMine, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
@@ -450,6 +450,8 @@ export async function removeAnnouncement(id) {
 const SHOWN = {
   created: () => 'Request received',
   assigned: () => 'A technician has been assigned',
+  accepted: (d) => `${(d || '').replace(/^Accepted by /, '').split(/\s+/)[0] || 'Your technician'} from maintenance accepted your request`,
+  coming: (d) => (d || '').replace(/^On the way/, 'Your technician is on the way'),
   scheduled: (d) => (/^Scheduled for /.test(d || '') ? d.replace(/^Scheduled for (\d{4})-(\d{2})-(\d{2})/, 'Visit scheduled for $2/$3/$1') : 'Visit date changed'),
   status: (d) => (d || '').replace(/^.*?→\s*/, 'Status: '),
   reopened: () => 'Reopened',
@@ -457,7 +459,10 @@ const SHOWN = {
   office_message: (d) => d,
 };
 
-const repairView = (w) => ({ id: w.id, ref: w.ref, category: w.category, priority: w.priority, detail: w.detail, status: w.status, status_name: WO_STATUS[w.status],
+// stage: accepted or on the way, before the work starts; technician: the first name of the maintenance person who took it.
+const repairView = (w) => ({ id: w.id, ref: w.ref, category: w.category, priority: w.priority, detail: w.detail, status: w.status, stage: w.stage, status_name: WO_STATUS[w.stage || w.status],
+  technician: w.assigned_user_id && w.accepted_at ? String(w.assigned_to || '').trim().split(/\s+/)[0] || null : null,
+  coming: w.stage === 'coming' ? { at: w.coming_at, minutes: w.coming_minutes } : null,
   reported_on: w.reported_on, scheduled_on: w.scheduled_on, done_on: w.done_on, resolution: w.resolution, unit_no: w.unit_no, building: w.building });
 
 async function repairsOf(account, today) {

@@ -80,16 +80,17 @@ const asSubscription = (r) => ({ endpoint: r.endpoint, keys: { p256dh: r.p256dh,
  * A device that answers 404 or 410 is gone for good — the app was deleted or the
  * permission revoked — so its row is dropped rather than retried forever.
  */
-export async function sendPush(userIds, { title, body, url = '/', tag }) {
+export async function sendPush(userIds, { title, body, url = '/', tag, loud }) {
   const ids = [...new Set(userIds)].filter(Boolean);
   if (!ready || !ids.length) return 0;
-  return deliver(await db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ANY(?::int[])').all(ids), { title, body, url, tag });
+  return deliver(await db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ANY(?::int[])').all(ids), { title, body, url, tag, loud });
 }
 
 /** Send a notice to these devices, rows of push_subscriptions or of portal_devices (`table`), and drop the ones that are gone. */
-export async function deliver(rows, { title, body, url = '/', tag, icon, badge }, table = 'push_subscriptions') {
+// loud: it stays on the screen until it is tapped, and buzzes hard, where the phone allows it (a new job, server/workOrders.js).
+export async function deliver(rows, { title, body, url = '/', tag, icon, badge, loud }, table = 'push_subscriptions') {
   if (!ready || !rows.length) return 0;
-  const payload = JSON.stringify({ title, body: String(body || '').slice(0, MAX_BODY), url, tag, icon, badge });
+  const payload = JSON.stringify({ title, body: String(body || '').slice(0, MAX_BODY), url, tag, icon, badge, ...(loud ? { loud: true } : {}) });
   const dead = [];
   const sent = [];
   const results = await Promise.allSettled(rows.map((r) => webpush.sendNotification(asSubscription(r), payload, { TTL: 3600, agent })));

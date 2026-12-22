@@ -25,7 +25,7 @@ import { useMessenger } from './lib/useMessenger';
 import { claimPush, releasePush } from './lib/push';
 import { loadRegion, onRegion } from './lib/region';
 import { setModules, can, moduleOf } from './lib/modules';
-import { setActions } from './lib/actions';
+import { setActions, setCrew } from './lib/actions';
 import { NotifyPrompt } from './components/Notifications';
 import MessageToast from './components/MessageToast';
 import Orb from './components/Orb';
@@ -82,10 +82,13 @@ export default function App() {
 
   const chatOpened = useCallback(() => setJumpToChat(null), []);
 
+  // A maintenance account starts on its jobs (Leasing's Work orders), the rest of the staff on the chat.
+  const homeOf = (u) => (u.job === 'maintenance' ? 'leasing' : null);
+  const landOnJobs = (u) => { if (u.job === 'maintenance') setLeasingTab((t) => (t === 'overview' ? 'workorders' : t)); };
   useEffect(() => {
     // Staff start on the chat, the one screen everyone has; the master on the Overview; a notification's screen is
     // kept (the guard below still closes one they do not hold). Set with the person, so nothing is drawn in between.
-    api.get('/auth/me').then((r) => { if (r.user) { accountLook(r.user.look); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') setPanel((p) => (p === 'leasing' && !notifiedLeasing ? null : p)); }).catch(() => setMe(null));
+    api.get('/auth/me').then((r) => { if (r.user) { accountLook(r.user.look); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') { setPanel((p) => (p === 'leasing' && !notifiedLeasing ? homeOf(r.user) : p)); landOnJobs(r.user); } }).catch(() => setMe(null));
     const out = () => setMe(null);
     window.addEventListener('jarvis:signedout', out);
     return () => window.removeEventListener('jarvis:signedout', out);
@@ -104,6 +107,13 @@ export default function App() {
     if (need && !me.modules?.includes(need)) setPanel(null);
     if (tour && !me.modules?.includes('tour')) setTour(false);
   }, [me, panel, leasingTab, tour]);
+
+  // A maintenance account works from its jobs: that is where it lands, unless something else was asked for.
+  useEffect(() => {
+    if (me?.job !== 'maintenance') return;
+    setLeasingTab((t) => (t === 'overview' ? 'workorders' : t));
+    setPanel((p) => p || 'leasing');
+  }, [me?.id]);
 
   const loadAgents = useCallback(() => api.get('/agents').then(setAgents), []);
   const loadConvs = useCallback(() => api.get('/conversations').then((c) => { setConvs(c); setConvsLoaded(true); }), []);
@@ -188,6 +198,7 @@ export default function App() {
 
   setModules(me?.modules); // before anything below is drawn, so every `can` in this render is today's
   setActions(me?.actions); // and every `canDo`
+  setCrew(me?.job === 'maintenance'); // and whether Work orders is a maintenance person's own jobs
   if (me === undefined) return null;
   const resetting = new URLSearchParams(window.location.search).has('reset'); // opened a password-reset link
   if (!me || resetting) return <Auth onAuthed={(u) => {
@@ -195,8 +206,9 @@ export default function App() {
     setMe(u); setChat({ key: Date.now(), id: null });
     // Nobody inherits the screen the last person left open. The first sign-in on a page has no last person: the
     // screen it loaded with (a tapped notification's) stays, with only the staff default applied.
-    if (signedInBefore.current) { setPanel(u.role === 'master' ? 'leasing' : null); setTour(false); setLeasingTab('overview'); }
-    else setPanel((p) => (u.role !== 'master' && p === 'leasing' && !notifiedLeasing ? null : p));
+    if (signedInBefore.current) { setPanel(u.role === 'master' ? 'leasing' : homeOf(u)); setTour(false); setLeasingTab('overview'); }
+    else setPanel((p) => (u.role !== 'master' && p === 'leasing' && !notifiedLeasing ? homeOf(u) : p));
+    landOnJobs(u);
     signedInBefore.current = true;
   }} />;
 

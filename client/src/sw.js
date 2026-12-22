@@ -75,6 +75,9 @@ self.addEventListener('push', (event) => {
     // parts, so the full square app icon came out as a white box. This is the outline alone.
     badge: data.badge || '/icons/badge-96.png',
     data: { url: data.url || '/' },
+    // A new job for maintenance: it stays until tapped and buzzes hard. An iPhone ignores both and rings as usual,
+    // which is why the server rings again every few minutes until the job is accepted (server/workOrders.js).
+    ...(data.loud ? { requireInteraction: true, vibrate: [600, 200, 600, 200, 600, 200, 900] } : {}),
   })));
 });
 

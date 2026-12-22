@@ -69,7 +69,7 @@ function AddPerson({ onAdded, onCancel }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (works === 'manager' && !at.length) return setError('Choose the property they work at.');
+    if (works !== 'higher' && !at.length) return setError('Choose the property they work at.');
     setBusy(true);
     try {
       const building_ids = (places || []).filter((p) => at.includes(p.slug)).flatMap((p) => p.buildings.map((b) => b.id));
@@ -80,6 +80,12 @@ function AddPerson({ onAdded, onCancel }) {
   };
 
   const field = FIELD;
+  const pickPlaces = (
+    <div className="space-y-1.5 border-l border-stroke pl-3">
+      {!places ? <Loader2 size={16} className="animate-spin text-mute" /> : places.length === 0 ? <p className="text-xs text-mute">Add a property first, in Properties.</p>
+        : byCity(places).flatMap((c) => c.places).map((p) => <TickCard key={p.slug} on={at.includes(p.slug)} title={p.name} note={p.city} onClick={() => { setAt(at.includes(p.slug) ? at.filter((x) => x !== p.slug) : [...at, p.slug]); setError(''); }} />)}
+    </div>
+  );
   return (
     <form onSubmit={submit} className="space-y-2.5 rounded-2xl border border-stroke bg-white/[0.04] p-3.5">
       <input value={f.name} onChange={set('name')} placeholder="Their name" required className={field} />
@@ -87,14 +93,13 @@ function AddPerson({ onAdded, onCancel }) {
       <input value={f.password} onChange={set('password')} placeholder="A starting password (8+ characters)" minLength={8} required className={field} />
       <p className="text-xs text-mute">You will need to pass this password on to them. They can change it from the sign-in screen.</p>
       <TickCard on={works === 'manager'} title="Property manager" note="Sees only the property you pick" onClick={() => { setWorks('manager'); setError(''); }} />
-      {works === 'manager' && (
-        <div className="space-y-1.5 border-l border-stroke pl-3">
-          {!places ? <Loader2 size={16} className="animate-spin text-mute" /> : places.length === 0 ? <p className="text-xs text-mute">Add a property first, in Properties.</p>
-            : byCity(places).flatMap((c) => c.places).map((p) => <TickCard key={p.slug} on={at.includes(p.slug)} title={p.name} note={p.city} onClick={() => { setAt(at.includes(p.slug) ? at.filter((x) => x !== p.slug) : [...at, p.slug]); setError(''); }} />)}
-        </div>
-      )}
+      {works === 'manager' && pickPlaces}
       <TickCard on={works === 'higher'} title="Higher manager" note="Sees every property, also any added later" onClick={() => { setWorks('higher'); setError(''); }} />
-      <p className="text-xs text-mute">They start with {works === 'manager' ? 'leasing, tenants, the calendar and the rest a manager needs' : 'every module except Bulk texts'}. They can add, but not edit or delete. You can change all of it on their profile.</p>
+      <TickCard on={works === 'maintenance'} title="Maintenance" note="Gets the work orders of the property you pick, on their phone" onClick={() => { setWorks('maintenance'); setError(''); }} />
+      {works === 'maintenance' && pickPlaces}
+      <p className="text-xs text-mute">{works === 'maintenance'
+        ? 'They see only the work orders given to them. A new one at their property goes to them by itself: they accept it, say when they are on the way, add photos and notes, and mark it done. The tenant and the manager are told at each step.'
+        : `They start with ${works === 'manager' ? 'leasing, tenants, the calendar and the rest a manager needs' : 'every module except Bulk texts'}. They can add, but not edit or delete. You can change all of it on their profile.`}</p>
       {error && <p className="text-sm text-bad">{error}</p>}
       <div className="flex gap-2">
         <button disabled={busy} className="flex-1 rounded-full bg-gradient-to-br from-p1 to-p2 py-2 text-sm font-medium text-white disabled:opacity-60">
@@ -266,6 +271,7 @@ function PersonDetail({ person, agents, me, onBack, onChanged }) {
             </p>
           </div>
           {person.role === 'master' && <span className="shrink-0 rounded-full bg-p1/25 px-2.5 py-1 text-[11px] text-p1">master</span>}
+          {person.job === 'maintenance' && <span className="shrink-0 rounded-full bg-p3/20 px-2.5 py-1 text-[11px] text-p3">maintenance</span>}
           {!editing && (
             <button onClick={() => { setEditing(true); setNote(''); }} title="Change their name, email or password"
               aria-label={`Change ${person.name}'s name, email or password`}
@@ -863,6 +869,7 @@ export default function AdminPage({ agents, me, onBack }) {
                         <span className="flex min-w-0 items-center gap-2">
                           <span className="truncate text-sm">{p.name}</span>
                           {p.role === 'master' && <span className="shrink-0 rounded-full bg-p1/25 px-2 py-0.5 text-[10px] text-p1">master</span>}
+                          {p.job === 'maintenance' && <span className="shrink-0 rounded-full bg-p3/20 px-2 py-0.5 text-[10px] text-p3">maintenance</span>}
                           {p.disabled && <span className="shrink-0 rounded-full bg-bad/20 px-2 py-0.5 text-[10px] text-bad">disabled</span>}
                         </span>
                         <span className={`block truncate text-xs ${activity(p).cold ? 'text-warn' : activity(p).quiet ? 'text-mute' : 'text-ok/80'}`}>

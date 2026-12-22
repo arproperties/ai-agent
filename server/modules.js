@@ -82,11 +82,14 @@ export async function setModuleAccess(userId, wanted) {
   return keep.length;
 }
 
-/** Everyone who holds a module, masters included, disabled accounts left out: who a push about it may go to. */
+/**
+ * Everyone who holds a module, masters included, disabled accounts left out: who a push about it may go to. Not the
+ * maintenance people: they are told about the work orders given to them, and see no other (server/workOrders.js).
+ */
 export async function holders(key) {
   const rows = await db.prepare(`SELECT id FROM users WHERE role = 'master' AND NOT disabled
     UNION SELECT m.user_id AS id FROM module_access m JOIN users u ON u.id = m.user_id
-      WHERE m.module = ? AND NOT u.disabled
+      WHERE m.module = ? AND NOT u.disabled AND u.job IS DISTINCT FROM 'maintenance'
         AND NOT (?::boolean AND EXISTS (SELECT 1 FROM building_limits l WHERE l.user_id = u.id))`).all(key, WHOLE_MODULES.includes(key));
   return new Set(rows.map((r) => r.id));
 }
