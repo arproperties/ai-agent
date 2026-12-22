@@ -12,5 +12,17 @@ export function lookFor(look) {
   if (!colors.every(([, c]) => COLOR.test(c))) throw Object.assign(new Error('Pick a color.'), { status: 400 });
   return JSON.stringify(Object.fromEntries(colors));
 }
+// The calendar: a colour for each kind of thing on it, and how they are drawn. A kind nobody recoloured keeps its usual one.
+const KINDS = ['tour', 'asked', 'Airbnb', 'Vrbo', 'Booking.com', 'Other', 'closed', 'note', 'movein', 'moveout', 'repair'];
+export function calendarLookFor(look) {
+  if (look == null) return null;
+  const colors = {};
+  for (const [kind, c] of Object.entries(look.colors || {})) {
+    if (!KINDS.includes(kind)) continue;
+    if (!COLOR.test(String(c))) throw Object.assign(new Error('Pick a color.'), { status: 400 });
+    colors[kind] = c.toLowerCase();
+  }
+  return JSON.stringify({ colors, bars: ['light', 'full', 'dots'].includes(look.bars) ? look.bars : 'light' });
+}
 /** What was kept, as the app reads it. */
 export const lookOf = (kept) => { try { return kept ? JSON.parse(kept) : null; } catch { return null; } };

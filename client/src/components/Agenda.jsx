@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ArrowRight, BedDouble, CalendarDays, Check, ChevronLeft, ChevronRight, CircleHelp, DoorOpen, Footprints, KeyRound, Link2, List, Loader2, Lock, Maximize2, Minimize2, Phone, Plus, RefreshCw, StickyNote, Trash2, Wrench } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BedDouble, CalendarDays, Check, ChevronLeft, ChevronRight, CircleHelp, DoorOpen, Footprints, KeyRound, Link2, List, Loader2, Lock, Maximize2, Minimize2, Palette, Phone, Plus, RefreshCw, StickyNote, Trash2, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { today } from '../lib/region';
@@ -37,9 +37,16 @@ const STAYS = ['Airbnb', 'Vrbo', 'Booking.com', 'Other', 'closed'];
 const kindOf = (i) => (i.kind !== 'stay' ? i.kind : i.blocked ? 'closed' : TONE[i.site] ? i.site : 'Other');
 // A note has the color picked for it, any color at all. These are the ones a tap away; the first is a note's usual one.
 const COLORS = [['#38bdf8', 'Blue'], ['#4f6ef7', 'Dark blue'], ['#a855f7', 'Purple'], ['#f472b6', 'Pink'], ['#ef4444', 'Red'], ['#fb923c', 'Orange'], ['#facc15', 'Yellow'], ['#22c55e', 'Green'], ['#b07d52', 'Brown'], ['#94a3b8', 'Gray']];
-const colorOf = (i) => (i.kind === 'note' && i.color) || TONE[kindOf(i)].c;
+// What somebody picked for themselves (the Colors button): a color for a kind, and how things are drawn. The page puts
+// here what the server kept for them before anything is drawn.
+let mine = { colors: {}, bars: 'light' };
+const toneOf = (k) => mine.colors[k] || TONE[k].c;
+const colorOf = (i) => (i.kind === 'note' && i.color) || toneOf(kindOf(i));
+/** Drawn in its full color: somebody staying, a note that asks for it, or everything for who likes it so. */
+const isFull = (i) => i.kind === 'stay' || !!i.look || mine.bars === 'full';
 /** Black or white, whichever is read on this color. */
-const inkOn = (c) => { const [r, g, b] = [1, 3, 5].map((n) => parseInt(c.slice(n, n + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#000' : '#fff'; };
+// Black or white writing, whichever can be read on it.
+const inkOn = (c) => { const [r, g, b] = [1, 3, 5].map((n) => { const v = parseInt(c.slice(n, n + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.25 ? '#000' : '#fff'; };
 const WORD = { tour: 'Tour', asked: 'Asked for a tour', stay: 'Online stay', note: 'Note', movein: 'Move-in', moveout: 'Lease ends', repair: 'Repair' };
 const GOES = { tour: ['prospects', 'Open Prospects'], asked: ['prospects', 'Open Prospects'], movein: ['bookings', 'Open Leasing'], moveout: ['bookings', 'Open Leasing'], repair: ['workorders', 'Open Work orders'] };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -82,32 +89,35 @@ function linesOf(week, items) {
   }
   return lines;
 }
+const LINE = (full) => (full ? 'h-3.5 md:h-5' : 'h-3.5 md:h-[18px]');
 /** One thing in a day of the month. A bar goes on into the next day until its last one. */
 function Bar({ i, d, start, end, full, named }) {
   const stay = i.kind === 'stay';
+  const dots = mine.bars === 'dots';
+  const solid = isFull(i);
   const begins = d === i.date;
   const ends = d === (i.until || i.date);
   const { Icon } = TONE[kindOf(i)];
-  const said = begins || start || named;
+  const said = begins || start || named || dots;
   const color = colorOf(i);
   return (
     <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')}
-      style={stay ? { background: color, color: '#fff' } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset 3px 0 ${color}` : undefined }}
-      className={`hidden min-w-0 shrink-0 items-center gap-1 md:flex ${full ? 'h-5 text-xs' : 'h-[18px] text-[11px]'} ${begins ? 'rounded-l pl-1.5' : `${start ? '' : '-ml-1.5'} pl-1.5`} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1.5'} ${i.done ? 'text-mute line-through' : ''}`}>
-      {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 ${stay ? '' : 'text-bad'}`} /> : <Icon size={11} className="shrink-0" style={stay ? undefined : { color }} />)}
-      {said && <span className="truncate">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
+      style={dots ? undefined : solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset 3px 0 ${color}` : undefined }}
+      className={`flex min-w-0 shrink-0 items-center gap-1 overflow-hidden max-md:text-[9px] ${LINE(full)} ${full ? 'md:text-xs' : 'md:text-[11px]'} ${dots ? '' : `pl-1 md:pl-1.5 ${begins ? 'rounded-l' : start ? '' : '-ml-1 md:-ml-1.5'} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1 md:-mr-1.5'}`} ${i.done ? `line-through ${solid && !dots ? 'opacity-60' : 'text-mute'}` : ''}`}>
+      {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 max-md:size-2 ${solid && !dots ? '' : 'text-bad'}`} /> : dots ? <Dot i={i} className="size-1.5" /> : <Icon size={11} className="shrink-0 max-md:hidden" style={solid ? undefined : { color }} />)}
+      {said && <span className="truncate max-md:[text-overflow:clip]">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
     </span>
   );
 }
 const L = ({ text, children }) => <label className="block text-xs text-txt/80">{text}{children}</label>;
 
-function Colors({ value, onChange }) {
+function Colors({ value, onChange, of = 'Color of the note' }) {
   const own = !COLORS.some(([c]) => c === value);
   const round = 'relative grid size-9 place-items-center sm:size-8 rounded-full ring-offset-2 ring-offset-surface disabled:opacity-60';
   return (
     <div>
       <p className="mb-2 text-xs text-txt/80">Color: {own ? 'your own' : COLORS.find(([c]) => c === value)[1].toLowerCase()}</p>
-      <div role="radiogroup" aria-label="Color of the note" className="flex flex-wrap gap-2.5 sm:gap-2">
+      <div role="radiogroup" aria-label={of} className="flex flex-wrap gap-2.5 sm:gap-2">
         {COLORS.map(([c, name]) => <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={name} title={name} onClick={() => onChange(c)} style={{ background: c, color: inkOn(c) }} className={`${round} ${value === c ? 'ring-2 ring-txt' : ''}`}>{value === c && <Check size={18} />}</button>)}
         <label title="Any color" style={own ? { background: value, color: inkOn(value) } : { background: 'conic-gradient(#ef4444, #facc15, #22c55e, #38bdf8, #a855f7, #ef4444)', color: '#000' }} className={`${round} cursor-pointer ${own ? 'ring-2 ring-txt' : ''}`}>
           {own ? <Check size={18} /> : <Plus size={18} />}
@@ -118,8 +128,52 @@ function Colors({ value, onChange }) {
   );
 }
 
+const PICK = (on) => `flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs ${on ? 'border-p1 bg-p1/10' : 'border-stroke text-mute hover:bg-white/5'}`;
+/** Three ways to paint a note: a light bar, the whole bar, or the whole day it is on. */
+function NoteLook({ color, value, onChange }) {
+  const light = { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: `inset 3px 0 ${color}` };
+  return (
+    <div role="radiogroup" aria-label="How the note is painted" className="flex gap-2">
+      {[['', 'Light', <span key="a" className="h-3 w-full rounded" style={light} />], ['full', 'Full color', <span key="b" className="h-3 w-full rounded" style={{ background: color }} />], ['day', 'Whole day', <span key="c" className="-my-1 h-5 w-full rounded border" style={{ borderColor: color, background: `color-mix(in srgb, ${color} 35%, transparent)` }} />]].map(([k, name, look]) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)} className={PICK(value === k)}><span className="grid h-4 w-full place-items-center">{look}</span>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Everybody's own colors for the calendar. They are worn as they are picked, and kept with the account. */
+function Paint({ kinds, onPick, error, onClose }) {
+  const [open, setOpen] = useState(null);
+  const changed = Object.keys(mine.colors).length > 0 || mine.bars !== 'light';
+  const tint = toneOf('tour');
+  return (
+    <Sheet title="Calendar colors" onClose={onClose}>
+      <div className="space-y-4 text-sm">
+        <div role="radiogroup" aria-label="How things are drawn" className="flex gap-2">
+          {[['light', 'Light bars', <span key="a" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset 3px 0 ${tint}` }} />], ['full', 'Full color', <span key="b" className="h-3 w-full rounded" style={{ background: tint }} />], ['dots', 'Dots', <span key="c" className="flex w-full items-center gap-1.5"><span className="size-2 shrink-0 rounded-full" style={{ background: tint }} /><span className="h-1 flex-1 rounded bg-white/20" /></span>]].map(([k, name, look]) => (
+            <button key={k} type="button" role="radio" aria-checked={mine.bars === k} onClick={() => onPick({ ...mine, bars: k })} className={PICK(mine.bars === k)}><span className="grid h-4 w-full place-items-center">{look}</span>{name}</button>
+          ))}
+        </div>
+        <ul className="divide-y divide-stroke rounded-2xl border border-stroke">
+          {kinds.map((k) => { const { Icon, word } = TONE[k]; const c = toneOf(k); return (
+            <li key={k} className="px-3.5 py-2.5">
+              <button type="button" onClick={() => setOpen(open === k ? null : k)} aria-expanded={open === k} className="flex w-full items-center gap-3 text-left">
+                <span className="grid size-7 shrink-0 place-items-center rounded-lg" style={{ background: c, color: inkOn(c) }}><Icon size={14} /></span><span className="flex-1">{word}</span><span className="text-xs text-mute">{open === k ? 'Close' : 'Change'}</span>
+              </button>
+              {open === k && <div className="pt-3"><Colors value={c} of={`Color of ${word}`} onChange={(v) => { const colors = { ...mine.colors, [k]: v }; if (v === TONE[k].c) delete colors[k]; onPick({ ...mine, colors }); }} /></div>}
+            </li>
+          ); })}
+        </ul>
+        <p className="text-xs text-mute">Only you see these colors, on every device you sign in on. A note keeps the color that was picked for it.</p>
+        {error && <p className="text-sm text-bad">Not saved: {error}</p>}
+        {changed && <button type="button" onClick={() => onPick({ colors: {}, bars: 'light' })} className={QUIET}><RefreshCw size={14} /> Back to the usual colors</button>}
+      </div>
+    </Sheet>
+  );
+}
+
 function Note({ note, date, places, onClose, onSaved }) {
-  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', building_id: note?.raw.building_id ? String(note.raw.building_id) : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : COLORS[0][0] });
+  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', building_id: note?.raw.building_id ? String(note.raw.building_id) : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : toneOf('note'), look: note?.look || '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const may = note ? canDo('edit') : canDo('add');
@@ -129,16 +183,17 @@ function Note({ note, date, places, onClose, onSaved }) {
     <Sheet title={note ? 'Note' : 'Add a note'} onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <fieldset disabled={!may} className="space-y-3">
-          <TalkBox as="input" autoFocus={!note} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder="What is it about?" maxLength={160} className={FIELD} />
+          <TalkBox as="input" autoFocus={!note} value={v.title} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, title: to.value })); }} placeholder="What is it about?" maxLength={160} className={FIELD} />
           <Colors value={v.color} onChange={(color) => setV((was) => ({ ...was, color }))} />
+          <NoteLook color={v.color} value={v.look} onChange={(look) => setV((was) => ({ ...was, look }))} />
           <div className="grid grid-cols-2 gap-3">
-            <L text="Day"><DateField value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} className={FIELD} wrap="mt-1 block" /></L>
-            <L text="Time (if any)"><input type="time" value={v.time} onChange={(e) => setV({ ...v, time: e.target.value })} className={`mt-1 ${FIELD}`} /></L>
+            <L text="Day"><DateField value={v.date} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, date: to.value })); }} className={FIELD} wrap="mt-1 block" /></L>
+            <L text="Time (if any)"><input type="time" value={v.time} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, time: to.value })); }} className={`mt-1 ${FIELD}`} /></L>
           </div>
-          <L text="Building"><Select value={v.building_id} onChange={(e) => setV({ ...v, building_id: e.target.value, unit_id: '', from_tenant: false })} options={[['', 'None'], ...(places?.buildings || []).map((b) => [String(b.id), b.name])]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>
-          {v.building_id && <L text="Unit (if it is about one)"><Select value={v.unit_id} onChange={(e) => setV({ ...v, unit_id: e.target.value, from_tenant: v.from_tenant && !!e.target.value })} options={[['', 'None'], ...(places?.units || []).filter((u) => String(u.building_id) === v.building_id).map((u) => [String(u.id), u.unit_no])]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>}
-          {v.unit_id && <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" checked={v.from_tenant} onChange={(e) => setV({ ...v, from_tenant: e.target.checked })} className="size-4 accent-[var(--color-p1)]" /> The tenant of this unit told us</label>}
-          <TalkBox value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} rows={4} placeholder="Write it, or tap the microphone and say it" className={FIELD} />
+          <L text="Building"><Select value={v.building_id} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, building_id: to.value, unit_id: '', from_tenant: false })); }} options={[['', 'None'], ...(places?.buildings || []).map((b) => [String(b.id), b.name])]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>
+          {v.building_id && <L text="Unit (if it is about one)"><Select value={v.unit_id} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, unit_id: to.value, from_tenant: was.from_tenant && !!to.value })); }} options={[['', 'None'], ...(places?.units || []).filter((u) => String(u.building_id) === v.building_id).map((u) => [String(u.id), u.unit_no])]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>}
+          {v.unit_id && <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" checked={v.from_tenant} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, from_tenant: to.checked })); }} className="size-4 accent-[var(--color-p1)]" /> The tenant of this unit told us</label>}
+          <TalkBox value={v.note} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, note: to.value })); }} rows={4} placeholder="Write it, or tap the microphone and say it" className={FIELD} />
         </fieldset>
         {note?.sub && <p className="text-xs text-mute">{note.sub}</p>}
         {error && <p className="text-sm text-bad">{error}</p>}
@@ -202,7 +257,7 @@ function Links({ options, onClose, onSaved }) {
               <ul className="divide-y divide-stroke rounded-2xl border border-stroke">
                 {list.map((l) => (
                   <li key={l.id} className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: (TONE[l.site] || TONE.Other).c }} />
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: toneOf(TONE[l.site] ? l.site : 'Other') }} />
                     <span className="min-w-0 flex-1"><span className="block truncate">{l.site} · Unit {l.unit_no}</span>
                       <span className={`block text-xs ${l.last_error ? 'text-bad' : 'text-mute'}`}>{l.last_error || `${l.coming} coming stay${l.coming === 1 ? '' : 's'} · ${l.building}`}</span></span>
                     {canDo('delete') && <button onClick={() => window.confirm('Disconnect this calendar? Its coming stays leave the calendar here. Nothing changes on their site.') && run(() => api.del(`/leasing/calendar/links/${l.id}`))} aria-label={`Disconnect ${l.site} of unit ${l.unit_no}`} className="grid size-8 place-items-center rounded-full text-mute hover:bg-white/10"><Trash2 size={14} /></button>}
@@ -282,7 +337,11 @@ export default function Agenda({ onGo }) {
   const [data, setData] = useState(null);
   const [off, setOff] = useState(() => { try { const was = JSON.parse(localStorage.getItem('agenda-off')) || []; return was.includes('stay') ? [...was.filter((k) => k !== 'stay'), ...STAYS] : was; } catch { return []; } });
   const [places, setPlaces] = useState(null);
-  const [open, setOpen] = useState(null); // 'note', 'links', or { item }
+  const [open, setOpen] = useState(null); // 'note', 'links', 'paint', or { item }
+  const [look, setLook] = useState(mine);
+  const [unsaved, setUnsaved] = useState('');
+  const saving = useRef(null);
+  mine = look;
   const [error, setError] = useState('');
   const [full, setFull] = useState(false);
   const [room, setRoom] = useState(3); // how many lines fit in a day
@@ -293,7 +352,7 @@ export default function Agenda({ onGo }) {
   const last = iso(new Date(+month.slice(0, 4), +month.slice(5, 7), 0));
   const from = plus(first, -day(first).getDay());
   const to = plus(last, 6 - day(last).getDay());
-  const load = () => api.get(`/leasing/calendar?from=${from}&to=${to}`).then((r) => { setData(r); setError(''); }).catch((e) => setError(e.message));
+  const load = () => api.get(`/leasing/calendar?from=${from}&to=${to}`).then((r) => { if (!saving.current) setLook({ colors: r.look?.colors || {}, bars: r.look?.bars || 'light' }); setData(r); setError(''); }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [month]);
   useEffect(() => { api.get('/properties/places').then(setPlaces).catch(() => {}); }, []);
   const options = useMemo(() => { if (!places) return null; const n = new Map(places.buildings.map((b) => [b.id, b.name])); return places.units.filter((u) => n.has(u.building_id)).map((u) => ({ value: String(u.id), label: `${u.unit_no} · ${n.get(u.building_id)}` })); }, [places]);
@@ -314,6 +373,12 @@ export default function Agenda({ onGo }) {
     return () => window.removeEventListener('keydown', esc);
   }, [full, !!open]);
 
+  // Worn at once; kept a moment later, once a color is no longer being dragged about.
+  const paint = (next) => {
+    setLook(next);
+    clearTimeout(saving.current);
+    saving.current = setTimeout(() => { api.put('/auth/calendar-look', { look: next }).then(() => setUnsaved(''), (e) => setUnsaved(e.message)).finally(() => { saving.current = null; }); }, 500);
+  };
   const move = (by) => { const m = iso(new Date(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)).slice(0, 7); setMonth(m); setPicked(m === today().slice(0, 7) ? today() : `${m}-01`); };
   const flip = (k) => { const next = off.includes(k) ? off.filter((x) => x !== k) : [...off, k]; setOff(next); try { localStorage.setItem('agenda-off', JSON.stringify(next)); } catch { /* not kept */ } };
   const items = (data?.items || []).filter((i) => !off.includes(kindOf(i)));
@@ -350,11 +415,12 @@ export default function Agenda({ onGo }) {
         <button onClick={() => setView(view === 'month' ? 'list' : 'month')} className={QUIET}>{view === 'month' ? <><List size={15} /> List</> : <><CalendarDays size={15} /> Month</>}</button>
         <button onClick={() => setFull(!full)} aria-label={full ? 'Close full screen' : 'Full screen'} className={QUIET}>{full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}<span className="max-sm:hidden">{full ? 'Close full screen' : 'Full screen'}</span></button>
         <span className="flex-1" />
-        <button onClick={() => setOpen('links')} className={QUIET}><Link2 size={15} /> Airbnb, Vrbo</button>
+        <button onClick={() => setOpen('paint')} aria-label="Colors" className={QUIET}><Palette size={15} /><span className="max-sm:hidden">Colors</span></button>
+        <button onClick={() => setOpen('links')} className={QUIET}><Link2 size={15} /><span>Airbnb<span className="max-sm:hidden">, Vrbo</span></span></button>
         {canDo('add') && <button onClick={() => setOpen('note')} className={GO}><Plus size={16} /> Add a note</button>}
       </div>
       <div className="flex shrink-0 gap-1.5 overflow-x-auto pb-1">
-        {chips.map((k) => { const { c, Icon, word } = TONE[k]; return <button key={k} onClick={() => flip(k)} aria-pressed={!off.includes(k)} className={CHIP(!off.includes(k))}><span className="-ml-1.5 grid size-5 place-items-center rounded-full" style={{ background: c, color: inkOn(c) }}><Icon size={11} /></span>{word}</button>; })}
+        {chips.map((k) => { const { Icon, word } = TONE[k]; const c = toneOf(k); return <button key={k} onClick={() => flip(k)} aria-pressed={!off.includes(k)} className={CHIP(!off.includes(k))}><span className="-ml-1.5 grid size-5 place-items-center rounded-full" style={{ background: c, color: inkOn(c) }}><Icon size={11} /></span>{word}</button>; })}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
       {!data && !error && <p className="flex items-center gap-2 py-10 text-sm text-mute"><Loader2 size={16} className="animate-spin" /> Loading…</p>}
@@ -366,18 +432,18 @@ export default function Agenda({ onGo }) {
             <div ref={grid} className={`grid grid-cols-7 ${full ? 'min-h-0 flex-1 auto-rows-[minmax(0,1fr)]' : ''}`}>
               {days.map((d, n) => {
                 const its = ofDay(d);
+                const wash = its.find((i) => i.look === 'day' && !i.done);
                 const shut = its.filter((i) => kindOf(i) === 'closed');
                 const seen = seenOn(d);
                 const more = (lines[d] || []).slice(seen.length).filter(Boolean).length;
                 const before = n % 7 ? seenOn(days[n - 1]) : [];
                 return (
-                  <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d}
-                    className={`flex min-w-0 flex-col gap-0.5 border-stroke/60 p-1 text-left align-top md:p-1.5 ${full ? 'min-h-0 overflow-hidden' : 'min-h-16 md:min-h-24'} ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
+                  <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d} style={wash ? { '--color-mute': 'var(--color-txt)', background: `color-mix(in srgb, ${colorOf(wash)} ${picked === d ? 42 : 30}%, transparent)` } : undefined}
+                    className={`flex min-w-0 flex-col gap-0.5 border-stroke/60 p-1 text-left align-top md:p-1.5 ${full ? 'min-h-0 overflow-hidden' : 'min-h-20 md:min-h-24'} ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
                     <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${d === today() ? 'bg-gradient-to-br from-p1 to-p2 font-medium text-white' : 'text-mute'}`}>{day(d).getDate()}</span>
-                    <span className="flex flex-wrap gap-0.5 md:hidden">{its.slice(0, 6).map((i) => <Dot key={i.key} i={i} className="size-2" />)}</span>
-                    {Array.from(seen, (i, k) => (i ? <Bar key={i.key} i={i} d={d} start={n % 7 === 0} end={n % 7 === 6} full={full} named={!before.includes(i)} /> : <span key={k} className={`hidden shrink-0 md:block ${full ? 'h-5' : 'h-[18px]'}`} />))}
-                    {more > 0 && <span className="hidden text-[11px] leading-4 text-mute md:block">+ {more} more</span>}
-                    {shut.length > 0 && <span className="mt-auto hidden w-full items-center gap-1 text-[11px] leading-4 text-mute md:flex"><Lock size={10} className="shrink-0" /><span className="truncate">{shut.map((i) => i.unit).filter(Boolean).join(', ')} closed</span></span>}
+                    {Array.from(seen, (i, k) => (i ? <Bar key={i.key} i={i} d={d} start={n % 7 === 0} end={n % 7 === 6} full={full} named={!before.includes(i)} /> : <span key={k} className={`shrink-0 ${LINE(full)}`} />))}
+                    {more > 0 && <span className="text-[9px] leading-3 text-mute md:text-[11px] md:leading-4">+{more}<span className="max-md:hidden"> more</span></span>}
+                    {shut.length > 0 && <span className="mt-auto flex w-full items-center gap-0.5 text-[9px] leading-3 text-mute md:gap-1 md:text-[11px] md:leading-4"><Lock size={10} className="shrink-0 max-md:size-2" style={{ color: toneOf('closed') }} /><span className="truncate max-md:[text-overflow:clip]">{shut.map((i) => i.unit).filter(Boolean).join(', ')}<span className="max-md:hidden"> closed</span></span></span>}
                   </button>
                 );
               })}
@@ -404,6 +470,7 @@ export default function Agenda({ onGo }) {
       {full ? createPortal(<div role="region" aria-label="Calendar, full screen" className="fixed inset-0 z-40 overflow-y-auto bg-bg px-3 pb-safe pt-safe text-txt md:px-5">{page}</div>, document.body) : page}
       {open === 'note' && <Note date={picked} places={places} onClose={() => setOpen(null)} onSaved={load} />}
       {open?.note && <Note note={open.note} places={places} onClose={() => setOpen(null)} onSaved={load} />}
+      {open === 'paint' && <Paint kinds={chips} onPick={paint} error={unsaved} onClose={() => setOpen(null)} />}
       {open === 'links' && <Links options={options} onClose={() => setOpen(null)} onSaved={load} />}
       {open?.item && <Item i={open.item} options={options} onClose={() => setOpen(null)} onSaved={load} onGo={onGo} />}
     </>

@@ -6,6 +6,7 @@ import { reset, closeDb, db, makeUser, giveModules, giveActions } from './helper
 import { create } from '../server/properties.js';
 import { addProspect } from '../server/prospects.js';
 import { addNote, between, calendarRoutes, confirmTour, setDone, updateNote } from '../server/calendar.js';
+import { calendarLookFor } from '../server/look.js';
 import { addLink, addStay, listLinks, parseIcs, removeLink, removeStay, siteOf, staysBetween, syncAll, useGet } from '../server/stays.js';
 import { moduleGate } from '../server/modules.js';
 import { actionGate } from '../server/actions.js';
@@ -93,6 +94,18 @@ test('the same nights on two sites are one stay, and a clash is told', async () 
   } finally { back(); }
 });
 
+test('everybody keeps their own colors for the calendar', async () => {
+  const p = await place();
+  const kept = calendarLookFor({ colors: { Airbnb: '#00FF00', nothing: '#111111' }, bars: 'dots', extra: 1 });
+  assert.deepEqual(JSON.parse(kept), { colors: { Airbnb: '#00ff00' }, bars: 'dots' });
+  assert.deepEqual(JSON.parse(calendarLookFor({ bars: 'huge' })), { colors: {}, bars: 'light' });
+  assert.equal(calendarLookFor(null), null);
+  assert.throws(() => calendarLookFor({ colors: { Vrbo: 'url(x)' } }), /Pick a color/);
+  assert.equal((await between('2026-12-01', '2026-12-31', p.master)).look, null, 'the usual ones until somebody picks');
+  await db.prepare('UPDATE users SET calendar_look = ? WHERE id = ?').run(kept, p.master.id);
+  assert.deepEqual((await between('2026-12-01', '2026-12-31', p.master)).look, { colors: { Airbnb: '#00ff00' }, bars: 'dots' });
+});
+
 test('nights one site closes because the other is booked are not told twice', async () => {
   const p = await place();
   // Two stays one after the other on Airbnb; Vrbo closes them as one, and closes a week of its own.
@@ -127,6 +140,7 @@ test('tours, tours asked for, notes, move-ins and lease ends are on one calendar
   assert.equal((await updateNote(note.id, { note: 'Front door' })).color, '#ef4444', 'kept when something else changes');
   assert.equal((await between('2026-12-01', '2026-12-31', p.master)).items.find((i) => i.kind === 'note').color, '#ef4444');
   await assert.rejects(updateNote(note.id, { color: 'red;position:fixed' }), /Choose the color again/);
+  assert.deepEqual([(await updateNote(note.id, { look: 'day' })).look, (await updateNote(note.id, { look: 'huge' })).look], ['day', null], 'the whole day, or the usual bar');
   assert.equal((await updateNote(note.id, { title: 'Key given', date: '2026-12-22' })).title, 'Key given');
   await assert.rejects(() => addNote({ title: '', date: '2026-12-21' }, p.master.id), /what it is about/);
   await assert.rejects(() => addNote({ title: 'x', date: '2026-12-21', time: '25:00' }, p.master.id), /time/);

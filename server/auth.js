@@ -7,7 +7,7 @@ import { userModules } from './modules.js';
 import { userActions } from './actions.js';
 import { limitOf } from './buildingAccess.js';
 import { cardOfLimit } from './places.js';
-import { lookFor, lookOf } from './look.js';
+import { calendarLookFor, lookFor, lookOf } from './look.js';
 
 const scryptAsync = promisify(scrypt);
 const SESSION_DAYS = 60;
@@ -125,6 +125,16 @@ authRoutes.put('/look', async (req, res, next) => {
     if (!user) return res.status(401).json({ error: 'Not signed in' });
     const look = lookFor(req.body?.look);
     await db.prepare('UPDATE users SET look = ? WHERE id = ?').run(look, user.id);
+    res.json({ look: lookOf(look) });
+  } catch (e) { next(e); }
+});
+// And for the calendar (client/src/components/Agenda.jsx).
+authRoutes.put('/calendar-look', async (req, res, next) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'Not signed in' });
+    const look = calendarLookFor(req.body?.look);
+    await db.prepare('UPDATE users SET calendar_look = ? WHERE id = ?').run(look, user.id);
     res.json({ look: lookOf(look) });
   } catch (e) { next(e); }
 });
