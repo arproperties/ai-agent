@@ -39,6 +39,7 @@ export const workOrderRef = (w) => `WO-${w.reported_on.slice(0, 4)}-${String(w.i
 
 const SELECT = `SELECT w.id, w.unit_id, w.booking_id, w.tenant_id, w.tenant, w.category, w.priority, w.detail, w.reported_by, w.status, w.assigned_to,
     w.assigned_user_id, w.accepted_at::float8 AS accepted_at, w.coming_at::float8 AS coming_at, w.coming_minutes, w.rings, w.resolution, w.cancel_reason, w.from_portal, w.created_by, w.created_at, ${day('w.reported_on')} AS reported_on, ${day('w.scheduled_on')} AS scheduled_on, ${day('w.done_on')} AS done_on,
+    (SELECT count(*)::int FROM lease_work_order_materials m WHERE m.work_order_id = w.id AND m.status = 'asked') AS materials_asked,
     u.unit_no, bl.id AS building_id, bl.name AS building, r.name AS raised_by, ${day('b.start_date')} AS lease_start
   FROM lease_work_orders w
   JOIN prop_units u ON u.id = w.unit_id
@@ -67,7 +68,8 @@ export async function getWorkOrder(id, today = todayHere()) {
   const files = await db.prepare('SELECT id, file_name, file_mime FROM lease_work_order_files WHERE work_order_id = ? ORDER BY id').all(w.id);
   const events = await db.prepare(`SELECT e.id, e.kind, e.detail, e.created_at, p.name AS who
     FROM lease_work_order_events e LEFT JOIN users p ON p.id = e.user_id WHERE e.work_order_id = ? ORDER BY e.id`).all(w.id);
-  return { ...shape(w, today), files, events };
+  const materials = await db.prepare(`${MATERIALS} WHERE m.work_order_id = ? ORDER BY m.id`).all(w.id);
+  return { ...shape(w, today), files, events, materials };
 }
 
 /** What a person types on a work order, checked. `partial`: only what was sent. */
@@ -228,6 +230,7 @@ export async function listWorkOrders({ status, building_id, unit_id, booking_id,
   const args = [];
   const add = (sql, ...v) => { where.push(sql); args.push(...v); };
   if (status === 'active') add("w.status NOT IN ('closed', 'cancelled')");
+  else if (status === 'todo') add("w.status IN ('open', 'assigned', 'in_progress')"); // a maintenance person's: done is done
   else if (STATUS[status]) add('w.status = ?', status);
   const mine = onlyMine('bl.id');
   if (mine) add(mine.sql, ...mine.args);
@@ -431,7 +434,8 @@ export async function removeWorkOrder(id) {
   const now = await getWorkOrder(id);
   const untouched = now.status === 'open' ? !now.assigned_to : now.status === 'assigned' && !!now.assigned_user_id && !now.accepted_at;
   if (!untouched) throw bad(`${now.ref} has been started. Cancel it instead, so its history is kept.`, 409);
-  const files = await db.prepare('SELECT file_path FROM lease_work_order_files WHERE work_order_id = ?').all(now.id);
+  const files = await db.prepare(`SELECT file_path FROM lease_work_order_files WHERE work_order_id = ?
+    UNION ALL SELECT file_path FROM lease_work_order_materials WHERE work_order_id = ? AND file_path IS NOT NULL`).all(now.id, now.id);
   await db.prepare('DELETE FROM lease_work_orders WHERE id = ?').run(now.id);
   for (const f of files) rmSync(f.file_path, { force: true });
   return { ok: true };
@@ -470,6 +474,78 @@ export async function removeWorkOrderFile(id, by) {
   rmSync(f.file_path, { force: true });
   await log(f.work_order_id, 'file_removed', `Removed ${f.file_name}`, by);
   return { ok: true };
+}
+
+// ---------- materials ----------
+
+// What a job needs and the maintenance person does not have: its name, how many, the number on the part, a photo.
+// They ask on the job, the property's managers are told, and answer: ordered, ready to pick up, or no, with why. Each
+// answer is told to the person doing the job. They take back what they no longer need until it is answered.
+export const MATERIAL = { asked: 'Asked for', ordered: 'Ordered', ready: 'Ready to pick up', no: 'Not getting it', cancelled: 'No longer needed' };
+const MATERIALS = `SELECT m.id, m.work_order_id, m.name, m.qty, m.model_no, m.note, m.status, m.answer, m.file_path IS NOT NULL AS has_photo,
+    m.asked_by, a.name AS asked_by_name, m.created_at::float8 AS created_at, b.name AS answered_by_name, m.answered_at::float8 AS answered_at
+  FROM lease_work_order_materials m LEFT JOIN users a ON a.id = m.asked_by LEFT JOIN users b ON b.id = m.answered_by`;
+const thing = (m) => `${m.qty} × ${m.name}${m.model_no ? `, no. ${m.model_no}` : ''}`;
+
+export async function askMaterial(id, body = {}, photo, by, { push } = {}) {
+  const w = await getWorkOrder(id);
+  if (!LIVE.includes(w.status)) throw bad(`${w.ref} is ${STATUS[w.status].toLowerCase()}, so nothing more is needed for it.`, 409);
+  const name = text(body.name, 120);
+  if (!name) throw bad('Write what you need.');
+  const qty = body.qty == null || body.qty === '' ? 1 : Number(body.qty);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 999) throw bad('How many is a whole number from 1 to 999.');
+  if (photo && !/^image\//.test(photo.mimetype || '')) throw bad('Choose a photo.');
+  const f = photo ? saveFile(photo, FILE_DIR) : {};
+  const m = { name, qty, model_no: text(body.model_no, 80), note: text(body.note, 500) };
+  await db.prepare(`INSERT INTO lease_work_order_materials (work_order_id, name, qty, model_no, note, file_path, file_name, file_mime, asked_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(w.id, m.name, m.qty, m.model_no, m.note, f.file_path ?? null, f.file_name ?? null, f.file_mime ?? null, by ?? null);
+  await log(w.id, 'material', `Asked for ${thing(m)}${m.note ? `: ${m.note}` : ''}`, by);
+  const who = by ? firstName((await db.prepare('SELECT name FROM users WHERE id = ?').get(by))?.name) : null;
+  await quietly(tellManagers(w, `Material needed · Unit ${w.unit_no}`, `${who || 'Maintenance'} needs ${thing(m)} for the ${what(w)} job ${w.ref}, ${w.building}.`, by, push));
+  return getWorkOrder(w.id);
+}
+
+const materialRow = async (id) => {
+  const m = await db.prepare('SELECT * FROM lease_work_order_materials WHERE id = ?').get(Number(id) || 0);
+  if (!m) throw bad('Not found', 404);
+  return { m, w: await getWorkOrder(m.work_order_id) }; // and only on a job they may see
+};
+export async function answerMaterial(id, { status, answer } = {}, by, { push } = {}) {
+  const { m, w } = await materialRow(id);
+  const crew = !!myLimit()?.crew;
+  if (crew && status !== 'cancelled') throw bad('Ask the office to change that.', 403);
+  if (!['ordered', 'ready', 'no', 'cancelled'].includes(status)) throw bad('Choose ordered, ready to pick up, or not getting it.');
+  if (m.status === 'cancelled' || (status === 'cancelled' && m.status !== 'asked')) throw bad(`It is already ${MATERIAL[m.status].toLowerCase()}.`, 409);
+  const said = text(answer, 300);
+  // Only from what was read: two answers at the same moment are not both taken.
+  const done = await db.prepare(`UPDATE lease_work_order_materials SET status = ?, answer = ?, answered_by = ?, answered_at = ? WHERE id = ? AND status = ? RETURNING id`)
+    .get(status, said, by ?? null, nowSec(), m.id, m.status);
+  if (!done) throw bad('Somebody just answered it. Look again.', 409);
+  await log(w.id, 'material', `${MATERIAL[status]}: ${thing(m)}${said ? `. ${said}` : ''}`, by);
+  if (crew) await quietly(tellManagers(w, `No longer needed · Unit ${w.unit_no}`, `${thing(m)} for ${w.ref}.`, by, push));
+  else {
+    const to = w.assigned_user_id || m.asked_by;
+    if (to && to !== by) {
+      const send = push || (await import('./push.js')).sendPush;
+      await quietly(send([to], { title: `${MATERIAL[status]}: ${m.name}`, body: `${thing(m)} · Unit ${w.unit_no} · ${w.ref}${said ? `. ${said}` : ''}`, url: '/?leasing=workorders', tag: `material-${m.id}` }));
+    }
+  }
+  return getWorkOrder(w.id);
+}
+export async function getMaterialPhoto(id) {
+  const { m } = await materialRow(id);
+  if (!m.file_path) throw bad('Not found', 404);
+  return m;
+}
+/** What the jobs still going are waiting for, the oldest first: the office's shopping list. */
+export async function openMaterials() {
+  const mine = onlyMine('u.building_id');
+  const limit = myLimit();
+  const rows = await db.prepare(`SELECT m.*, ${day('w.reported_on')} AS reported_on, u.unit_no, bl.name AS building, w.priority
+    FROM (${MATERIALS}) m JOIN lease_work_orders w ON w.id = m.work_order_id JOIN prop_units u ON u.id = w.unit_id JOIN prop_buildings bl ON bl.id = u.building_id
+    WHERE m.status IN ('asked', 'ordered') AND w.status IN ('open', 'assigned', 'in_progress')${mine ? ` AND ${mine.sql}` : ''}${limit?.crew ? ' AND w.assigned_user_id = ?' : ''}
+    ORDER BY m.status, m.id`).all(...(mine?.args || []), ...(limit?.crew ? [limit.user_id] : []));
+  return rows.map(({ reported_on, ...m }) => ({ ...m, ref: workOrderRef({ id: m.work_order_id, reported_on }) }));
 }
 
 // ---------- what the form asks ----------
@@ -540,6 +616,10 @@ workOrderRoutes.get('/work-orders', wrap(async (req, res) => res.json({ work_ord
 workOrderRoutes.get('/work-orders/units', wrap(async (req, res) => res.json(await workOrderUnits())));
 workOrderRoutes.get('/work-orders/link', wrap(async (req, res) => res.json(await workOrderLink(req.query.unit_id, req.query.on))));
 workOrderRoutes.get('/work-orders/crew', wrap(async (req, res) => res.json(await crewFor(req.query)))); // the maintenance people who can be picked
+workOrderRoutes.get('/work-orders/materials', wrap(async (req, res) => res.json(await openMaterials())));
+workOrderRoutes.get('/work-orders/materials/:id/file', wrap(async (req, res) => sendDoc(req, res, await getMaterialPhoto(req.params.id))));
+workOrderRoutes.post('/work-orders/materials/:id', wrap(async (req, res) => res.json(await answerMaterial(req.params.id, req.body, req.user.id))));
+workOrderRoutes.post('/work-orders/:id/materials', upload.single('photo'), wrap(async (req, res) => res.json(await askMaterial(req.params.id, req.body, req.file, req.user.id))));
 workOrderRoutes.get('/work-orders/files/:id/file', wrap(async (req, res) => sendDoc(req, res, await getWorkOrderFile(req.params.id))));
 workOrderRoutes.delete('/work-orders/files/:id', wrap(async (req, res) => res.json(await removeWorkOrderFile(req.params.id, req.user.id))));
 const smsAuto = () => import('./smsAuto.js'); // the tenant's texts: received, scheduled, moved, done, cancelled
