@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Link2, List, Loader2, Phone, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertTriangle, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Link2, List, Loader2, Maximize2, Minimize2, Phone, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { today } from '../lib/region';
@@ -18,6 +19,11 @@ const GO = 'flex items-center justify-center gap-1.5 rounded-full bg-gradient-to
 const QUIET = 'flex shrink-0 items-center gap-1.5 rounded-full border border-stroke px-3.5 py-2 text-sm hover:bg-white/5 disabled:opacity-50';
 const CHIP = (on) => `flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${on ? 'border-stroke bg-white/[0.06] text-txt' : 'border-stroke/50 text-mute opacity-60'}`;
 const DOT = { tour: 'bg-violet-400', asked: 'bg-warn', stay: 'bg-rose-400', note: 'bg-sky-400', movein: 'bg-ok', moveout: 'bg-orange-400', repair: 'bg-slate-400' };
+// A note has the color picked for it, any color at all. These are the ones a tap away; the first is a note's usual one.
+const COLORS = [['#38bdf8', 'Blue'], ['#4f6ef7', 'Dark blue'], ['#a855f7', 'Purple'], ['#f472b6', 'Pink'], ['#ef4444', 'Red'], ['#fb923c', 'Orange'], ['#facc15', 'Yellow'], ['#22c55e', 'Green'], ['#b07d52', 'Brown'], ['#94a3b8', 'Gray']];
+const colorOf = (i) => (i.kind === 'note' ? i.color || COLORS[0][0] : null);
+/** Black or white, whichever is read on this color. */
+const inkOn = (c) => { const [r, g, b] = [1, 3, 5].map((n) => parseInt(c.slice(n, n + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#000' : '#fff'; };
 const WORD = { tour: 'Tour', asked: 'Asked for a tour', stay: 'Online stay', note: 'Note', movein: 'Move-in', moveout: 'Lease ends', repair: 'Repair' };
 const GOES = { tour: ['prospects', 'Open Prospects'], asked: ['prospects', 'Open Prospects'], movein: ['bookings', 'Open Leasing'], moveout: ['bookings', 'Open Leasing'], repair: ['workorders', 'Open Work orders'] };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -32,10 +38,28 @@ const part = (i, d) => (i.kind !== 'stay' || i.blocked ? '' : d === i.date ? 'Ar
 function Units({ value, onChange, options }) {
   return <Select value={value} onChange={onChange} options={options || []} placeholder={options ? 'Choose the unit' : 'Loading…'} className={FIELD} wrap="mt-1 block" />;
 }
+const Dot = ({ i, className }) => <span className={`shrink-0 rounded-full ${colorOf(i) ? '' : DOT[i.kind]} ${className}`} style={colorOf(i) ? { background: colorOf(i) } : undefined} />;
 const L = ({ text, children }) => <label className="block text-xs text-txt/80">{text}{children}</label>;
 
+function Colors({ value, onChange }) {
+  const own = !COLORS.some(([c]) => c === value);
+  const round = 'relative grid size-9 place-items-center sm:size-8 rounded-full ring-offset-2 ring-offset-surface disabled:opacity-60';
+  return (
+    <div>
+      <p className="mb-2 text-xs text-txt/80">Color: {own ? 'your own' : COLORS.find(([c]) => c === value)[1].toLowerCase()}</p>
+      <div role="radiogroup" aria-label="Color of the note" className="flex flex-wrap gap-2.5 sm:gap-2">
+        {COLORS.map(([c, name]) => <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={name} title={name} onClick={() => onChange(c)} style={{ background: c, color: inkOn(c) }} className={`${round} ${value === c ? 'ring-2 ring-txt' : ''}`}>{value === c && <Check size={18} />}</button>)}
+        <label title="Any color" style={own ? { background: value, color: inkOn(value) } : { background: 'conic-gradient(#ef4444, #facc15, #22c55e, #38bdf8, #a855f7, #ef4444)', color: '#000' }} className={`${round} cursor-pointer ${own ? 'ring-2 ring-txt' : ''}`}>
+          {own ? <Check size={18} /> : <Plus size={18} />}
+          <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Any color" className="absolute inset-0 size-full cursor-pointer opacity-0" />
+        </label>
+      </div>
+    </div>
+  );
+}
+
 function Note({ note, date, places, onClose, onSaved }) {
-  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', building_id: note?.raw.building_id ? String(note.raw.building_id) : '', from_tenant: !!note?.raw.tenant_id });
+  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', building_id: note?.raw.building_id ? String(note.raw.building_id) : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : COLORS[0][0] });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const may = note ? canDo('edit') : canDo('add');
@@ -46,6 +70,7 @@ function Note({ note, date, places, onClose, onSaved }) {
       <form onSubmit={save} className="space-y-3">
         <fieldset disabled={!may} className="space-y-3">
           <TalkBox as="input" autoFocus={!note} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder="What is it about?" maxLength={160} className={FIELD} />
+          <Colors value={v.color} onChange={(color) => setV((was) => ({ ...was, color }))} />
           <div className="grid grid-cols-2 gap-3">
             <L text="Day"><DateField value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} className={FIELD} wrap="mt-1 block" /></L>
             <L text="Time (if any)"><input type="time" value={v.time} onChange={(e) => setV({ ...v, time: e.target.value })} className={`mt-1 ${FIELD}`} /></L>
@@ -179,8 +204,8 @@ function Item({ i, options, onClose, onSaved, onGo }) {
 
 function Row({ i, d, onOpen }) {
   return (
-    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-white/[0.03]">
-      <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${DOT[i.kind]}`} />
+    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-white/[0.03]" style={colorOf(i) ? { boxShadow: `inset 4px 0 ${colorOf(i)}` } : undefined}>
+      <Dot i={i} className="mt-1.5 size-2.5" />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}{i.title}</span>
         <span className="block truncate text-xs text-mute">{[WORD[i.kind], i.unit && `Unit ${i.unit}`, i.building, i.sub].filter(Boolean).join(' · ')}</span>
@@ -200,6 +225,9 @@ export default function Agenda({ onGo }) {
   const [places, setPlaces] = useState(null);
   const [open, setOpen] = useState(null); // 'note', 'links', or { item }
   const [error, setError] = useState('');
+  const [full, setFull] = useState(false);
+  const [room, setRoom] = useState(3); // how many lines fit in a day
+  const grid = useRef(null);
 
   // The whole weeks the month is in, Sunday first.
   const first = `${month}-01`;
@@ -211,71 +239,102 @@ export default function Agenda({ onGo }) {
   useEffect(() => { api.get('/properties/places').then(setPlaces).catch(() => {}); }, []);
   const options = useMemo(() => { if (!places) return null; const n = new Map(places.buildings.map((b) => [b.id, b.name])); return places.units.filter((u) => n.has(u.building_id)).map((u) => ({ value: String(u.id), label: `${u.unit_no} · ${n.get(u.building_id)}` })); }, [places]);
 
+  // Full screen: the calendar over everything else, and on a computer the browser's own full screen too. A tablet stops
+  // people from typing in that one, so there it is only over the app.
+  useEffect(() => {
+    if (!full) return undefined;
+    const left = () => { if (!document.fullscreenElement) setFull(false); };
+    document.addEventListener('fullscreenchange', left);
+    if (window.matchMedia('(pointer: fine)').matches) document.documentElement.requestFullscreen?.().catch(() => {});
+    return () => { document.removeEventListener('fullscreenchange', left); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  }, [full]);
+  useEffect(() => {
+    if (!full || open) return undefined;
+    const esc = (e) => e.key === 'Escape' && setFull(false);
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [full, !!open]);
+
   const move = (by) => { const m = iso(new Date(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)).slice(0, 7); setMonth(m); setPicked(m === today().slice(0, 7) ? today() : `${m}-01`); };
   const flip = (k) => { const next = off.includes(k) ? off.filter((x) => x !== k) : [...off, k]; setOff(next); try { localStorage.setItem('agenda-off', JSON.stringify(next)); } catch { /* not kept */ } };
   const items = (data?.items || []).filter((i) => !off.includes(i.kind));
   const days = []; for (let d = from; d <= to; d = plus(d, 1)) days.push(d);
+  const weeks = days.length / 7;
+  useEffect(() => {
+    if (!full || !grid.current) { setRoom(3); return undefined; }
+    const see = new ResizeObserver(([e]) => setRoom(Math.max(1, Math.floor((e.contentRect.height / weeks - 40) / 22))));
+    see.observe(grid.current);
+    return () => see.disconnect();
+  }, [full, view, !data, weeks]);
   const listed = days.filter((d) => d.startsWith(month) && (month !== today().slice(0, 7) || d >= today()) && items.some((i) => on(i, d) && (i.kind !== 'stay' || d === i.date || d === i.until)));
   const ofDay = (d) => items.filter((i) => on(i, d));
   const show = (i) => setOpen(i.kind === 'note' ? { note: i } : { item: i });
 
-  return (
-    <div className="space-y-4">
+  const page = (
+    <div className={full ? 'mx-auto flex h-full min-h-[34rem] flex-col gap-3' : 'space-y-4'}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center rounded-full border border-stroke">
           <button onClick={() => move(-1)} aria-label="Month before" className="grid size-10 place-items-center rounded-full hover:bg-white/5"><ChevronLeft size={18} /></button>
-          <span className="min-w-36 text-center text-sm">{day(first).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span>
+          <span className={`min-w-36 text-center ${full ? 'text-base font-medium' : 'text-sm'}`}>{day(first).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span>
           <button onClick={() => move(1)} aria-label="Month after" className="grid size-10 place-items-center rounded-full hover:bg-white/5"><ChevronRight size={18} /></button>
         </div>
         {month !== today().slice(0, 7) && <button onClick={() => { setMonth(today().slice(0, 7)); setPicked(today()); }} className={QUIET}>Today</button>}
         <button onClick={() => setView(view === 'month' ? 'list' : 'month')} className={QUIET}>{view === 'month' ? <><List size={15} /> List</> : <><CalendarDays size={15} /> Month</>}</button>
+        <button onClick={() => setFull(!full)} aria-label={full ? 'Close full screen' : 'Full screen'} className={QUIET}>{full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}<span className="max-sm:hidden">{full ? 'Close full screen' : 'Full screen'}</span></button>
         <span className="flex-1" />
         <button onClick={() => setOpen('links')} className={QUIET}><Link2 size={15} /> Airbnb, Vrbo</button>
         {canDo('add') && <button onClick={() => setOpen('note')} className={GO}><Plus size={16} /> Add a note</button>}
       </div>
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div className="flex shrink-0 gap-1.5 overflow-x-auto pb-1">
         {(data?.kinds || []).map((k) => <button key={k.key} onClick={() => flip(k.key)} aria-pressed={!off.includes(k.key)} className={CHIP(!off.includes(k.key))}><span className={`size-2 rounded-full ${DOT[k.key]}`} />{k.label}</button>)}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
       {!data && !error && <p className="flex items-center gap-2 py-10 text-sm text-mute"><Loader2 size={16} className="animate-spin" /> Loading…</p>}
 
       {data && view === 'month' && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
-          <div className="overflow-hidden rounded-2xl border border-stroke">
-            <div className="grid grid-cols-7 border-b border-stroke bg-white/[0.03] text-center text-[11px] text-mute">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d} className="py-2">{d}</span>)}</div>
-            <div className="grid grid-cols-7">
+        <div className={`grid gap-4 lg:grid-cols-[1fr_20rem] ${full ? 'min-h-0 flex-1 grid-rows-[minmax(0,1fr)_30%] lg:grid-rows-[minmax(0,1fr)]' : ''}`}>
+          <div className={`overflow-hidden rounded-2xl border border-stroke ${full ? 'flex min-h-0 flex-col' : ''}`}>
+            <div className="grid shrink-0 grid-cols-7 border-b border-stroke bg-white/[0.03] text-center text-[11px] text-mute">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d} className="py-2">{d}</span>)}</div>
+            <div ref={grid} className={`grid grid-cols-7 ${full ? 'min-h-0 flex-1 auto-rows-[minmax(0,1fr)]' : ''}`}>
               {days.map((d, n) => {
                 const its = ofDay(d);
+                const fits = its.length > room ? (full ? room - 1 : 3) : its.length;
                 return (
                   <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d}
-                    className={`flex min-h-16 min-w-0 flex-col gap-0.5 border-stroke/60 p-1 text-left align-top md:min-h-24 md:p-1.5 ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
+                    className={`flex min-w-0 flex-col gap-0.5 border-stroke/60 p-1 text-left align-top md:p-1.5 ${full ? 'min-h-0 overflow-hidden' : 'min-h-16 md:min-h-24'} ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
                     <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${d === today() ? 'bg-gradient-to-br from-p1 to-p2 font-medium text-white' : 'text-mute'}`}>{day(d).getDate()}</span>
-                    <span className="flex flex-wrap gap-0.5 md:hidden">{its.slice(0, 6).map((i) => <span key={i.key} className={`size-1.5 rounded-full ${DOT[i.kind]}`} />)}</span>
-                    {its.slice(0, 3).map((i) => <span key={i.key} className={`hidden w-full items-center gap-1 truncate text-[11px] leading-4 md:flex ${i.done ? 'text-mute line-through' : ''}`}>{i.clash ? <AlertTriangle size={11} className="shrink-0 text-bad" /> : <span className={`size-1.5 shrink-0 rounded-full ${DOT[i.kind]}`} />}<span className="truncate">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit && i.kind !== 'tour' ? `#${i.unit} ` : ''}{i.title}</span></span>)}
-                    {its.length > 3 && <span className="hidden text-[11px] text-mute md:block">+ {its.length - 3} more</span>}
+                    <span className="flex flex-wrap gap-0.5 md:hidden">{its.slice(0, 6).map((i) => <Dot key={i.key} i={i} className="size-2" />)}</span>
+                    {its.slice(0, fits).map((i) => <span key={i.key} style={colorOf(i) ? { background: `color-mix(in srgb, ${colorOf(i)} 30%, transparent)`, borderLeft: `3px solid ${colorOf(i)}` } : undefined}
+                      className={`hidden w-full shrink-0 items-center gap-1 truncate md:flex ${full ? 'text-xs leading-5' : 'text-[11px] leading-4'} ${colorOf(i) ? 'rounded px-1' : ''} ${i.done ? 'text-mute line-through' : ''}`}>{i.clash ? <AlertTriangle size={11} className="shrink-0 text-bad" /> : !colorOf(i) && <Dot i={i} className="size-1.5" />}<span className="truncate">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit && i.kind !== 'tour' ? `#${i.unit} ` : ''}{i.title}</span></span>)}
+                    {its.length > fits && <span className="hidden text-[11px] text-mute md:block">+ {its.length - fits} more</span>}
                   </button>
                 );
               })}
             </div>
           </div>
-          <section className="h-fit rounded-2xl border border-stroke">
+          <section className={`rounded-2xl border border-stroke ${full ? 'flex min-h-0 flex-col overflow-hidden' : 'h-fit'}`}>
             <header className="flex items-center gap-2 border-b border-stroke px-4 py-3"><h2 className="flex-1 text-sm font-medium">{long(picked)}</h2>
               {canDo('add') && <button onClick={() => setOpen('note')} aria-label="Add a note on this day" className="grid size-8 place-items-center rounded-full hover:bg-white/10"><Plus size={16} /></button>}</header>
-            {ofDay(picked).length ? <div className="divide-y divide-stroke">{ofDay(picked).map((i) => <Row key={i.key} i={i} d={picked} onOpen={show} />)}</div> : <p className="px-4 py-6 text-sm text-mute">Nothing on this day.</p>}
+            {ofDay(picked).length ? <div className={`divide-y divide-stroke ${full ? 'min-h-0 overflow-y-auto' : 'overflow-hidden rounded-b-2xl'}`}>{ofDay(picked).map((i) => <Row key={i.key} i={i} d={picked} onOpen={show} />)}</div> : <p className="px-4 py-6 text-sm text-mute">Nothing on this day.</p>}
           </section>
         </div>
       )}
-      {data && view === 'list' && (listed.length ? listed.map((d) => (
+      {data && view === 'list' && <div className={full ? 'mx-auto min-h-0 w-full max-w-4xl flex-1 space-y-4 overflow-y-auto' : 'space-y-4'}>{listed.length ? listed.map((d) => (
         <section key={d} className="overflow-hidden rounded-2xl border border-stroke">
           <h2 className="border-b border-stroke bg-white/[0.03] px-4 py-2 text-sm font-medium">{d === today() ? 'Today · ' : ''}{long(d)}</h2>
           <div className="divide-y divide-stroke">{ofDay(d).filter((i) => i.kind !== 'stay' || d === i.date || d === i.until).map((i) => <Row key={i.key} i={i} d={d} onOpen={show} />)}</div>
         </section>
-      )) : <p className="py-10 text-center text-sm text-mute">Nothing {month === today().slice(0, 7) ? 'for the rest of this month' : 'in this month'} yet.</p>)}
+      )) : <p className="py-10 text-center text-sm text-mute">Nothing {month === today().slice(0, 7) ? 'for the rest of this month' : 'in this month'} yet.</p>}</div>}
+    </div>
+  );
 
+  return (
+    <>
+      {full ? createPortal(<div role="region" aria-label="Calendar, full screen" className="fixed inset-0 z-40 overflow-y-auto bg-bg px-3 pb-safe pt-safe text-txt md:px-5">{page}</div>, document.body) : page}
       {open === 'note' && <Note date={picked} places={places} onClose={() => setOpen(null)} onSaved={load} />}
       {open?.note && <Note note={open.note} places={places} onClose={() => setOpen(null)} onSaved={load} />}
       {open === 'links' && <Links options={options} onClose={() => setOpen(null)} onSaved={load} />}
       {open?.item && <Item i={open.item} options={options} onClose={() => setOpen(null)} onSaved={load} onGo={onGo} />}
-    </div>
+    </>
   );
 }

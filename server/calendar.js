@@ -21,7 +21,7 @@ const text = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, 
 const day = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-const NOTE = `SELECT n.id, n.title, n.note, ${day('n.on_date')} AS date, ${day('n.until')} AS until, n.at_time AS time, n.building_id, n.unit_id, n.tenant_id, n.done_at, n.created_by, b.name AS building, u.unit_no, t.full_name AS tenant, w.name AS by
+const NOTE = `SELECT n.id, n.title, n.note, ${day('n.on_date')} AS date, ${day('n.until')} AS until, n.at_time AS time, n.building_id, n.unit_id, n.tenant_id, n.done_at, n.created_by, n.color, b.name AS building, u.unit_no, t.full_name AS tenant, w.name AS by
   FROM calendar_notes n LEFT JOIN prop_buildings b ON b.id = n.building_id LEFT JOIN prop_units u ON u.id = n.unit_id LEFT JOIN lease_tenants t ON t.id = n.tenant_id LEFT JOIN users w ON w.id = n.created_by`;
 
 /** Everything from one day to another: { items, kinds }. Each: kind, date, until (the last day), time, title, sub, unit, building, and the id of what it is. */
@@ -48,7 +48,7 @@ export async function between(from, to, user) {
   }
   const notes = onlyMine('n.building_id', 'n.created_by');
   for (const n of await db.prepare(`${NOTE} WHERE n.on_date <= ?::date AND coalesce(n.until, n.on_date) >= ?::date${notes ? ` AND ${notes.sql}` : ''}`).all(to, from, ...(notes?.args || []))) {
-    add('note', n, { date: n.date, until: n.until, time: n.time, title: n.title, sub: [n.tenant && `From ${n.tenant}`, n.by && `by ${n.by}`].filter(Boolean).join(' · '), note: n.note, done: !!n.done_at, mine: n.created_by === user.id, raw: { building_id: n.building_id, unit_id: n.unit_id, tenant_id: n.tenant_id } });
+    add('note', n, { date: n.date, until: n.until, time: n.time, title: n.title, sub: [n.tenant && `From ${n.tenant}`, n.by && `by ${n.by}`].filter(Boolean).join(' · '), note: n.note, color: n.color, done: !!n.done_at, mine: n.created_by === user.id, raw: { building_id: n.building_id, unit_id: n.unit_id, tenant_id: n.tenant_id } });
   }
   if (have.includes('leasing')) {
     const L = `SELECT b.id, b.status, b.renewed_from, ${day('b.start_date')} AS start, ${day('b.end_date')} AS "end", ${day('b.expected_move_out')} AS leaving, t.full_name AS tenant, u.unit_no, bl.name AS building,
@@ -81,6 +81,7 @@ async function noteFields(body, was = null) {
   if ('date' in body || !was) { out.on_date = String(body.date || ''); if (!isDate(out.on_date)) throw bad('Choose the day.'); }
   if ('until' in body) { out.until = body.until ? String(body.until) : null; if (out.until && !isDate(out.until)) throw bad('Choose the last day.'); }
   if ('time' in body) { out.at_time = body.time ? String(body.time) : null; if (out.at_time && !TIME.test(out.at_time)) throw bad('The time is not right.'); }
+  if ('color' in body) { out.color = body.color ? String(body.color).toLowerCase() : null; if (out.color && !/^#[0-9a-f]{6}$/.test(out.color)) throw bad('Choose the color again.'); }
   const start = out.on_date || was?.on_date;
   if (out.until && out.until < start) throw bad('The last day is before the first.');
   if (out.until === start) out.until = null;
