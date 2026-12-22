@@ -14,7 +14,7 @@ say('path ' + location.pathname + ' inApp ' + inApp() + ' ' + appKind() + ' may 
 if (location.pathname === '/out') { await unfollow(); say('signed out'); }
 else {
   await follow({ giveKey: async () => 'trial-key', heard: (p) => say('heard ' + JSON.stringify(p)), failed: (c) => say('failed ' + c),
-    words: { following: 'Your location is on while you work.', restarted: 'Restarted', signIn: 'Sign in', jobs: 'New jobs', notices: 'Messages' } });
+    words: { following: 'Your location is on while you work.', stopped: 'Location is off', signIn: 'Sign in', jobs: 'New jobs', notices: 'Messages', ...(location.pathname === '/ask' ? { always: 'Pick the first one' } : {}) } });
   say('following');
 }
 </script>`;

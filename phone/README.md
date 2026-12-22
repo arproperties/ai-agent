@@ -5,6 +5,7 @@ site is in the app at once; the app is built again only when something in this f
 
 - **Android** (`android/`): the phone says where it is with the app closed or the screen locked, and rings for new jobs.
   Staff install it from jnrpro.co/phone.html. There is no store.
+  When Android ends the app it comes back by itself (`Watch.java`); without "Allow all the time" the phone asks for a tap.
 - **iPhone** (`ios/`): builds, but nobody can install it without Apple's paid membership. Until then an iPhone sends its
   place with the free app Traccar Client (`client/src/components/GetStaffApp.jsx`, `/api/phone/place`).
 

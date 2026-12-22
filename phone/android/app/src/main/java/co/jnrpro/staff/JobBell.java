@@ -48,9 +48,9 @@ final class JobBell {
     }
 
     /** Signed in on this phone: remember where to ask and with what key, and the words for what it says by itself. */
-    static void begin(Context c, String url, String key, String restarted, String signIn, String jobs, String notices) {
+    static void begin(Context c, String url, String key, String stopped, String signIn, String jobs, String notices) {
         channels(c, jobs, notices);
-        kept(c).edit().putString("url", url).putString("key", key).putString("restarted", restarted).putString("signin", signIn).apply();
+        kept(c).edit().putString("url", url).putString("key", key).putString("stopped", stopped).putString("signin", signIn).apply();
         wake(c);
     }
 
@@ -60,6 +60,11 @@ final class JobBell {
         if (asking != null) asking.shutdownNow();
         asking = null;
         c.getSystemService(NotificationManager.class).cancelAll();
+        Watch.end(c);
+    }
+
+    static String stopped(Context c) {
+        return kept(c).getString("stopped", "Your work location is off. Tap here to turn it on again.");
     }
 
     static synchronized void wake(Context context) {
