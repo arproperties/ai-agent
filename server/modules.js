@@ -111,6 +111,7 @@ const RULES = [
   [/^\/leasing\/alerts(\/|$)/, ['alerts', 'overview'], ['alerts']],
   [/^\/leasing\/reports\//, ['reports'], MASTER],
   [/^\/leasing\/overview$/, ['overview', 'leasing'], MASTER], // the 3D view is drawn from it too
+  [/^\/leasing\/crew\/where\/spot$/, ['workorders'], ['workorders']], // where the property is, set by hand by its manager
   [/^\/leasing\/crew(\/|$)/, ['workorders'], MASTER], // the cleaner and maintenance, over their shoulder; not for them (server/crew.js)
   [/^\/leasing\/work-orders(\/|$)/, ['workorders', 'leasing'], ['workorders']], // the 3D view marks open repairs
   [/^\/leasing\/prospects(\/|$)/, ['prospects'], ['prospects']], // Make lease is the lease form's own route

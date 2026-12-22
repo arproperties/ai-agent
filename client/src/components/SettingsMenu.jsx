@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Users, ListTodo, AudioLines, Captions, ClipboardList, ListChecks, Landmark, KeyRound, Globe, Languages, Palette, X } from 'lucide-react';
+import { Users, ListTodo, AudioLines, Captions, ClipboardList, ListChecks, Landmark, KeyRound, Globe, Languages, MapPin, Palette, X } from 'lucide-react';
 import Icon from './Icon';
 import Avatar, { AGENT_COLORS } from './Avatar';
 import ColorPicker from './ColorPicker';
 import LanguagePicker from './LanguagePicker';
 import { LANGS, language } from '../lib/say';
+import { useSharing } from '../lib/whereabouts';
 
 // The mark for "this one": a thin ring standing clear of the disc, not painted over it.
 const WORN = 'outline outline-2 outline-offset-2 outline-p1';
@@ -46,6 +47,7 @@ export default function SettingsMenu({ user, agents = [], onEditAgent, expiring 
   const [open, setOpen] = useState(false);
   const [colors, setColors] = useState(false); // their window is open: 'colors' or 'language'
   const wrap = useRef(null);
+  const sharing = useSharing();
 
   // Clicking anywhere else, or pressing Escape, puts it away -- the two things everyone
   // tries first when a menu is in the way.
@@ -139,6 +141,8 @@ export default function SettingsMenu({ user, agents = [], onEditAgent, expiring 
             <span className="grid size-7 place-items-center rounded-full bg-gradient-to-br from-p1 to-p2 text-white"><Languages size={14} /></span> Language
             <span className="ml-auto text-[11px] text-mute" translate="no">{LANGS.find(([id]) => id === language())[1]}</span>
           </button>
+          {/* So nobody forgets that it is on. */}
+          {sharing && <p className="flex w-full items-center gap-2.5 px-2.5 py-2 text-sm"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-ok/20 text-ok"><MapPin size={14} /></span> My location <span className="ml-auto text-[11px] text-mute">Shared while JNRPro is open</span></p>}
         </div>
       )}
       {/* On the page itself, not in the sidebar, which on a phone slides away. */}

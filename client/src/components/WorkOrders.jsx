@@ -1,10 +1,11 @@
 import TalkBox from './TalkBox';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Navigation, Refrigerator, Snowflake, Sparkles, Zap, Loader2, MessageSquarePlus, Package, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, UserRound, Wrench, X } from 'lucide-react';
 import { canDo, isCleaner, isCrew } from '../lib/actions';
 import { NotifyBanner } from './Notifications';
 import { api } from '../lib/api';
-import { written } from '../lib/say';
+import { language, written } from '../lib/say';
+import Meaning from './Meaning';
 import { smaller } from '../lib/inspection';
 import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
@@ -454,7 +455,7 @@ const MATERIAL = {
   asked: ['Asked for', 'bg-warn/15 text-warn'], ordered: ['Ordered', 'bg-p3/15 text-p3'], ready: ['Ready to pick up', 'bg-ok/15 text-ok'],
   no: ['Not getting it', 'bg-bad/15 text-bad'], cancelled: ['No longer needed', 'bg-white/10 text-mute'],
 };
-function MaterialLine({ m, children }) {
+function MaterialLine({ m, said, lang, children }) {
   const src = `/api/leasing/work-orders/materials/${m.id}/file`;
   return (
     <div className="flex items-start gap-3">
@@ -466,10 +467,13 @@ function MaterialLine({ m, children }) {
           <span className="font-medium">{m.qty} × {m.name}</span>
           <span className={`rounded-full px-2 py-0.5 text-[11px] ${MATERIAL[m.status][1]}`}>{MATERIAL[m.status][0]}</span>
         </p>
+        <Meaning text={said?.name} lang={lang} className="!mt-0 !text-xs" />
         {m.model_no && <p className="text-xs text-txt/80">Number {m.model_no}</p>}
         {m.note && <p className="text-xs text-txt/80">{m.note}</p>}
+        <Meaning text={said?.note} lang={lang} className="!mt-0 !text-xs" />
         <p className="text-xs text-mute">{m.asked_by_name ? `${m.asked_by_name} · ` : ''}{when(m.created_at)}</p>
         {m.answer && <p className="mt-1 text-xs">{m.answered_by_name ? `${m.answered_by_name}: ` : ''}{m.answer}</p>}
+        <Meaning text={said?.answer} lang={lang} className="!mt-0 !text-xs" />
         {children}
       </div>
     </div>
@@ -567,7 +571,7 @@ function Materials({ w, crew, onChange }) {
         <ul className="mt-3 space-y-3">
           {w.materials.map((m) => (
             <li key={m.id}>
-              <MaterialLine m={m}>
+              <MaterialLine m={m} said={w.said?.materials?.[m.id]} lang={w.said?.lang}>
                 {live && (crew
                   ? m.status === 'asked' && <button onClick={() => takeBack(m)} className="mt-1 text-xs text-mute underline hover:text-txt">I no longer need it</button>
                   : <MaterialAnswer m={m} onDone={onChange} />)}
@@ -594,7 +598,7 @@ function MaterialsWanted({ onOpen, stamp, onChange }) {
       <ul className="mt-3 space-y-3">
         {(all ? rows : rows.slice(0, 5)).map((m) => (
           <li key={m.id}>
-            <MaterialLine m={m}>
+            <MaterialLine m={m} said={m.said}>
               <button onClick={() => onOpen(m.work_order_id)} className="text-left text-xs text-p3 hover:underline">{m.ref} · {m.unit_no ? `Unit ${m.unit_no}` : m.area} · {m.building}</button>
               <MaterialAnswer m={m} onDone={onChange} />
             </MaterialLine>
@@ -616,8 +620,11 @@ export function WorkOrderView({ id, onBack, onEdit }) {
   const [note, setNote] = useState('');
   const [giving, setGiving] = useState(null); // who it is handed to, being picked
   const [toTenant, setToTenant] = useState(''); // a message the tenant reads in their portal
-  const load = () => api.get(`/leasing/work-orders/${id}`).then(setW).catch((e) => setError(e.message));
+  const load = () => api.get(`/leasing/work-orders/${id}?lang=${language()}`).then(setW).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [id]);
+  // Something on it is being translated: look again shortly, a few times.
+  const looks = useRef(0);
+  useEffect(() => { if (!w?.said?.wait || looks.current > 5) return undefined; const t = setTimeout(() => { looks.current += 1; load(); }, 3000); return () => clearTimeout(t); }, [w]);
   const act = async (fn) => { setError(''); try { await fn(); setFinishing(false); setAssign(null); setGiving(null); await load(); } catch (e) { setError(e.message); } };
   const put = (body) => act(() => api.put(`/leasing/work-orders/${id}`, body));
 
@@ -639,8 +646,8 @@ export function WorkOrderView({ id, onBack, onEdit }) {
     ['Reported', [fmt(w.reported_on), w.reported_by && `by ${w.reported_by}`].filter(Boolean).join(' ')],
     ['Assigned to', w.assigned_to ? `${w.assigned_to}${w.assigned_job === 'cleaner' ? ' · cleaner' : w.assigned_user_id ? ' · maintenance' : ''}${crewState ? ` · ${crewState}` : ''}` : 'Nobody yet'],
     ['Scheduled for', w.scheduled_on ? fmt(w.scheduled_on) : 'Not scheduled'],
-    w.done_on && ['Done', `${fmt(w.done_on)}${w.resolution ? `: ${w.resolution}` : ''}`],
-    w.cancel_reason && ['Cancelled', w.cancel_reason],
+    w.done_on && ['Done', `${fmt(w.done_on)}${w.resolution ? `: ${w.resolution}` : ''}`, w.said?.resolution],
+    w.cancel_reason && ['Cancelled', w.cancel_reason, w.said?.cancel_reason],
     ['Raised by', w.from_portal ? 'The tenant, in their portal' : w.raised_by || '—'],
   ].filter(Boolean);
   const plain = w.files.filter((f) => !f.moment); // the before and after photos have their own place
@@ -657,12 +664,14 @@ export function WorkOrderView({ id, onBack, onEdit }) {
             <div className="mt-3 rounded-2xl border border-bad/40 bg-bad/10 px-3.5 py-3 text-sm">
               <p className="flex items-center gap-2 font-medium"><Undo2 size={15} className="text-bad" /> Sent back: do this again</p>
               <p className="mt-1 whitespace-pre-wrap">{again.detail}</p>
+              <Meaning text={w.said?.events?.[again.id]} lang={w.said?.lang} />
             </div>
           )}
           <p className="mt-3 whitespace-pre-wrap text-sm" translate="no">{written(w.detail)}</p>
+          <Meaning text={w.said?.detail} lang={w.said?.lang} />
           <dl className="mt-4 divide-y divide-stroke/60 border-t border-stroke text-sm">
-            {facts.map(([k, val]) => (
-              <div key={k} className="flex justify-between gap-4 py-2"><dt className="shrink-0 text-mute">{k}</dt><dd className="text-right">{val}</dd></div>
+            {facts.map(([k, val, meaning]) => (
+              <div key={k} className="flex justify-between gap-4 py-2"><dt className="shrink-0 text-mute">{k}</dt><dd className="text-right">{val}<Meaning text={meaning} lang={w.said?.lang} className="justify-end" /></dd></div>
             ))}
           </dl>
           {error && <p className="mt-3 text-sm text-bad">{error}</p>}
@@ -772,6 +781,7 @@ export function WorkOrderView({ id, onBack, onEdit }) {
                 {e.kind === 'tenant_message' && <p className="text-[11px] font-medium uppercase tracking-wide text-warn">The tenant wrote</p>}
                 {e.kind === 'office_message' && <p className="text-[11px] font-medium uppercase tracking-wide text-ok">Sent to the tenant</p>}
                 <p className="whitespace-pre-wrap text-sm" translate="no">{written(e.detail)}</p>
+                <Meaning text={w.said?.events?.[e.id]} lang={w.said?.lang} className="!mt-0.5" />
                 <p className="text-xs text-mute">{when(e.created_at)}{e.who ? ` · ${e.who}` : e.kind === 'tenant_message' ? ` · ${w.tenant}` : ''}</p>
               </li>
             ))}
@@ -798,7 +808,7 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
   const [sent, setSent] = useState(null); // what a cleaner just reported, so they see that it went
 
   const load = () => {
-    const p = new URLSearchParams({ status, ...(scope || {}) });
+    const p = new URLSearchParams({ status, ...(scope || {}), lang: language() });
     if (building) p.set('building_id', building);
     if (urgent) p.set('priority', 'urgent');
     if (overdue) p.set('overdue', 'true');
@@ -869,6 +879,7 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
                       </span>
                       <span className="mt-0.5 block text-xs text-mute">{[w.unit_no ? `Unit ${w.unit_no}` : w.area, w.building, w.tenant || (w.unit_no && !w.cleaning && 'Vacant'), `reported ${fmt(w.reported_on)}`].filter(Boolean).join(' · ')}</span>
                       <span className="mt-1.5 block truncate text-sm text-txt/80" translate="no">{written(w.detail)}</span>
+                      <Meaning text={w.said?.detail} lang={w.said?.lang} one className="!mt-0.5" />
                       <span className="mt-1 block text-xs text-mute">{[w.assigned_to ? `Assigned to ${w.assigned_to}` : 'Nobody assigned', w.scheduled_on && `scheduled ${fmt(w.scheduled_on)}`, w.done_on && `done ${fmt(w.done_on)}`].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>

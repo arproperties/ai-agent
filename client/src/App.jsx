@@ -27,6 +27,7 @@ import { loadRegion, onRegion } from './lib/region';
 import { setModules, can, moduleOf } from './lib/modules';
 import { CREW, setActions, setCrew } from './lib/actions';
 import { NotifyPrompt } from './components/Notifications';
+import LocationGate from './components/LocationGate';
 import MessageToast from './components/MessageToast';
 import Orb from './components/Orb';
 import { dictateTo } from './lib/dictate';
@@ -352,6 +353,7 @@ export default function App() {
           Its own microphone, apart from Riley's. Leaving the Tour switches it off. */}
       {config.voice && tour && <VoiceControl onOpenRiley={() => { setDrawer(false); setHistory(false); setPanel(tour ? 'chat' : null); }} />}
       <NotifyPrompt />
+      <LocationGate onLogout={logout} />
       <MessageToast toast={dm.toast} onClose={dm.dismissToast}
         onOpen={(id) => { dm.dismissToast(); setJumpToChat(id); setPanel('messages'); setDrawer(false); }} />
     </div>
