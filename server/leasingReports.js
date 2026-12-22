@@ -346,7 +346,7 @@ async function repairs(s, q) {
   const d = span(q);
   const only = await buildingsOf(q);
   const list = (await listWorkOrders({ from: d.from, to: d.to }, s.today)).filter((w) => !only || only.has(w.building_id));
-  const rows = list.map((w) => ({ ref: w.ref, reported_on: w.reported_on, building: w.building, unit_no: w.unit_no, tenant: w.tenant, category: w.category, priority: w.priority[0].toUpperCase() + w.priority.slice(1), detail: w.detail,
+  const rows = list.map((w) => ({ ref: w.ref, reported_on: w.reported_on, building: w.building, unit_no: w.unit_no || w.area, tenant: w.tenant, category: w.category, priority: w.priority[0].toUpperCase() + w.priority.slice(1), detail: w.detail,
     status: w.overdue ? `${WORK[w.status]}, overdue` : WORK[w.status], assigned_to: w.assigned_to, scheduled_on: w.scheduled_on, done_on: w.done_on, reported_by: w.reported_by, by: w.raised_by, resolution: w.resolution,
     days: ['closed', 'cancelled', 'done'].includes(w.status) ? null : s.T - dayNo(w.reported_on) }));
   const count = (...k) => list.filter((w) => k.includes(w.status)).length;

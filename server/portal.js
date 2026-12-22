@@ -455,6 +455,7 @@ const SHOWN = {
   scheduled: (d) => (/^Scheduled for /.test(d || '') ? d.replace(/^Scheduled for (\d{4})-(\d{2})-(\d{2})/, 'Visit scheduled for $2/$3/$1') : 'Visit date changed'),
   status: (d) => (d || '').replace(/^.*?→\s*/, 'Status: '),
   reopened: () => 'Reopened',
+  sent_back: () => 'Reopened', // why is between the office and whoever does it
   tenant_message: (d) => d,
   office_message: (d) => d,
 };

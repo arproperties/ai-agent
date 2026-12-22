@@ -510,7 +510,7 @@ await db.exec(`
 await db.exec(`
   ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at BIGINT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS look TEXT; -- the colours they picked (look.js)
-  ALTER TABLE users ADD COLUMN IF NOT EXISTS job TEXT; -- 'maintenance': sees only the work orders given to them (server/workOrders.js)
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS job TEXT; -- 'maintenance' or 'cleaner': sees only the work orders given to them (server/workOrders.js)
 
   CREATE TABLE IF NOT EXISTS dm_chats (
     id SERIAL PRIMARY KEY,
@@ -2496,4 +2496,31 @@ await db.exec(`
   ALTER TABLE users ADD COLUMN IF NOT EXISTS lang TEXT; -- the language they read the app in: en, es, ur or fa (look.js); none: whatever the device says
   ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS lang TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS calendar_look TEXT; -- the colours they picked for the calendar (look.js)
+  -- a work order on no unit but a place of the property (its office, the laundry room): area is what it is called, in that building
+  ALTER TABLE lease_work_orders ALTER COLUMN unit_id DROP NOT NULL;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS building_id INTEGER REFERENCES prop_buildings(id) ON DELETE RESTRICT;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS area TEXT;
+  ALTER TABLE lease_work_order_files ADD COLUMN IF NOT EXISTS moment TEXT; -- a photo from 'before' or 'after' the work
+  -- a unit between two tenants (server/makeReady.js): the pre-clean, the repairs, the final clean. One open at a time for a unit.
+  CREATE TABLE IF NOT EXISTS unit_turns (
+    id SERIAL PRIMARY KEY,
+    unit_id INTEGER NOT NULL REFERENCES prop_units(id) ON DELETE CASCADE,
+    booking_id INTEGER REFERENCES lease_bookings(id) ON DELETE SET NULL, -- the lease that ended
+    inspection_id INTEGER REFERENCES prop_inspections(id) ON DELETE SET NULL, -- its move-out inspection
+    pre BOOLEAN NOT NULL DEFAULT true, -- whether it is cleaned before the repairs
+    final BOOLEAN NOT NULL DEFAULT true, -- and after them
+    repairs TEXT, -- what maintenance has to fix, kept here until the pre-clean is done and it is sent to them
+    started_at BIGINT, -- the office sent the cleaner; none: it waits for the office
+    started_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    pre_at BIGINT, -- when each cleaning was sent
+    final_at BIGINT,
+    ready_at BIGINT,
+    ready_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    make_ready_id INTEGER REFERENCES prop_inspections(id) ON DELETE SET NULL, -- what it wrote in the unit's history
+    created_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS unit_turns_open ON unit_turns (unit_id) WHERE ready_at IS NULL;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS turn_id INTEGER REFERENCES unit_turns(id) ON DELETE SET NULL;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS turn_step TEXT; -- 'pre', 'repair' or 'final'
+  CREATE INDEX IF NOT EXISTS idx_lease_work_orders_turn ON lease_work_orders (turn_id) WHERE turn_id IS NOT NULL;
 `);

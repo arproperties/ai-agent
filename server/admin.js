@@ -6,7 +6,7 @@ import { recentErrors, errorCount } from './errors.js';
 import { MSG_SELECT, messageOut } from './messenger.js';
 import { listModuleAccess, MANAGER_MODULES, MODULES, setModuleAccess } from './modules.js';
 import { listAppActions, setAppActions } from './actions.js';
-import { listBuildingAccess, setBuildingAccess } from './buildingAccess.js';
+import { CREW_JOBS, listBuildingAccess, setBuildingAccess } from './buildingAccess.js';
 
 // Master's oversight lives here, in its own router behind requireMaster, rather than
 // as an "OR is_master" widening of the ordinary queries. Every cross-user guard in the
@@ -18,8 +18,8 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /**
  * `works`: 'manager' (a property manager: the buildings in `building_ids`, and nothing of any other),
- * 'higher' (every property, now and later) or 'maintenance' (fixes things at the buildings in `building_ids`: sees only
- * Work orders, and of them only the ones given to them). Each starts with their screens, and can add but not edit or
+ * 'higher' (every property, now and later), 'maintenance' or 'cleaner' (fixes or cleans at the buildings in `building_ids`:
+ * sees only Work orders, and of them only the ones given to them). Each starts with their screens, and can add but not edit or
  * delete. Without it they see no property and no screen until somebody gives them one.
  */
 export async function createUser(master, { name, email, password, works, building_ids }) {
@@ -34,8 +34,9 @@ export async function createUser(master, { name, email, password, works, buildin
     throw fail(409, 'An account with this email already exists');
   }
 
-  if (works != null && !['manager', 'higher', 'maintenance'].includes(works)) throw fail(400, 'Choose what they are');
-  const one = works === 'manager' || works === 'maintenance'; // they work at the properties picked
+  if (works != null && !['manager', 'higher', ...CREW_JOBS].includes(works)) throw fail(400, 'Choose what they are');
+  const job = CREW_JOBS.includes(works) ? works : null;
+  const one = works === 'manager' || !!job; // they work at the properties picked
   const ids = one ? [...new Set((Array.isArray(building_ids) ? building_ids : []).map(Number).filter(Number.isInteger))].sort((a, b) => a - b) : [];
   if (one && !ids.length) throw fail(400, 'Choose the property they work at');
   if ((await db.prepare('SELECT count(*)::int AS n FROM prop_buildings WHERE id = ANY(?::int[])').get(ids)).n !== ids.length) throw fail(400, 'One of those properties is no longer there. Open this again.');
@@ -44,14 +45,15 @@ export async function createUser(master, { name, email, password, works, buildin
   const id = await tx(async () => {
     const made = await db.prepare(
       'INSERT INTO users (email, name, password_hash, role, created_by, job) VALUES (?, ?, ?, ?, ?, ?) RETURNING id'
-    ).run(clean.email, clean.name, hash, 'user', master.id, works === 'maintenance' ? 'maintenance' : null);
+    ).run(clean.email, clean.name, hash, 'user', master.id, job);
     if (works !== 'higher') await db.prepare('INSERT INTO building_limits (user_id, building_ids, whole) VALUES (?, ?, ?)').run(made.id, ids, works === 'manager');
-    const modules = works === 'higher' ? MODULES.map((m) => m.key).filter((k) => !['chats', 'smsbulk'].includes(k)) : works === 'maintenance' ? ['workorders'] : works ? MANAGER_MODULES : []; // Chats everyone has; texting many at once is ticked by hand
+    const modules = works === 'higher' ? MODULES.map((m) => m.key).filter((k) => !['chats', 'smsbulk'].includes(k)) : job ? ['workorders'] : works ? MANAGER_MODULES : []; // Chats everyone has; texting many at once is ticked by hand
     for (const m of modules) await db.prepare('INSERT INTO module_access (user_id, module) VALUES (?, ?)').run(made.id, m);
     if (works) await db.prepare("INSERT INTO action_access (user_id, action) VALUES (?, 'add')").run(made.id);
     return made.id;
   });
-  return { id, name: clean.name, email: clean.email, role: 'user', job: works === 'maintenance' ? 'maintenance' : null };
+  if (job === 'cleaner') await (await import('./workOrders.js')).adoptCleanings(id); // what waits to be cleaned at their properties is theirs now
+  return { id, name: clean.name, email: clean.email, role: 'user', job };
 }
 
 /**

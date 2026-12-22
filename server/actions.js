@@ -78,6 +78,8 @@ const OVERRIDES = [
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/send$/, 'add'], // a property manager sends their own sheet
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/(line|decide|paid)$/, 'edit'], // the master's, checked in the router
   [/^\/leasing\/work-orders\/[^/]+\/(accept|decline|coming)$/, 'add'], // the maintenance person takes a job, gives it back or is on the way: only the one it is given to (server/workOrders.js)
+  [/^\/leasing\/work-orders\/[^/]+\/(give|again|remind)$/, 'add'], // handing a job to somebody else, sending it back, ringing again: running the work is the property manager's
+  [/^\/leasing\/turns\/[^/]+\/(repairs|ready)$/, 'add'], // a moved-out unit made ready: the same
   [/^\/leasing\/airbnb\/units\/[^/]+\/longterm$/, 'edit'], // an Airbnb unit put back among the units for rent; its cleaning and closed nights are an add
   [/^\/leasing\/calendar\/notes\/[^/]+\/done$/, 'add'], // a note ticked off by whoever may write one
   [/^\/leasing\/calendar\/stays\/[^/]+\/unit$/, 'add'], // the unit of a stay read from an email, which has none yet
@@ -148,6 +150,14 @@ async function unfinishedInspection(req) {
   return false;
 }
 
+// A photo that came out wrong, taken off again by whoever sent it, while the job is still going.
+const WORK_FILE = /^\/leasing\/work-orders\/files\/(\d+)$/;
+async function ownPhoto(req) {
+  const hit = req.method === 'DELETE' && WORK_FILE.exec(req.path.toLowerCase().replace(/\/$/, ''));
+  return !!hit && !!(await db.prepare(`SELECT 1 FROM lease_work_order_files f JOIN lease_work_orders w ON w.id = f.work_order_id
+    WHERE f.id = ? AND f.uploaded_by = ? AND f.moment IS NOT NULL AND w.status IN ('open', 'assigned', 'in_progress')`).get(Number(hit[1]), req.user.id));
+}
+
 async function fillingIn(req) {
   if (req.method !== 'PUT') return false;
   const path = req.path.toLowerCase().replace(/\/$/, '');
@@ -165,7 +175,7 @@ export function actionGate(req, res, next) {
   (async () => {
     const have = await userActions(req.user);
     if (have.includes(action) || (action === 'edit' && have.includes('add') && (await finishingDraft(req) || await fillingIn(req)))
-      || (have.includes('add') && await unfinishedInspection(req))) return next();
+      || (have.includes('add') && (await unfinishedInspection(req) || await ownPhoto(req)))) return next();
     res.status(403).json({ error: `You are not allowed to ${action} here. Ask the master.` });
   })().catch(next);
 }

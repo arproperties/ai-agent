@@ -318,7 +318,7 @@ function workOrderId(ref) {
 }
 
 /** A work order in one line, as Riley is told it. */
-const workOrderLine = (w) => `${w.ref} (${WORK_STATUS[w.status]}${w.overdue ? ', OVERDUE' : ''}${w.priority !== 'normal' ? `, ${w.priority}` : ''}): unit ${w.unit_no}, ${w.building}, ${w.tenant || 'vacant'}; `
+const workOrderLine = (w) => `${w.ref} (${WORK_STATUS[w.status]}${w.overdue ? ', OVERDUE' : ''}${w.priority !== 'normal' ? `, ${w.priority}` : ''}): ${w.unit_no ? `unit ${w.unit_no}` : w.area}, ${w.building}${w.unit_no ? `, ${w.tenant || 'vacant'}` : ''}; `
   + `${w.category ? `${w.category}: ` : ''}${w.detail}; reported ${w.reported_on}${w.assigned_to ? `; assigned to ${w.assigned_to}` : ''}${w.scheduled_on ? `; scheduled ${w.scheduled_on}` : ''}`
   + `${w.done_on ? `; done ${w.done_on}${w.resolution ? `: ${w.resolution}` : ''}` : ''}${w.cancel_reason ? `; cancelled: ${w.cancel_reason}` : ''}`;
 

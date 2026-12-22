@@ -29,6 +29,7 @@ import LeaseContractTerms from './LeaseContractTerms';
 import Inspections from './Inspections';
 import InspectionsBoard from './InspectionsBoard';
 import WorkOrders from './WorkOrders';
+import Crew from './Crew';
 import Prospects from './Prospects';
 import Applications from './Applications';
 import TenantPortal from './TenantPortal';
@@ -1672,6 +1673,7 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
     </Page>
   );
   if (tab === 'workorders') return <WorkOrders key={key} onBack={onBack} />;
+  if (tab === 'crew') return <Crew key={key} onBack={onBack} />;
   if (tab === 'inspections') return <InspectionsBoard key={key} onBack={onBack} onLease={leaseOf} onBooking={(id) => openBooking(id)} onReserve={reserve} />;
   if (tab === 'tenants') return <Page title="Tenants" onBack={onBack}><Tenants onHistory={(t) => setForm({ historyOf: t })} /></Page>;
   if (tab === 'prospects') return <Page title="Prospects" onBack={onBack}><Prospects key={key} waitlist={waitlist} canLease={can('leasing')} onLease={(p) => setForm({ preset: leasePreset(p) })} onReserve={(p) => reserve(leasePreset(p))} /></Page>;

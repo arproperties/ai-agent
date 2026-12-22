@@ -63,9 +63,9 @@ export async function between(from, to, user) {
     }
   }
   if (have.includes('workorders')) {
-    for (const w of await rows(`SELECT w.id, w.detail, w.priority, w.assigned_to, ${day('w.scheduled_on')} AS date, u.unit_no, b.name AS building FROM lease_work_orders w JOIN prop_units u ON u.id = w.unit_id JOIN prop_buildings b ON b.id = u.building_id
+    for (const w of await rows(`SELECT w.id, w.detail, w.priority, w.assigned_to, ${day('w.scheduled_on')} AS date, u.unit_no, w.area, b.name AS building FROM lease_work_orders w LEFT JOIN prop_units u ON u.id = w.unit_id JOIN prop_buildings b ON b.id = coalesce(u.building_id, w.building_id)
       WHERE w.scheduled_on BETWEEN ?::date AND ?::date AND w.status = ANY(?::text[])`, 'b.id', from, to, LIVE)) {
-      add('repair', w, { date: w.date, title: w.detail.slice(0, 120), sub: [w.assigned_to, w.priority === 'urgent' && 'Urgent'].filter(Boolean).join(' · ') });
+      add('repair', w, { date: w.date, title: [w.area, w.detail].filter(Boolean).join(': ').slice(0, 120), sub: [w.assigned_to, w.priority === 'urgent' && 'Urgent'].filter(Boolean).join(' · ') });
     }
   }
   items.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99') || a.kind.localeCompare(b.kind));

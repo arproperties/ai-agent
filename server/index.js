@@ -33,6 +33,8 @@ import { tenantImportRoutes } from './tenantImport.js';
 import { leaseImportRoutes } from './leaseImport.js';
 import { historyRoutes } from './leasingHistory.js';
 import { inspectionRoutes } from './inspections.js';
+import { makeReadyRoutes } from './makeReady.js';
+import { crewRoutes } from './crew.js';
 import { workOrderRoutes, moveMaintenanceNotes } from './workOrders.js';
 import { archiveRoutes } from './leaseArchive.js';
 import { prospectRoutes } from './prospects.js';
@@ -127,6 +129,8 @@ app.use('/api/leasing/reports', reportRoutes); // rent roll, aging, collections,
 app.use('/api/leasing/alerts', alertRoutes); // what needs attention today, and the master's alert rules
 app.use('/api/leasing/region', regionRoutes); // the business's currency, time zone and phone country code (master sets)
 app.use('/api/leasing/payments', receiptRoutes); // the receipt PDF for one payment
+app.use('/api/leasing', crewRoutes); // the manager's screen over the cleaner and maintenance
+app.use('/api/leasing', makeReadyRoutes); // a moved-out unit: pre-clean, repairs, final clean
 app.use('/api/leasing', inspectionRoutes); // a unit's condition over time: make-ready, move-in and move-out inspections
 app.use('/api/leasing', historyRoutes); // a tenant's history: late rent, complaints, maintenance
 app.use('/api/leasing', workOrderRoutes); // repairs to a unit, linked to its lease and tenant, each with its history

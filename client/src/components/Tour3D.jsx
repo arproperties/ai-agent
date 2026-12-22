@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BarChart3, BedDouble, BellRing, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, DoorOpen, FileClock, Globe, HandCoins, History, Landmark, LayoutDashboard, ListChecks, Mail, Megaphone, MessageSquareText, MessagesSquare, Pause, Play, Receipt, RotateCw, ScanEye, Sparkles, UserPlus, Users, Volume2, VolumeX, Wrench, X } from 'lucide-react';
+import { HardHat, ArrowRight, BarChart3, BedDouble, BellRing, CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, DoorOpen, FileClock, Globe, HandCoins, History, Landmark, LayoutDashboard, ListChecks, Mail, Megaphone, MessageSquareText, MessagesSquare, Pause, Play, Receipt, RotateCw, ScanEye, Sparkles, UserPlus, Users, Volume2, VolumeX, Wrench, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { money } from '../lib/region';
 import { can } from '../lib/modules';
@@ -54,6 +54,8 @@ const STOPS = [
     hint: 'Guests, clean or dirty, blocked nights', about: 'The units let by the night: who is in, who comes next, which one needs cleaning, and who cleaned what.' },
   { id: 'workorders', Ico: Wrench, label: 'Work orders', tw: 'from-sky-400 to-cyan-600', color: ['#38bdf8', '#0891b2'],
     hint: 'Repairs: what is open, and who has it', about: 'Repairs from the moment they are reported until they are done: what is open, how urgent it is, and who has it.' },
+  { id: 'crew', modules: ['workorders'], Ico: HardHat, label: 'Crew', tw: 'from-fuchsia-400 to-pink-600', color: ['#e879f9', '#db2777'],
+    hint: 'Your cleaner and maintenance, who does what', about: 'Your cleaner and maintenance on one page: what each one is doing now, the units being made ready after a move-out, and the photos of what they finished.' },
   { id: 'sms', modules: ['sms', 'smsbulk'], Ico: MessageSquareText, label: 'Text messages', tw: 'from-green-400 to-emerald-600', color: ['#4ade80', '#059669'],
     hint: 'Texts to tenants, and their replies', about: 'Texts with tenants and prospects, each conversation in one place, with the replies that are still unread.' },
   { id: 'portal', Ico: DoorOpen, label: 'Tenant portal', tw: 'from-sky-400 to-indigo-600', color: ['#38bdf8', '#4f46e5'],
@@ -83,6 +85,7 @@ const STOPS = [
 const WAITING = {
   inspections: ['leasing', '/leasing/inspections?count=1', 'waiting', 'From tenants, to look through'],
   airbnb: ['airbnb', '/leasing/airbnb/count', 'dirty', 'To clean'],
+  crew: ['workorders', '/leasing/crew/count', 'waiting', 'Waiting for you'],
   sms: ['sms', '/leasing/sms/unread', 'unread', 'Unread replies'],
   portal: ['portal', '/leasing/portal/summary', 'waiting', 'New from tenants'],
   bonuses: ['bonuses', '/leasing/bonuses/count', 'waiting', 'To approve'],

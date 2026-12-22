@@ -213,7 +213,7 @@ export async function openAlerts(s, cfg, q = {}) {
       out.push({ rule: 'workorder', key: `workorder:${w.id}`, work_order_id: w.id, booking_id: w.booking_id, tenant: w.tenant, unit_no: w.unit_no, building: w.building, building_id: w.building_id, company: bl.company,
         owner: w.created_by, staff: s.staffOf.get(w.building_id) || [], level: w.priority === 'urgent' ? 'bad' : 'warn', open: 'workorder', days: d,
         title: `${w.ref} is overdue${w.category ? `: ${w.category}` : ''}`,
-        detail: `Unit ${w.unit_no}, ${w.building} · scheduled ${w.scheduled_on} · ${d} day${d === 1 ? '' : 's'} late${w.assigned_to ? ` · ${w.assigned_to}` : ''}`, fires: true });
+        detail: `${w.place}, ${w.building} · scheduled ${w.scheduled_on} · ${d} day${d === 1 ? '' : 's'} late${w.assigned_to ? ` · ${w.assigned_to}` : ''}`, fires: true });
     }
   }
   // A prospect (server/prospects.js) on their follow-up day, and every day after until they are

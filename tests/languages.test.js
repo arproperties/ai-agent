@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { langFor } from '../server/look.js';
+import { WRITTEN } from '../client/src/lib/written.js';
 
 const LANGS = ['es', 'ur', 'fa'];
 const words = Object.fromEntries(LANGS.map((l) => [l, JSON.parse(readFileSync(new URL(`../client/src/lang/${l}.json`, import.meta.url), 'utf8'))]));
@@ -59,4 +61,17 @@ test('one of two endings is written out both ways, so each can be said properly'
 test('left and right turn around with the words', { skip }, () => {
   const css = tools.mirror('.a{margin-left:4px;padding-right:2px;text-align:left;left:0}');
   assert.match(css, /margin-inline-start:\s*4px/); assert.match(css, /padding-inline-end:\s*2px/); assert.match(css, /text-align:\s*start/); assert.match(css, /inset-inline-start:\s*0/);
+});
+
+test('what the server wrote on a job is shown in the reader’s language, what a person typed is not touched', () => {
+  const src = readFileSync(new URL('../client/src/lib/say.js', import.meta.url), 'utf8');
+  const part = src.slice(src.indexOf('const HAS_RTL'), src.indexOf('/** Whatever a screen')).replace('export function', 'function');
+  const [es] = ['es'].map((l) => { const ctx = { words: words[l], WRITTEN, rtl: false }; vm.runInNewContext(`${part};this.written = written`, ctx); return ctx.written; });
+  // As server/airbnb.js, makeReady.js and workOrders.js write them.
+  assert.equal(es('Airbnb cleaning: Unit 202. Guest out 12/22/2026 by 11 AM. The next guest arrives the same day.'), 'Limpieza de Airbnb: Unidad 202. El huésped sale el 12/22/2026 antes de las 11 AM. El próximo huésped llega el mismo día.');
+  assert.match(es('First clean after the move-out: take out what was left behind and clean, so the repairs can be done. The next tenant moves in 12/29/2026.'), /^Primera limpieza .* El próximo inquilino entra el 12\/29\/2026\.$/);
+  assert.equal(es('Assigned → In progress'), 'Asignada → En proceso');
+  assert.equal(es('In progress → Done: Left the key in the office'), 'En proceso → Hecho: Left the key in the office');
+  for (const typed of ['The gate does not close. Fix it.', 'Guest out today by 11 AM. The next guest comes at 4 PM.', 'Kitchen · Sink: drips']) assert.equal(es(typed), typed);
+  for (const l of LANGS) assert.deepEqual(WRITTEN.filter((k) => !words[l][k] && !/^\{0\} → /.test(k)), [], `${l} has all of them`);
 });
