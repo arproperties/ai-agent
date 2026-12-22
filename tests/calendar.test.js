@@ -98,7 +98,7 @@ test('everybody keeps their own colors for the calendar', async () => {
   const p = await place();
   const kept = calendarLookFor({ colors: { Airbnb: '#00FF00', nothing: '#111111' }, bars: 'soft', extra: 1 });
   assert.deepEqual(JSON.parse(kept), { colors: { Airbnb: '#00ff00' }, bars: 'soft' });
-  assert.deepEqual(JSON.parse(calendarLookFor({ bars: 'huge' })), { colors: {}, bars: 'blocks' });
+  assert.deepEqual(JSON.parse(calendarLookFor({ bars: 'huge' })), { colors: {}, bars: 'full' });
   assert.equal(calendarLookFor(null), null);
   assert.throws(() => calendarLookFor({ colors: { Vrbo: 'url(x)' } }), /Pick a color/);
   assert.equal((await between('2026-12-01', '2026-12-31', p.master)).look, null, 'the usual ones until somebody picks');
