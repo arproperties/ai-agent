@@ -107,6 +107,11 @@ test('tours, tours asked for, notes, move-ins and lease ends are on one calendar
   await confirmTour(asked.id, { date: '2026-12-19', time: '10:00' });
   assert.deepEqual((await between('2026-12-19', '2026-12-19', p.master)).items.map((i) => [i.kind, i.time]), [['tour', '10:00']]);
   assert.ok((await setDone(note.id, true)).done_at);
+  assert.equal(note.color, null, 'the usual color until one is picked');
+  assert.equal((await updateNote(note.id, { color: '#EF4444' })).color, '#ef4444');
+  assert.equal((await updateNote(note.id, { note: 'Front door' })).color, '#ef4444', 'kept when something else changes');
+  assert.equal((await between('2026-12-01', '2026-12-31', p.master)).items.find((i) => i.kind === 'note').color, '#ef4444');
+  await assert.rejects(updateNote(note.id, { color: 'red;position:fixed' }), /Choose the color again/);
   assert.equal((await updateNote(note.id, { title: 'Key given', date: '2026-12-22' })).title, 'Key given');
   await assert.rejects(() => addNote({ title: '', date: '2026-12-21' }, p.master.id), /what it is about/);
   await assert.rejects(() => addNote({ title: 'x', date: '2026-12-21', time: '25:00' }, p.master.id), /time/);

@@ -2491,4 +2491,5 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS idx_lease_work_order_materials ON lease_work_order_materials(work_order_id);
   -- a notice to every tenant of some buildings: what "every tenant" is for somebody limited to them
   ALTER TABLE portal_announcements ADD COLUMN IF NOT EXISTS building_ids INTEGER[];
+  ALTER TABLE calendar_notes ADD COLUMN IF NOT EXISTS color TEXT; -- as #38bdf8, the one they picked for the note; none: the usual blue
 `);
