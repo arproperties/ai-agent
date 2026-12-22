@@ -18,8 +18,8 @@ const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-
 const GO = 'flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50';
 const QUIET = 'flex shrink-0 items-center gap-1.5 rounded-full border border-stroke px-3.5 py-2 text-sm hover:bg-white/5 disabled:opacity-50';
 const CHIP = (on) => `flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${on ? 'border-stroke bg-white/[0.06] text-txt' : 'border-stroke/50 text-mute opacity-60'}`;
-// Every kind of thing has its own color and its own small picture, the same everywhere on the page. Somebody staying is
-// a full bar in the color of the site they booked on; the rest are light bars.
+// Every kind of thing has its own color and its own small picture, the same everywhere on the page. A day is painted in
+// the color of what is on it, the whole box; two things on a day share the box (or they are lines, for who likes that).
 const TONE = {
   tour: { c: '#8b5cf6', Icon: Footprints, word: 'Tours' },
   asked: { c: '#eab308', Icon: CircleHelp, word: 'Tour requests' },
@@ -39,11 +39,12 @@ const kindOf = (i) => (i.kind !== 'stay' ? i.kind : i.blocked ? 'closed' : TONE[
 const COLORS = [['#38bdf8', 'Blue'], ['#4f6ef7', 'Dark blue'], ['#a855f7', 'Purple'], ['#f472b6', 'Pink'], ['#ef4444', 'Red'], ['#fb923c', 'Orange'], ['#facc15', 'Yellow'], ['#22c55e', 'Green'], ['#b07d52', 'Brown'], ['#94a3b8', 'Gray']];
 // What somebody picked for themselves (the Colors button): a color for a kind, and how things are drawn. The page puts
 // here what the server kept for them before anything is drawn.
-let mine = { colors: {}, bars: 'light' };
+let mine = { colors: {}, bars: 'blocks' };
+const BARS = ['blocks', 'full', 'soft'];
 const toneOf = (k) => mine.colors[k] || TONE[k].c;
 const colorOf = (i) => (i.kind === 'note' && i.color) || toneOf(kindOf(i));
 /** Drawn in its full color: somebody staying, a note that asks for it, or everything for who likes it so. */
-const isFull = (i) => i.kind === 'stay' || !!i.look || mine.bars === 'full';
+const isFull = (i) => i.kind === 'stay' || !!i.look || mine.bars !== 'soft';
 /** Black or white, whichever is read on this color. */
 // Black or white writing, whichever can be read on it.
 const inkOn = (c) => { const [r, g, b] = [1, 3, 5].map((n) => { const v = parseInt(c.slice(n, n + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.25 ? '#000' : '#fff'; };
@@ -61,7 +62,6 @@ const part = (i, d) => (i.kind !== 'stay' || i.blocked ? '' : d === i.date ? 'Ar
 function Units({ value, onChange, options }) {
   return <Select value={value} onChange={onChange} options={options || []} placeholder={options ? 'Choose the unit' : 'Loading…'} className={FIELD} wrap="mt-1 block" />;
 }
-const Dot = ({ i, className }) => <span className={`shrink-0 rounded-full ${className}`} style={kindOf(i) === 'closed' ? { boxShadow: `inset 0 0 0 1.5px ${colorOf(i)}` } : { background: colorOf(i) }} />;
 /** The picture of what it is, on its color. */
 function Mark({ i, className = 'size-7' }) {
   const { Icon } = TONE[kindOf(i)];
@@ -89,22 +89,36 @@ function linesOf(week, items) {
   }
   return lines;
 }
-const LINE = (full) => (full ? 'h-3.5 md:h-5' : 'h-3.5 md:h-[18px]');
+const LINE = 'h-4 md:h-5';
+/** Somebody leaving is gone by midday: half of the box is theirs, the other half is free. */
+const leaves = (i, d) => i.kind === 'stay' && d === i.until && d !== i.date;
+/** One thing in the box of a day, in its full color. It grows into the room the day has. */
+function Block({ i, d, on: top, alone, named }) {
+  const { Icon } = TONE[kindOf(i)];
+  const color = colorOf(i);
+  const words = named || i.kind !== 'stay' || !i.unit;
+  return (
+    <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')} style={{ background: color, color: inkOn(color), flexGrow: i.look === 'day' ? 3 : 1 }}
+      className={`flex min-h-4 min-w-0 shrink-0 basis-4 items-start gap-1 overflow-hidden px-1 text-[10px] font-semibold leading-4 md:min-h-5 md:basis-5 md:text-[11px] md:leading-5 @min-[6rem]:px-2 @min-[6rem]:text-xs ${top ? '' : 'mt-px'} ${leaves(i, d) ? 'w-3/5 pr-0 @min-[6rem]:w-1/2' : 'w-full'} ${i.done ? 'line-through opacity-60' : ''}`}>
+      {i.clash ? <AlertTriangle size={12} className="mt-1 hidden shrink-0 @min-[6rem]:block" /> : <Icon size={12} className="mt-1 hidden shrink-0 @min-[6rem]:block" />}
+      <span className={`min-w-0 ${alone && !leaves(i, d) ? 'line-clamp-3 break-words' : 'truncate max-md:[text-overflow:clip]'}`}>{words && i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{words ? i.title : ''}</span>
+    </span>
+  );
+}
 /** One thing in a day of the month. A bar goes on into the next day until its last one. */
 function Bar({ i, d, start, end, full, named }) {
   const stay = i.kind === 'stay';
-  const dots = mine.bars === 'dots';
   const solid = isFull(i);
   const begins = d === i.date;
   const ends = d === (i.until || i.date);
   const { Icon } = TONE[kindOf(i)];
-  const said = begins || start || named || dots;
+  const said = begins || start || named;
   const color = colorOf(i);
   return (
     <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')}
-      style={dots ? undefined : solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset 3px 0 ${color}` : undefined }}
-      className={`flex min-w-0 shrink-0 items-center gap-1 overflow-hidden max-md:text-[9px] ${LINE(full)} ${full ? 'md:text-xs' : 'md:text-[11px]'} ${dots ? '' : `pl-1 md:pl-1.5 ${begins ? 'rounded-l' : start ? '' : '-ml-1 md:-ml-1.5'} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1 md:-mr-1.5'}`} ${i.done ? `line-through ${solid && !dots ? 'opacity-60' : 'text-mute'}` : ''}`}>
-      {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 max-md:size-2 ${solid && !dots ? '' : 'text-bad'}`} /> : dots ? <Dot i={i} className="size-1.5" /> : <Icon size={11} className="shrink-0 max-md:hidden" style={solid ? undefined : { color }} />)}
+      style={solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset 5px 0 ${color}` : undefined }}
+      className={`flex min-w-0 shrink-0 items-center gap-1 overflow-hidden font-semibold max-md:text-[9px] ${LINE} ${full ? 'md:text-xs' : 'md:text-[11px]'} pl-1 md:pl-1.5 ${begins ? 'rounded-l' : start ? '' : '-ml-1 md:-ml-1.5'} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1 md:-mr-1.5'} ${i.done ? `line-through ${solid ? 'opacity-60' : 'text-mute'}` : ''}`}>
+      {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 max-md:size-2 ${solid ? '' : 'text-bad'}`} /> : <Icon size={11} className="shrink-0 max-md:hidden" style={solid ? undefined : { color }} />)}
       {said && <span className="truncate max-md:[text-overflow:clip]">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
     </span>
   );
@@ -129,13 +143,12 @@ function Colors({ value, onChange, of = 'Color of the note' }) {
 }
 
 const PICK = (on) => `flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs ${on ? 'border-p1 bg-p1/10' : 'border-stroke text-mute hover:bg-white/5'}`;
-/** Three ways to paint a note: a light bar, the whole bar, or the whole day it is on. */
+/** A note shares the box of its day with what else is on it, or takes the whole day. */
 function NoteLook({ color, value, onChange }) {
-  const light = { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: `inset 3px 0 ${color}` };
   return (
     <div role="radiogroup" aria-label="How the note is painted" className="flex gap-2">
-      {[['', 'Light', <span key="a" className="h-3 w-full rounded" style={light} />], ['full', 'Full color', <span key="b" className="h-3 w-full rounded" style={{ background: color }} />], ['day', 'Whole day', <span key="c" className="-my-1 h-5 w-full rounded border" style={{ borderColor: color, background: `color-mix(in srgb, ${color} 35%, transparent)` }} />]].map(([k, name, look]) => (
-        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)} className={PICK(value === k)}><span className="grid h-4 w-full place-items-center">{look}</span>{name}</button>
+      {[['', 'Shares the day', <span key="a" className="flex h-6 w-10 flex-col gap-px overflow-hidden rounded"><span className="flex-1" style={{ background: color }} /><span className="flex-1 bg-white/20" /></span>], ['day', 'Whole day', <span key="b" className="h-6 w-10 rounded" style={{ background: color }} />]].map(([k, name, look]) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)} className={PICK(value === k)}>{look}{name}</button>
       ))}
     </div>
   );
@@ -144,14 +157,14 @@ function NoteLook({ color, value, onChange }) {
 /** Everybody's own colors for the calendar. They are worn as they are picked, and kept with the account. */
 function Paint({ kinds, onPick, error, onClose }) {
   const [open, setOpen] = useState(null);
-  const changed = Object.keys(mine.colors).length > 0 || mine.bars !== 'light';
+  const changed = Object.keys(mine.colors).length > 0 || mine.bars !== 'blocks';
   const tint = toneOf('tour');
   return (
     <Sheet title="Calendar colors" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <div role="radiogroup" aria-label="How things are drawn" className="flex gap-2">
-          {[['light', 'Light bars', <span key="a" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset 3px 0 ${tint}` }} />], ['full', 'Full color', <span key="b" className="h-3 w-full rounded" style={{ background: tint }} />], ['dots', 'Dots', <span key="c" className="flex w-full items-center gap-1.5"><span className="size-2 shrink-0 rounded-full" style={{ background: tint }} /><span className="h-1 flex-1 rounded bg-white/20" /></span>]].map(([k, name, look]) => (
-            <button key={k} type="button" role="radio" aria-checked={mine.bars === k} onClick={() => onPick({ ...mine, bars: k })} className={PICK(mine.bars === k)}><span className="grid h-4 w-full place-items-center">{look}</span>{name}</button>
+          {[['blocks', 'Whole day', <span key="a" className="h-6 w-10 rounded" style={{ background: tint }} />], ['full', 'Lines', <span key="b" className="h-3 w-full rounded" style={{ background: tint }} />], ['soft', 'Light lines', <span key="c" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset 5px 0 ${tint}` }} />]].map(([k, name, look]) => (
+            <button key={k} type="button" role="radio" aria-checked={mine.bars === k} onClick={() => onPick({ ...mine, bars: k })} className={PICK(mine.bars === k)}><span className="grid h-6 w-full place-items-center">{look}</span>{name}</button>
           ))}
         </div>
         <ul className="divide-y divide-stroke rounded-2xl border border-stroke">
@@ -166,14 +179,14 @@ function Paint({ kinds, onPick, error, onClose }) {
         </ul>
         <p className="text-xs text-mute">Only you see these colors, on every device you sign in on. A note keeps the color that was picked for it.</p>
         {error && <p className="text-sm text-bad">Not saved: {error}</p>}
-        {changed && <button type="button" onClick={() => onPick({ colors: {}, bars: 'light' })} className={QUIET}><RefreshCw size={14} /> Back to the usual colors</button>}
+        {changed && <button type="button" onClick={() => onPick({ colors: {}, bars: 'blocks' })} className={QUIET}><RefreshCw size={14} /> Back to the usual colors</button>}
       </div>
     </Sheet>
   );
 }
 
 function Note({ note, date, places, onClose, onSaved }) {
-  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', building_id: note?.raw.building_id ? String(note.raw.building_id) : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : toneOf('note'), look: note?.look || '' });
+  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', building_id: note?.raw.building_id ? String(note.raw.building_id) : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : toneOf('note'), look: note?.look === 'day' ? 'day' : '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const may = note ? canDo('edit') : canDo('add');
@@ -318,10 +331,10 @@ function Item({ i, options, onClose, onSaved, onGo }) {
 
 function Row({ i, d, onOpen }) {
   return (
-    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-white/[0.03]" style={{ boxShadow: `inset 4px 0 ${colorOf(i)}` }}>
+    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 py-2.5 pl-5 pr-4 text-left hover:brightness-110" style={{ boxShadow: `inset 8px 0 ${colorOf(i)}`, background: `color-mix(in srgb, ${colorOf(i)} 18%, transparent)` }}>
       <Mark i={i} className="mt-0.5 size-7" />
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-sm ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}{i.title}</span>
+        <span className={`block truncate text-sm font-medium ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}{i.title}</span>
         <span className="block truncate text-xs text-mute">{[kindOf(i) !== 'closed' && WORD[i.kind], i.unit && `Unit ${i.unit}`, i.building, i.sub].filter(Boolean).join(' · ')}</span>
         {i.clash && <span className="flex items-center gap-1 text-xs text-bad"><AlertTriangle size={12} /> {i.clash}</span>}
       </span>
@@ -352,7 +365,7 @@ export default function Agenda({ onGo }) {
   const last = iso(new Date(+month.slice(0, 4), +month.slice(5, 7), 0));
   const from = plus(first, -day(first).getDay());
   const to = plus(last, 6 - day(last).getDay());
-  const load = () => api.get(`/leasing/calendar?from=${from}&to=${to}`).then((r) => { if (!saving.current) setLook({ colors: r.look?.colors || {}, bars: r.look?.bars || 'light' }); setData(r); setError(''); }).catch((e) => setError(e.message));
+  const load = () => api.get(`/leasing/calendar?from=${from}&to=${to}`).then((r) => { if (!saving.current) setLook({ colors: r.look?.colors || {}, bars: BARS.includes(r.look?.bars) ? r.look.bars : 'blocks' }); setData(r); setError(''); }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [month]);
   useEffect(() => { api.get('/properties/places').then(setPlaces).catch(() => {}); }, []);
   const options = useMemo(() => { if (!places) return null; const n = new Map(places.buildings.map((b) => [b.id, b.name])); return places.units.filter((u) => n.has(u.building_id)).map((u) => ({ value: String(u.id), label: `${u.unit_no} · ${n.get(u.building_id)}` })); }, [places]);
@@ -388,7 +401,7 @@ export default function Agenda({ onGo }) {
   const weeks = days.length / 7;
   useEffect(() => {
     if (!full || !grid.current) { setRoom(3); return undefined; }
-    const see = new ResizeObserver(([e]) => setRoom(Math.max(1, Math.floor((e.contentRect.height / weeks - 40) / 22))));
+    const see = new ResizeObserver(([e]) => setRoom(Math.max(1, Math.floor((e.contentRect.height / weeks - 32) / (window.innerWidth < 768 ? 17 : 21)))));
     see.observe(grid.current);
     return () => see.disconnect();
   }, [full, view, !data, weeks]);
@@ -397,7 +410,7 @@ export default function Agenda({ onGo }) {
   const lines = useMemo(() => { const all = {}; for (let n = 0; n < days.length; n += 7) Object.assign(all, linesOf(days.slice(n, n + 7), items)); return all; }, [data, off, from]);
   // The lines of a day there is room for.
   const seenOn = (d) => {
-    const all = lines[d] || [];
+    const all = mine.bars === 'blocks' ? (lines[d] || []).filter(Boolean).sort((a, b) => (b.look === 'day') - (a.look === 'day') || leaves(a, d) - leaves(b, d)) : lines[d] || [];
     const most = Math.max(1, room - (items.some((i) => kindOf(i) === 'closed' && on(i, d)) ? 1 : 0));
     return all.length > most ? all.slice(0, full ? Math.max(1, most - 1) : most) : all;
   };
@@ -432,18 +445,24 @@ export default function Agenda({ onGo }) {
             <div ref={grid} className={`grid grid-cols-7 ${full ? 'min-h-0 flex-1 auto-rows-[minmax(0,1fr)]' : ''}`}>
               {days.map((d, n) => {
                 const its = ofDay(d);
-                const wash = its.find((i) => i.look === 'day' && !i.done);
+                const blocks = mine.bars === 'blocks';
+                const wash = !blocks && its.find((i) => i.look === 'day' && !i.done);
                 const shut = its.filter((i) => kindOf(i) === 'closed');
                 const seen = seenOn(d);
-                const more = (lines[d] || []).slice(seen.length).filter(Boolean).length;
+                const more = (lines[d] || []).filter(Boolean).length - seen.filter(Boolean).length;
                 const before = n % 7 ? seenOn(days[n - 1]) : [];
+                const top = blocks ? seen[0] : wash;
+                const ink = top && !(blocks && leaves(top, d)) ? inkOn(colorOf(top)) : undefined;
                 return (
-                  <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d} style={wash ? { '--color-mute': 'var(--color-txt)', background: `color-mix(in srgb, ${colorOf(wash)} ${picked === d ? 42 : 30}%, transparent)` } : undefined}
-                    className={`flex min-w-0 flex-col gap-0.5 border-stroke/60 p-1 text-left align-top md:p-1.5 ${full ? 'min-h-0 overflow-hidden' : 'min-h-20 md:min-h-24'} ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
-                    <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${d === today() ? 'bg-gradient-to-br from-p1 to-p2 font-medium text-white' : 'text-mute'}`}>{day(d).getDate()}</span>
-                    {Array.from(seen, (i, k) => (i ? <Bar key={i.key} i={i} d={d} start={n % 7 === 0} end={n % 7 === 6} full={full} named={!before.includes(i)} /> : <span key={k} className={`shrink-0 ${LINE(full)}`} />))}
-                    {more > 0 && <span className="text-[9px] leading-3 text-mute md:text-[11px] md:leading-4">+{more}<span className="max-md:hidden"> more</span></span>}
-                    {shut.length > 0 && <span className="mt-auto flex w-full items-center gap-0.5 text-[9px] leading-3 text-mute md:gap-1 md:text-[11px] md:leading-4"><Lock size={10} className="shrink-0 max-md:size-2" style={{ color: toneOf('closed') }} /><span className="truncate max-md:[text-overflow:clip]">{shut.map((i) => i.unit).filter(Boolean).join(', ')}<span className="max-md:hidden"> closed</span></span></span>}
+                  <button key={d} onClick={() => setPicked(d)} aria-label={`${long(d)}, ${its.length} thing${its.length === 1 ? '' : 's'}`} aria-pressed={picked === d} style={wash ? { '--color-mute': ink, background: colorOf(wash) } : undefined}
+                    className={`@container relative flex min-w-0 flex-col border-stroke/60 text-left align-top ${blocks ? '' : 'gap-0.5 p-1 md:p-1.5'} ${full ? 'min-h-0 overflow-hidden' : 'min-h-20 md:min-h-24'} ${n % 7 ? 'border-l' : ''} ${n > 6 ? 'border-t' : ''} ${d.startsWith(month) ? '' : 'opacity-40'} ${picked === d ? 'bg-p1/10' : 'hover:bg-white/[0.03]'}`}>
+                    {picked === d && <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 ring-[3px] ring-inset ring-txt" />}
+                    <span style={blocks && top ? { background: colorOf(top) } : undefined} className={`flex shrink-0 ${blocks ? `p-0.5 md:p-1 ${top && leaves(top, d) ? 'w-3/5 @min-[6rem]:w-1/2' : 'w-full'}` : ''}`}>
+                      <span style={d !== today() && top ? { color: blocks ? inkOn(colorOf(top)) : ink } : undefined} className={`grid size-6 place-items-center rounded-full text-xs ${d === today() ? 'bg-gradient-to-br from-p1 to-p2 font-semibold text-white ring-2 ring-bg' : top ? 'font-semibold' : 'text-mute'}`}>{day(d).getDate()}</span>
+                    </span>
+                    {blocks ? seen.map((i, k) => <Block key={i.key} i={i} d={d} on={k === 0} alone={seen.length === 1 && !more} named={n % 7 === 0 || !before.includes(i)} />) : Array.from(seen, (i, k) => (i ? <Bar key={i.key} i={i} d={d} start={n % 7 === 0} end={n % 7 === 6} full={full} named={!before.includes(i)} /> : <span key={k} className={`shrink-0 ${LINE}`} />))}
+                    {more > 0 && <span className={`text-[9px] font-medium leading-3 md:text-[11px] md:leading-4 ${blocks ? 'px-1 py-0.5 @min-[6rem]:px-2' : 'text-mute'}`}>+{more}<span className="max-md:hidden"> more</span></span>}
+                    {shut.length > 0 && <span style={{ background: toneOf('closed'), color: inkOn(toneOf('closed')) }} className={`mt-auto flex w-full shrink-0 items-center gap-0.5 px-1 text-[9px] font-medium leading-4 md:gap-1 md:text-[11px] ${blocks ? '@min-[6rem]:px-2' : 'rounded md:px-1.5'}`}><Lock size={10} className="shrink-0 max-md:size-2" /><span className="truncate max-md:[text-overflow:clip]">{shut.map((i) => i.unit).filter(Boolean).join(', ')}<span className="hidden @min-[6rem]:inline"> closed</span></span></span>}
                   </button>
                 );
               })}

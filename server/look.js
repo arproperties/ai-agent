@@ -22,7 +22,7 @@ export function calendarLookFor(look) {
     if (!COLOR.test(String(c))) throw Object.assign(new Error('Pick a color.'), { status: 400 });
     colors[kind] = c.toLowerCase();
   }
-  return JSON.stringify({ colors, bars: ['light', 'full', 'dots'].includes(look.bars) ? look.bars : 'light' });
+  return JSON.stringify({ colors, bars: ['blocks', 'full', 'soft'].includes(look.bars) ? look.bars : 'blocks' });
 }
 /** The language somebody reads the app in (client/src/lib/say.js). */
 export function langFor(lang) {

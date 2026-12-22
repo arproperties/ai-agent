@@ -96,14 +96,14 @@ test('the same nights on two sites are one stay, and a clash is told', async () 
 
 test('everybody keeps their own colors for the calendar', async () => {
   const p = await place();
-  const kept = calendarLookFor({ colors: { Airbnb: '#00FF00', nothing: '#111111' }, bars: 'dots', extra: 1 });
-  assert.deepEqual(JSON.parse(kept), { colors: { Airbnb: '#00ff00' }, bars: 'dots' });
-  assert.deepEqual(JSON.parse(calendarLookFor({ bars: 'huge' })), { colors: {}, bars: 'light' });
+  const kept = calendarLookFor({ colors: { Airbnb: '#00FF00', nothing: '#111111' }, bars: 'soft', extra: 1 });
+  assert.deepEqual(JSON.parse(kept), { colors: { Airbnb: '#00ff00' }, bars: 'soft' });
+  assert.deepEqual(JSON.parse(calendarLookFor({ bars: 'huge' })), { colors: {}, bars: 'blocks' });
   assert.equal(calendarLookFor(null), null);
   assert.throws(() => calendarLookFor({ colors: { Vrbo: 'url(x)' } }), /Pick a color/);
   assert.equal((await between('2026-12-01', '2026-12-31', p.master)).look, null, 'the usual ones until somebody picks');
   await db.prepare('UPDATE users SET calendar_look = ? WHERE id = ?').run(kept, p.master.id);
-  assert.deepEqual((await between('2026-12-01', '2026-12-31', p.master)).look, { colors: { Airbnb: '#00ff00' }, bars: 'dots' });
+  assert.deepEqual((await between('2026-12-01', '2026-12-31', p.master)).look, { colors: { Airbnb: '#00ff00' }, bars: 'soft' });
 });
 
 test('nights one site closes because the other is booked are not told twice', async () => {
