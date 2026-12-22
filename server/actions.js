@@ -78,6 +78,8 @@ const OVERRIDES = [
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/send$/, 'add'], // a property manager sends their own sheet
   [/^\/leasing\/bonuses\/[^/]+\/[^/]+\/(line|decide|paid)$/, 'edit'], // the master's, checked in the router
   [/^\/leasing\/work-orders\/[^/]+\/(accept|decline|coming)$/, 'add'], // the maintenance person takes a job, gives it back or is on the way: only the one it is given to (server/workOrders.js)
+  [/^\/leasing\/work-orders\/[^/]+\/(give|again|remind)$/, 'add'], // handing a job to somebody else, sending it back, ringing again: running the work is the property manager's
+  [/^\/leasing\/turns\/[^/]+\/(repairs|ready)$/, 'add'], // a moved-out unit made ready: the same
   [/^\/leasing\/airbnb\/units\/[^/]+\/longterm$/, 'edit'], // an Airbnb unit put back among the units for rent; its cleaning and closed nights are an add
   [/^\/leasing\/calendar\/notes\/[^/]+\/done$/, 'add'], // a note ticked off by whoever may write one
   [/^\/leasing\/calendar\/stays\/[^/]+\/unit$/, 'add'], // the unit of a stay read from an email, which has none yet

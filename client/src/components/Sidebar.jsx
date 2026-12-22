@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, BedDouble, BellRing, CalendarDays, ClipboardCheck, HandCoins, Mail, MessageSquareText, ClipboardList, Compass, DoorOpen, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
+import { HardHat, BarChart3, BedDouble, BellRing, CalendarDays, ClipboardCheck, HandCoins, Mail, MessageSquareText, ClipboardList, Compass, DoorOpen, Eye, FileClock, Globe, History, Landmark, LayoutDashboard, ListChecks, Megaphone, MessagesSquare, Receipt, Search, UserPlus, Users, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
+import { isCrew } from '../lib/actions';
 import { can } from '../lib/modules';
 import Icon from './Icon';
 import { AGENT_COLORS } from './Avatar';
@@ -76,6 +77,16 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
     return () => clearInterval(t);
   }, [leasingOpen, leasingTab]);
 
+  // What waits for the manager over the cleaner and maintenance: jobs nobody has, units to send the cleaner to, finished work to look through.
+  const [crew, setCrew] = useState(0);
+  useEffect(() => {
+    if (!can('workorders') || isCrew()) return undefined;
+    const look = () => api.get('/leasing/crew/count').then((r) => setCrew(r.waiting)).catch(() => {});
+    look();
+    const t = setInterval(look, 60000);
+    return () => clearInterval(t);
+  }, [leasingOpen, leasingTab]);
+
   // Inspections tenants did on their phone that nobody has looked through yet.
   const [sent, setSent] = useState(0);
   useEffect(() => {
@@ -120,7 +131,8 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
     { module: 'applications', Ico: ClipboardCheck, color: 'teal', label: 'Applications', hint: 'Rental applications and background checks', here: leasingOpen && leasingTab === 'applications', onClick: () => onLeasing('applications') },
     { module: 'calendar', Ico: CalendarDays, color: 'from-violet-400 to-fuchsia-600 shadow-violet-500/30', label: 'Calendar', hint: 'Tours, notes, Airbnb and Vrbo, move-ins', here: leasingOpen && leasingTab === 'agenda', onClick: () => onLeasing('agenda') },
     { module: 'airbnb', Ico: BedDouble, color: 'from-rose-400 to-red-600 shadow-rose-500/30', label: 'Airbnb', hint: dirty ? `${dirty} to clean` : 'Guests, clean or dirty, blocked nights', here: leasingOpen && leasingTab === 'airbnb', onClick: () => onLeasing('airbnb'), badge: dirty },
-    { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: 'Work orders', hint: 'Repairs: what is open, and who has it', badge: asked, here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
+    { module: 'workorders', Ico: Wrench, color: 'from-sky-400 to-cyan-600 shadow-sky-500/30', label: isCrew() ? 'My jobs' : 'Work orders', hint: isCrew() ? 'What is given to you' : 'Repairs: what is open, and who has it', badge: asked, here: leasingOpen && leasingTab === 'workorders', onClick: () => onLeasing('workorders') },
+    !isCrew() && { module: 'workorders', Ico: HardHat, color: 'from-fuchsia-400 to-pink-600 shadow-pink-500/30', label: 'Crew', hint: crew ? `${crew} waiting for you` : 'Your cleaner and maintenance, who does what', badge: crew, here: leasingOpen && leasingTab === 'crew', onClick: () => onLeasing('crew') },
     { module: can('sms') ? 'sms' : 'smsbulk', Ico: MessageSquareText, color: 'from-green-400 to-emerald-600 shadow-emerald-500/30', label: 'Text messages', hint: texts ? `${texts} new repl${texts === 1 ? 'y' : 'ies'}` : 'Texts to tenants, and their replies',
       here: leasingOpen && leasingTab === 'sms', onClick: () => onLeasing('sms'), badge: texts },
     { module: 'portal', Ico: DoorOpen, color: 'from-sky-400 to-indigo-600 shadow-indigo-500/30', label: 'Tenant portal', hint: portal ? `${portal} new from tenants` : 'Tenant accounts, their requests, notices',

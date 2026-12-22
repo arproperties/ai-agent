@@ -189,7 +189,7 @@ function Unit({ u, names, onClose, onSaved, onClean, onBack, onWork }) {
         {canDo('edit') && (
           <form onSubmit={(e) => { e.preventDefault(); run('save', () => api.put(`/leasing/airbnb/units/${u.unit_id}`, v)); }} className={`${BOX} space-y-3`}>
             <L text="Its name on Airbnb (the same words, so a booking email finds it)"><input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={120} className={`mt-1 ${FIELD}`} /></L>
-            <L text="Who usually cleans it"><Who value={v.cleaner} onChange={(cleaner) => setV({ ...v, cleaner })} names={names} /></L>
+            <L text="Who usually cleans it"><Who value={v.cleaner} onChange={(cleaner) => setV({ ...v, cleaner })} names={names} /><span className="mt-1 block text-xs text-mute">Leave it empty and it goes to the property’s cleaner by itself when a guest checks out.</span></L>
             {changed && <button disabled={!!busy} className={`${GO} w-full`}><Busy on={busy === 'save'} icon={Check} /> Save</button>}
           </form>
         )}

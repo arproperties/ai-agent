@@ -312,7 +312,7 @@ export async function unitInspections(unitId, bookingId, today = todayHere()) {
     JOIN prop_inspections i ON i.id = p.inspection_id WHERE i.unit_id = ? ORDER BY p.id`).all(unit.id);
   const list = (await db.prepare(`${SELECT} WHERE i.unit_id = ? ORDER BY i.inspected_on DESC, i.id DESC`).all(unit.id)).map((i) => shape(i, photos));
   const waiting = await waitingInspection(unit.id, today);
-  return { unit, lease, next: nextStep(list, lease, today, !!waiting), needs_make_ready: needsMakeReady(list), waiting, list, form: formOf(unit.type) };
+  return { unit, lease, next: nextStep(list, lease, today, !!waiting), needs_make_ready: needsMakeReady(list), turn: (await (await import('./makeReady.js')).turnBoard({ unit_id: unit.id }, today)).find((t) => !t.ready_at) || null, waiting, list, form: formOf(unit.type) };
 }
 
 /** A draft is confirmed once its unit was inspected; a renewal is not asked. The form and Riley both confirm through here. */

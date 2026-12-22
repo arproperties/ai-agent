@@ -25,7 +25,7 @@ import { useMessenger } from './lib/useMessenger';
 import { claimPush, releasePush } from './lib/push';
 import { loadRegion, onRegion } from './lib/region';
 import { setModules, can, moduleOf } from './lib/modules';
-import { setActions, setCrew } from './lib/actions';
+import { CREW, setActions, setCrew } from './lib/actions';
 import { NotifyPrompt } from './components/Notifications';
 import MessageToast from './components/MessageToast';
 import Orb from './components/Orb';
@@ -52,7 +52,7 @@ const outlookReturn = params.get('outlook') && { status: params.get('outlook'), 
 const notifiedChat = Number(params.get('chat')) || null;
 const notifiedTodos = params.get('todos') === '1';
 const notifiedDuties = params.get('responsibilities') === '1'; // the master gave them a new responsibility
-const NOTIFIED = ['alerts', 'workorders', 'inspections', 'sms', 'portal', 'bookings', 'prospects', 'agenda', 'airbnb', 'bonuses']; // the Leasing screens a notice can open
+const NOTIFIED = ['alerts', 'workorders', 'crew', 'inspections', 'sms', 'portal', 'bookings', 'prospects', 'agenda', 'airbnb', 'bonuses']; // the Leasing screens a notice can open
 const notifiedLeasing = NOTIFIED.includes(params.get('leasing')) ? params.get('leasing') : null; // a leasing alert (rent due, overdue, a lease ending), an urgent work order, or a lease just signed
 const notifiedReminders = params.get('reminders') === '1'; // a reminder from someone else: it waits on the first screen of a new chat
 if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing) window.history.replaceState(null, '', '/');
@@ -84,9 +84,9 @@ export default function App() {
 
   const chatOpened = useCallback(() => setJumpToChat(null), []);
 
-  // A maintenance account starts on its jobs (Leasing's Work orders), the rest of the staff on the chat.
-  const homeOf = (u) => (u.job === 'maintenance' ? 'leasing' : null);
-  const landOnJobs = (u) => { if (u.job === 'maintenance') setLeasingTab((t) => (t === 'overview' ? 'workorders' : t)); };
+  // A maintenance or a cleaner's account starts on its jobs (Leasing's Work orders), the rest of the staff on the chat.
+  const homeOf = (u) => (CREW.includes(u.job) ? 'leasing' : null);
+  const landOnJobs = (u) => { if (CREW.includes(u.job)) setLeasingTab((t) => (t === 'overview' ? 'workorders' : t)); };
   useEffect(() => {
     // Staff start on the chat, the one screen everyone has; the master on the Overview; a notification's screen is
     // kept (the guard below still closes one they do not hold). Set with the person, so nothing is drawn in between.
@@ -110,9 +110,9 @@ export default function App() {
     if (tour && !me.modules?.includes('tour')) setTour(false);
   }, [me, panel, leasingTab, tour]);
 
-  // A maintenance account works from its jobs: that is where it lands, unless something else was asked for.
+  // A maintenance or a cleaner's account works from its jobs: that is where it lands, unless something else was asked for.
   useEffect(() => {
-    if (me?.job !== 'maintenance') return;
+    if (!CREW.includes(me?.job)) return;
     setLeasingTab((t) => (t === 'overview' ? 'workorders' : t));
     setPanel((p) => p || 'leasing');
   }, [me?.id]);
@@ -200,7 +200,7 @@ export default function App() {
 
   setModules(me?.modules); // before anything below is drawn, so every `can` in this render is today's
   setActions(me?.actions); // and every `canDo`
-  setCrew(me?.job === 'maintenance'); // and whether Work orders is a maintenance person's own jobs
+  setCrew(me?.job); // and whether Work orders is a maintenance person's or a cleaner's own jobs
   if (me === undefined) return null;
   const resetting = new URLSearchParams(window.location.search).has('reset'); // opened a password-reset link
   if (!me || resetting) return <Auth onAuthed={(u) => {

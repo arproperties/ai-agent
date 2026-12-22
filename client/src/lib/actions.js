@@ -7,7 +7,9 @@ let held = new Set();
 export const setActions = (list) => { held = new Set(list || []); };
 export const canDo = (key) => held.has(key);
 
-// A maintenance account (server: users.job): it sees only the work orders given to it, and Work orders shows its own steps.
-let crew = false;
-export const setCrew = (on) => { crew = !!on; };
-export const isCrew = () => crew;
+// A maintenance or a cleaner's account (server: users.job): it sees only the work orders given to it, and Work orders shows its own steps.
+let job = null;
+export const CREW = ['maintenance', 'cleaner'];
+export const setCrew = (its) => { job = CREW.includes(its) ? its : null; };
+export const isCrew = () => !!job;
+export const isCleaner = () => job === 'cleaner';

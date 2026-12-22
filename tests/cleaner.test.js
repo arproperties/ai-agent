@@ -14,6 +14,7 @@ import { ringCrew, workOrderRoutes } from '../server/workOrders.js';
 import { inspectionRoutes } from '../server/inspections.js';
 import { makeReadyRoutes } from '../server/makeReady.js';
 import { airbnbRoutes, turnovers } from '../server/airbnb.js';
+import { crewRoutes } from '../server/crew.js';
 import { saveSubscription } from '../server/push.js';
 
 // A cleaner's account (users.job): the cleanings of its property go to it, with photos before and after. Over HTTP,
@@ -33,7 +34,7 @@ app.use('/api', buildingContext);
 app.use('/api', moduleGate);
 app.use('/api', actionGate);
 app.use('/api', buildingGate);
-for (const r of [workOrderRoutes, makeReadyRoutes, inspectionRoutes, airbnbRoutes]) app.use('/api/leasing', r);
+for (const r of [crewRoutes, workOrderRoutes, makeReadyRoutes, inspectionRoutes, airbnbRoutes]) app.use('/api/leasing', r);
 app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message }));
 const server = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
 const base = `http://127.0.0.1:${server.address().port}/api/leasing`;
@@ -253,6 +254,80 @@ test('steps can be left out or cancelled, and an empty unit can be sent for clea
   assert.ok((await ok('GET', '/inspections')).turns.find((x) => x.id === t.id).ready_at);
   await as(p.pat);
   assert.equal((await call('POST', `/units/${p.u1.id}/turn`, {})).status, 403, 'not a cleaner’s to start');
+});
+
+test('the property manager supervises both: who is doing what, handing over, ringing again, and sending back what is not right', async () => {
+  const p = await place();
+  for (const id of [p.rosa, p.vic]) { await as(id); assert.equal((await call('GET', '/crew')).status, 403, 'not for the cleaner or maintenance'); }
+  await as(p.manager);
+  const w = await ok('POST', '/work-orders', { unit_id: p.u2.id, category: 'Cleaning', detail: 'Clean it for a visit' });
+  const tap = await ok('POST', '/work-orders', { unit_id: p.u2.id, category: 'Plumbing', detail: 'The tap leaks' });
+  const loose = await ok('POST', '/work-orders', { area: 'Office', building_id: p.lake.id, category: 'Painting', detail: 'The door', auto_assign: false });
+  await as(p.boss);
+  await ok('POST', '/work-orders', { unit_id: p.u9.id, category: 'Cleaning', detail: 'Another property' });
+
+  await as(p.manager);
+  let b = await ok('GET', '/crew');
+  assert.deepEqual(b.people.map((x) => [x.name, x.job, x.rings, x.jobs.map((j) => j.id)]), [['Rosa Diaz', 'cleaner', true, [w.id]], ['Victor Ruiz', 'maintenance', true, [tap.id]]], 'only the people of their own property');
+  assert.deepEqual([b.loose.map((x) => x.id), b.check, b.turns], [[loose.id], [], []]);
+  assert.deepEqual(await ok('GET', '/crew/count'), { waiting: 1, loose: 1, check: 0, late: 0, turns: 0 });
+
+  // Not taken yet: rung again from the start. Taken: a reminder.
+  await db.prepare('UPDATE lease_work_orders SET rings = 13 WHERE id = ?').run(w.id);
+  heard();
+  await ok('POST', `/work-orders/${w.id}/remind`);
+  assert.deepEqual(heard().map((x) => [x.to, x.title, x.loud]), [['rosa', 'Waiting for you · New job: Cleaning · Unit 102', true]]);
+  assert.equal((await db.prepare('SELECT rings FROM lease_work_orders WHERE id = ?').get(w.id)).rings, 1);
+  await as(p.rosa);
+  await ok('POST', `/work-orders/${w.id}/accept`);
+  assert.equal((await call('POST', `/work-orders/${w.id}/give`, { assigned_user_id: p.vic })).status, 403);
+  assert.equal((await call('POST', `/work-orders/${w.id}/remind`)).status, 403);
+  await as(p.manager);
+  heard();
+  await ok('POST', `/work-orders/${w.id}/remind`);
+  assert.match(heard()[0].title, /^Still to do · Unit 102$/);
+  await ok('POST', `/work-orders/${w.id}/notes`, { note: 'The key is in the office' });
+  assert.deepEqual(heard().map((x) => [x.to, x.body]), [['rosa', `${w.ref}: The key is in the office`]]);
+
+  // Given to somebody else: it starts again for them, and the one who had it is told.
+  await as(p.vic);
+  await ok('PUT', `/work-orders/${tap.id}`, { status: 'in_progress' });
+  await as(p.manager);
+  assert.ok((await ok('GET', '/crew')).people[1].jobs[0].started_at);
+  const second = await p.person('Omar Second', 'maintenance', p.lake);
+  await saveSubscription(second, phone('omar'), 'phone');
+  assert.equal((await call('POST', `/work-orders/${tap.id}/give`, { assigned_user_id: p.pat })).status, 400, 'nobody of another property');
+  assert.equal((await ok('GET', `/work-orders/${tap.id}`)).status, 'in_progress', 'and nothing changed');
+  heard();
+  const given = await ok('POST', `/work-orders/${tap.id}/give`, { assigned_user_id: second });
+  assert.deepEqual([given.assigned_to, given.stage], ['Omar Second', 'assigned']);
+  assert.deepEqual(heard().map((x) => x.to).sort(), ['omar', 'vic']);
+  const vendor = await ok('POST', `/work-orders/${tap.id}/give`, { assigned_to: 'ABC Plumbing' });
+  assert.deepEqual([vendor.assigned_to, vendor.assigned_user_id], ['ABC Plumbing', null]);
+  b = await ok('GET', '/crew');
+  assert.deepEqual(b.others.map((x) => x.id), [tap.id]);
+
+  // Finished: the manager looks at the photos. Not right: back it goes, and it rings. Right: closed.
+  const done = await clean(p.rosa, await ok('GET', `/work-orders/${w.id}`));
+  await as(p.manager);
+  b = await ok('GET', '/crew');
+  assert.deepEqual([b.check.map((x) => [x.id, x.files.map((f) => f.moment)]), b.people[0].done_today, b.people[0].done_week], [[[w.id, ['before', 'before', 'after', 'after', 'after']]], 1, 1]);
+  assert.ok(b.check[0].finished_at >= b.check[0].started_at);
+  assert.equal((await call('POST', `/work-orders/${w.id}/again`, { note: ' ' })).body.error, 'Write what has to be done again.');
+  heard();
+  const back = await ok('POST', `/work-orders/${w.id}/again`, { note: 'The oven is still dirty' });
+  assert.deepEqual([back.stage, back.assigned_user_id, back.resolution, back.done_on], ['assigned', p.rosa, null, null]);
+  const rung = heard().find((x) => x.to === 'rosa');
+  assert.deepEqual([rung.title, rung.loud], ['Do it again: Cleaning · Unit 102', true]);
+  assert.match(rung.body, /The oven is still dirty/);
+  assert.equal(done.status, 'done');
+  await clean(p.rosa, back);
+  await as(p.manager);
+  await ok('PUT', `/work-orders/${w.id}`, { status: 'closed' });
+  b = await ok('GET', '/crew');
+  assert.deepEqual([b.check, b.people[0].done_today], [[], 1], 'looked through, and still counted as theirs');
+  await as(p.pat);
+  assert.equal((await call('POST', `/work-orders/${w.id}/again`, { note: 'x' })).status, 404, 'nobody of another property');
 });
 
 test('an Airbnb guest checks out: the cleaner has it, and is not woken at night; a new account takes over what waits', async () => {

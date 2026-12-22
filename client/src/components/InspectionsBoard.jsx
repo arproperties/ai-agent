@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, CalendarCheck, Check, ClipboardCheck, ClipboardList, Loader2, LogIn, LogOut, Plus, Search, Smartphone } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Check, ClipboardCheck, ClipboardList, Loader2, LogIn, LogOut, Plus, Search, Smartphone, Sparkles } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
 import { usDate as fmt } from '../lib/usFormat';
 import Inspections, { KIND } from './Inspections';
+import { mayMakeReady, SendCleaner } from './MakeReady';
 import Page from './Page';
 import Select from './Select';
 
@@ -42,6 +43,7 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
   const [building, setBuilding] = useState('');
   const [q, setQ] = useState('');
   const [unit, setUnit] = useState(null); // { unit, booking, start }: one unit's page is open
+  const [clean, setClean] = useState(null); // the empty unit the cleaner is being sent to
   const [error, setError] = useState('');
   const load = () => api.get('/leasing/inspections').then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -49,6 +51,7 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
   if (unit) return <Inspections unit={unit.unit} booking={unit.booking} start={unit.start} onLease={onLease} onBack={() => { setUnit(null); load(); }} />;
 
   const add = canDo('add');
+  const turnOf = (id) => (data?.turns || []).find((t) => t.unit_id === id && !t.ready_at);
   const open = (r, start, booking) => setUnit({ unit: { id: r.unit_id, unit_no: r.unit_no, building: r.building }, booking, start });
   const buildings = data ? [...new Map(Object.values(data).flatMap((l) => (Array.isArray(l) ? l : [])).map((r) => [r.building_id, r.building])).entries()].sort((a, b) => a[1].localeCompare(b[1])) : [];
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -60,10 +63,13 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
   const rows = list(at);
 
   const draw = {
-    before: (r) => (
+    before: (r) => clean === r.unit_id ? (
+      <li key={r.unit_id} className="p-3"><SendCleaner unit={r} damaged={turnOf(r.unit_id)?.damaged || ''} next={turnOf(r.unit_id)?.next} onCancel={() => setClean(null)} onDone={() => { setClean(null); load(); }} /></li>
+    ) : (
       <Row key={r.unit_id} r={r} title={r.lease && `for ${r.lease.tenant}`}
         note={[r.type, r.lease && `${r.lease.stage === 'reserved' ? 'reserved, ' : ''}moves in ${fmt(r.lease.start_date)}`, r.state === 'ready' ? `inspected ${fmt(r.inspection.date)}${r.inspection.damaged ? `, ${r.inspection.damaged} damaged` : ''}` : r.state === 'begun' && `${r.inspection.left} lines left`].filter(Boolean).join(' · ')}
-        marks={<>{r.state === 'ready' ? <Mark tone={OK}>Inspected</Mark> : r.state === 'begun' ? <Mark tone={WARN}>Started</Mark> : <Mark tone={CALM}>Not inspected</Mark>}{r.make_ready === 'todo' && r.state !== 'ready' && <Mark tone={WARN}>Make ready first</Mark>}</>}>
+        marks={<>{r.state === 'ready' ? <Mark tone={OK}>Inspected</Mark> : r.state === 'begun' ? <Mark tone={WARN}>Started</Mark> : <Mark tone={CALM}>Not inspected</Mark>}{turnOf(r.unit_id)?.started_at ? <Mark tone={WARN}>Being made ready</Mark> : r.make_ready === 'todo' && r.state !== 'ready' && <Mark tone={WARN}>Make ready first</Mark>}</>}>
+        {r.make_ready === 'todo' && r.state !== 'ready' && !turnOf(r.unit_id)?.started_at && mayMakeReady() && <button onClick={() => setClean(r.unit_id)} className={QUIET}><Sparkles size={13} /> Send the cleaner</button>}
         {r.state === 'ready' ? <>
           <button onClick={() => open(r, { view: r.inspection.id }, r.lease)} className={QUIET}>View</button>
           {can('leasing') && add && (r.lease ? <button onClick={() => onBooking(r.lease.id)} className={GO}>Go to the lease <ArrowRight size={13} /></button> : <button onClick={() => onLease({ id: r.unit_id, unit_no: r.unit_no, building_id: r.building_id, company_id: r.company_id })} className={GO}><Plus size={13} /> Make the lease</button>)}
@@ -106,7 +112,7 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
     before: ['The empty units. Inspect a unit first; its lease can be made after that, and the inspection goes in the lease with the pictures.', 'No empty units to inspect.'],
     residents: ['When a lease starts, the tenant does their own inspection in the tenant portal on their phone, with pictures. It comes here, and is kept with the lease’s documents.', 'No tenant has an inspection to do right now. It starts on the day a lease made here begins.'],
     living: ['Go through a unit somebody lives in on any day you want. Each one is kept with that tenant’s lease documents, with the pictures. The ones not inspected for the longest are first. One in a Housing tenant’s unit that finds nothing damaged goes on the bonuses by itself.', 'Nobody lives in a unit yet.'],
-    move_out: ['Leases that end within two weeks, or ended. The unit is not vacant until this is done.', 'No move-outs coming up.'],
+    move_out: ['Leases that end within two weeks, or ended. The unit is not vacant until this is done. After it, you send the cleaner.', 'No move-outs coming up.'],
     recent: ['The last 60 finished.', 'Nothing finished yet.'],
   }[at];
 

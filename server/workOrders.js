@@ -6,6 +6,7 @@ import { DATA_DIR } from './config.js';
 import { saveFile, sendDoc } from './properties.js';
 import { bad, isDate, bookingRef, todayHere } from './leasing.js';
 import { holders } from './modules.js';
+import { usDate } from './usFormat.js';
 import { allLimits, CREW_JOBS, myLimit, onlyMine, mustBeMine, sees } from './buildingAccess.js';
 
 // Work orders: a repair to a unit, from the report to the fix. It belongs to the unit, and
@@ -146,14 +147,20 @@ export async function tellManagers(w, title, body, by, push, at = {}) {
 const quietly = (p) => p.catch((e) => console.error('[work-orders] push:', e.message)); // the work order is what matters, not the buzz after it
 
 /** The maintenance person or the cleaner a work order was just given to, told on their phone. A cleaning made at night is told in the morning (ringCrew). */
-async function tellCrew(w, push, again = false) {
+async function tellCrew(w, push, again = false, title = null) {
   if (!w.assigned_user_id) return;
   if (!again && w.cleaning && nightAt(nowSec())) { await db.prepare('UPDATE lease_work_orders SET rung_at = ?, rings = 0 WHERE id = ?').run(nowSec(), w.id); return; }
   if (!again) await db.prepare('UPDATE lease_work_orders SET rung_at = ?, rings = 1 WHERE id = ?').run(nowSec(), w.id); // and it keeps ringing: ringCrew
   const send = push || (await import('./push.js')).sendPush;
   const waits = again && w.rings > 0; // rung before, and not taken
-  await send([w.assigned_user_id], { title: `${waits ? 'Waiting for you · ' : ''}${w.priority === 'urgent' ? 'Urgent job' : 'New job'}: ${w.category || 'repair'} · ${placeOf(w)}`,
+  await send([w.assigned_user_id], { title: `${waits ? 'Waiting for you · ' : ''}${title || (w.priority === 'urgent' ? 'Urgent job' : 'New job')}: ${w.category || 'repair'} · ${placeOf(w)}`,
     body: `${waits ? 'Not accepted yet. ' : ''}${w.building} · ${w.ref}: ${w.detail.slice(0, 140)}`, url: '/?leasing=workorders', tag: `work-order-${w.id}`, loud: true });
+}
+
+/** A notice about one of their jobs to one person, on their phone. */
+async function tellPerson(userId, title, body, w, push, loud = false) {
+  const send = push || (await import('./push.js')).sendPush;
+  await send([userId], { title, body: String(body).slice(0, 200), url: '/?leasing=workorders', tag: `work-order-${w.id}`, ...(loud ? { loud: true } : {}) });
 }
 
 // A job given to a maintenance person rings their phone again and again until they accept it (or give it back):
@@ -424,6 +431,60 @@ export async function updateWorkOrder(id, body = {}, by, today = todayHere(), { 
   return after;
 }
 
+// ---------- what the property manager does about it (server/crew.js) ----------
+
+const officeOnly = () => { if (myLimit()?.crew) throw bad('Ask the office to change that.', 403); };
+
+/** Give a job that is not finished to somebody else: another of the property's people, or a name typed in. It starts again for them. */
+export async function giveWorkOrder(id, body = {}, by, today = todayHere(), { push } = {}) {
+  officeOnly();
+  const now = await getWorkOrder(id, today);
+  if (!LIVE.includes(now.status)) throw bad(`${now.ref} is ${STATUS[now.status].toLowerCase()}.`, 409);
+  const to = Number(body.assigned_user_id) || null;
+  const name = text(body.assigned_to, 120);
+  if (!to && !name) throw bad('Choose who does it.');
+  if (to && to === now.assigned_user_id) return now;
+  if (to) await crewMember(to, now.building_id);
+  const was = now.assigned_user_id;
+  if (now.status === 'in_progress') await db.prepare("UPDATE lease_work_orders SET status = 'assigned' WHERE id = ?").run(now.id); // begun by one, to be taken by the next
+  const after = await updateWorkOrder(now.id, to ? { assigned_user_id: to } : { assigned_user_id: '', assigned_to: name }, by, today, { push });
+  if (was && was !== by) await quietly(tellPerson(was, `Not yours any more · ${placeOf(now)}`, `${now.ref}, ${what(now)}, was given to ${after.assigned_to}.`, now, push));
+  return after;
+}
+
+/** Finished, but not right: it goes back to whoever did it, with what is to be done again, and their phone rings as for a new one. */
+export async function sendBack(id, note, by, today = todayHere(), { push } = {}) {
+  officeOnly();
+  const now = await getWorkOrder(id, today);
+  if (LIVE.includes(now.status)) throw bad(`${now.ref} is not finished.`, 409);
+  if (now.status === 'cancelled') throw bad(`${now.ref} is cancelled. Make a new one.`, 409);
+  const why = text(note, 500);
+  if (!why) throw bad('Write what has to be done again.');
+  const status = now.assigned_to ? 'assigned' : 'open';
+  await tx(async () => {
+    await db.prepare('UPDATE lease_work_orders SET status = ?, resolution = NULL, done_on = NULL, accepted_at = NULL, coming_at = NULL, coming_minutes = NULL WHERE id = ?').run(status, now.id);
+    await log(now.id, 'sent_back', why, by);
+  });
+  await followed(now.id, status, by, push);
+  const after = await getWorkOrder(now.id, today);
+  if (after.assigned_user_id) await quietly(tellCrew({ ...after, detail: why }, push, false, 'Do it again'));
+  return after;
+}
+
+/** Their phone, once more, now. One not accepted yet starts ringing from the beginning; one they have is a reminder. */
+export async function remindCrew(id, by, { push } = {}) {
+  officeOnly();
+  const w = await getWorkOrder(id);
+  if (!w.assigned_user_id) throw bad(`Nobody with an account has ${w.ref}.`, 409);
+  if (!LIVE.includes(w.status)) throw bad(`${w.ref} is ${STATUS[w.status].toLowerCase()}.`, 409);
+  if (w.status === 'assigned' && !w.accepted_at) {
+    await db.prepare('UPDATE lease_work_orders SET rung_at = ?, rings = 1 WHERE id = ?').run(nowSec(), w.id);
+    await quietly(tellCrew(w, push, true));
+  } else await quietly(tellPerson(w.assigned_user_id, `Still to do · ${placeOf(w)}`, `${w.category || 'Repair'}, ${w.building} · ${w.ref}${w.scheduled_on ? `, for ${usDate(w.scheduled_on)}` : ''}.`, w, push, true));
+  await log(w.id, 'reminded', `Reminded ${w.assigned_to}`, by);
+  return getWorkOrder(w.id);
+}
+
 // ---------- the maintenance person's own steps ----------
 
 /** A job given to this person and still to be done: only they say they took it, gave it back, or are on the way. */
@@ -477,11 +538,13 @@ export async function comingToWorkOrder(id, by, minutes, today = todayHere(), { 
 }
 
 /** A line somebody adds to the history: "tenant not home, coming back Thursday". Allowed whatever its status. */
-export async function addWorkOrderNote(id, note, by, today = todayHere()) {
+export async function addWorkOrderNote(id, note, by, today = todayHere(), { push } = {}) {
   const now = await getWorkOrder(id, today);
   const words = text(note, 1000);
   if (!words) throw bad('Write the note.');
   await log(now.id, 'note', words, by);
+  // What the office writes on a job of the cleaner's or maintenance's, while it is going, is meant for them.
+  if (!myLimit()?.crew && now.assigned_user_id && now.assigned_user_id !== by && LIVE.includes(now.status)) await quietly(tellPerson(now.assigned_user_id, `Note from the office · ${placeOf(now)}`, `${now.ref}: ${words}`, now, push));
   return getWorkOrder(now.id, today);
 }
 
@@ -720,7 +783,7 @@ workOrderRoutes.post('/work-orders', wrap(async (req, res) => {
   await smsAuto().then((m) => m.onWorkOrder(null, made));
   res.json(made);
 }));
-workOrderRoutes.get('/work-orders/:id', wrap(async (req, res) => res.json({ ...(await getWorkOrder(req.params.id)), master: isMaster(req) })));
+workOrderRoutes.get('/work-orders/:id', wrap(async (req, res) => { const w = await getWorkOrder(req.params.id); res.json({ ...w, mine: w.assigned_user_id === req.user.id, master: isMaster(req) }); }));
 workOrderRoutes.put('/work-orders/:id', wrap(async (req, res) => {
   const before = await getWorkOrder(req.params.id);
   const after = await updateWorkOrder(req.params.id, req.body, req.user.id);

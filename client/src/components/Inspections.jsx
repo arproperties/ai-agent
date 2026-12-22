@@ -10,6 +10,7 @@ import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
 import Select from './Select';
 import DateField from './DateField';
+import { mayMakeReady, SendCleaner, Steps } from './MakeReady';
 import RoomByRoom, { Pill, Thumbs } from './RoomByRoom';
 import WorkOrders from './WorkOrders';
 
@@ -298,10 +299,21 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
     );
   }
 
+  // The tenant is out: the cleaner is sent from here, and what follows goes by itself (MakeReady.jsx).
+  const turn = data?.turn;
+  const toClean = mayMakeReady() && data && !turn?.started_at && (turn || next?.kind === 'make_ready');
+  if (mode?.clean) return (
+    <Page title={`Make ready · ${place}`} onBack={() => setMode(null)}>
+      <div className="max-w-3xl"><SendCleaner unit={{ unit_id: unit.id, unit_no: unit.unit_no }} damaged={turn?.damaged || ''} next={turn?.next} onCancel={() => setMode(null)} onDone={() => { setMode(null); load(); }} /></div>
+    </Page>
+  );
+  const sendCleaner = toClean && <button onClick={() => setMode({ clean: true })} className={PRIMARY}><Sparkles size={16} /> Send the cleaner</button>;
+
   const open = mode?.view && list.find((i) => i.id === mode.view);
   const toLease = next?.kind === 'lease' && onLease && can('leasing') && canDo('add') && <button onClick={() => onLease(data.unit)} className={PRIMARY}><Plus size={16} /> Make the lease</button>;
   if (open) return (
-    <Page title={`${KIND[open.kind][0]} · ${place}`} onBack={() => setMode(null)} action={open.id === data.waiting && toLease}>
+    <Page title={`${KIND[open.kind][0]} · ${place}`} onBack={() => setMode(null)} action={open.id === data.waiting ? toLease : open.kind === 'move_out' && open.complete && sendCleaner}>
+      {open.kind === 'move_out' && open.complete && turn && turn.inspection_id === open.id && !turn.started_at && <p className="mb-4 max-w-3xl rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3 text-sm">The inspection is done. Next, send the cleaner: pre-clean, then repairs, then the final clean.</p>}
       <Sheet key={`${open.id}-${open.reviewed_at}-${open.complete}`} i={open} list={list} onEdit={() => setMode({ form: open.kind, editing: open })} onRemoved={() => { setMode(null); load(); }} onChanged={load} />
     </Page>
   );
@@ -323,8 +335,9 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
   const action = data && (
     <div className="flex flex-wrap gap-2">
       {toLease}
+      {sendCleaner}
       {canDo('add') && inside && soon && button('full', PRIMARY)}
-      {canDo('add') && step && button(step, inside && soon ? OUTLINE : PRIMARY)}
+      {canDo('add') && step && !(step === 'make_ready' && turn?.started_at) && button(step, (inside && soon) || sendCleaner ? OUTLINE : PRIMARY)}
       {canDo('add') && beside && button(beside, OUTLINE)}
       {canDo('add') && inside && !soon && button('full', OUTLINE)}
       {can('workorders') && <button onClick={() => setOrders(true)} className={OUTLINE} title="Every repair done in this unit, whoever lived in it"><Wrench size={16} /> Work orders</button>}
@@ -366,6 +379,7 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
             </div>
           ) : say && <p className={`rounded-2xl border px-4 py-3 text-sm ${warn ? 'border-warn/40 bg-warn/10' : 'border-stroke text-txt/80'}`}>{say}</p>}
 
+          {turn?.started_at && <div className="space-y-2 rounded-2xl border border-stroke bg-surface p-4"><p className="text-sm font-medium">Being made ready now</p><Steps t={turn} /></div>}
           {action}
 
           {list.length === 0 ? <p className="py-3 text-sm text-mute">Nothing on record for this unit yet.</p> : (

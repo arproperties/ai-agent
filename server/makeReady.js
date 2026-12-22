@@ -21,7 +21,7 @@ const text = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const day = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const quietly = (p) => p.catch((e) => console.error('[make-ready] push:', e.message));
-const AT = { url: '/?leasing=inspections', module: 'leasing' };
+const AT = { url: '/?leasing=crew' }; // the manager's screen over the cleaner and maintenance (server/crew.js)
 
 const SELECT = `SELECT t.id, t.unit_id, t.booking_id, t.inspection_id, t.pre, t.final, t.repairs, t.started_at::float8 AS started_at, t.pre_at::float8 AS pre_at, t.final_at::float8 AS final_at,
     t.ready_at::float8 AS ready_at, t.make_ready_id, t.created_at::float8 AS created_at, u.unit_no, u.type, bl.id AS building_id, bl.company_id, bl.name AS building,
@@ -55,7 +55,7 @@ export async function afterMoveOut(i, by, { push } = {}) {
   const made = await db.prepare(`INSERT INTO unit_turns (unit_id, booking_id, inspection_id) VALUES (?, ?, ?) ON CONFLICT (unit_id) WHERE ready_at IS NULL
     DO UPDATE SET booking_id = excluded.booking_id, inspection_id = excluded.inspection_id RETURNING id, started_at`).get(i.unit_id, i.booking_id ?? null, i.id);
   const t = await turnOf(made.id);
-  if (!made.started_at) await quietly(tellManagers(t, `Moved out · Unit ${t.unit_no}`, `The move-out inspection of unit ${t.unit_no}, ${t.building}, is done. Send the cleaner from Inspections, Make ready.`, by, push, { ...AT, tag: `turn-${t.id}` }));
+  if (!made.started_at) await quietly(tellManagers(t, `Moved out · Unit ${t.unit_no}`, `The move-out inspection of unit ${t.unit_no}, ${t.building}, is done. Send the cleaner now, from Crew.`, by, push, { ...AT, tag: `turn-${t.id}` }));
   return t.id;
 }
 
@@ -210,8 +210,8 @@ async function shaped(rows, today) {
 const oneTurn = async (id, today) => (await shaped([await turnOf(id)], today))[0];
 
 /** The units being made ready, those that wait for the office first, and the ones finished in the last month. */
-export async function turnBoard({ building_id } = {}, today = todayHere()) {
-  const cut = [onlyMine('bl.id'), Number(building_id) ? { sql: 'bl.id = ?', args: [Number(building_id)] } : null].filter(Boolean);
+export async function turnBoard({ building_id, unit_id } = {}, today = todayHere()) {
+  const cut = [onlyMine('bl.id'), Number(building_id) ? { sql: 'bl.id = ?', args: [Number(building_id)] } : null, Number(unit_id) ? { sql: 't.unit_id = ?', args: [Number(unit_id)] } : null].filter(Boolean);
   const rows = await db.prepare(`${SELECT} WHERE (t.ready_at IS NULL OR t.ready_at > ?)${cut.map((c) => ` AND ${c.sql}`).join('')} ORDER BY (t.ready_at IS NOT NULL), (t.started_at IS NOT NULL), coalesce(t.ready_at, 0) DESC, t.id`).all(nowSec() - SHOWN, ...cut.flatMap((c) => c.args));
   return shaped(rows, today);
 }
