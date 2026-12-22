@@ -71,6 +71,7 @@ const good = (building) => ({
   first_name: 'Tim', last_name: 'Watkins', birth_date: '1996-04-27', id_type: 'DL 123', id_issuer: 'TX', phone: '409-555-0101', email: 'tim@example.com',
   us_citizen: 'yes', smokes: 'no', military: 'no', rented_before: 'no', voucher: 'no', needs_guarantor: 'no',
   home_street: '1 Main', home_city: 'Beaumont', home_state: 'TX', home_zip: '77701', home_type: 'rent', home_since: '2015-01-01', home_notice: 'no', home_owes: 'no', has_prev: 'no',
+  jail: 'no', prison: 'no', probation: 'no', parole: 'no',
   work_status: 'full', has_job: 'no', has_old_job: 'no', wants_parking: 'no', big_vehicle: 'no', insured: 'no', business: 'no',
   emergency_name: 'Ann', emergency_relationship: 'Sister', emergency_phone: '409-555-0102',
 });
@@ -164,11 +165,27 @@ test('refuses missing answers, agreements, signature or files, and a file that i
   const answers = good(b);
   for (const [what, said] of [
     [{ answers: { ...answers, birth_date: '' } }, /Date of birth/], [{ answers: { ...answers, birth_date: '2020-01-01' } }, /18 or older/], [{ answers: { ...answers, has_co: 'yes' } }, /Co-applicants/],
+    [{ answers: { ...answers, jail: '' } }, /county jail\?: please answer/], [{ answers: { ...answers, parole: undefined } }, /on parole\?: please answer/],
+    ...['jail', 'prison', 'probation', 'parole'].map((k) => [{ answers: { ...answers, [k]: 'yes', [`${k}_why`]: ' ' } }, /who, why, where and when\?.*please answer/]),
     [{ answers, consents: { criteria: true } }, /agreement/], [{ answers, signature: ' ' }, /sign/], [{ answers, files: [['photo_id', PDF, 'id.pdf']] }, /Proof of income/],
     [{ answers, files: [['photo_id', Buffer.from('<html>'), 'id.pdf'], ['income', PDF, 'p.pdf']] }, /PDF or a photo/],
   ]) { const r = await send(what); assert.equal(r.status, 400); assert.match(r.body.error, said); }
   assert.equal((await listApplications()).length, 0);
   assert.equal(fileKind(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
+});
+
+test('jail, prison, probation and parole are each asked, and a yes says why', async () => {
+  const b = await ready();
+  const said = { jail: 'yes', jail_why: 'Me. Unpaid tickets, Jefferson County, 2019. Dropped.', probation: 'yes', probation_why: 'Me. Bad check, Beaumont, 2015. Finished in 2016.' };
+  let r = await send({ answers: { ...good(b), ...said, prison_why: 'left over from a yes that was changed' } });
+  assert.equal(r.status, 200, r.body.error);
+  let { answers } = await getApplication((await listApplications())[0].id);
+  assert.deepEqual([answers.jail, answers.jail_why, answers.prison, answers.prison_why, answers.probation, answers.probation_why, answers.parole], ['yes', said.jail_why, 'no', undefined, 'yes', said.probation_why, 'no']);
+  const { jail, prison, probation, parole, ...before } = good(b); // a page opened before the questions were added
+  r = await send({ answers: { ...before, email: 'older@example.com' } });
+  assert.equal(r.status, 200, r.body.error);
+  ({ answers } = await getApplication((await listApplications()).find((x) => x.email === 'older@example.com').id));
+  assert.ok(!('jail' in answers) && !('parole' in answers), 'kept as not asked, never as No');
 });
 
 test('the same application sent twice is kept once', async () => {
