@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: phone-${{ github.ref }}
+  group: phone-app-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   android:
@@ -57,7 +57,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { api: [30, 35] }
+      matrix: { api: [33, 35] }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -98,7 +98,7 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
-          mkdir out && cp all/built/out/* out/ && for a in 30 35; do [ -d all/trial-$a ] && cp -r all/trial-$a out/$a; done
+          mkdir out && cp all/built/out/* out/ && for a in 33 35; do [ -d all/trial-$a ] && cp -r all/trial-$a out/$a; done
           cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} built ${{ needs.android.result }} trial ${{ needs.trial.result }}" > result.txt
           git init -q -b phone-build && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
           git add -A && git commit -q -m "Build ${{ github.run_number }}"
