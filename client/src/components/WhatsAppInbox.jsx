@@ -114,13 +114,12 @@ export default function WhatsAppInbox({ onBack }) {
   return (
     <Page title="WhatsApp inbox" onBack={onBack}>
       <div className="mb-4 flex flex-wrap gap-1.5" role="tablist">
-        {[['messages', 'Messages'], ['agents', 'Agents'], ['setup', 'Setup']].map(([k, label]) => (
+        {[['messages', 'Messages'], ['setup', 'Setup']].map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-p1/80' : 'bg-white/5 text-mute hover:bg-white/10'}`}>{label}</button>
         ))}
       </div>
-      {tab === 'agents' && <Agents />}
-      {tab === 'setup' && <Setup />}
+      {tab === 'setup' && <><Setup /><div className="mt-4"><Agents /></div></>}
       {tab === 'messages' && <>
       <div className="relative mb-3 max-w-md">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />

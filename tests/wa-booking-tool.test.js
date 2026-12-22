@@ -1,0 +1,77 @@
+import '../tests/helpers/db.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { db } from '../server/db.js';
+
+// A stand-in for saifsys: the read door and the action door (quote, create). It records every create.
+let created = []; let changePrice = false;
+const fake = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+  const action = url.searchParams.get('action');
+  if (url.pathname.endsWith('/act.php')) {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    const quote = {
+      unit: { unit_id: body.unit_id, unit: '204', building: 'Ayla Residence', nightly_rate: 200 },
+      guest: { guest_id: body.guest_id, name: 'Ali Hassan', new: false },
+      check_in: body.check_in, check_out: body.check_out, nights: 5, num_guests: body.num_guests || 1,
+      price: { pricing_mode: body.pricing_mode || 'nightly', rate: 200, custom_rate: false, subtotal: 1000, discount: 0, vat_mode: body.vat_mode, vat_rate: 5, vat_amount: 0, total: 1000, currency: 'AED' },
+      deposit: 0, starts_as: 'pending', pending_expiry_hours: 24, warnings: [],
+    };
+    if (action === 'quote') return send(200, { ok: true, quote });
+    if (changePrice) return send(409, { ok: false, error: { code: 'price_changed', message: 'The price changed.', quote: { ...quote, price: { ...quote.price, total: 1200 } } } });
+    created.push(body);
+    return send(200, { ok: true, booking: { booking_id: 9, booking_number: 'ARS-26-00300', status: 'pending', total: 1000 } });
+  }
+  if (action === 'unit') return send(200, { ok: true, unit: { unit_id: 55, unit: '204', building: 'Ayla Residence' } });
+  if (action === 'guest') return send(200, { ok: true, guest: { guest_id: 7, name: 'Ali Hassan' } });
+  send(404, { ok: false, error: { message: 'unknown' } });
+});
+await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+process.env.SAIFSYS_URL = `http://127.0.0.1:${fake.address().port}`;
+process.env.SAIFSYS_API_KEY = 'read-key';
+process.env.SAIFSYS_ACTION_KEY = 'act-key';
+process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
+
+const { bookingKit } = await import('../server/saifsys/booking.js');
+
+let user;
+test.after(async () => { fake.close(); await db.prepare("DELETE FROM users WHERE email = 'tool.wa@example.com'").run(); });
+test.beforeEach(async () => {
+  created = []; changePrice = false;
+  await db.prepare("DELETE FROM users WHERE email = 'tool.wa@example.com'").run();
+  const id = (await db.prepare("INSERT INTO users (email, name, password_hash, role) VALUES ('tool.wa@example.com', 'Tool', 'x', 'master') RETURNING id").run()).id;
+  await db.prepare("INSERT INTO imap_accounts (user_id, email, host, username, password_enc) VALUES (?, 'tool@company.ae', 'h', 'tool@company.ae', 'x')").run(id);
+  user = { id, role: 'master', email: 'tool.wa@example.com' };
+});
+
+const input = { unit: '204', guest: 'Ali Hassan', check_in: '2027-01-05', check_out: '2027-01-10', vat_mode: 'none' };
+const run = async (kit, name) => (await kit.run({ id: 't1', name, input })).content;
+
+test('over WhatsApp the agent gets a quote tool and a create tool, with no fixed questions and no card step', async () => {
+  const kit = await bookingKit(user, { fromWhatsApp: true });
+  assert.deepEqual(kit.definitions.map((d) => d.name), ['ars_quote_booking', 'ars_create_booking']);
+  assert.doesNotMatch(JSON.stringify(kit.definitions), /VAT or no VAT|ask BOTH/);
+  const app = await bookingKit(user, {});
+  assert.deepEqual(app.definitions.map((d) => d.name), ['ars_quote_booking', 'ars_propose_booking']); // the app's chat is unchanged
+});
+
+test('the agent creates the booking itself, once the person has agreed', async () => {
+  const kit = await bookingKit(user, { fromWhatsApp: true });
+  assert.match(await run(kit, 'ars_quote_booking'), /AED 1,000\.00/);
+  assert.equal(created.length, 0); // a quote saves nothing
+  assert.match(await run(kit, 'ars_create_booking'), /Created in saifsys: ARS-26-00300 \(pending\)/);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].vat_mode, 'none');
+  assert.equal(created[0].internal_notes, 'Entered from WhatsApp');
+});
+
+test('if the price changed nothing is made and the agent is told to ask again', async () => {
+  changePrice = true;
+  const kit = await bookingKit(user, { fromWhatsApp: true });
+  assert.match(await run(kit, 'ars_create_booking'), /NOT created[\s\S]*1,200\.00[\s\S]*ask again/);
+  assert.equal(created.length, 0);
+});

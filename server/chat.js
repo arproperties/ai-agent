@@ -829,7 +829,7 @@ async function runChat(req, res) {
   // saifsys: only the tools of the modules this user has been given.
   const saifsys = await saifsysKit(user);
   // Doing things in saifsys (today: creating an ARS booking) — proposed here, done only from the card.
-  const saifsysAct = await saifsysActionKit(user, { conversationId: convId, onCard: (b) => send('arsBooking', b) });
+  const saifsysAct = await saifsysActionKit(user, { conversationId: convId, fromWhatsApp: !!req.fromWhatsApp, onCard: (b) => send('arsBooking', b) });
   // Any saifsys lease, whatever the talk is about (a renewal, an RDC case): master, Real Estate, Lease renewals.
   const leases = await leaseKit(user);
   // Websites, worked in Reem's browser while the person watches: with the Browser module, while the master has it on.

@@ -246,9 +246,25 @@ const HISTORICAL = {
   historical_status: { type: 'string', enum: ['confirmed', 'checked_in', 'checked_out', 'completed'] },
 };
 
-function definitions(user) {
+function definitions(user, chatCreate = false) {
   const props = { ...BOOKING_INPUT, ...(isMaster(user) ? HISTORICAL : {}) };
   const required = ['check_in', 'check_out'];
+  if (chatCreate) {
+    // Over WhatsApp the person's own agent runs the talk: what to ask, and when they have agreed, is in that agent's prompt.
+    return [
+      {
+        name: 'ars_quote_booking',
+        description: 'Ask saifsys what it would charge for a stay and whether the unit is free. Saves nothing.',
+        input_schema: { type: 'object', properties: props, required },
+      },
+      {
+        name: 'ars_create_booking',
+        description: 'Create the ARS booking in saifsys now. Call it only once the person has agreed, in this chat, to every detail and to the price. ' +
+          'It makes a real booking. If it says the price changed, nothing was made: tell the person the new price and ask again.',
+        input_schema: { type: 'object', properties: props, required: [...required, 'vat_mode'] },
+      },
+    ];
+  }
   return [
     {
       name: 'ars_quote_booking',
@@ -268,7 +284,7 @@ function definitions(user) {
   ];
 }
 
-const STATUS = { ars_quote_booking: 'Getting the price from saifsys…', ars_propose_booking: 'Getting the booking ready…' };
+const STATUS = { ars_quote_booking: 'Getting the price from saifsys…', ars_propose_booking: 'Getting the booking ready…', ars_create_booking: 'Creating the booking in saifsys…' };
 
 /** Same shape as the other kits. null when this person may not create bookings. */
 export async function bookingKit(user, ctx = {}) {
@@ -281,10 +297,17 @@ export async function bookingKit(user, ctx = {}) {
         const { quote } = await actSaifsys('ars_booking', 'quote', { email, ...body });
         return `saifsys price: ${quoteLine(quote)} It starts as ${quote.starts_as}` +
           `${quote.pending_expiry_hours ? ` and expires after ${quote.pending_expiry_hours} hours unless confirmed in saifsys` : ''}. ` +
-          'Now tell the user this price and ask: a different price? With VAT or no VAT?';
+          (ctx.fromWhatsApp ? '' : 'Now tell the user this price and ask: a different price? With VAT or no VAT?');
       } catch (e) {
         throw new Error(explain(e, email));
       }
+    },
+    ars_create_booking: async (input) => {
+      const card = await proposeBooking(user, { ...input, internal_notes: input.internal_notes || 'Entered from WhatsApp' }, ctx.conversationId);
+      const r = await decideBooking(user, card.id, true);
+      if (r.status === 'created') return `Created in saifsys: ${r.result?.booking_number || 'booking'} (${r.result?.status || 'pending'}).`;
+      if (r.status === 'pending') return `NOT created: ${r.note || 'the price changed.'} New price: ${quoteLine(r.quote)} Tell the person and ask again.`;
+      throw new Error(`Not created: ${r.error || r.status}`);
     },
     ars_propose_booking: async (input) => {
       const r = await proposeBooking(user, input, ctx.conversationId);
@@ -293,7 +316,7 @@ export async function bookingKit(user, ctx = {}) {
     },
   };
   return {
-    definitions: definitions(user),
+    definitions: definitions(user, !!ctx.fromWhatsApp),
     status: (name) => STATUS[name] || null,
     run: async (block) => {
       try {

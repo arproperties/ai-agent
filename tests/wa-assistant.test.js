@@ -253,22 +253,6 @@ test('the alert number hears of a client stuck near the price, and of one who le
   assert.doesNotMatch(done.alert.text, /784/);
 });
 
-test('the alert goes as free text inside 24 hours, else as the template', async () => {
-  await turnOn(); await addApt();
-  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert', alertSend: true });
-  await metaPost('wamid.a1', 'rent'); await settle();
-  await metaPost('wamid.a2', 'x', 'c0'); await settle();
-  await metaPost('wamid.a3', 'x', 'c1'); await settle();
-  await metaPost('wamid.a4', '12'); await settle();
-  await metaPost('wamid.a5', '7000'); await settle();
-  sent.length = 0;
-  await metaPost('wamid.a6', '7800'); await settle();
-  const alert = sent.find((p) => p.to === '971500000001');
-  assert.equal(alert.type, 'template');
-  assert.equal(alert.template.name, 'booking_alert');
-  assert.doesNotMatch(alert.template.components[0].parameters[0].text, /\n/);
-});
-
 test('the summary holds who is still talking, who said no and who left details', async () => {
   await turnOn(); await addApt();
   const chat = async (phone, ...steps) => { for (const [text, id] of steps) await rentHandle(phone, text, id || ''); };
@@ -348,25 +332,6 @@ const metaPost = (id, text, replyId) => {
   return fetch(`${base()}/hook`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${createHmac('sha256', 'shh').update(body).digest('hex')}` } });
 };
 const settle = () => new Promise((r) => setTimeout(r, 400));
-
-test('through the webhook: the assistant answers with buttons, once, and the greeting stays out of its way', async () => {
-  await turnOn();
-  await addApt();
-  await call('PUT', '/settings', { autoReplyOn: true, autoReplyText: 'Thanks, we will reply shortly.' });
-  await metaPost('wamid.1', 'rent');
-  await metaPost('wamid.1', 'rent'); // repeated by Meta
-  await settle();
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].type, 'interactive');
-  assert.equal(sent[0].interactive.action.buttons[0].reply.id, 'c0');
-  await metaPost('wamid.2', 'Choose: 1 bedroom with balcony', 'c0');
-  await settle();
-  assert.equal(sent.length, 2);
-  assert.match(sent[1].interactive.body.text, /Good choice/);
-  const out = await db.prepare("SELECT body FROM wa_messages WHERE direction = 'out' ORDER BY id").all();
-  assert.equal(out.length, 2);
-  assert.ok(sent.every((p) => !JSON.stringify(p).includes('Thanks, we will reply shortly')));
-});
 
 test('through the webhook: a message that is not about renting gets the greeting, once', async () => {
   await turnOn();

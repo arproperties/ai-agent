@@ -10,6 +10,8 @@ process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
 
 const app = express();
 app.use(express.json());
+const who = { user: { id: 0, role: 'master' } };
+app.use((req, res, next) => { req.user = who.user; next(); });
 app.use('/inbox', waInboxRoutes);
 const server = app.listen(0);
 const call = (method, path, body) => fetch(`http://127.0.0.1:${server.address().port}/inbox${path}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -72,4 +74,27 @@ test('agents are added, changed, removed and checked, and can be tried without s
   const tried = await (await call('POST', '/agents/try', { text: 'check-in?' })).json();
   assert.equal(tried.agent, 'Car park');
   assert.equal(sent.length, 0);
+});
+
+test('a row picked from the Agents page answers from that agent\'s prompt, and only my own agents are offered', async () => {
+  const user = (await db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES ('T', 'wa-pick@test.local', 'x', 'master') RETURNING id").get()).id;
+  const other = (await db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES ('O', 'wa-other@test.local', 'x', 'master') RETURNING id").get()).id;
+  const agent = await db.prepare("INSERT INTO agents (user_id, name, persona) VALUES (?, 'WhatsApp ARS Booking', 'Studio AED 3,000 a month.') RETURNING id").get(user);
+  const theirs = await db.prepare("INSERT INTO agents (user_id, name, persona) VALUES (?, 'Someone else', 'x') RETURNING id").get(other);
+  who.user = { id: user, role: 'master' };
+  try {
+    assert.equal((await save({ agents: [{ agent_id: 999999, active: true }] })).status, 400);
+    assert.equal((await save({ agents: [{ agent_id: theirs.id, active: true }] })).status, 400);
+    assert.equal((await save({ agents: [{ agent_id: agent.id, active: true }] })).status, 200);
+    const list = await (await call('GET', '/agents')).json();
+    assert.equal(list.agents[0].name, 'WhatsApp ARS Booking');
+    assert.deepEqual(list.choices.map((c) => c.name), ['WhatsApp ARS Booking']);
+    await incoming('how much is a studio?');
+    assert.match(asked[0].system, /name="WhatsApp ARS Booking">\nStudio AED 3,000 a month\./);
+  } finally {
+    who.user = { id: 0, role: 'master' };
+    await db.prepare('DELETE FROM wa_agents').run();
+    await db.prepare('DELETE FROM agents WHERE id IN (?, ?)').run(agent.id, theirs.id);
+    await db.prepare('DELETE FROM users WHERE id IN (?, ?)').run(user, other);
+  }
 });

@@ -3,9 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
 import { encrypt, decrypt } from './secrets.js';
 import { EventEmitter } from 'node:events';
-import { rentHandle, waRentRoutes, summaryAlert, dailySummary } from './waAssistant.js';
+import { waRentRoutes, summaryAlert, dailySummary } from './waAssistant.js';
 import { agentHandle, waAgentRoutes } from './waAgents.js';
-import { accountHandle } from './waAccounts.js';
 import { reemHandle, isReemTalk, waReemRoutes, HIDDEN } from './waReem.js';
 import { isMaster } from './access.js';
 
@@ -129,14 +128,11 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   }
 });
 
-/** Everyone who is not talking to Reem: accounts, then the rent assistant, the agents and the greeting. */
+/** Everyone who is not talking to Reem: the agents picked in Setup answer, then the greeting. */
 async function answerGuests(incoming) {
-  const account = await accountReply(incoming);
-  const others = incoming.filter((m) => !account.has(m.from));
-  const rented = await assistantReply(others);
-  const rest = others.filter((m) => !rented.has(m.from));
-  const answered = await agentReply(rest);
-  return autoReply({ incoming: rest.filter((m) => !answered.has(m.from)) });
+  const others = incoming;
+  const answered = await agentReply(others);
+  return autoReply({ incoming: others.filter((m) => !answered.has(m.from)) });
 }
 
 // Replying. Free text is allowed by WhatsApp only within 24 hours of the guest's last message; after that a template is needed.
@@ -160,43 +156,6 @@ async function sendMeta(payload) {
   return String(j?.messages?.[0]?.id || '');
 }
 const sendText = (to, text) => sendMeta({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } });
-
-/** A message of the assistant ({ text } or { body, buttons }) as Meta's message body. */
-export function metaPayload(to, m) {
-  if (Array.isArray(m.buttons) && m.buttons.length) {
-    return {
-      messaging_product: 'whatsapp', to, type: 'interactive',
-      interactive: { type: 'button', body: { text: String(m.body || '') }, action: { buttons: m.buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: String(b.id), title: String(b.title).slice(0, 20) } })) } },
-    };
-  }
-  return { messaging_product: 'whatsapp', to, type: 'text', text: { body: String(m.text || '') } };
-}
-const wordsOfOut = (m) => (Array.isArray(m.buttons) && m.buttons.length ? `${m.body} [${m.buttons.map((b) => b.title).join(' | ')}]` : String(m.text || ''));
-
-/** The rent assistant answers the guests who are talking to it. Returns the numbers it answered. Never throws. */
-export async function assistantReply(incoming) {
-  const answered = new Set();
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
-  for (const m of incoming) {
-    if (!['text', 'interactive', 'button'].includes(m.type) || !m.body) continue;
-    try {
-      const r = await rentHandle(m.from, m.body, m.replyId || '');
-      if (!r.handled) continue;
-      answered.add(m.from);
-      if (r.alert) await sendAlert(r.alert, m.id);
-      for (const [i, out] of r.out.entries()) {
-        let waId = `failed:${m.id}:${i}`;
-        let status = 'failed';
-        try { waId = (await sendMeta(metaPayload(m.from, out))) || `out:${m.id}:${i}`; status = 'sent'; }
-        catch (e) { console.error('[whatsapp assistant] sending failed:', e.message); }
-        await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Assistant', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-          .run(waId, m.from, wordsOfOut(out), status, Math.floor(Date.now() / 1000));
-        changed(m.from);
-      }
-    } catch (e) { console.error('[whatsapp assistant]', e.message); }
-  }
-  return answered;
-}
 
 // one answer at a time for each guest, in the order they asked
 const reemQueue = new Map();
@@ -234,29 +193,6 @@ export async function reemReply(incoming) {
     work.push(job);
   }
   await Promise.all(work);
-  return answered;
-}
-
-/** "/accounts" comes first: what is typed in it goes to no one else, the AI included. Returns the guests in it. Never throws. */
-export async function accountReply(incoming) {
-  const answered = new Set();
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
-  for (const m of incoming) {
-    if (m.type !== 'text' || !m.body) continue;
-    try {
-      const r = await accountHandle(m.from, m.body);
-      if (!r.handled) continue;
-      answered.add(m.from);
-      if (!r.text) continue; // left for a person to answer
-      let waId = `failed:${m.id}:account`;
-      let status = 'failed';
-      try { waId = (await sendText(m.from, r.text)) || `account:${m.id}`; status = 'sent'; }
-      catch (e) { console.error('[whatsapp accounts] sending failed:', e.message); }
-      await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Accounts', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-        .run(waId, m.from, r.text, status, Math.floor(Date.now() / 1000));
-      changed(m.from);
-    } catch (e) { console.error('[whatsapp accounts]', e.message); }
-  }
   return answered;
 }
 
