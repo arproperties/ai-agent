@@ -3,7 +3,6 @@ import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { TextRules } from './WaRules';
 import Picker from './Picker';
-import { ReemAgent } from './WaReem';
 
 // "Who answers" in the WhatsApp inbox's Setup (server/waAgents.js): each row picks an agent made on the Agents page,
 // and that agent answers guests from its own prompt. The default reply covers everything no agent answers.
@@ -82,8 +81,6 @@ export function Agents() {
           {msg && <span className="text-sm text-mute">{msg}</span>}
         </div>
       </form>
-
-      <ReemAgent />
 
       <form onSubmit={tryIt} className="space-y-2 rounded-2xl bg-white/5 p-4">
         <h3 className="font-medium">Try it</h3>

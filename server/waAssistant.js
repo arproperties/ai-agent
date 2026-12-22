@@ -63,7 +63,7 @@ const aed = (n) => `AED ${Math.round(Number(n)).toLocaleString('en-US')}`;
 const fill = (text, vars = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 
 // ---- settings and scripts -----------------------------------------------------------------------------------------
-const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '', rent_alert_phone: '', rent_alert_near: '500', rent_alert_near_night: '50', rent_alert_template: '', rent_alert_lang: 'en', rent_alert_send: 'false' };
+const RENT_DEFAULTS = { rent_on: 'false', rent_assistant: 'Ayla', rent_extra_percent: '3', rent_month_steps: '100,50', rent_night_steps: '50,20', rent_reception_phone: '', rent_alert_near: '500', rent_alert_near_night: '50' };
 
 async function setting(name) {
   const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name);
@@ -88,12 +88,8 @@ async function config() {
     monthSteps: steps(await setting('rent_month_steps'), [100, 50]),
     nightSteps: steps(await setting('rent_night_steps'), [50, 20]),
     receptionPhone: (await setting('rent_reception_phone')).trim(),
-    alertPhone: (await setting('rent_alert_phone')).trim(),
     alertNear: Math.max(0, Number(await setting('rent_alert_near')) || 0),
     alertNearNight: Math.max(0, Number(await setting('rent_alert_near_night')) || 0),
-    alertTemplate: (await setting('rent_alert_template')).trim(),
-    alertLang: (await setting('rent_alert_lang')).trim() || 'en',
-    alertSend: (await setting('rent_alert_send')) === 'true', // off: kept in Reem only
   };
 }
 
@@ -271,10 +267,7 @@ export async function rentHandle(phone, text, replyId = '') {
     st.input = reply.input;
     await saveSession(phone, st);
   }
-  // news for the person's own number (waInbox.js sends it): a client who gave their details, or one stuck near the lowest price
-  const alert = reply.alert && cfg.alertPhone
-    ? { phone: cfg.alertPhone, text: reply.alert, template: cfg.alertTemplate, lang: cfg.alertLang, send: cfg.alertSend } : undefined;
-  return { handled: true, out: render(reply.text, reply.choices, reply.input), alert };
+  return { handled: true, out: render(reply.text, reply.choices, reply.input) };
 }
 
 /** Turn what the guest typed or pressed into an action for the current step. null = not understood. */
@@ -473,7 +466,7 @@ async function step(st, body, { cfg, say, receptionLine, phone }) {
   }
 }
 
-// ---- the manager's summary -----------------------------------------------------------------------------------------
+// ---- where each chat stands -----------------------------------------------------------------------------------------
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const saidNo = (phone) => db.prepare("UPDATE wa_rent_talks SET status = 'no', updated_at = ? WHERE phone = ?").run(nowSeconds(), phone);
 /** Keep where a chat with a price stands, so the summary has it even if the client goes quiet. */
@@ -490,43 +483,13 @@ async function noteTalk(phone, st, input) {
   ).run(phone, what, Math.round((night ? nt.offer : st.offer) || 0), Math.round(price), ['lead_name', 'q'].includes(input) ? 'accepted' : 'talking', nowSeconds());
 }
 
-/** The last 24 hours of the Booking agent, in words. */
-export async function rentSummary() {
-  const since = nowSeconds() - 24 * 60 * 60;
-  const leads = await db.prepare('SELECT phone, name, apartment, mode, months, nights, move_in, agreed FROM wa_rent_leads WHERE created_at > ? ORDER BY id').all(since);
-  const talks = await db.prepare('SELECT phone, what, offer, price, status FROM wa_rent_talks WHERE updated_at > ? ORDER BY updated_at').all(since);
-  const booked = leads.map((l) => `+${l.phone} ${l.name}, ${l.apartment}: ${l.mode === 'night'
-    ? `${l.nights} night(s) from ${l.move_in}, ${l.agreed ? `${aed(l.agreed)} per night` : 'price to be confirmed'}`
-    : `${l.months} months at ${aed(l.agreed)} per month`}`);
-  const of = (status) => talks.filter((t) => t.status === status).map((t) => `+${t.phone}, ${t.what}: ${t.offer ? `offered ${aed(t.offer)}, ` : ''}our price ${aed(t.price)}`);
-  const parts = [['New booking requests', booked], ['Accepted a price, no details yet', of('accepted')], ['Still talking', of('talking')], ['Said no', of('no')]]
-    .filter(([, lines]) => lines.length)
-    .map(([title, lines]) => [`${title} (${lines.length}):`, ...lines.slice(0, 15).map((l) => `- ${l}`), ...(lines.length > 15 ? [`- and ${lines.length - 15} more`] : [])].join('\n'));
-  return ['Booking summary, last 24 hours', ...(parts.length ? parts : ['Nothing new.'])].join('\n');
-}
-/** The summary addressed to the manager, or null when no number is set. */
-export async function summaryAlert() {
-  const cfg = await config();
-  return cfg.alertPhone ? { phone: cfg.alertPhone, text: await rentSummary(), template: cfg.alertTemplate, lang: cfg.alertLang, send: cfg.alertSend } : null;
-}
-const SUMMARY_HOUR = 17; // 5 pm in Dubai
-/** The day's summary, once: the first time it is asked after 5 pm while the assistant is on. Else null. */
-export async function dailySummary(now = new Date()) {
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', hourCycle: 'h23' }).format(now));
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(now);
-  if (hour < SUMMARY_HOUR || (await setting('rent_summary_day')) === day || !(await config()).on) return null;
-  const alert = await summaryAlert();
-  if (alert) await saveSetting('rent_summary_day', day);
-  return alert;
-}
-
 // ---- the screens' routes: /api/wa-inbox/rent/... -------------------------------------------------------------------
 export const waRentRoutes = Router();
 
 waRentRoutes.get('/settings', async (req, res) => {
   const cfg = await config();
   res.json({ on: cfg.on, assistant: cfg.assistant, extraPercent: cfg.extraPercent, monthSteps: cfg.monthSteps.join(','), nightSteps: cfg.nightSteps.join(','), receptionPhone: cfg.receptionPhone,
-    alertPhone: cfg.alertPhone, alertNear: cfg.alertNear, alertNearNight: cfg.alertNearNight, alertTemplate: cfg.alertTemplate, alertLang: cfg.alertLang, alertSend: cfg.alertSend });
+    alertNear: cfg.alertNear, alertNearNight: cfg.alertNearNight });
 });
 waRentRoutes.put('/settings', async (req, res) => {
   const b = req.body || {};
@@ -546,20 +509,12 @@ waRentRoutes.put('/settings', async (req, res) => {
     if (parts.length !== 2 || parts.some((n) => !(n >= 0 && n <= 5000))) return bad('Type the two steps as numbers, like 100,50.');
     await saveSetting(name, parts.join(','));
   }
-  if (typeof b.alertPhone === 'string') {
-    const n = b.alertPhone.replace(/[\s+()-]/g, '');
-    if (n && !/^[1-9]\d{7,14}$/.test(n)) return bad('Type the alert number with its country code, like 971501234567.');
-    await saveSetting('rent_alert_phone', n);
-  }
   for (const [field, name] of [['alertNear', 'rent_alert_near'], ['alertNearNight', 'rent_alert_near_night']]) {
     if (b[field] === undefined) continue;
     const n = Number(b[field]);
     if (!(n >= 0 && n <= 5000)) return bad('How near the price is a number of AED, from 0 to 5,000.');
     await saveSetting(name, n);
   }
-  if (typeof b.alertTemplate === 'string') await saveSetting('rent_alert_template', b.alertTemplate.trim().slice(0, 100));
-  if (typeof b.alertLang === 'string') await saveSetting('rent_alert_lang', b.alertLang.trim().slice(0, 10));
-  if (typeof b.alertSend === 'boolean') await saveSetting('rent_alert_send', b.alertSend ? 'true' : 'false');
   if (typeof b.receptionPhone === 'string') await saveSetting('rent_reception_phone', b.receptionPhone.trim().slice(0, 40));
   if (typeof b.on === 'boolean') await saveSetting('rent_on', b.on ? 'true' : 'false');
   res.json({ ok: true });

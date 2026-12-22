@@ -3,9 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
 import { encrypt, decrypt } from './secrets.js';
 import { EventEmitter } from 'node:events';
-import { waRentRoutes, summaryAlert, dailySummary } from './waAssistant.js';
+import { waRentRoutes } from './waAssistant.js';
 import { agentHandle, waAgentRoutes } from './waAgents.js';
-import { reemHandle, isReemTalk, waReemRoutes, HIDDEN } from './waReem.js';
 import { isMaster } from './access.js';
 
 // The screens that are open hear about a new message the moment it is kept (GET /stream), so nobody reloads.
@@ -79,17 +78,12 @@ export function readWebhook(payload, only = '') {
 
 async function keep(parsed) {
   const fresh = []; // the ones not seen before: Meta repeats a post, and nobody should be answered twice
-  const private_ = new Set(); // numbers talking to Reem in this post: their words are never stored
   for (const m of parsed.incoming) {
-    if (m.type === 'text' && m.body && (private_.has(m.from) || await isReemTalk(m.from, m.body))) {
-      m.reem = true;
-      private_.add(m.from);
-    }
     if (!(await db.prepare('SELECT 1 AS x FROM wa_messages WHERE wa_id = ?').get(m.id))) fresh.push(m);
     await db.prepare(
       `INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES (?, 'in', ?, ?, ?, ?, ?)
        ON CONFLICT (wa_id) DO NOTHING`,
-    ).run(m.id, m.from, m.name, m.type, m.reem ? HIDDEN : m.body, m.at);
+    ).run(m.id, m.from, m.name, m.type, m.body, m.at);
   }
   for (const s of parsed.statuses) await db.prepare('UPDATE wa_messages SET status = ? WHERE wa_id = ?').run(s.status, s.id);
   if (fresh.length || parsed.statuses.length) changed(fresh[0]?.from);
@@ -112,23 +106,12 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   let fresh = [];
   try { fresh = await keep(readWebhook(payload, await setting('phone_id'))); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
   res.send('OK');
-  if (fresh.length) { // after the answer: Meta must not wait. The rent assistant first; the automatic reply for the rest.
-    const failed = (e) => console.error('[whatsapp reply]', e.message);
-    summaryReply(fresh)
-      .then((summed) => {
-        const asked = fresh.filter((m) => !summed.has(m.id));
-        answerGuests(asked.filter((m) => !m.reem)).catch(failed);
-        // a Reem answer can take minutes, so nobody else waits for it
-        const mine = asked.filter((m) => m.reem);
-        reemReply(mine)
-          .then((done) => answerGuests(mine.filter((m) => !done.has(m.from))))
-          .catch(failed);
-      })
-      .catch(failed);
+  if (fresh.length) { // after the answer: Meta must not wait. The agents picked in Setup answer, then the greeting.
+    answerGuests(fresh).catch((e) => console.error('[whatsapp reply]', e.message));
   }
 });
 
-/** Everyone who is not talking to Reem: the agents picked in Setup answer, then the greeting. */
+/** The agents picked in Setup answer, then the greeting. */
 async function answerGuests(incoming) {
   // one number at a time, so two messages from it can never both get the greeting
   const byNumber = new Map();
@@ -161,104 +144,14 @@ async function sendMeta(payload) {
 }
 const sendText = (to, text) => sendMeta({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } });
 
-// one answer at a time for each guest, in the order they asked
-const reemQueue = new Map();
+// one answer at a time for each number, in the order they asked
+const turnQueue = new Map();
 const inTurn = (phone, fn) => {
-  const next = (reemQueue.get(phone) || Promise.resolve()).then(fn).catch((e) => console.error('[whatsapp reem]', e.message));
-  reemQueue.set(phone, next);
-  next.finally(() => { if (reemQueue.get(phone) === next) reemQueue.delete(phone); });
+  const next = (turnQueue.get(phone) || Promise.resolve()).then(fn).catch((e) => console.error('[whatsapp]', e.message));
+  turnQueue.set(phone, next);
+  next.finally(() => { if (turnQueue.get(phone) === next) turnQueue.delete(phone); });
   return next;
 };
-
-/** Listed people talking to their own Reem: before everything else, and hidden in the inbox. Returns their numbers. */
-export async function reemReply(incoming) {
-  const answered = new Set();
-  const work = [];
-  // Marked as Reem's when it was kept; if Reem does not take it after all, staff must see what was asked.
-  const giveBack = async (m) => { await db.prepare("UPDATE wa_messages SET body = ? WHERE wa_id = ? AND direction = 'in' AND body = ?").run(m.body, m.id, HIDDEN); changed(m.from); };
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) { for (const m of incoming) await giveBack(m); return answered; }
-  for (const m of incoming) {
-    if (m.type !== 'text' || !m.body) continue;
-    const job = inTurn(m.from, async () => {
-      const r = await reemHandle(m.from, m.body);
-      if (!r.handled) { await giveBack(m); return; }
-      answered.add(m.from);
-      // what they typed is theirs: the inbox others can open does not keep it
-      await db.prepare("UPDATE wa_messages SET body = ? WHERE wa_id = ? AND direction = 'in'").run(HIDDEN, m.id);
-      changed(m.from);
-      for (const [i, text] of (await r.answer()).entries()) {
-        let waId = `failed:${m.id}:reem:${i}`;
-        let status = 'failed';
-        try { waId = (await sendText(m.from, text)) || `reem:${m.id}:${i}`; status = 'sent'; }
-        catch (e) { console.error('[whatsapp reem] sending failed:', e.message); }
-        await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Reem', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-          .run(waId, m.from, HIDDEN, status, Math.floor(Date.now() / 1000));
-        changed(m.from);
-      }
-    });
-    work.push(job);
-  }
-  await Promise.all(work);
-  return answered;
-}
-
-/**
- * News for the person's own number. WhatsApp takes free text only within 24 hours of that number writing to us;
- * after that it takes an approved template, with the news as its one value. A miss shows in the inbox as failed.
- */
-async function sendAlert({ phone, text, template, lang, send }, id) {
-  const now = Math.floor(Date.now() / 1000);
-  const keepAlert = (waId, status) => db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Alert', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-    .run(waId, phone, text, status, now);
-  if (!send) { // sending to the manager is paused: it is read in Reem
-    await keepAlert(`kept:${id}:alert`, 'kept');
-    changed(phone);
-    return;
-  }
-  const open = await db.prepare("SELECT 1 AS x FROM wa_messages WHERE phone = ? AND direction = 'in' AND at > ? LIMIT 1").get(phone, now - WINDOW_SECONDS);
-  let waId = `failed:${id}:alert`;
-  let status = 'failed';
-  try {
-    if (open) waId = (await sendText(phone, text)) || `alert:${id}`;
-    else if (template) {
-      waId = (await sendMeta({
-        messaging_product: 'whatsapp', to: phone, type: 'template',
-        template: { name: template, language: { code: lang }, components: [{ type: 'body', parameters: [{ type: 'text', text: text.replace(/\s*\n\s*/g, ' | ').slice(0, 900) }] }] },
-      })) || `alert:${id}`;
-    } else throw new Error('that number has not written in 24 hours and no template is set');
-    status = 'sent';
-  } catch (e) { console.error('[whatsapp alert]', e.message); }
-  await keepAlert(waId, status);
-  changed(phone);
-}
-
-/** The manager types "summary" and gets it at once. Returns the ids of those messages. Never throws. */
-export async function summaryReply(incoming) {
-  const answered = new Set();
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
-  for (const m of incoming) {
-    if (m.type !== 'text' || m.body.toLowerCase() !== 'summary') continue;
-    try {
-      const alert = await summaryAlert();
-      if (alert?.phone !== m.from) continue;
-      answered.add(m.id);
-      await sendAlert(alert, m.id);
-    } catch (e) { console.error('[whatsapp summary]', e.message); }
-  }
-  return answered;
-}
-
-/** The 5 pm summary to the manager. */
-export async function summaryTick(now = new Date()) {
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return;
-  const alert = await dailySummary(now);
-  if (alert) await sendAlert(alert, `summary:${now.toISOString().slice(0, 10)}`);
-}
-export function startWaSummary() {
-  const tick = () => summaryTick().catch((e) => console.error('[whatsapp summary]', e.message));
-  setInterval(tick, 5 * 60_000).unref();
-  tick();
-}
 
 /** The AI agents answer what the rent assistant did not take. Returns the guests they dealt with. Never throws. */
 // numbers whose automatic replies are switched off are left to a person
@@ -367,7 +260,6 @@ waInboxRoutes.get('/stream', (req, res) => {
 });
 waInboxRoutes.use('/rent', waRentRoutes);
 waInboxRoutes.use('/agents', waAgentRoutes);
-waInboxRoutes.use('/reem', waReemRoutes);
 waInboxRoutes.post('/chats/:phone/reply', async (req, res) => {
   const phone = String(req.params.phone).replace(/\D/g, '');
   const text = String(req.body?.text ?? '').trim();

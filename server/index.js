@@ -25,7 +25,7 @@ import { messengerRoutes } from './messenger.js';
 import { todoRoutes } from './todos.js';
 import { whatsappRoutes } from './whatsapp.js';
 import { fromObserver, observerRoutes, observerViewRoutes } from './observer.js';
-import { waWebhookRoutes, waInboxRoutes, startWaSummary } from './waInbox.js';
+import { waWebhookRoutes, waInboxRoutes } from './waInbox.js';
 import { needsYouRoutes } from './needsYou.js';
 import { routineRoutes } from './routines.js';
 import { teamReminderRoutes, bringOldRemindersIntoTodos } from './teamReminders.js';
@@ -713,7 +713,6 @@ app.listen(PORT, '0.0.0.0', () => {
   // The buzz when a to-do or a routine falls due. The badge and the first screen are
   // unchanged and keep working on their own if this timer ever stops.
   if (sending) startReminders();
-  if (sending) startWaSummary(); // the ARS manager's WhatsApp summary at 5 pm
   // Each timer keeps the job it was started as, so what it costs shows under that job in Billing.
   if (sending) {
     billAs({ userId: null, job: 'tenantcare' }, startTenantCare); // does nothing until the Tenant care inbox is connected
