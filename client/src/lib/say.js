@@ -8,6 +8,7 @@
 // The language is kept on the device, for the office, the tenants and the open pages apart (two people may share a
 // browser), and with the account, so it follows the person. Another one is another start of the page.
 import { Fragment, createElement } from 'react';
+import { WRITTEN } from './written.js';
 
 export const LANGS = [['en', 'English'], ['es', 'Español'], ['ur', 'اردو'], ['fa', 'فارسی']];
 const FILES = { es: () => import('../lang/es.json'), ur: () => import('../lang/ur.json'), fa: () => import('../lang/fa.json') };
@@ -63,7 +64,7 @@ const HAS_RTL = /[\u0590-\u08FF\uFB1D-\uFEFC]/;
 const own = (s) => (rtl && /[\d@$#+]|[A-Za-z]/.test(s) && !HAS_RTL.test(s) ? s.replace(/^([\s·:;,–—]*)([^]*?)([\s·:;,–—]*)$/, '$1\u2066$2\u2069$3') : s); // the spaces and dots around it stay outside
 const find = (s) => words[s] ?? words[s.replace(/\s+/g, ' ')];
 // Lines the server puts together and keeps, with a name or a date in them.
-const RECORDS = ['by {0}', 'From {0}', 'Guest out {0}', 'Ask {0}', 'Added by {0}'];
+const RECORDS = ['by {0}', 'From {0}', 'Guest out {0} by 11 AM', 'Guest out {0}', 'Ask {0}', 'Added by {0}'];
 function record(s) {
   for (const k of RECORDS) { const [a, z] = k.split('{0}'); if (s.length > a.length + z.length && s.startsWith(a) && s.endsWith(z) && words[k]) return words[k].replace('{0}', () => own(s.slice(a.length, z ? -z.length : undefined))); }
   return undefined;
@@ -75,6 +76,22 @@ function look(s) {
   if (to === undefined && t.includes(' · ')) to = t.split(' · ').map((x) => find(x) ?? record(x) ?? own(x)).join(' · ');
   if (to === undefined) to = record(t);
   return to === undefined ? null : s.replace(t, () => to);
+}
+
+let sentences;
+/**
+ * What the server wrote into a record itself, in the reader's language: every sentence of it has to be one of WRITTEN.
+ * Anything else was typed by a person, and is given back as they typed it.
+ */
+export function written(text) {
+  if (!words || typeof text !== 'string' || !text) return text;
+  const HOLE = '((?:(?!\\. )[^\\n])+?)';
+  sentences ??= [...WRITTEN].sort((a, b) => b.replace(/\{\d\}/g, '').length - a.replace(/\{\d\}/g, '').length)
+    .map((k) => [new RegExp(`^${k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\d\}/g, () => HOLE)}$`), k]);
+  const part = (s) => (/^Unit \S+$/.test(s) && words['Unit {0}'] ? words['Unit {0}'].replace('{0}', () => own(s.slice(5))) : look(s) ?? own(s));
+  const one = (s) => { for (const [re, k] of sentences) { const m = re.exec(s); if (m) return (words[k] ?? k).replace(/\{(\d)\}/g, (_, n) => part(m[+n + 1])); } return undefined; };
+  const line = (l) => { const whole = one(l); if (whole) return whole; const all = l.split(/(?<=\.) /).map(one); return all.every(Boolean) ? all.join(' ') : l; };
+  return text.split('\n').map(line).join('\n');
 }
 
 /** Whatever a screen was given to show. */

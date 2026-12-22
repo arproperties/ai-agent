@@ -4,6 +4,7 @@ import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, 
 import { canDo, isCleaner, isCrew } from '../lib/actions';
 import { NotifyBanner } from './Notifications';
 import { api } from '../lib/api';
+import { written } from '../lib/say';
 import { smaller } from '../lib/inspection';
 import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
@@ -212,7 +213,7 @@ export function WorkOrderForm({ start, preset, onDone, onCancel }) {
     <form onSubmit={step === 0 ? next : save} className="w-full">
       <div className="flex flex-col gap-5 rounded-2xl border border-stroke p-4 md:p-5">
         <ol className="flex items-center gap-2 border-b border-stroke/60 pb-4">
-          {STEPS.map((name, i) => (
+          {(cleaning ? ['The cleaning', 'Who and when'] : STEPS).map((name, i) => (
             <li key={name} className={`flex min-w-0 items-center gap-2 ${i < STEPS.length - 1 ? 'flex-1' : ''}`}>
               <button type="button" disabled={i > 0 && !ready} onClick={() => setStep(i)} aria-current={step === i ? 'step' : undefined} title={name}
                 className="flex min-w-0 items-center gap-2 rounded-full disabled:cursor-not-allowed disabled:opacity-60">
@@ -636,7 +637,7 @@ export function WorkOrderView({ id, onBack, onEdit }) {
     [w.unit_no ? 'Unit' : 'Where', `${w.unit_no ? `Unit ${w.unit_no}` : w.area} · ${w.building}`],
     w.unit_no && (w.tenant || !w.cleaning) && ['Tenant', w.tenant ? `${w.tenant}${w.lease_ref ? ` · ${w.lease_ref}` : ''}` : 'None: the unit was vacant'],
     ['Reported', [fmt(w.reported_on), w.reported_by && `by ${w.reported_by}`].filter(Boolean).join(' ')],
-    ['Assigned to', w.assigned_to ? `${w.assigned_to}${w.assigned_job === 'cleaner' ? ' (cleaner)' : w.assigned_user_id ? ' (maintenance)' : ''}${crewState ? ` · ${crewState}` : ''}` : 'Nobody yet'],
+    ['Assigned to', w.assigned_to ? `${w.assigned_to}${w.assigned_job === 'cleaner' ? ' · cleaner' : w.assigned_user_id ? ' · maintenance' : ''}${crewState ? ` · ${crewState}` : ''}` : 'Nobody yet'],
     ['Scheduled for', w.scheduled_on ? fmt(w.scheduled_on) : 'Not scheduled'],
     w.done_on && ['Done', `${fmt(w.done_on)}${w.resolution ? `: ${w.resolution}` : ''}`],
     w.cancel_reason && ['Cancelled', w.cancel_reason],
@@ -658,7 +659,7 @@ export function WorkOrderView({ id, onBack, onEdit }) {
               <p className="mt-1 whitespace-pre-wrap">{again.detail}</p>
             </div>
           )}
-          <p className="mt-3 whitespace-pre-wrap text-sm">{w.detail}</p>
+          <p className="mt-3 whitespace-pre-wrap text-sm" translate="no">{written(w.detail)}</p>
           <dl className="mt-4 divide-y divide-stroke/60 border-t border-stroke text-sm">
             {facts.map(([k, val]) => (
               <div key={k} className="flex justify-between gap-4 py-2"><dt className="shrink-0 text-mute">{k}</dt><dd className="text-right">{val}</dd></div>
@@ -701,7 +702,7 @@ export function WorkOrderView({ id, onBack, onEdit }) {
               {toFill && <button onClick={() => setAssign({})} className={w.assigned_to ? OUTLINE : PRIMARY}><UserRound size={15} /> {w.assigned_to ? 'Set the day' : 'Assign someone'}</button>}
               {mayMove && ['open', 'assigned'].includes(w.status) && <button onClick={() => put({ status: 'in_progress' })} className={OUTLINE}><Play size={15} /> Start work</button>}
               {mayMove && live && <button onClick={() => setFinishing(true)} className={PRIMARY}><Check size={15} /> Mark done</button>}
-              {canDo('add') && live && w.assigned_user_id && <button onClick={() => act(() => api.post(`/leasing/work-orders/${w.id}/remind`))} className={OUTLINE} title="Their phone rings again"><BellRing size={15} /> Ring again</button>}
+              {canDo('add') && live && w.assigned_user_id && <button onClick={() => act(async () => { const r = await api.post(`/leasing/work-orders/${w.id}/remind`); if (!r.rang) throw new Error(`${w.assigned_to} has notifications off, so nothing rang. Call them, and ask them to turn notifications on in JNRPro.`); })} className={OUTLINE} title="Their phone rings again"><BellRing size={15} /> Ring again</button>}
               {canDo('add') && live && w.assigned_to && <button onClick={() => setGiving({})} className={OUTLINE}><UserRound size={15} /> Give to somebody else</button>}
               {mayMove && w.status === 'done' && <button onClick={() => put({ status: 'closed' })} className={PRIMARY}><CheckCheck size={15} /> Close</button>}
               {canDo('add') && ['done', 'closed'].includes(w.status) && w.assigned_user_id && <button onClick={() => { const why = prompt('What has to be done again? They will read this.'); if (why?.trim()) act(() => api.post(`/leasing/work-orders/${w.id}/again`, { note: why })); }} className={OUTLINE}><Undo2 size={15} /> Not right: send back</button>}
@@ -770,7 +771,7 @@ export function WorkOrderView({ id, onBack, onEdit }) {
                 {e.kind === 'sent_back' && <p className="text-[11px] font-medium uppercase tracking-wide text-bad">Sent back</p>}
                 {e.kind === 'tenant_message' && <p className="text-[11px] font-medium uppercase tracking-wide text-warn">The tenant wrote</p>}
                 {e.kind === 'office_message' && <p className="text-[11px] font-medium uppercase tracking-wide text-ok">Sent to the tenant</p>}
-                <p className="whitespace-pre-wrap text-sm">{e.detail}</p>
+                <p className="whitespace-pre-wrap text-sm" translate="no">{written(e.detail)}</p>
                 <p className="text-xs text-mute">{when(e.created_at)}{e.who ? ` · ${e.who}` : e.kind === 'tenant_message' ? ` · ${w.tenant}` : ''}</p>
               </li>
             ))}
@@ -867,7 +868,7 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
                         {w.materials_asked > 0 && <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Needs material</span>}
                       </span>
                       <span className="mt-0.5 block text-xs text-mute">{[w.unit_no ? `Unit ${w.unit_no}` : w.area, w.building, w.tenant || (w.unit_no && !w.cleaning && 'Vacant'), `reported ${fmt(w.reported_on)}`].filter(Boolean).join(' · ')}</span>
-                      <span className="mt-1.5 block truncate text-sm text-txt/80">{w.detail}</span>
+                      <span className="mt-1.5 block truncate text-sm text-txt/80" translate="no">{written(w.detail)}</span>
                       <span className="mt-1 block text-xs text-mute">{[w.assigned_to ? `Assigned to ${w.assigned_to}` : 'Nobody assigned', w.scheduled_on && `scheduled ${fmt(w.scheduled_on)}`, w.done_on && `done ${fmt(w.done_on)}`].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>

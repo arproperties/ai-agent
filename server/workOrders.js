@@ -482,7 +482,8 @@ export async function remindCrew(id, by, { push } = {}) {
     await quietly(tellCrew(w, push, true));
   } else await quietly(tellPerson(w.assigned_user_id, `Still to do · ${placeOf(w)}`, `${w.category || 'Repair'}, ${w.building} · ${w.ref}${w.scheduled_on ? `, for ${usDate(w.scheduled_on)}` : ''}.`, w, push, true));
   await log(w.id, 'reminded', `Reminded ${w.assigned_to}`, by);
-  return getWorkOrder(w.id);
+  // whether a phone could ring at all: with notifications off it waits for them inside the app only
+  return { ...(await getWorkOrder(w.id)), rang: !!(await db.prepare('SELECT 1 FROM push_subscriptions WHERE user_id = ? LIMIT 1').get(w.assigned_user_id)) };
 }
 
 // ---------- the maintenance person's own steps ----------

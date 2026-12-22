@@ -275,7 +275,7 @@ test('the property manager supervises both: who is doing what, handing over, rin
   // Not taken yet: rung again from the start. Taken: a reminder.
   await db.prepare('UPDATE lease_work_orders SET rings = 13 WHERE id = ?').run(w.id);
   heard();
-  await ok('POST', `/work-orders/${w.id}/remind`);
+  assert.equal((await ok('POST', `/work-orders/${w.id}/remind`)).rang, true); // the office is told whether a phone could ring
   assert.deepEqual(heard().map((x) => [x.to, x.title, x.loud]), [['rosa', 'Waiting for you · New job: Cleaning · Unit 102', true]]);
   assert.equal((await db.prepare('SELECT rings FROM lease_work_orders WHERE id = ?').get(w.id)).rings, 1);
   await as(p.rosa);

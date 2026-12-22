@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BellOff, BellRing, Check, CheckCheck, ClipboardCheck, HardHat, Loader2, Navigation, Paperclip, Sparkles, TriangleAlert, Undo2, UserRound, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { written } from '../lib/say';
 import { usDate as fmt } from '../lib/usFormat';
 import MakeReady from './MakeReady';
 import Page from './Page';
@@ -31,8 +32,8 @@ function Job({ w, onOpen, act, place }) {
     <li className="py-3 first:pt-0 last:pb-0">
       <button onClick={() => onOpen(w.id)} className="block w-full text-left">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{title(w)}</span><Pill w={w} /></span>
-        <span className="mt-0.5 block text-xs text-mute">{[place && w.building, say, w.scheduled_on && `for ${fmt(w.scheduled_on)}`, w.cleaning && w.before_photos + w.after_photos > 0 && `${w.before_photos} before, ${w.after_photos} after`].filter(Boolean).join(' · ')}</span>
-        <span className="mt-1 block truncate text-sm text-txt/80">{w.detail}</span>
+        <span className="mt-0.5 block text-xs text-mute">{[place && w.building, !w.assigned_user_id && w.assigned_to, say, w.scheduled_on && `for ${fmt(w.scheduled_on)}`, w.cleaning && w.before_photos + w.after_photos > 0 && `${w.before_photos} before, ${w.after_photos} after`].filter(Boolean).join(' · ')}</span>
+        <span className="mt-1 block truncate text-sm text-txt/80" translate="no">{written(w.detail)}</span>
       </button>
       {canDo('add') && (giving ? (
         <form onSubmit={(e) => { e.preventDefault(); act(() => api.post(`/leasing/work-orders/${w.id}/give`, giving)).then((ok) => ok && setGiving(null)); }} className="mt-2 space-y-2">
@@ -41,7 +42,7 @@ function Job({ w, onOpen, act, place }) {
         </form>
       ) : (
         <div className="mt-2 flex flex-wrap gap-2">
-          {w.assigned_user_id && w.stage !== 'in_progress' && <button onClick={() => act(() => api.post(`/leasing/work-orders/${w.id}/remind`), `${w.assigned_to}’s phone is ringing.`)} className={SMALL}><BellRing size={13} /> Ring again</button>}
+          {w.assigned_user_id && w.stage !== 'in_progress' && <button onClick={() => act(() => api.post(`/leasing/work-orders/${w.id}/remind`), (r) => (r.rang ? `${w.assigned_to}’s phone is ringing.` : { bad: `${w.assigned_to} has notifications off, so nothing rang. Call them, and ask them to turn notifications on in JNRPro.` }))} className={SMALL}><BellRing size={13} /> Ring again</button>}
           <button onClick={() => setGiving({})} className={SMALL}><UserRound size={13} /> {w.assigned_to ? 'Give to somebody else' : 'Give it to somebody'}</button>
         </div>
       ))}
@@ -112,7 +113,7 @@ export default function Crew({ onBack }) {
   const [error, setError] = useState('');
   const load = () => api.get('/leasing/crew').then((r) => { setD(r); setError(''); }).catch((e) => setError(e.message));
   useEffect(() => { load(); const t = setInterval(load, 30_000); return () => clearInterval(t); }, []);
-  const act = async (fn, words = '') => { setError(''); setSaid(''); try { await fn(); setSaid(words); await load(); return true; } catch (e) { setError(e.message); return false; } };
+  const act = async (fn, words = '') => { setError(''); setSaid(''); try { const r = await fn(); const say = typeof words === 'function' ? words(r) : words; if (say?.bad) setError(say.bad); else setSaid(say); const bad = say?.bad; await load(); if (bad) setError(bad); return true; } catch (e) { setError(e.message); return false; } };
 
   if (form) {
     const back = () => { setForm(null); load(); };
@@ -153,7 +154,7 @@ export default function Crew({ onBack }) {
               {missing.map((j) => (
                 <section key={j} className="rounded-2xl border border-dashed border-stroke p-4">
                   <p className="text-sm font-medium">{j === 'cleaner' ? 'No cleaner has an account yet' : 'No maintenance person has an account yet'}</p>
-                  <p className="mt-1 text-xs text-mute">{j === 'cleaner' ? 'The admin adds one in Admin: Add person, then Cleaner. After that every cleaning goes to them by itself.' : 'The admin adds one in Admin: Add person, then Maintenance. After that every repair goes to them by itself.'}</p>
+                  <p className="mt-1 text-xs text-mute">{j === 'cleaner' ? 'The admin makes it in People (the gear menu): press Add, then pick Cleaner. After that every cleaning goes to them by itself.' : 'The admin makes it in Admin: press Add, then pick Maintenance. After that every repair goes to them by itself.'}</p>
                 </section>
               ))}
             </div>
@@ -161,7 +162,7 @@ export default function Crew({ onBack }) {
               <section className={CARD}>
                 <p className="text-sm font-medium">With somebody else · {d.others.length}</p>
                 <p className="text-xs text-mute">Vendors and others whose name was typed in. They have no account here.</p>
-                <ul className="mt-3 divide-y divide-stroke/60">{d.others.map((w) => <Job key={w.id} w={{ ...w, detail: `${w.assigned_to}: ${w.detail}` }} onOpen={setOpen} act={act} place={place} />)}</ul>
+                <ul className="mt-3 divide-y divide-stroke/60">{d.others.map((w) => <Job key={w.id} w={w} onOpen={setOpen} act={act} place={place} />)}</ul>
               </section>
             )}
           </>}
