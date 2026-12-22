@@ -123,7 +123,7 @@ export default function Crew({ onBack }) {
   }
   if (open) return <WorkOrderView id={open} onBack={() => { setOpen(null); load(); }} onEdit={(w) => { setOpen(null); setForm({ start: w }); }} />;
 
-  const place = d ? new Set([...d.people.flatMap((p) => p.properties), ...d.turns.map((t) => t.building)]).size > 1 : false; // more than one property: each says which
+  const place = d ? new Set([...d.people.flatMap((p) => p.properties), ...[...d.turns, ...d.loose, ...d.others, ...d.check].map((x) => x.building)]).size > 1 : false; // more than one property: each says which
   const wait = d ? { now: d.loose.length, ready: d.turns.filter((t) => !t.ready_at && !t.started_at).length, check: d.check.length } : {};
   const at = tab || (d && !wait.now && wait.ready ? 'ready' : 'now');
   const missing = d ? ['cleaner', 'maintenance'].filter((j) => !d.people.some((p) => p.job === j)) : [];
