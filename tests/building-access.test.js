@@ -35,6 +35,7 @@ import { siteRoutes } from '../server/sites.js';
 import { planRoutes } from '../server/floorPlans.js';
 import { renewalRoutes } from '../server/renewals.js';
 import { expenseRoutes, createExpense, createRepeat } from '../server/expenses.js';
+import { moneyInRoutes } from '../server/moneyIn.js';
 import { activityRoutes } from '../server/activity.js';
 import { activityKit } from '../server/activityKit.js';
 import { zegoRoutes } from '../server/zego.js';
@@ -138,7 +139,7 @@ const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', siteRou
   ['/leasing/alerts', alertRoutes], ['/leasing/region', regionRoutes], ['/leasing/payments', receiptRoutes], ['/leasing', inspectionRoutes], ['/leasing', historyRoutes],
   ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing', calendarRoutes], ['/leasing', bonusRoutes], ['/leasing', airbnbRoutes], ['/leasing', rentPriceRoutes], ['/leasing', waitlistRoutes], ['/leasing', prospectRoutes], ['/leasing', portalStaffRoutes], ['/leasing', signingRoutes], ['/leasing', smsRoutes],
   ['/leasing', applicationRoutes], ['/leasing/tenants/import', tenantImportRoutes], ['/leasing/bookings/import', leaseImportRoutes], ['/leasing', leasingRoutes],
-  ['/accounts/zego', zegoRoutes], ['/accounts/zego', zegoMailRoutes], ['/accounts', expenseRoutes], ['/activity', activityRoutes]];
+  ['/accounts/zego', zegoRoutes], ['/accounts/zego', zegoMailRoutes], ['/accounts', moneyInRoutes], ['/accounts', expenseRoutes], ['/activity', activityRoutes]];
 let caller = { id: 0, role: 'user' };
 const app = express();
 app.use(express.json());
@@ -170,7 +171,7 @@ const READS = (p) => [`/leasing/bookings/${p.booking}`, `/leasing/bookings/${p.b
   `/leasing/portal/requests/${p.request}`, `/leasing/portal/requests/${p.loose}`, `/properties/documents/${p.policy}/history`, `/properties/docs/${p.policy}/file`, `/properties/documents/${p.unitpaper}/history`, `/accounts/expenses/${p.expense}`, `/accounts/expenses/${p.expense}/file`];
 const LISTS_OF = ['/leasing/bookings', '/leasing/tenants', '/leasing/services', '/leasing/overview', '/leasing/alerts', '/leasing/work-orders', '/leasing/work-orders/units', '/leasing/prospects',
   '/leasing/applications', '/leasing/reports/daily', '/leasing/reports/rent-roll', '/leasing/reports/delinquency', '/leasing/reports/aging', '/leasing/reports/expenses?from=2020-01-01', '/leasing/reports/work-orders', '/leasing/reports/former', '/leasing/reports/collections',
-  '/leasing/reports/expiring', '/leasing/reports/vacancy', '/properties/places', '/properties/companies', '/properties/plans', '/accounts/choices', '/accounts/expenses', '/accounts/repeats',
+  '/leasing/reports/expiring', '/leasing/reports/vacancy', '/properties/places', '/properties/companies', '/properties/plans', '/accounts/choices', '/accounts/expenses', '/accounts/repeats', '/accounts/payments', '/accounts/deposits',
   '/leasing/sms/threads', '/leasing/sms/sent', '/leasing/sms/people', '/leasing/sms/bulk', '/leasing/sms/optouts', '/leasing/portal/accounts', '/leasing/portal/requests', '/leasing/portal/places',
   '/leasing/portal/announcements', '/properties/documents', '/properties/docs', '/activity'];
 

@@ -76,6 +76,7 @@ import { buildingContext, buildingGate, placeScope } from './buildingAccess.js';
 import { activityRoutes } from './activity.js';
 import { qbwcRoutes, quickbooksRoutes } from './quickbooks.js';
 import { expenseRoutes, startRepeats } from './expenses.js';
+import { moneyInRoutes } from './moneyIn.js';
 import { zegoRoutes } from './zego.js';
 import { zegoMailRoutes, startZegoMail } from './zegoMail.js';
 
@@ -157,6 +158,7 @@ app.use('/api/activity', activityRoutes); // who changed what, and when: the mas
 app.use('/api/quickbooks', requireMaster, quickbooksRoutes); // the QuickBooks connection: master only
 app.use('/api/accounts/zego', zegoRoutes); // Zego's payments report brought in (server/zego.js)
 app.use('/api/accounts/zego', zegoMailRoutes); // and picked up from its Gmail, weekly or on Sync now (server/zegoMail.js)
+app.use('/api/accounts', moneyInRoutes); // every payment received, and every security deposit, by date (server/moneyIn.js)
 app.use('/api/accounts', expenseRoutes); // Accounts: expenses and monthly bills, sent to QuickBooks (the accounts module)
 app.use('/api/admin', adminRoutes); // master-only oversight; guarded inside the router
 

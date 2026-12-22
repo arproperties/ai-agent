@@ -12,5 +12,5 @@ export const RECORDS = [
   'Office', 'Laundry room', 'Hallway', 'Hallways', 'Lobby', 'Gym', 'Pool', 'Parking', 'Clubhouse', 'Mail room', 'Outside', 'Make ready', 'Pre-clean', 'Final clean', 'Repair', 'Cleaned',
   // the papers of a lease
   'Move-out', 'none',
-  'House rules', 'Signed lease', 'Lease', 'Receipt', 'Inspection',
+  'House rules', 'Signed lease', 'Deposit given back', 'Lease', 'Receipt', 'Inspection',
 ];

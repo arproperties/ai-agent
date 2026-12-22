@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { money as aed, currency, today, region } from '../lib/region';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
 import DateField from './DateField';
+import DateOrder from './DateOrder';
 
 // One booking's money: each payment due (rent, the security deposit, other charges) and what
 // has been received against it. Money arrives outside the app (bank transfer, cash, card, money
@@ -71,7 +72,7 @@ function ChargeForm({ bookingId, onDone, onCancel }) {
 }
 
 /** Every charge and payment by date, with the balance after each, as Rent Manager's Transactions tab lists them. */
-function Transactions({ bookingId, stamp: version }) {
+function Transactions({ bookingId, stamp: version, newest }) {
   const [l, setL] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { api.get(`/leasing/bookings/${bookingId}/ledger`).then(setL).catch((e) => setError(e.message)); }, [bookingId, version]);
@@ -87,7 +88,7 @@ function Transactions({ bookingId, stamp: version }) {
               <th className="px-3 py-2.5 text-right font-medium">Amount</th><th className="px-4 py-2.5 text-right font-medium">Balance</th>
             </tr></thead>
             <tbody className="divide-y divide-stroke/60">
-              {l.rows.map((r, i) => (
+              {(newest ? [...l.rows].reverse() : l.rows).map((r, i) => (
                 <tr key={i}>
                   <td className="whitespace-nowrap px-4 py-2 tabular-nums">{fmt(r.date)}</td>
                   <td className={`px-3 py-2 ${r.kind === 'payment' ? 'text-ok' : ''}`}>{r.description}
@@ -358,6 +359,7 @@ export default function BookingPayments({ booking }) {
   const [open, setOpen] = useState(null); // { id, as: 'pay' | 'remind' }: the row something is being done to; { as: 'all' | 'charge' } for the lease as a whole
   const [view, setView] = useState('schedule'); // the schedule row by row, or Transactions
   const [only, setOnly] = useState('all'); // the schedule cut to one status: overdue, paid, upcoming…
+  const [newest, setNewest] = useState(false); // both lists run by date: oldest first, or turned round
   const [version, setVersion] = useState(0); // bumped on each load, so Transactions reads again
   const [error, setError] = useState('');
   const at = `/leasing/bookings/${booking.id}`;
@@ -487,6 +489,7 @@ export default function BookingPayments({ booking }) {
               className={`rounded-full px-3 py-1.5 text-xs ${view === k ? 'bg-p1/20 text-p1' : 'text-mute hover:text-txt'}`}>{l}</button>
           ))}
         </span>
+        <DateOrder newest={newest} onChange={setNewest} className="!px-3 !py-1.5 !text-xs" />
         <span className="flex-1" />
         {booking.status === 'confirmed' && <>
           {toggle('Late fees', lateOn, flipLate, lateOn ? 'Late fees are charged on this lease' : 'No late fees on this lease')}
@@ -498,7 +501,7 @@ export default function BookingPayments({ booking }) {
       </div>
       {open?.as === 'charge' && <ChargeForm bookingId={booking.id} onDone={done} onCancel={() => setOpen(null)} />}
       {open?.as === 'all' && <PayForm row={{ left: dueNow || owedInAll, max: owedInAll }} url={`${at}/payments`} onDone={done} onCancel={() => setOpen(null)} />}
-      {view === 'transactions' ? <Transactions bookingId={booking.id} stamp={version} /> : (
+      {view === 'transactions' ? <Transactions bookingId={booking.id} stamp={version} newest={newest} /> : (
         <div className="rounded-2xl border border-stroke">
           {tabs.length > 1 && (
             <div className="flex flex-wrap gap-1.5 border-b border-stroke/60 px-4 py-2.5">
@@ -511,7 +514,7 @@ export default function BookingPayments({ booking }) {
             </div>
           )}
           {dues.length === 0 ? <p className="px-4 py-4 text-sm text-mute">{booking.stage === 'reserved' ? 'No rent yet: it starts once the lease is confirmed.' : 'No rent or charges are due on this lease.'}</p>
-            : <div className="divide-y divide-stroke/60">{listed.map(line)}</div>}
+            : <div className="divide-y divide-stroke/60">{(newest ? [...listed].reverse() : listed).map(line)}</div>}
         </div>
       )}
 

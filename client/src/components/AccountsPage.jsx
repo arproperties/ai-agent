@@ -2,14 +2,19 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, Clock, Download, KeyRound, Loader2, Paperclip, Pause, Pencil, Play, Plus, Power, RefreshCw, Receipt, RotateCcw, Search, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { can } from '../lib/modules';
 import { money } from '../lib/region';
 import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
 import Select from './Select';
 import DateField from './DateField';
+import DateOrder from './DateOrder';
+import DateRange from './DateRange';
+import BookingPayments from './BookingPayments';
+import { DepositsTab, PaymentsTab, START } from './MoneyIn';
 
-// Accounts: money going out, recorded here and sent to QuickBooks by itself, and the
-// QuickBooks connection (the master's). What goes to QuickBooks and how is in
+// Accounts: money coming in (every payment and every deposit, MoneyIn.jsx), money going out, recorded
+// here and sent to QuickBooks by itself, and the QuickBooks connection (the master's). What goes to QuickBooks and how is in
 // server/qbSync.js; expenses and monthly bills in server/expenses.js; the Web Connector's
 // side in server/quickbooks.js.
 
@@ -209,8 +214,10 @@ function ExpensesTab({ c, master }) {
   const [q, setQ] = useState('');
   const [form, setForm] = useState(null); // {} new, or the expense being changed
   const [unpriced, setUnpriced] = useState(false); // only those whose price is still to come
-  const load = () => api.get(`/accounts/expenses?${new URLSearchParams({ q: q.trim() })}`).then(setRows).catch((e) => setError(e.message));
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [q]);
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const [newest, setNewest] = useState(true);
+  const load = () => api.get(`/accounts/expenses?${new URLSearchParams({ q: q.trim(), ...dates, order: newest ? 'newest' : 'oldest' })}`).then(setRows).catch((e) => setError(e.message));
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [q, dates, newest]);
 
   if (form) {
     const back = () => { setForm(null); load(); };
@@ -226,6 +233,8 @@ function ExpensesTab({ c, master }) {
           <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, account, memo, check no." aria-label="Search expenses" className={`${FIELD} pl-10`} />
         </div>
+        <DateRange from={dates.from} to={dates.to} onChange={(from, to) => setDates({ from, to })} className="rounded-full border border-stroke px-3.5 py-2 text-sm" />
+        <DateOrder newest={newest} onChange={setNewest} />
         {canDo('add') && <button onClick={() => setForm({})} className={PRIMARY}><Plus size={16} /> New expense</button>}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -233,7 +242,7 @@ function ExpensesTab({ c, master }) {
         <button onClick={() => setUnpriced(!unpriced)} aria-pressed={unpriced} className={CHIP(unpriced)}>{waiting.length} with the price to come</button>
       )}
       {!rows ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
-        : rows.length === 0 ? <p className="py-3 text-sm text-mute">No expenses yet. Add one with its receipt, and it goes to QuickBooks by itself.</p> : (
+        : rows.length === 0 ? <p className="py-3 text-sm text-mute">{q.trim() || dates.from || dates.to ? 'Nothing matches.' : 'No expenses yet. Add one with its receipt, and it goes to QuickBooks by itself.'}</p> : (
           <ul className="space-y-2">
             {shown.map((e) => (
               <li key={e.id}>
@@ -658,6 +667,7 @@ function PlaceRow({ t, leases, onPlaced }) {
 function ZegoTab({ master }) {
   const [rows, setRows] = useState(null);
   const [open, setOpen] = useState(null); // a payout, with its payments
+  const [newest, setNewest] = useState(true);
   const [read, setRead] = useState(null);
   const [reading, setReading] = useState(false);
   const [msg, setMsg] = useState('');
@@ -708,9 +718,10 @@ function ZegoTab({ master }) {
       {msg && <p className="text-sm text-ok">{msg}</p>}
       {error && <p className="whitespace-pre-line text-sm text-bad">{error}</p>}
       {!rows ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
-        : rows.length === 0 ? <p className="py-3 text-sm text-mute">No Zego payouts brought in yet.</p> : (
+        : rows.length === 0 ? <p className="py-3 text-sm text-mute">No Zego payouts brought in yet.</p> : <>
+          <div className="flex justify-end"><DateOrder newest={newest} onChange={setNewest} /></div>
           <ul className="space-y-2">
-            {rows.map((p) => (
+            {[...rows].sort((a, b) => (newest ? b.paid_on.localeCompare(a.paid_on) || b.id - a.id : a.paid_on.localeCompare(b.paid_on) || a.id - b.id)).map((p) => (
               <li key={p.id} className={CARD}>
                 <button onClick={() => toggle(p)} className="flex w-full items-start gap-3 text-left">
                   <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-white"><Receipt size={16} /></span>
@@ -741,7 +752,7 @@ function ZegoTab({ master }) {
               </li>
             ))}
           </ul>
-        )}
+        </>}
     </div>
   );
 }
@@ -750,17 +761,30 @@ function ZegoTab({ master }) {
 
 export default function AccountsPage({ me, onBack }) {
   const master = me?.role === 'master';
-  const [tab, setTab] = useState('expenses');
+  const [tab, setTab] = useState('payments');
+  const [chosen, setChosen] = useState({ payments: START, deposits: START }); // dates, order and search, kept while a lease is open
+  const [lease, setLease] = useState(null); // the lease a payment or a deposit was pressed on
   const [c, setC] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { api.get('/accounts/choices').then(setC).catch((e) => setError(e.message)); }, [tab]);
-  const TABS = [['expenses', 'Expenses'], ['monthly', 'Monthly bills'], !me?.limited && ['zego', 'Zego'], master && ['quickbooks', 'QuickBooks']].filter(Boolean);
+  const TABS = [['payments', 'Payments'], ['deposits', 'Deposits'], ['expenses', 'Expenses'], ['monthly', 'Monthly bills'], !me?.limited && ['zego', 'Zego'], master && ['quickbooks', 'QuickBooks']].filter(Boolean);
+  const list = (k) => ({ v: chosen[k], set: (part) => setChosen((c) => ({ ...c, [k]: { ...c[k], ...part } })),
+    onLease: can('leasing') ? (id) => api.get(`/leasing/bookings/${id}`).then((b) => { setError(''); setLease(b); }).catch((e) => setError(e.message)) : undefined });
+  if (lease) {
+    return (
+      <Page title={`Payments · ${lease.ref}`} onBack={() => setLease(null)}>
+        <p className="mb-4 text-sm text-mute">{lease.tenant} · Unit {lease.unit_no}, {lease.building} · {fmt(lease.start_date)} → {fmt(lease.end_date)}</p>
+        <BookingPayments booking={lease} />
+      </Page>
+    );
+  }
   return (
     <Page title="Accounts" onBack={onBack}>
       <div className="space-y-4">
         <div className="flex flex-wrap gap-1">{TABS.map(([k, l]) => <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={CHIP(tab === k)}>{l}</button>)}</div>
         {error && <p className="text-sm text-bad">{error}</p>}
-        {tab === 'quickbooks' ? <QuickBooksTab />
+        {tab === 'payments' ? <PaymentsTab {...list('payments')} /> : tab === 'deposits' ? <DepositsTab {...list('deposits')} />
+          : tab === 'quickbooks' ? <QuickBooksTab />
           : tab === 'zego' ? <ZegoTab master={master} />
           : !c ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
           : !c.ready ? <p className="text-sm text-mute">QuickBooks' vendors and accounts are not here yet. {master ? 'Connect QuickBooks on the QuickBooks tab first.' : 'Ask the master to connect QuickBooks first.'}</p>
