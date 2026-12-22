@@ -55,7 +55,7 @@ const fail = (key) => {
 // (server/buildingAccess.js); the server checks each request again.
 const publicUser = async (u) => {
   const limit = await limitOf(u);
-  return { id: u.id, name: u.name, email: u.email, role: u.role, modules: await userModules(u), actions: await userActions(u), limited: !!limit, place: await cardOfLimit(limit), look: lookOf(u.look) };
+  return { id: u.id, name: u.name, email: u.email, role: u.role, job: u.job || null, modules: await userModules(u), actions: await userActions(u), limited: !!limit, place: await cardOfLimit(limit), look: lookOf(u.look) };
 };
 
 export async function currentUser(req) {

@@ -510,6 +510,7 @@ await db.exec(`
 await db.exec(`
   ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at BIGINT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS look TEXT; -- the colours they picked (look.js)
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS job TEXT; -- 'maintenance': sees only the work orders given to them (server/workOrders.js)
 
   CREATE TABLE IF NOT EXISTS dm_chats (
     id SERIAL PRIMARY KEY,
@@ -2458,6 +2459,15 @@ await db.exec(`
   );
   ALTER TABLE lease_documents ADD COLUMN IF NOT EXISTS tenant_visible BOOLEAN NOT NULL DEFAULT false;
   ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS from_portal BOOLEAN NOT NULL DEFAULT false;
+  -- Given to a maintenance account (users.job): when they took it, and when they said they were on the way, in
+  -- how many minutes (unix seconds, as created_at). assigned_to keeps their name, as it keeps a vendor's.
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS assigned_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS accepted_at BIGINT;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS coming_at BIGINT;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS coming_minutes INTEGER;
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS rung_at BIGINT; -- the last time the maintenance person's phone rang for it, until they accept
+  ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS rings INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX IF NOT EXISTS idx_lease_work_orders_crew ON lease_work_orders(assigned_user_id) WHERE assigned_user_id IS NOT NULL;
   -- a notice to every tenant of some buildings: what "every tenant" is for somebody limited to them
   ALTER TABLE portal_announcements ADD COLUMN IF NOT EXISTS building_ids INTEGER[];
 `);

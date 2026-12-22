@@ -31,11 +31,18 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const ALONE = `NOT EXISTS (SELECT 1 FROM prop_buildings o WHERE NOT (o.id = ANY(l.building_ids))
   AND NOT EXISTS (SELECT 1 FROM prop_buildings h WHERE h.id = ANY(l.building_ids) AND h.place_id = o.place_id))`;
 
-/** { user_id, ids, whole } for a limited person; null for the master and everyone with no limit. */
+/**
+ * { user_id, ids, whole } for a limited person; null for the master and everyone with no limit. A maintenance account
+ * (users.job) is limited whatever is ticked, and `crew` besides: it sees only the work orders given to it.
+ */
 export async function limitOf(user) {
   if (!user || isMaster(user)) return null;
-  const r = await db.prepare(`SELECT l.building_ids, l.whole AND ${ALONE} AS whole FROM building_limits l WHERE l.user_id = ?`).get(user.id);
-  return r ? { user_id: user.id, ids: r.building_ids, whole: r.whole } : null;
+  const r = await db.prepare(`SELECT u.job, l.building_ids, l.whole AND ${ALONE} AS whole FROM users u LEFT JOIN building_limits l ON l.user_id = u.id WHERE u.id = ?`).get(user.id);
+  if (r?.job === 'maintenance') {
+    const ids = r.building_ids || (await db.prepare('SELECT id FROM prop_buildings ORDER BY id').all()).map((b) => b.id);
+    return { user_id: user.id, ids, whole: false, crew: true };
+  }
+  return r?.building_ids ? { user_id: user.id, ids: r.building_ids, whole: r.whole } : null;
 }
 
 /** The limits of everyone who has one, by user id: for a notice that goes to several people. */
@@ -256,7 +263,7 @@ const ROUTES = [
   ['GET', '/leasing/alerts(?:/count)?', OPEN],
   ['*', '/leasing/alerts/reminder/:id', 'installment'],
   ['GET', '/leasing/reports/[^/]+', OPEN],
-  ['*', '/leasing/work-orders(?:/units|/link)?', OPEN],
+  ['*', '/leasing/work-orders(?:/units|/link|/crew)?', OPEN],
   ['*', '/leasing/work-orders/files/:id(?:/file)?', 'workorderfile'],
   ['*', '/leasing/work-orders/:id(?:/[^/]+)?', 'workorder'],
   ['*', '/leasing/prospects/waitlist(?:/tell)?', OPEN], // who is told is checked one by one in server/waitlist.js

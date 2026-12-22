@@ -6,3 +6,8 @@ let held = new Set();
 
 export const setActions = (list) => { held = new Set(list || []); };
 export const canDo = (key) => held.has(key);
+
+// A maintenance account (server: users.job): it sees only the work orders given to it, and Work orders shows its own steps.
+let crew = false;
+export const setCrew = (on) => { crew = !!on; };
+export const isCrew = () => crew;

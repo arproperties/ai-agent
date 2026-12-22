@@ -1,7 +1,8 @@
 import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
-import { ArrowDown, Ban, Bug, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Refrigerator, Snowflake, Zap, Loader2, MessageSquarePlus, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, UserRound, Wrench, X } from 'lucide-react';
-import { canDo } from '../lib/actions';
+import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Navigation, Refrigerator, Snowflake, Zap, Loader2, MessageSquarePlus, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, UserRound, Wrench, X } from 'lucide-react';
+import { canDo, isCrew } from '../lib/actions';
+import { NotifyBanner } from './Notifications';
 import { api } from '../lib/api';
 import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
@@ -25,7 +26,31 @@ const CARD = 'rounded-2xl border border-stroke bg-surface p-4';
 export const WO_STATUS = {
   open: ['Open', 'bg-warn/15 text-warn'], assigned: ['Assigned', 'bg-p3/15 text-p3'], in_progress: ['In progress', 'bg-p1/15 text-p1'],
   done: ['Done', 'bg-ok/15 text-ok'], closed: ['Closed', 'bg-white/10 text-mute'], cancelled: ['Cancelled', 'bg-white/10 text-mute'],
+  accepted: ['Accepted', 'bg-p3/15 text-p3'], coming: ['On the way', 'bg-p2/15 text-p2'], // given to a maintenance person, before the work starts (stage)
 };
+const COMING = [10, 15, 20, 30, 45, 60]; // "on my way, there in…" (server/workOrders.js)
+const clock = (seconds) => new Date(Number(seconds) * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+// A chime, and a buzz on Android, while a job waits for the maintenance person to accept it. A browser plays sound
+// only after the page was touched once; the notices on the phone ring regardless (server/workOrders.js ringCrew).
+let sound = null;
+function chime() {
+  if (document.hidden) return;
+  navigator.vibrate?.([400, 150, 400]);
+  try {
+    sound ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (sound.state === 'suspended') sound.resume().catch(() => {});
+    const t = sound.currentTime;
+    [880, 1175, 880, 1175].forEach((f, i) => {
+      const o = sound.createOscillator(); const g = sound.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(sound.destination);
+      const s = t + i * 0.22;
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.5, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.2);
+      o.start(s); o.stop(s + 0.21);
+    });
+  } catch { /* no sound here: the banner is still there */ }
+}
+const waitingFor = (w) => !!w.assigned_user_id && !w.accepted_at && ['open', 'assigned'].includes(w.status);
 // How pressing: [value, label, picture, colour, what it means].
 const PRIORITY = [
   ['low', 'Low', ArrowDown, 'from-slate-400 to-slate-600', 'It can wait'], ['normal', 'Normal', Equal, 'from-sky-400 to-blue-500', 'In the usual time'],
@@ -66,7 +91,7 @@ const Part = ({ icon: Ico, title, hint, children }) => (
 
 const Pill = ({ w }) => (
   <span className="flex flex-wrap items-center gap-1">
-    <span className={`rounded-full px-2 py-0.5 text-[11px] ${WO_STATUS[w.status][1]}`}>{WO_STATUS[w.status][0]}</span>
+    <span className={`rounded-full px-2 py-0.5 text-[11px] ${WO_STATUS[w.stage || w.status][1]}`}>{WO_STATUS[w.stage || w.status][0]}</span>
     {w.priority === 'urgent' && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">Urgent</span>}
     {w.overdue && <span className="rounded-full bg-bad/15 px-2 py-0.5 text-[11px] text-bad">Overdue</span>}
     {w.from_portal && <span className="rounded-full bg-p2/15 px-2 py-0.5 text-[11px] text-p2">{w.status === 'open' ? 'New from the tenant' : 'From the tenant'}</span>}
@@ -85,9 +110,42 @@ async function sendFiles(id, picked, onLeft) {
   }
 }
 
+/**
+ * Who fixes it: one of the property's maintenance people, who is told on their phone and takes it from there, or
+ * somebody else whose name is typed in (a vendor). Left empty on a new one, it goes to the property's maintenance by itself.
+ */
+function CrewPick({ unitId, buildingId, value, onChange, fresh }) {
+  const [crew, setCrew] = useState([]);
+  const [typing, setTyping] = useState(() => !!value.assigned_to && !value.assigned_user_id);
+  useEffect(() => {
+    const q = unitId ? `unit_id=${unitId}` : buildingId ? `building_id=${buildingId}` : '';
+    if (!q) { setCrew([]); return; }
+    api.get(`/leasing/work-orders/crew?${q}`).then(setCrew).catch(() => setCrew([]));
+  }, [unitId, buildingId]);
+  const next = [...crew].sort((a, b) => a.open_jobs - b.open_jobs || a.id - b.id)[0]; // who it goes to by itself
+  const pick = (e) => {
+    const k = e.target.value;
+    if (k === 'other') { setTyping(true); onChange({ assigned_user_id: '', assigned_to: '' }); return; }
+    setTyping(false);
+    const c = crew.find((x) => String(x.id) === k);
+    onChange({ assigned_user_id: c ? c.id : '', assigned_to: c ? c.name : '' });
+  };
+  return (
+    <div className="space-y-2">
+      <Select value={typing ? 'other' : String(value.assigned_user_id || '')} onChange={pick} aria-label="Who fixes it" className={FIELD}
+        placeholder={fresh && next ? `${next.name}, picked for you` : 'Nobody yet'}
+        options={[...crew.map((c) => ({ value: String(c.id), label: `${c.name} · maintenance${c.open_jobs ? ` · ${c.open_jobs} open` : ''}` })), { value: 'other', label: 'Somebody else: type a name' }]} />
+      {typing && <input autoFocus value={value.assigned_to || ''} onChange={(e) => onChange({ assigned_user_id: '', assigned_to: e.target.value })} maxLength={120} placeholder="The technician or the vendor" className={FIELD} />}
+      {!typing && (value.assigned_user_id || (fresh && next)) && (
+        <span className="block text-xs text-mute">{value.assigned_user_id ? 'They' : `Left like this, it goes to ${next.name}, who`} get{value.assigned_user_id ? '' : 's'} a notice on their phone. The tenant hears when it is taken and when maintenance is on the way.</span>
+      )}
+    </div>
+  );
+}
+
 /** A new work order, or one being changed. The unit is chosen once: a repair does not move. */
 function WorkOrderForm({ start, preset, onDone, onCancel }) {
-  const [v, setV] = useState({ unit_id: preset?.unit_id || '', category: '', priority: 'normal', detail: '', reported_by: '', reported_on: today(), assigned_to: '', scheduled_on: '', ...start });
+  const [v, setV] = useState({ unit_id: preset?.unit_id || '', category: '', priority: 'normal', detail: '', reported_by: '', reported_on: today(), assigned_to: '', assigned_user_id: '', scheduled_on: '', ...start });
   const [units, setUnits] = useState([]);
   const [link, setLink] = useState(null); // whose unit it is on the reported day
   const [id, setId] = useState(start?.id || null); // set once a new one is saved, so a failed upload is tried again on the same one
@@ -109,7 +167,9 @@ function WorkOrderForm({ start, preset, onDone, onCancel }) {
     e.preventDefault();
     if (!v.unit_id) { setError('Choose the unit.'); return; }
     setBusy(true); setError('');
-    const body = { unit_id: v.unit_id, category: v.category, priority: v.priority, detail: v.detail, reported_by: v.reported_by, reported_on: v.reported_on, assigned_to: v.assigned_to, scheduled_on: v.scheduled_on };
+    // A maintenance person picked is sent as their account; a name typed in as a name, which on a change takes the account off.
+    const who = v.assigned_user_id ? { assigned_user_id: Number(v.assigned_user_id) } : { assigned_to: v.assigned_to, ...(id ? { assigned_user_id: '' } : {}) };
+    const body = { unit_id: v.unit_id, category: v.category, priority: v.priority, detail: v.detail, reported_by: v.reported_by, reported_on: v.reported_on, ...who, scheduled_on: v.scheduled_on };
     try {
       const saved = await (id ? api.put(`/leasing/work-orders/${id}`, body) : api.post('/leasing/work-orders', body));
       setId(saved.id);
@@ -201,7 +261,7 @@ function WorkOrderForm({ start, preset, onDone, onCancel }) {
             </Part>
             <Part icon={Wrench} title="Who fixes it, and when?" hint="can be filled in later">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Label text="Assigned to"><input value={v.assigned_to || ''} onChange={set('assigned_to')} maxLength={120} placeholder="The technician or the AMC vendor" className={FIELD} /></Label>
+                <div><span className="mb-1 block text-xs text-txt/80">Assigned to</span><CrewPick unitId={v.unit_id} value={v} fresh={!id} onChange={(x) => setV({ ...v, ...x })} /></div>
                 <Label text="Scheduled for"><DateField value={v.scheduled_on || ''} onChange={set('scheduled_on')} className={FIELD} /></Label>
               </div>
             </Part>
@@ -218,8 +278,50 @@ function WorkOrderForm({ start, preset, onDone, onCancel }) {
             : <button disabled={busy} className={PRIMARY}>{busy ? 'Saving…' : 'Save'}</button>}
         </div>
       </div>
-      <p className="mt-3 text-xs text-mute">Repairs are under the AMC: nothing is charged, and nothing is sent to the tenant.</p>
+      <p className="mt-3 text-xs text-mute">Nothing is charged. The tenant sees the repair and how it goes in their portal.</p>
     </form>
+  );
+}
+
+/** A maintenance person's own buttons on a job of theirs, big enough for a phone: take it, on the way, start, photos, done. */
+function CrewSteps({ w, act, put, onFinish, onGone, attach }) {
+  const post = (path, body) => act(() => api.post(`/leasing/work-orders/${w.id}/${path}`, body));
+  const BIG = 'flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-3 text-base font-medium';
+  const MAIN = `${BIG} bg-gradient-to-br from-p1 to-p2 text-white`;
+  if (!LIVE.includes(w.status)) return null;
+  if (w.status !== 'in_progress' && !w.accepted_at) {
+    return (
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button onClick={() => post('accept')} className={MAIN}><Check size={18} /> Accept job</button>
+        <button onClick={() => { const why = prompt('Why can you not take it? (optional)'); if (why !== null) act(async () => { await api.post(`/leasing/work-orders/${w.id}/decline`, { why }); onGone(); }); }}
+          className={`${BIG} whitespace-nowrap border border-stroke`}><X size={18} /> Can’t take it</button>
+      </div>
+    );
+  }
+  if (w.status !== 'in_progress') {
+    return (
+      <div className="mt-4 space-y-3">
+        <div className="rounded-2xl border border-stroke p-3">
+          <p className="flex items-center gap-2 text-sm font-medium"><Navigation size={15} className="text-p2" />
+            {w.coming_at ? `On the way since ${clock(w.coming_at)}. Running late? Tap again:` : 'On my way, there in about:'}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {COMING.map((m) => <button key={m} onClick={() => post('coming', { minutes: m })} aria-pressed={!!w.coming_at && w.coming_minutes === m}
+              className={`rounded-full border px-4 py-2 text-sm ${w.coming_at && w.coming_minutes === m ? 'border-p2 bg-p2/15 text-p2' : 'border-stroke hover:bg-white/5'}`}>{m} min</button>)}
+          </div>
+          <p className="mt-2 text-xs text-mute">{w.tenant ? `The office gets a notice that you are coming, and so does ${w.tenant} if they use the tenant app or get our texts.` : 'The office gets a notice that you are coming.'}</p>
+        </div>
+        <button onClick={() => put({ status: 'in_progress' })} className={`${MAIN} w-full`}><Play size={18} /> Start work</button>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4 grid gap-2 sm:grid-cols-2">
+      <label className={`${BIG} cursor-pointer border border-stroke`}><Camera size={18} /> Take a photo
+        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={attach} />
+      </label>
+      <button onClick={onFinish} className={MAIN}><Check size={18} /> Mark done</button>
+      <p className="text-xs text-mute sm:col-span-2">More photos under Photos and files, and a note in History: what you found, what you used.</p>
+    </div>
   );
 }
 
@@ -240,7 +342,11 @@ function WorkOrderView({ id, onBack, onEdit }) {
   if (!w) return <Page title="Work order" onBack={onBack}>{error ? <p className="text-sm text-bad">{error}</p> : <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />}</Page>;
 
   const live = LIVE.includes(w.status);
+  const crew = isCrew(); // a maintenance person on a job of theirs: their own buttons
   const frozen = ['closed', 'cancelled'].includes(w.status); // its files are kept as they are
+  // Where the maintenance person it was given to is with it, before the work starts.
+  const crewState = w.assigned_user_id && ['open', 'assigned'].includes(w.status)
+    ? (w.coming_at ? `on the way since ${clock(w.coming_at)}, about ${w.coming_minutes} min` : w.accepted_at ? `accepted ${when(w.accepted_at)}` : 'not accepted yet') : '';
   // Who does it and the day can be filled in by whoever may add one; changing them is an edit (server/actions.js).
   const toFill = live && (canDo('add') || canDo('edit')) && (!w.assigned_to || !w.scheduled_on);
   const mayMove = canDo('add') || canDo('edit'); // starting, finishing and closing one is for whoever may raise it
@@ -249,7 +355,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
     ['Unit', `Unit ${w.unit_no} · ${w.building}`],
     ['Tenant', w.tenant ? `${w.tenant}${w.lease_ref ? ` · ${w.lease_ref}` : ''}` : 'None: the unit was vacant'],
     ['Reported', [fmt(w.reported_on), w.reported_by && `by ${w.reported_by}`].filter(Boolean).join(' ')],
-    ['Assigned to', w.assigned_to || 'Nobody yet'],
+    ['Assigned to', w.assigned_to ? `${w.assigned_to}${w.assigned_user_id ? ' (maintenance)' : ''}${crewState ? ` · ${crewState}` : ''}` : 'Nobody yet'],
     ['Scheduled for', w.scheduled_on ? fmt(w.scheduled_on) : 'Not scheduled'],
     w.done_on && ['Done', `${fmt(w.done_on)}${w.resolution ? `: ${w.resolution}` : ''}`],
     w.cancel_reason && ['Cancelled', w.cancel_reason],
@@ -272,7 +378,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
           {assign ? (
             <form onSubmit={(e) => { e.preventDefault(); put(Object.fromEntries(Object.entries(assign).filter(([, x]) => String(x).trim()))); }} className="mt-4 space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                {!w.assigned_to && <Label text="Who fixes it"><input autoFocus value={assign.assigned_to || ''} onChange={(e) => setAssign({ ...assign, assigned_to: e.target.value })} maxLength={120} placeholder="The technician or the vendor" className={FIELD} /></Label>}
+                {!w.assigned_to && <div><span className="mb-1 block text-xs text-txt/80">Who fixes it</span><CrewPick buildingId={w.building_id} value={assign} onChange={(x) => setAssign({ ...assign, ...x })} /></div>}
                 {!w.scheduled_on && <Label text="The day they come"><DateField value={assign.scheduled_on || ''} onChange={(e) => setAssign({ ...assign, scheduled_on: e.target.value })} className={FIELD} /></Label>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -289,6 +395,8 @@ function WorkOrderView({ id, onBack, onEdit }) {
                 <button type="button" onClick={() => setFinishing(false)} className="rounded-full px-3 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
               </div>
             </form>
+          ) : crew ? (
+            <CrewSteps w={w} act={act} put={put} attach={attach} onFinish={() => setFinishing(true)} onGone={onBack} />
           ) : (
             <div className="mt-4 flex flex-wrap gap-2">
               {toFill && <button onClick={() => setAssign({})} className={w.assigned_to ? OUTLINE : PRIMARY}><UserRound size={15} /> {w.assigned_to ? 'Set the day' : 'Assign someone'}</button>}
@@ -297,7 +405,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
               {mayMove && w.status === 'done' && <button onClick={() => put({ status: 'closed' })} className={PRIMARY}><CheckCheck size={15} /> Close</button>}
               {canDo('edit') && !live && <button onClick={() => { const why = prompt('Why is it reopened? (optional)'); if (why !== null) put({ reopen: true, note: why }); }} className={OUTLINE}><RotateCcw size={15} /> Reopen</button>}
               {canDo('edit') && live && <button onClick={() => { const why = prompt('Why is this work order cancelled?'); if (why) put({ status: 'cancelled', cancel_reason: why }); }} className={`${GHOST} hover:text-bad`}><Ban size={14} /> Cancel work order</button>}
-              {canDo('delete') && w.status === 'open' && !w.assigned_to && (
+              {canDo('delete') && (w.status === 'open' ? !w.assigned_to : w.status === 'assigned' && !!w.assigned_user_id && !w.accepted_at) && (
                 <button onClick={async () => { if (!confirm(`Delete ${w.ref}? It was raised by mistake.`)) return; try { await api.del(`/leasing/work-orders/${w.id}`); onBack(); } catch (e) { setError(e.message); } }} className={`${GHOST} hover:text-bad`}><Trash2 size={14} /> Delete</button>
               )}
             </div>
@@ -340,7 +448,7 @@ function WorkOrderView({ id, onBack, onEdit }) {
         <div className={CARD}>
           <p className="text-sm font-medium">History</p>
           <form onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post(`/leasing/work-orders/${w.id}/notes`, { note }); setNote(''); }); }} className="mt-2 flex gap-2">
-            <TalkBox as="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Add a note: tenant not home, coming back Thursday…" wrap="min-w-0 flex-1" className={`${FIELD} py-2 text-sm`} />
+            <TalkBox as="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder={crew ? 'Add a note: what you found, what you used…' : 'Add a note: tenant not home, coming back Thursday…'} wrap="min-w-0 flex-1" className={`${FIELD} py-2 text-sm`} />
             <button disabled={!note.trim()} className={OUTLINE}><MessageSquarePlus size={15} /> Add</button>
           </form>
           <ol className="mt-3 space-y-3 border-l border-stroke pl-4">
@@ -360,7 +468,9 @@ function WorkOrderView({ id, onBack, onEdit }) {
   );
 }
 
-export default function WorkOrders({ scope, title = 'Work orders', preset = null, openId = null, startNew = false, onBack }) {
+export default function WorkOrders({ scope, title: named = 'Work orders', preset = null, openId = null, startNew = false, onBack }) {
+  const crew = isCrew(); // a maintenance person: the list is their own jobs
+  const title = crew && !scope ? 'My jobs' : named;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState(scope ? '' : 'active'); // one unit's or one tenant's list is its whole record
@@ -382,6 +492,10 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
     return api.get(`/leasing/work-orders?${p}`).then(setData).catch((e) => setError(e.message));
   };
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [status, building, urgent, overdue, fromTenant, q]);
+  // A maintenance person's list keeps itself fresh, so a new job shows without reloading, and chimes while one waits for them.
+  useEffect(() => { if (!crew || scope) return; const t = setInterval(load, 30_000); return () => clearInterval(t); }, [crew, status, urgent, q]);
+  const waiting = crew ? (data?.work_orders || []).filter(waitingFor).sort((a, b) => (b.priority === 'urgent') - (a.priority === 'urgent') || a.id - b.id) : []; // urgent first, then the oldest
+  useEffect(() => { if (!waiting.length) return; chime(); const t = setInterval(chime, 20_000); return () => clearInterval(t); }, [waiting.length]);
 
   if (form) {
     const back = () => { setForm(null); load(); };
@@ -408,16 +522,23 @@ export default function WorkOrders({ scope, title = 'Work orders', preset = null
               options={[{ value: '', label: 'All buildings' }, ...buildings.map(([id, name]) => ({ value: id, label: name }))]} />
           )}
         </div>
+        {crew && <NotifyBanner jobs />}
+        {waiting.length > 0 && (
+          <button onClick={() => setOpen(waiting[0].id)} className="flex w-full animate-pulse items-center gap-3 rounded-2xl border border-bad/40 bg-bad/15 p-3.5 text-left">
+            <BellRing size={22} className="shrink-0 text-bad" />
+            <span className="text-sm"><b>{waiting.length === 1 ? 'A new job is waiting for you.' : `${waiting.length} new jobs are waiting for you.`}</b> Tap here, then press Accept. It keeps ringing until you do.</span>
+          </button>
+        )}
         <div className="flex flex-wrap gap-1">
-          {FILTERS.map(([k, l]) => <button key={k} onClick={() => setStatus(k)} aria-pressed={status === k} className={CHIP(status === k)}>{l}</button>)}
+          {(crew ? [['active', 'To do'], ['done', 'Done'], ['', 'All']] : FILTERS).map(([k, l]) => <button key={k} onClick={() => setStatus(k)} aria-pressed={status === k} className={CHIP(status === k)}>{l}</button>)}
           <span className="mx-1 w-px self-stretch bg-stroke" />
           <button onClick={() => setUrgent(!urgent)} aria-pressed={urgent} className={CHIP(urgent)}>Urgent</button>
-          <button onClick={() => setOverdue(!overdue)} aria-pressed={overdue} className={CHIP(overdue)}>Overdue</button>
-          <button onClick={() => setFromTenant(!fromTenant)} aria-pressed={fromTenant} title="Sent by the tenant from their portal" className={CHIP(fromTenant)}>From tenants</button>
+          {!crew && <button onClick={() => setOverdue(!overdue)} aria-pressed={overdue} className={CHIP(overdue)}>Overdue</button>}
+          {!crew && <button onClick={() => setFromTenant(!fromTenant)} aria-pressed={fromTenant} title="Sent by the tenant from their portal" className={CHIP(fromTenant)}>From tenants</button>}
         </div>
         {error && <p className="text-sm text-bad">{error}</p>}
         {!rows ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
-          : rows.length === 0 ? <p className="py-3 text-sm text-mute">No work orders here.</p> : (
+          : rows.length === 0 ? <p className="py-3 text-sm text-mute">{crew ? 'No jobs for you right now. A new one comes to your phone.' : 'No work orders here.'}</p> : (
             <ul className="space-y-3">
               {rows.map((w) => (
                 <li key={w.id}>

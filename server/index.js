@@ -59,6 +59,7 @@ import { regionRoutes } from './leasingRegion.js';
 import { suggestionRoutes } from './suggestions.js';
 import { pushRoutes } from './push.js';
 import { startReminders } from './reminders.js';
+import { startCrewRinger } from './workOrders.js';
 import { meetingRoutes, startMeetings } from './meetings.js';
 import { transcriptRoutes, startTranscripts } from './transcripts.js';
 import { errorRoutes, recordError } from './errors.js';
@@ -469,6 +470,8 @@ app.listen(PORT, '0.0.0.0', () => {
   // The buzz when a to-do or a routine falls due. The badge and the first screen are
   // unchanged and keep working on their own if this timer ever stops.
   startReminders();
+  // A job given to maintenance rings their phone again every few minutes until they accept it (server/workOrders.js).
+  startCrewRinger();
   // Rent due, overdue, leases ending: the same kind of buzz, on its own ten-minute timer.
   startLeasingAlerts();
   // Texts: sends what is waiting every half minute, and puts the automatic ones in line every five (server/sms.js, smsAuto.js).

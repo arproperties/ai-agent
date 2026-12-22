@@ -119,6 +119,7 @@ const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', siteRou
 const CREATES = ['/leasing/tenants', '/leasing/services', '/leasing/sources', '/leasing/bookings', '/leasing/bookings/1/docs', '/leasing/bookings/1/renew',
   '/leasing/bookings/1/payments', '/leasing/bookings/1/charges', '/leasing/installments/1/payments', '/leasing/tenants/1/log', '/leasing/log/1/files',
   '/leasing/units/1/inspections', '/leasing/inspections/1/photos', '/leasing/inspections/1/review', '/leasing/work-orders', '/leasing/work-orders/1/notes', '/leasing/work-orders/1/files',
+  '/leasing/work-orders/1/accept', '/leasing/work-orders/1/coming', '/leasing/work-orders/1/decline', // the maintenance person's steps: an add, and only theirs (server/workOrders.js)
   '/leasing/archive', '/leasing/archive/1/payments', '/leasing/archive/1/work-orders', '/leasing/archive/1/files',
   '/properties/companies/1/docs', '/properties/documents', '/properties/units/1/photos', '/properties/companies', '/properties/companies/1/buildings',
   '/properties/buildings/1/units', '/properties/renewals', '/properties/renewals/1/suppliers', '/properties/renewals/1/requests', '/properties/renewals/1/quotes',

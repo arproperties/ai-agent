@@ -87,14 +87,16 @@ export function NotifyBell() {
  * It can be dismissed, and then stays dismissed on this device — being asked twice is
  * how a useful prompt turns into a nuisance. Turning notifications on from the menu
  * later works just the same.
+ *
+ * `jobs`: on a maintenance person's own jobs it cannot be put away. A job only reaches them if their phone rings.
  */
-export function NotifyBanner() {
+export function NotifyBanner({ jobs = false }) {
   const { state, busy, toggle } = usePush();
   const [hidden, setHidden] = useState(() => { try { return !!localStorage.getItem(DISMISSED); } catch { return false; } });
   const [problem, setProblem] = useState('');
   const [done, setDone] = useState(false);
 
-  if (state === null || state === 'on' || hidden) return null;
+  if (state === null || state === 'on' || (hidden && !jobs)) return null;
 
   const dismiss = () => {
     setHidden(true);
@@ -113,13 +115,13 @@ export function NotifyBanner() {
   };
 
   return (
-    <div className="mx-3 mb-2 rounded-2xl border border-stroke bg-white/[0.04] px-3.5 py-3">
+    <div className={`${jobs ? '' : 'mx-3 mb-2'} rounded-2xl border border-stroke bg-white/[0.04] px-3.5 py-3`}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-emerald-300"><Bell size={16} /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{done ? 'Notifications are on' : 'Get notified of new messages'}</p>
+          <p className="text-sm font-medium">{done ? 'Notifications are on' : jobs ? 'Turn on notifications to hear about new jobs' : 'Get notified of new messages'}</p>
           <p className="mt-0.5 text-xs text-mute">
-            {done ? 'We just sent you one so you can see what it looks like.' : 'Riley can buzz your phone when a message arrives, even when the app is closed.'}
+            {done ? 'We just sent you one so you can see what it looks like.' : jobs ? 'Your phone rings for each new job, and again every few minutes until you accept it, even when the app is closed.' : 'Riley can buzz your phone when a message arrives, even when the app is closed.'}
           </p>
           {problem && <p className="mt-1.5 text-xs text-warn">{problem}</p>}
           {!done && (
@@ -129,9 +131,9 @@ export function NotifyBanner() {
             </button>
           )}
         </div>
-        <button onClick={dismiss} aria-label="Not now" className="-mr-1 -mt-1 shrink-0 rounded-full p-1 text-mute hover:bg-white/10 hover:text-txt">
+        {!jobs && <button onClick={dismiss} aria-label="Not now" className="-mr-1 -mt-1 shrink-0 rounded-full p-1 text-mute hover:bg-white/10 hover:text-txt">
           <X size={15} />
-        </button>
+        </button>}
       </div>
     </div>
   );

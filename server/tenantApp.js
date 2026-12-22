@@ -67,6 +67,10 @@ export async function tellWorkOrder(before, after) {
   const say = (title, body) => tellTenant(after.tenant_id, { title, body, url: '/portal/repairs', tag: `repair-${after.id}` });
   if (after.status === 'cancelled') return before && before.status !== 'cancelled' ? say('Repair cancelled', `Your ${what} request ${after.ref} was cancelled.`) : 0;
   if (after.status === 'done') return before && before.status !== 'done' ? say('Repair done', `Your ${what} request ${after.ref} is marked done. Tell us if it is not fixed.`) : 0;
+  // The maintenance person's steps (server/workOrders.js): taken, and on the way.
+  const who = String(after.assigned_to || '').trim().split(/\s+/)[0] || 'Maintenance';
+  if (after.coming_at && after.coming_at !== before?.coming_at) return say('Maintenance is on the way', `${who} is on the way to your apartment for your ${what} request ${after.ref}: about ${after.coming_minutes} minutes.`);
+  if (after.accepted_at && !before?.accepted_at) return say('Your repair request was accepted', `${who} from maintenance has your ${what} request ${after.ref}.`);
   if (after.scheduled_on && after.scheduled_on !== before?.scheduled_on) {
     return say(before?.scheduled_on ? 'Repair visit moved' : 'Repair visit scheduled', `For your ${what} request ${after.ref}: ${usDate(after.scheduled_on)}.`);
   }

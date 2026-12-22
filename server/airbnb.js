@@ -129,7 +129,7 @@ async function makeCleaning(u, { stay_id = null, booking_id = null, due, dirty_a
   const next = (await coming(u.unit_id, today)).find((g) => g.start >= due);
   const { id } = await db.prepare('INSERT INTO airbnb_cleanings (unit_id, stay_id, booking_id, due_on, dirty_at, why) VALUES (?, ?, ?, ?, ?, ?) RETURNING id').run(u.unit_id, stay_id, booking_id, due, dirty_at, why);
   const w = await createWorkOrder({
-    unit_id: u.unit_id, category: 'Cleaning', reported_by: 'Airbnb', scheduled_on: due > today ? due : today, assigned_to: u.cleaner || '',
+    unit_id: u.unit_id, category: 'Cleaning', reported_by: 'Airbnb', scheduled_on: due > today ? due : today, assigned_to: u.cleaner || '', auto_assign: false, // the cleaner's, not maintenance's
     priority: next?.start === due ? 'urgent' : 'normal',
     detail: [`Airbnb cleaning: ${called(u)}.`, `${why}.`, next ? `The next guest arrives ${next.start === due ? 'the same day' : usDate(next.start)}.` : ''].filter(Boolean).join(' '),
   }, by ?? null, today);

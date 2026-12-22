@@ -113,7 +113,8 @@ export const onWorkOrder = (before, after) => app((m) => m.tellWorkOrder(before,
   const t = await db.prepare('SELECT full_name, phone FROM lease_tenants WHERE id = ?').get(after.tenant_id);
   if (!t) return;
   const to = { phone: t.phone, name: t.full_name, tenant_id: after.tenant_id, booking_id: after.booking_id };
-  const words = { ref: after.ref, unit: after.unit_no, what: (after.category || 'repair').toLowerCase(), date: after.scheduled_on ? usDate(after.scheduled_on) : '' };
+  const words = { ref: after.ref, unit: after.unit_no, what: (after.category || 'repair').toLowerCase(), date: after.scheduled_on ? usDate(after.scheduled_on) : '',
+    who: String(after.assigned_to || '').trim().split(/\s+/)[0] || 'Somebody', minutes: after.coming_minutes ? String(after.coming_minutes) : '' };
   const go = async (key, suffix) => { const e = await ON(key); if (e) await autoText(key, e, to, words, `${key}:${after.id}${suffix ? `:${suffix}` : ''}`); };
   if (!before) {
     await go('wo_received');
@@ -122,6 +123,9 @@ export const onWorkOrder = (before, after) => app((m) => m.tellWorkOrder(before,
   }
   if (after.status === 'cancelled' && before.status !== 'cancelled') return go('wo_cancelled');
   if (after.status === 'done' && before.status !== 'done') return go('wo_completed');
+  // The maintenance person's steps (server/workOrders.js): on the way says it was taken too.
+  if (after.coming_at && after.coming_at !== before.coming_at) return go('wo_on_way', after.coming_at);
+  if (after.accepted_at && !before.accepted_at) await go('wo_accepted');
   if (after.scheduled_on && after.scheduled_on !== before.scheduled_on) await go(before.scheduled_on ? 'wo_rescheduled' : 'wo_scheduled', after.scheduled_on);
 });
 
