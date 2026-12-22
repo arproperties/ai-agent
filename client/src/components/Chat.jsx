@@ -522,6 +522,9 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             {(() => {
               const accept = (sg) => api.post(`/suggestions/${sg.id}/accept`).then(() => { setSuggested((x) => x.filter((y) => y.id !== sg.id)); onDueChanged?.(); flash('Added to your list'); }).catch((e) => flash(e.message));
               const dismiss = (sg) => api.post(`/suggestions/${sg.id}/dismiss`).then(() => setSuggested((x) => x.filter((y) => y.id !== sg.id))).catch((e) => flash(e.message));
+              // The boss found "Spotted in your email" no use under the briefing (2026-12-22),
+              // so it is not shown there; the plain home screen still offers them.
+              if (briefShown) return null;
               if (briefShown && suggested.length) {
                 const shown = allSpotted ? suggested : suggested.slice(0, 4);
                 return (
