@@ -12,7 +12,7 @@ import { addProspect } from './prospects.js';
 import { getDefaults, placeDefaults, saveDefaults } from './leaseTerms.js';
 import { allPlaces, apart, keepOwn, mustPlace, over, placeOfBuilding } from './placeStore.js';
 import { usPhone } from './usFormat.js';
-import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, wordsFor, readSection } from './applicationForm.js';
+import { SECTIONS, FILE_KINDS, MOST_FILES, FILE_MB, TOTAL_MB, CONSENTS, TEXT_CONSENT, OFFER_CONSENT, RECORD_KEYS, wordsFor, readSection } from './applicationForm.js';
 import { PACKAGES, checksOf, checkrMode, checkrPasted, saveCheckrKey, removeCheckrKey, placeOrder, getOrder, getReport, reportPdf } from './checkr.js';
 import { requireMaster } from './auth.js';
 import { isMaster } from './access.js';
@@ -132,8 +132,11 @@ export async function submit({ key, answers: sent = {}, consents = {}, signature
 
   const answers = {};
   const errors = [];
+  const given = sent && typeof sent === 'object' ? sent : {};
+  // A page opened before 2026-12-22 has no questions about jail, prison, probation and parole: it is taken without them, and staff see that they were not asked.
+  const older = !RECORD_KEYS.some((k) => k in given);
   for (const section of SECTIONS) {
-    const r = readSection(section, sent && typeof sent === 'object' ? sent : {});
+    const r = readSection(older ? { ...section, fields: section.fields.filter((f) => !RECORD_KEYS.includes(f.key)) } : section, given);
     Object.assign(answers, r.answers);
     errors.push(...r.errors);
   }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, CircleCheck, CircleAlert, Clock, Copy, ExternalLink, FileText, Loader2, RefreshCw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
-import { SECTIONS, FILE_KINDS, shown } from '../../../server/applicationForm.js';
+import { SECTIONS, FILE_KINDS, RECORD_KEYS, shown } from '../../../server/applicationForm.js';
 import { AMRENT_CHECKS, screeningResult, missingResults } from '../../../server/screeningResult.js';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
@@ -292,7 +292,8 @@ function Answers({ app }) {
   return SECTIONS.map((s) => {
     const rows = [...s.fields.map((f) => line(f, a[f.key])).filter(Boolean)];
     const list = s.list && a[s.list.key];
-    if (s.key === 'history' && !a.history) rows.unshift(<div key="none" className="py-2">Nothing checked, which means &ldquo;No&rdquo; to every question.</div>);
+    if (s.key === 'history' && !a.history) rows.unshift(<div key="none" className="py-2">No box checked on the list, which means &ldquo;No&rdquo; to each one.</div>);
+    if (s.key === 'history' && !RECORD_KEYS.some((k) => a[k])) rows.push(<div key="record" className="py-2 text-warn">Jail, prison, probation and parole: not asked when this person applied. Ask them.</div>);
     return (
       <section key={s.key} className={CARD}>
         <h3 className="mb-1 font-medium">{s.title}</h3>

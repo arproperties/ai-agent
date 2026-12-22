@@ -26,6 +26,13 @@ const home = (p, when) => [
   f(`${p}_type`, 'Rent or own', 'choice', { ...when, options: HOME, need: true }),
 ];
 
+// Asked of everyone, each with its own reason: [key, name, the question's end, what else to say].
+const RECORD = [
+  ['jail', 'County jail', 'in county jail', ' If the case was dropped, say so.'], ['prison', 'Prison', 'in state or federal prison (penitentiary)', ''],
+  ['probation', 'Probation', 'on probation', ' Is it finished?'], ['parole', 'Parole', 'on parole', ' Is it finished?'],
+];
+export const RECORD_KEYS = RECORD.map(([k]) => k);
+
 export const SECTIONS = [
   { key: 'apartment', title: 'The apartment', fields: [
     f('building_id', 'Property', 'building', need), f('floor_plan', 'Apartment # or floor plan'), f('bedrooms', 'Bedrooms', 'count'),
@@ -86,7 +93,7 @@ export const SECTIONS = [
   ], list: { key: 'other_income', title: 'Other income', add: 'Add income', most: 6, intro: 'Only income you can document will be counted. You do not have to list child support or alimony unless you want it considered.',
     cols: [f('type', 'Type (benefits, pension, support, other)', 'text', need), f('source', 'Paid by'), f('amount', 'Gross monthly amount ($)', 'money', need)] } },
 
-  { key: 'history', title: 'Credit, rental and criminal history', intro: 'Check each item that is true for you or anyone who will live in the apartment. Any item you leave unchecked means your answer is "No."', fields: [
+  { key: 'history', title: 'Credit, rental and criminal history', intro: 'Check each item that is true for you or anyone who will live in the apartment. Any item you leave unchecked means your answer is "No." Then answer the questions under the list.', fields: [
     f('history', 'Check each one that is true', 'ticks', { wide: true, stack: true, options: [
       ['evicted', 'Has been evicted, or was told by a landlord to move out'], ['eviction_open', 'Has an eviction case filed against them right now'],
       ['left_early', 'Moved out before a lease ended without the landlord agreeing'], ['late_rent', 'Paid rent late more than twice in the last 12 months'],
@@ -94,8 +101,10 @@ export const SECTIONS = [
       ['bankruptcy', 'Has filed for bankruptcy'], ['sued', 'Has been sued by a landlord for unpaid rent or for property damage'],
       ['conviction', 'Has a conviction, or was placed on probation, for a felony, a sex offense, or a crime against a person or property'], ['registry', 'Is required to register as a sex offender in any state']] }),
     f('history_detail', 'For each item you checked, give the year, place and what happened. We may ask you for more information before we decide.', 'area', { wide: true }),
+    ...RECORD.flatMap(([k, name, end, more]) => [yesno(k, `Have you, or anyone who will live with you, ever been ${end}?`),
+      f(`${k}_why`, `${name}: who, why, where and when?${more}`, 'area', { when: [k, 'yes'], need: true, wide: true })]),
     f('credit_note', 'Anything about your credit history you want us to know', 'area', { wide: true }),
-  ] },
+  ], note: 'A yes does not decide your application by itself: a person reads every answer. Leave out anything a court has expunged or sealed.' },
 
   { key: 'vehicles', title: 'Vehicles', intro: 'List every vehicle you or anyone in your household owns or drives, including motorcycles and trailers. All vehicles must follow our parking rules.', fields: [
     yesno('wants_parking', 'Want a reserved parking space (if available)?'), yesno('big_vehicle', 'Will you keep a boat, RV, trailer or work vehicle here?'),
