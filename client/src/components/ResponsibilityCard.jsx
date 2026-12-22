@@ -10,7 +10,7 @@ const STATE = {
   saved: { label: 'Saved', tone: 'border-ok/40 bg-ok/[0.06]', dot: 'text-ok' },
   cancelled: { label: 'Cancelled', tone: 'border-stroke bg-white/[0.03]', dot: 'text-mute' },
 };
-const VERB = { add: 'New responsibility for', edit: 'Change to', remove: 'Remove from' };
+const SAYS = { add: (who) => `New responsibility for ${who}`, edit: (who) => `Change to the responsibility of ${who}`, remove: (who) => `Remove a responsibility of ${who}` };
 
 export default function ResponsibilityCard({ proposal: p, onChanged }) {
   const [busy, setBusy] = useState(null);
@@ -31,7 +31,7 @@ export default function ResponsibilityCard({ proposal: p, onChanged }) {
     <div className={`rounded-2xl border p-3.5 text-sm ${s.tone}`}>
       <p className={`mb-2.5 flex items-center gap-1.5 text-xs font-medium ${s.dot}`}>
         <ClipboardList size={13} strokeWidth={2} />
-        {VERB[p.action]} {p.person}{p.action === 'edit' && "'s responsibility"} · {s.label}
+        {SAYS[p.action](p.person)} · {s.label}
       </p>
       <div className={removing ? 'line-through opacity-70' : ''}>
         {title && <p className="text-[15px] font-medium leading-snug">{title}</p>}

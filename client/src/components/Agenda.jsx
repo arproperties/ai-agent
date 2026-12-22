@@ -116,7 +116,7 @@ function Bar({ i, d, start, end, full, named }) {
   const color = colorOf(i);
   return (
     <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')}
-      style={solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset 5px 0 ${color}` : undefined }}
+      style={solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset calc(5px * var(--way, 1)) 0 ${color}` : undefined }}
       className={`flex min-w-0 shrink-0 items-center gap-1 overflow-hidden font-semibold max-md:text-[9px] ${LINE} ${full ? 'md:text-xs' : 'md:text-[11px]'} pl-1 md:pl-1.5 ${begins ? 'rounded-l' : start ? '' : '-ml-1 md:-ml-1.5'} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1 md:-mr-1.5'} ${i.done ? `line-through ${solid ? 'opacity-60' : 'text-mute'}` : ''}`}>
       {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 max-md:size-2 ${solid ? '' : 'text-bad'}`} /> : <Icon size={11} className="shrink-0 max-md:hidden" style={solid ? undefined : { color }} />)}
       {said && <span className="truncate max-md:[text-overflow:clip]">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
@@ -163,7 +163,7 @@ function Paint({ kinds, onPick, error, onClose }) {
     <Sheet title="Calendar colors" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <div role="radiogroup" aria-label="How things are drawn" className="flex gap-2">
-          {[['blocks', 'Whole day', <span key="a" className="h-6 w-10 rounded" style={{ background: tint }} />], ['full', 'Lines', <span key="b" className="h-3 w-full rounded" style={{ background: tint }} />], ['soft', 'Light lines', <span key="c" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset 5px 0 ${tint}` }} />]].map(([k, name, look]) => (
+          {[['blocks', 'Whole day', <span key="a" className="h-6 w-10 rounded" style={{ background: tint }} />], ['full', 'Lines', <span key="b" className="h-3 w-full rounded" style={{ background: tint }} />], ['soft', 'Light lines', <span key="c" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset calc(5px * var(--way, 1)) 0 ${tint}` }} />]].map(([k, name, look]) => (
             <button key={k} type="button" role="radio" aria-checked={mine.bars === k} onClick={() => onPick({ ...mine, bars: k })} className={PICK(mine.bars === k)}><span className="grid h-6 w-full place-items-center">{look}</span>{name}</button>
           ))}
         </div>
@@ -331,7 +331,7 @@ function Item({ i, options, onClose, onSaved, onGo }) {
 
 function Row({ i, d, onOpen }) {
   return (
-    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 py-2.5 pl-5 pr-4 text-left hover:brightness-110" style={{ boxShadow: `inset 8px 0 ${colorOf(i)}`, background: `color-mix(in srgb, ${colorOf(i)} 18%, transparent)` }}>
+    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 py-2.5 pl-5 pr-4 text-left hover:brightness-110" style={{ boxShadow: `inset calc(8px * var(--way, 1)) 0 ${colorOf(i)}`, background: `color-mix(in srgb, ${colorOf(i)} 18%, transparent)` }}>
       <Mark i={i} className="mt-0.5 size-7" />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm font-medium ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}{i.title}</span>

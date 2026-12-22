@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import Page from './Page';
 
 // Checklists: the points of one job, ticked each time it is done. A person writes a title
-// and a description, Reem decides the points, and they change what they like before saving.
+// and a description, Riley decides the points, and they change what they like before saving.
 // Daily ones come back empty each morning; when-needed ones are started each time the job
 // comes up. The master sees everyone's under Team, and ticks nothing there.
 // The server is server/checklists.js.
@@ -206,7 +206,7 @@ function Editor({ start, onSaved, onCancel }) {
     try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(''); }
   };
   const draft = () => {
-    if (items.length && !confirm('Replace the points below with new ones from Reem?')) return;
+    if (items.length && !confirm('Replace the points below with new ones from Riley?')) return;
     act('draft', async () => {
       const r = await api.post('/checklists/draft', { title, description });
       setItems(r.items.map((text) => ({ text })));
@@ -228,7 +228,7 @@ function Editor({ start, onSaved, onCancel }) {
     <form onSubmit={save} className="space-y-3 rounded-2xl border border-stroke/60 bg-white/[0.03] p-3">
       <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Title, e.g. Tenant move-out" className={FIELD} autoFocus={!start} />
       <TalkBox value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000}
-        placeholder="Describe the job in a line or two. Reem works out the points from this."
+        placeholder="Describe the job in a line or two. Riley works out the points from this."
         className={`${FIELD} resize-none leading-relaxed`} />
       <div className="grid grid-cols-2 gap-2">
         {KINDS.map(([k, name, hint]) => (
@@ -243,7 +243,7 @@ function Editor({ start, onSaved, onCancel }) {
       <button type="button" onClick={draft} disabled={!title.trim() || !!busy}
         className="flex w-full items-center justify-center gap-2 rounded-full border border-p1/50 bg-p1/10 py-2.5 text-sm font-medium transition hover:bg-p1/20 disabled:opacity-50">
         {busy === 'draft' ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-        {busy === 'draft' ? 'Reem is working out the points…' : items.length ? 'Ask Reem for new points' : 'Let Reem make the points'}
+        {busy === 'draft' ? 'Riley is working out the points…' : items.length ? 'Ask Riley for new points' : 'Let Riley make the points'}
       </button>
 
       {items.length > 0 && (
@@ -302,7 +302,7 @@ function Mine() {
           <span className="grid size-20 place-items-center rounded-3xl bg-gradient-to-br from-p1/25 to-p2/10 text-p1"><ListChecks size={34} strokeWidth={1.4} /></span>
           <div>
             <p className="text-lg font-light">No checklists yet</p>
-            <p className="max-w-xs text-sm text-mute">Give a job a title and a line about it, and Reem works out the points to tick.</p>
+            <p className="max-w-xs text-sm text-mute">Give a job a title and a line about it, and Riley works out the points to tick.</p>
           </div>
         </div>
       )}

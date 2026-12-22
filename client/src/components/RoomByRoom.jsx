@@ -112,7 +112,7 @@ export default function RoomByRoom({ items, onItems, photos, url, onPhotos, onDr
           <>
             {left > 0 && (
               <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
-                <p className="min-w-0 flex-1 basis-full sm:basis-0">{left} line{left === 1 ? ' is' : 's are'} not marked yet.</p>
+                <p className="min-w-0 flex-1 basis-full sm:basis-0">{left === 1 ? '1 line is not marked yet.' : `${left} lines are not marked yet.`}</p>
                 <button type="button" onClick={() => go(rooms.findIndex(([, l]) => l.some((it) => !ok(it))))} className={GHOST}>Show me</button>
                 <button type="button" onClick={() => fill(null)} className={GHOST}><Check size={13} /> Everything else is {good}</button>
               </div>

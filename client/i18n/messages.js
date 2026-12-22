@@ -117,7 +117,7 @@ export function sites(code, file) {
         for (const k of kids) {
           if (!k.node) continue;
           const inside = worded && run.includes(k);
-          if (!inside && !k.el && !asIs(n) && isHost(n) && !draws(k.node)) add({ kind: 'value', start: k.node.start, end: k.node.end });
+          if (!inside && !k.el && !asIs(n) && isHost(n) && !written(n) && !draws(k.node)) add({ kind: 'value', start: k.node.start, end: k.node.end });
           visit(k.node, { said: !asIs(n) });
         }
         return;
