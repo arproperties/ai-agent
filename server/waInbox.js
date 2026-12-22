@@ -259,7 +259,16 @@ export function startWaSummary() {
 }
 
 /** The AI agents answer what the rent assistant did not take. Returns the guests they dealt with. Never throws. */
+// numbers whose automatic replies are switched off are left to a person
+const unmuted = async (incoming) => {
+  const phones = [...new Set(incoming.map((m) => m.from))];
+  if (!phones.length) return incoming;
+  const off = new Set((await db.prepare(`SELECT phone FROM wa_auto_off WHERE phone IN (${phones.map(() => '?').join(',')})`).all(...phones)).map((r) => r.phone));
+  return incoming.filter((m) => !off.has(m.from));
+};
+
 export async function agentReply(incoming) {
+  incoming = await unmuted(incoming);
   const answered = new Set();
   if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
   // several messages at once from one guest are one question
@@ -291,6 +300,7 @@ const AUTO_QUIET_SECONDS = 12 * 60 * 60;
 
 /** The automatic reply: one fixed text, at most once in 12 hours per guest (a reply typed by hand counts too). Never throws. Returns how many were sent. */
 export async function autoReply(parsed) {
+  parsed = { ...parsed, incoming: await unmuted(parsed.incoming) };
   if ((await setting('auto_reply_on')).toLowerCase() !== 'true') return 0;
   const text = (await setting('auto_reply_text')).trim();
   if (!text || !(await setting('access_token')) || !(await setting('phone_id'))) return 0;
@@ -319,7 +329,8 @@ waInboxRoutes.get('/chats', async (req, res) => {
   const like = `%${q}%`;
   const rows = await db.prepare(
     `SELECT phone, COALESCE(MAX(name) FILTER (WHERE direction = 'in'), '') AS name, MAX(at) AS last_at, COUNT(*)::int AS count,
-            (ARRAY_AGG(body ORDER BY at DESC))[1] AS last_body
+            (ARRAY_AGG(body ORDER BY at DESC))[1] AS last_body,
+            EXISTS (SELECT 1 FROM wa_auto_off o WHERE o.phone = wa_messages.phone) AS auto_off
        FROM wa_messages
       WHERE (? = '' OR phone LIKE ? OR name ILIKE ? OR body ILIKE ?)
       GROUP BY phone ORDER BY MAX(at) DESC LIMIT 200`,
@@ -329,7 +340,16 @@ waInboxRoutes.get('/chats', async (req, res) => {
 waInboxRoutes.get('/chats/:phone', async (req, res) => {
   const phone = String(req.params.phone).replace(/\D/g, '');
   const rows = await db.prepare('SELECT id, direction, name, kind, body, status, at FROM wa_messages WHERE phone = ? ORDER BY at, id LIMIT 500').all(phone);
-  res.json({ phone, messages: rows });
+  const off = !!(await db.prepare('SELECT 1 AS x FROM wa_auto_off WHERE phone = ?').get(phone));
+  res.json({ phone, messages: rows, autoOff: off });
+});
+/** Automatic replies for one chat: { on: false } stops the picked agents and the greeting answering this number. */
+waInboxRoutes.put('/chats/:phone/auto', async (req, res) => {
+  const phone = String(req.params.phone).replace(/\D/g, '');
+  if (!phone || typeof req.body?.on !== 'boolean') return res.status(400).json({ error: 'Say on or off.' });
+  if (req.body.on) await db.prepare('DELETE FROM wa_auto_off WHERE phone = ?').run(phone);
+  else await db.prepare('INSERT INTO wa_auto_off (phone) VALUES (?) ON CONFLICT (phone) DO NOTHING').run(phone);
+  res.json({ phone, autoOff: !req.body.on });
 });
 
 /** The Setup box. The app secret is never sent back: only whether it is set. */

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { db } from '../server/db.js';
-import { waInboxRoutes, agentReply, useWaSender } from '../server/waInbox.js';
+import { waInboxRoutes, agentReply, autoReply, useWaSender } from '../server/waInbox.js';
 import { useAgentModel } from '../server/waAgents.js';
 
 process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
@@ -20,7 +20,7 @@ let sent; let asked; let n = 0;
 
 test.after(() => { useWaSender(null); useAgentModel(null); server.close(); });
 test.beforeEach(async () => {
-  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_agents');
+  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_agents; DELETE FROM wa_auto_off');
   sent = []; asked = [];
   useWaSender(async (p) => { sent.push(p.text.body); return `wamid.A${++n}`; });
   useAgentModel(async (a) => {
@@ -111,4 +111,22 @@ test('a row picked from the Agents page answers from that agent\'s prompt; only 
     await db.prepare('DELETE FROM agents WHERE id IN (?, ?, ?, ?)').run(agent.id, theirs.id, assigned.id, 0);
     await db.prepare('DELETE FROM users WHERE id IN (?, ?)').run(user, other);
   }
+});
+
+test('automatic replies can be switched off for one chat, and back on', async () => {
+  await save();
+  await call('PUT', '/settings', { autoReplyOn: true, autoReplyText: 'Thanks, we will reply shortly.' });
+  assert.equal((await call('PUT', `/chats/${G}/auto`, { on: 'no' })).status, 400);
+  assert.equal((await call('PUT', `/chats/${G}/auto`, { on: false })).status, 200);
+  const msg = [{ from: G, type: 'text', body: 'check-in time?', id: `in${++n}` }];
+  assert.equal((await agentReply(msg)).size, 0); // the agent stays quiet for this number
+  assert.equal(await autoReply({ incoming: msg }), 0); // and so does the greeting
+  assert.equal(sent.length, 0);
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES ('wamid.off1', 'in', ?, '', 'text', 'hi', ?)").run(G, Math.floor(Date.now() / 1000));
+  assert.equal((await (await call('GET', `/chats/${G}`)).json()).autoOff, true);
+  assert.equal((await (await call('GET', '/chats')).json()).chats.find((c) => c.phone === G).auto_off, true);
+  assert.equal((await call('PUT', `/chats/${G}/auto`, { on: true })).status, 200);
+  assert.equal((await (await call('GET', `/chats/${G}`)).json()).autoOff, false);
+  assert.equal((await agentReply(msg)).size, 1); // back on
+  assert.deepEqual(sent, ['Check-in is from 3 PM.']);
 });

@@ -68,6 +68,7 @@ export default function WhatsAppInbox({ onBack }) {
   const [chats, setChats] = useState(null);
   const [sel, setSel] = useState(null);
   const [thread, setThread] = useState([]);
+  const [autoOff, setAutoOff] = useState(false);
   const [err, setErr] = useState('');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -93,9 +94,13 @@ export default function WhatsAppInbox({ onBack }) {
 
   useEffect(() => {
     if (!sel) { setThread([]); return; }
-    api.get(`/wa-inbox/chats/${sel}`).then((d) => setThread(d.messages)).catch((e) => setErr(e.message));
+    api.get(`/wa-inbox/chats/${sel}`).then((d) => { setThread(d.messages); setAutoOff(!!d.autoOff); }).catch((e) => setErr(e.message));
   }, [sel, tick]);
 
+  const toggleAuto = async () => {
+    setErr('');
+    try { const d = await api.put(`/wa-inbox/chats/${sel}/auto`, { on: autoOff }); setAutoOff(d.autoOff); setTick((n) => n + 1); } catch (x) { setErr(x.message); }
+  };
   const lastIn = [...thread].reverse().find((m) => m.direction === 'in');
   const open = !!lastIn && Date.now() / 1000 - Number(lastIn.at) < 24 * 3600;
   const send = async (e) => {
@@ -139,12 +144,18 @@ export default function WhatsAppInbox({ onBack }) {
                   <span className="shrink-0 text-xs text-mute">{c.count}</span>
                 </div>
                 <div className="truncate text-sm text-mute">{c.name ? `${shown(c.phone)} · ` : ''}{c.last_body}</div>
-                <div className="text-xs text-mute/70">{when(c.last_at)}</div>
+                <div className="text-xs text-mute/70">{when(c.last_at)}{c.auto_off ? ' · Automatic replies off' : ''}</div>
               </button>
             ))}
           </div>
           <div className="space-y-2">
             {!sel && <p className="text-sm text-mute">Pick a number.</p>}
+            {sel && (
+              <label className="flex items-center gap-2 rounded-xl bg-white/5 px-3.5 py-2 text-sm">
+                <input type="checkbox" checked={!autoOff} onChange={toggleAuto} />
+                Automatic replies for this number <span className="text-mute">{autoOff ? '· off: only you answer' : '· on'}</span>
+              </label>
+            )}
             {thread.map((m) => (
               <div key={m.id} className={`max-w-[80%] whitespace-pre-line break-words rounded-2xl px-4 py-2.5 ${m.direction === 'out' ? 'ml-auto bg-p1/20' : 'bg-white/10'}`}>
                 {m.body}

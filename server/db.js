@@ -2397,6 +2397,11 @@ await db.exec(`
     phone TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE
   );
+  -- numbers whose automatic replies (the picked agents and the greeting) are switched off, one chat at a time
+  CREATE TABLE IF NOT EXISTS wa_auto_off (
+    phone TEXT PRIMARY KEY,
+    created_at BIGINT DEFAULT ${NOW}
+  );
   CREATE TABLE IF NOT EXISTS wa_reem_sessions (
     phone TEXT PRIMARY KEY,
     step TEXT NOT NULL,
