@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api';
+import * as words from './say';
+import { follow, inApp, openPhoneSettings, placeAllowed, unfollow } from './phoneApp';
 
 // Where this phone is, for a staff member (server/whereabouts.js). While the admin has it on, the app opens only with the
 // location on. The phone's own question comes once; the app cannot answer it for anybody, and says plainly what is kept.
 //
 // While the app is on the screen the phone is followed: a place is sent when it moved, and once a minute when it did not,
-// so how long somebody stays is known. With the app in the background the phone says nothing, and nothing is sent.
+// so how long somebody stays is known. With a web page in the background the phone says nothing, and nothing is sent.
+//
+// In the installed app (lib/phoneApp.js) the phone says it itself, page or no page. This page then only listens: what it
+// hears while somebody looks at it, it sends too, so the place is there at once when they open it, whatever the hour.
 
 const SAID_YES = 'jnrpro:location'; // this device was allowed before: go straight to the phone's own question
 const EVERY = 60_000;
@@ -46,9 +51,10 @@ export const useSharing = () => useSyncExternalStore((f) => { ears.add(f); retur
 /** 'free': nothing to ask. 'ask', 'asking', 'blocked': the app waits behind the question. 'finding': allowed, no place yet. 'on': it is shared. */
 export function useWhereabouts() {
   const [state, setState] = useState('free');
+  const [hours, setHours] = useState(null);
   const go = useRef(() => {});
   useEffect(() => {
-    let gone = false; let watch = null; let last = null; let best = null; let since = 0; let beat = null; let must = false; let allowed = false; let perm = null; let asked = false;
+    let gone = false; let watch = null; let last = null; let best = null; let since = 0; let beat = null; let must = false; let allowed = false; let perm = null; let asked = false; let going = false;
     const tell = (body) => api.put('/my-location', body).catch(() => {}); // no signal: the next one says it
     const send = (p) => { last = { ...p, t: Date.now() }; const { moved, felt } = motion; motion.moved = 0; motion.felt = 0; return tell({ lat: p.lat, lng: p.lng, accuracy: p.accuracy, ...(felt ? { moved, felt } : {}) }); };
     const stop = () => { if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null; clearInterval(beat); beat = null; share(false); deaf(); window.removeEventListener('click', tapped); };
@@ -80,7 +86,29 @@ export function useWhereabouts() {
         navigator.geolocation.getCurrentPosition(heard, () => {}, { enableHighAccuracy: true, maximumAge: 30_000, timeout: 25_000 });
       }, 20_000);
     };
+    // The installed app: the phone's own permission, and the phone's own watch.
+    const lookApp = async (press) => {
+      const may = await placeAllowed(press).catch(() => 'denied');
+      if (gone) return;
+      if (may !== 'granted') { if (may === 'denied' || press) { setState('blocked'); tell({ state: 'off' }); } else setState('ask'); return; }
+      setState((s) => (s === 'on' ? s : 'finding'));
+      since = Date.now(); listen();
+      if (going) return;
+      going = true;
+      await follow({
+        giveKey: (body) => api.post('/my-location/phone', body).then((r) => r.key),
+        heard: (p) => { if (document.visibilityState === 'visible') heard({ coords: { latitude: p.lat, longitude: p.lng, accuracy: p.accuracy } }); },
+        failed: (code) => { if (gone) return; if (code === 'NOT_AUTHORIZED') { going = false; setState('blocked'); tell({ state: 'off' }); } else { setState('on'); tell({ state: 'lost' }); } },
+        words: {
+          // Said by the phone itself, in the language of the app (client/i18n/records.js has them for the translators).
+          following: words.__t('Your location is on while you work.'), restarted: words.__t('Your phone was restarted. Tap here to turn your work location on again.'),
+          signIn: words.__t('Open JNRPro and sign in again.'), jobs: words.__t('New jobs'), notices: words.__t('Messages and reminders'),
+        },
+      }).catch(() => { going = false; if (!gone) { setState('on'); tell({ state: 'lost' }); } });
+      share(going);
+    };
     const look = async () => {
+      if (inApp()) { lookApp(false); return; }
       try { perm ??= await navigator.permissions?.query({ name: 'geolocation' }); } catch { perm = null; }
       if (gone) return;
       if (perm) perm.onchange = () => { if (!gone && must) { stop(); look(); } };
@@ -89,17 +117,26 @@ export function useWhereabouts() {
       else if (kept.get()) { setState('asking'); start(); }
       else setState('ask');
     };
-    go.current = () => { stop(); setState('asking'); asked = true; askMotion(); start(); };
-    const seen = () => { if (!must) return; if (document.visibilityState === 'hidden') stop(); else if (allowed) start(); };
+    go.current = (settings) => {
+      if (inApp()) { if (settings) openPhoneSettings(); else { setState('asking'); lookApp(true); } return; }
+      stop(); setState('asking'); asked = true; askMotion(); start();
+    };
+    const seen = () => {
+      if (!must) return;
+      if (inApp()) { if (document.visibilityState === 'visible' && !going) lookApp(false); return; } // back from the phone's settings
+      if (document.visibilityState === 'hidden') stop(); else if (allowed) start();
+    };
     const begin = () => api.get('/my-location').then((r) => {
-      if (gone || !r.must) return;
+      if (gone) return;
+      if (!r.must) { unfollow(); return; }
       must = true;
-      if (!navigator.geolocation) { tell({ state: 'none' }); return; }
+      setHours(r.hours || null);
+      if (!inApp() && !navigator.geolocation) { tell({ state: 'none' }); return; }
       look();
     }).catch(() => {});
     begin();
     document.addEventListener('visibilitychange', seen);
     return () => { gone = true; stop(); if (perm) perm.onchange = null; document.removeEventListener('visibilitychange', seen); };
   }, []);
-  return { state, turnOn: () => go.current() };
+  return { state, hours, turnOn: () => go.current(), openSettings: () => go.current(true) };
 }

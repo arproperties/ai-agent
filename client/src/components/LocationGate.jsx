@@ -1,6 +1,8 @@
 import { Loader2, LogOut, MapPin, MapPinOff } from 'lucide-react';
 import { useWhereabouts } from '../lib/whereabouts';
+import { inApp } from '../lib/phoneApp';
 
+const hour = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 const PHONE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1) ? 'apple' : /Android/.test(navigator.userAgent) ? 'android' : 'computer';
 
 /**
@@ -8,7 +10,8 @@ const PHONE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(naviga
  * It says what is kept and who sees it, before the phone asks its own question. Not for the admins, and not for tenants.
  */
 export default function LocationGate({ onLogout }) {
-  const { state, turnOn } = useWhereabouts();
+  const { state, hours, turnOn, openSettings } = useWhereabouts();
+  const app = inApp();
   if (!['ask', 'asking', 'blocked'].includes(state)) return null;
   const blocked = state === 'blocked';
   return (
@@ -19,19 +22,23 @@ export default function LocationGate({ onLogout }) {
         <p className="mt-1.5 text-sm text-mute">{blocked ? 'JNRPro opens for work only with the location on.' : 'JNRPro needs it while you work. Your phone asks you next: press Allow.'}</p>
         {blocked ? (
           <ol className="mt-4 list-decimal space-y-1.5 rounded-2xl border border-stroke py-3 pl-8 pr-4 text-left text-sm">
-            {PHONE === 'apple' && <><li>Open Settings, then Privacy & Security, then Location Services, and turn it on.</li><li>In that list open Safari Websites (or JNRPro). Pick While Using the App, and turn on Precise Location.</li><li>Come back here and press Try again.</li></>}
-            {PHONE === 'android' && <><li>Swipe down from the top and turn on Location.</li><li>In Chrome press the icon left of the address, then Permissions, then Location, and Allow.</li><li>Come back here and press Try again.</li></>}
+            {app && PHONE === 'apple' && <><li>Press Open settings, then Location.</li><li>Pick Always, and turn on Precise Location.</li><li>Come back here.</li></>}
+            {app && PHONE === 'android' && <><li>Press Open settings, then Permissions, then Location.</li><li>Pick Allow only while using the app, and turn on precise location.</li><li>Come back here.</li></>}
+            {!app && PHONE === 'apple' && <><li>Open Settings, then Privacy & Security, then Location Services, and turn it on.</li><li>In that list open Safari Websites (or JNRPro). Pick While Using the App, and turn on Precise Location.</li><li>Come back here and press Try again.</li></>}
+            {!app && PHONE === 'android' && <><li>Swipe down from the top and turn on Location.</li><li>In Chrome press the icon left of the address, then Permissions, then Location, and Allow.</li><li>Come back here and press Try again.</li></>}
             {PHONE === 'computer' && <><li>Press the icon left of the address at the top.</li><li>Set Location to Allow.</li><li>Come back here and press Try again.</li></>}
           </ol>
         ) : (
           <ul className="mt-4 space-y-1.5 rounded-2xl border border-stroke px-4 py-3 text-left text-sm text-txt/85">
             <li>Saved: where you are, where you went, how long you stayed, and whether the phone is moving, for 30 days.</li>
             <li>Who sees it: your manager and the office.</li>
-            <li>Only while JNRPro is open. When you close it, it stops.</li>
+            {!app && <li>Only while JNRPro is open. When you close it, it stops.</li>}
+            {app && <li>Also with JNRPro closed or the phone locked. The top of your phone says so while it is on.</li>}
+            {app && hours && (hours[0] === hours[1] ? <li>Day and night, until you sign out.</li> : <li>With JNRPro closed: only from {hour(hours[0])} to {hour(hours[1])}, or while you are on a job. At other times nothing is saved.</li>)}
           </ul>
         )}
-        <button onClick={turnOn} disabled={state === 'asking'} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-p1 to-p2 px-4 py-3 text-base font-medium text-white active:scale-[0.98] disabled:opacity-60">
-          {state === 'asking' ? <><Loader2 size={18} className="animate-spin" /> Press Allow on your phone</> : blocked ? 'Try again' : <><MapPin size={18} /> Turn on location</>}
+        <button onClick={blocked && app ? openSettings : turnOn} disabled={state === 'asking'} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-p1 to-p2 px-4 py-3 text-base font-medium text-white active:scale-[0.98] disabled:opacity-60">
+          {state === 'asking' ? <><Loader2 size={18} className="animate-spin" /> Press Allow on your phone</> : blocked ? (app ? 'Open settings' : 'Try again') : <><MapPin size={18} /> Turn on location</>}
         </button>
         <button onClick={onLogout} className="mt-2 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm text-mute hover:text-txt"><LogOut size={14} /> Sign out</button>
       </div>

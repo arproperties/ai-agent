@@ -21,6 +21,7 @@ export const SKIP_TABLES = new Set([
   'stays', // Airbnb's and Vrbo's own bookings, followed every twenty minutes
   'chat_recaps', 'lease_import_reads', 'own_words',
   'staff_locations', 'staff_points', // where the staff's phones say they are, every minute
+  'staff_phones', 'phone_notes', // the installed app's own traffic
   'sms_messages', 'sms_links', 'sms_talks', // every text is its own record, with who sent it; Telnyx's status changes are not anyone's doing
   'portal_sessions', 'portal_devices', // a tenant's browser signed in, and their phones
   'qb_sessions', 'qb_queue', 'qb_lists', 'qb_log', 'qb_looks', 'qb_sync', // QuickBooks' own traffic; what a person changed is logged where they changed it

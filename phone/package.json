@@ -1,0 +1,16 @@
+{
+  "name": "jnrpro-phone",
+  "private": true,
+  "version": "1.0.0",
+  "description": "JNRPro as an app on the staff's phones: the same app as jnrpro.co, and their location while they work with the app closed.",
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/ios": "9.2.0",
+    "@capgo/background-geolocation": "9.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  }
+}

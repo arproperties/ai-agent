@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff, X } from 'lucide-react';
+import { appRings, inApp, onFollow } from '../lib/phoneApp';
 import { canPush, isSubscribed, enablePush, disablePush, testPush } from '../lib/push';
 
 // Turning the phone's notifications on, and off again.
@@ -27,6 +28,7 @@ export function usePush() {
   const [busy, setBusy] = useState(false);
 
   const check = useCallback(() => {
+    if (appRings()) return setState('on'); // the installed app rings by itself (lib/phoneApp.js)
     if (!canPush()) return setState('unavailable');
     isSubscribed().then((on) => setState(on ? 'on' : 'off'), () => setState('off'));
   }, []);
@@ -34,10 +36,11 @@ export function usePush() {
   useEffect(() => {
     check();
     watchers.add(check);
+    const quiet = onFollow(check);
     // Someone can revoke the permission in their phone's settings without ever opening
     // Riley, so coming back to the app asks the browser again rather than trusting this.
     document.addEventListener('visibilitychange', check);
-    return () => { watchers.delete(check); document.removeEventListener('visibilitychange', check); };
+    return () => { quiet(); watchers.delete(check); document.removeEventListener('visibilitychange', check); };
   }, [check]);
 
   // Returns { ok, reason } so each caller can say what went wrong in its own way. The
@@ -68,7 +71,7 @@ export function usePush() {
 /** The bell in the menu, beside sign out. Hidden entirely where it could not work. */
 export function NotifyBell() {
   const { state, busy, toggle } = usePush();
-  if (state === null || state === 'unavailable') return null;
+  if (state === null || state === 'unavailable' || inApp()) return null;
   const on = state === 'on';
   const label = on ? 'Notifications are on — tap to turn off' : 'Turn on notifications';
   return (

@@ -8,6 +8,7 @@ import { dictationRoute } from './dictation.js';
 import { spoken, prepare, cachedPath, claim, streamTo } from './tts.js';
 import { command } from './voiceCommand.js';
 import { authRoutes, requireUser, requireMaster } from './auth.js';
+import { getAppRoutes, myPhoneRoutes, phoneRoutes } from './phoneApp.js';
 import { myLocationRoutes, startWhereabouts, whereRoutes } from './whereabouts.js';
 import { agentOut, agentIn, agentLinks } from './agents.js';
 import { chatAgents, canUseAgent, isMaster } from './access.js';
@@ -99,8 +100,10 @@ app.use('/api/sign', signRoutes);
 app.use('/api/portal', portalRoutes); // the tenant portal: tenants' own accounts and sign-in, apart from staff (server/portal.js)
 app.use('/api/r', linkRoutes); // a private link a text carries, like a payment's receipt (server/sms.js) // a tenant signing their lease from the private link staff sent them (server/leaseSigning.js)
 app.use('/api/stays', stayFeedRoutes); // a unit's taken nights, for Airbnb and Vrbo to read by its own private link (server/airbnb.js)
+app.use('/api/phone', phoneRoutes); // the installed app, by its own key: where it is, and its notices (server/phoneApp.js)
+app.use('/api/get', getAppRoutes); // the Android app to install
 app.use('/api', requireUser); // everything below needs a signed-in user
-app.use('/api/my-location', myLocationRoutes); // a staff member's phone says where it is (server/whereabouts.js)
+app.use('/api/my-location', myPhoneRoutes, myLocationRoutes); // a staff member's phone says where it is (server/whereabouts.js)
 app.use('/api', actorContext); // every change from here on is this person's, in the activity log
 app.use('/api', buildingContext); // whose properties they work with: every list below shows only those (server/buildingAccess.js)
 app.use('/api', moduleGate); // the leasing and property screens are modules, ticked per person (server/modules.js)

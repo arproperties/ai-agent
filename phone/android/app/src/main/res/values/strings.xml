@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JNRPro Staff</string>
+    <string name="title_activity_main">JNRPro Staff</string>
+    <string name="package_name">co.jnrpro.staff</string>
+    <string name="custom_url_scheme">co.jnrpro.staff</string>
+    <!-- The line at the top of the phone while its location is on. -->
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_bell</string>
+    <string name="capacitor_background_geolocation_notification_color">#7C3AED</string>
+</resources>

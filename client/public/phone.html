@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>JNRPro app for staff</title>
+<link rel="icon" href="/icons/home-192.png">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0912;color:#eceaf4;font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:460px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 20px 48px}
+.icon{width:76px;height:76px;border-radius:20px;display:block}
+h1{font-size:26px;line-height:1.2;margin:18px 0 6px}
+h2{font-size:18px;margin:28px 0 8px}
+p{margin:0 0 12px;color:#b9b4cc}
+ol{margin:0;padding:0 0 0 24px}
+li{margin:0 0 10px}
+.get{display:block;margin:20px 0 6px;padding:16px;border-radius:18px;background:linear-gradient(135deg,#7c3aed,#c026d3);color:#fff;text-align:center;text-decoration:none;font-weight:600;font-size:18px}
+.box{border:1px solid #2c2840;background:#141122;border-radius:18px;padding:16px 18px;margin-top:16px}
+.box p:last-child{margin:0}
+.lang{display:flex;gap:8px;margin-top:16px}
+.lang button{border:1px solid #2c2840;background:none;color:#eceaf4;border-radius:999px;padding:9px 16px;font:inherit;font-size:15px}
+.lang button[aria-pressed=true]{background:#7c3aed33;border-color:#7c3aed}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <img class="icon" src="/icons/home-512.png" alt="">
+  <div class="lang"><button data-l="en">English</button><button data-l="es">Español</button></div>
+
+  <section lang="en" data-in="en">
+    <h1>JNRPro app for staff</h1>
+    <p>For the people who work at our properties. Tenants do not need it.</p>
+    <a class="get" href="/api/get/jnrpro.apk">Download for Android</a>
+    <h2>How to install it</h2>
+    <ol>
+      <li>Press <b>Download for Android</b>, then open the file.</li>
+      <li>If your phone says it may not install from here, press <b>Settings</b>, turn on <b>Allow from this source</b>, and go back.</li>
+      <li>Press <b>Install</b>. Your phone may say it does not know this app, because it does not come from the Play Store. Check that you got it from jnrpro.co, then go on.</li>
+      <li>Open <b>JNRPro Staff</b> and sign in as you always do.</li>
+      <li>Press <b>Turn on location</b>, then <b>While using the app</b>, and allow notifications.</li>
+      <li>If it asks to run in the background, press <b>Allow</b>.</li>
+    </ol>
+    <div class="box"><p><b>What it shares.</b> Your manager and the office see where you are while you work, also with the app closed or the phone locked, and it is kept for 30 days. With the app closed, that is only in working hours or while you are on a job. Your phone shows a line at the top while it is on. Signing out stops it.</p></div>
+    <div class="box"><p><b>iPhone.</b> The iPhone app is not ready yet. Until then use jnrpro.co in Safari.</p></div>
+  </section>
+
+  <section lang="es" data-in="es" hidden>
+    <h1>App de JNRPro para el personal</h1>
+    <p>Para quienes trabajan en nuestras propiedades. Los inquilinos no la necesitan.</p>
+    <a class="get" href="/api/get/jnrpro.apk">Descargar para Android</a>
+    <h2>Cómo instalarla</h2>
+    <ol>
+      <li>Pulsa <b>Descargar para Android</b> y abre el archivo.</li>
+      <li>Si el teléfono dice que no puede instalar desde aquí, pulsa <b>Ajustes</b>, activa <b>Permitir desde esta fuente</b> y vuelve atrás.</li>
+      <li>Pulsa <b>Instalar</b>. El teléfono puede decir que no conoce esta app, porque no viene de Play Store. Comprueba que la descargaste de jnrpro.co y continúa.</li>
+      <li>Abre <b>JNRPro Staff</b> e inicia sesión como siempre.</li>
+      <li>Pulsa <b>Activar la ubicación</b>, luego <b>Mientras se usa la app</b>, y permite las notificaciones.</li>
+      <li>Si pide funcionar en segundo plano, pulsa <b>Permitir</b>.</li>
+    </ol>
+    <div class="box"><p><b>Qué comparte.</b> Tu encargado y la oficina ven dónde estás mientras trabajas, también con la app cerrada o el teléfono bloqueado, y se guarda 30 días. Con la app cerrada, solo en horario de trabajo o mientras haces un trabajo. El teléfono muestra un aviso arriba mientras está activa. Al cerrar sesión se detiene.</p></div>
+    <div class="box"><p><b>iPhone.</b> La app para iPhone todavía no está lista. Mientras tanto usa jnrpro.co en Safari.</p></div>
+  </section>
+</main>
+<script>
+(function () {
+  var all = document.querySelectorAll('[data-in]'), keys = document.querySelectorAll('[data-l]');
+  function show(l) {
+    all.forEach(function (s) { s.hidden = s.dataset.in !== l; });
+    keys.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.l === l)); });
+    document.documentElement.lang = l;
+  }
+  keys.forEach(function (b) { b.onclick = function () { show(b.dataset.l); }; });
+  show(/^es/i.test(navigator.language) ? 'es' : 'en');
+})();
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@ import TalkBox from './TalkBox';
 import { useEffect, useState, useRef } from 'react';
 import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Navigation, Refrigerator, Snowflake, Sparkles, Zap, Loader2, MessageSquarePlus, Package, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, UserRound, Wrench, X } from 'lucide-react';
 import { canDo, isCleaner, isCrew } from '../lib/actions';
+import GetStaffApp from './GetStaffApp';
 import { NotifyBanner } from './Notifications';
 import { api } from '../lib/api';
 import { language, written } from '../lib/say';
@@ -848,6 +849,7 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
           )}
         </div>
         {crew && <NotifyBanner jobs />}
+        {crew && <GetStaffApp />}
         {sent && <p className="flex items-center gap-2 rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3 text-sm"><Check size={16} className="shrink-0 text-ok" /> {sent.assigned_to ? `Sent to ${sent.assigned_to}, and the office knows.` : 'Sent. The office gives it to somebody.'}</p>}
         {waiting.length > 0 && (
           <button onClick={() => setOpen(waiting[0].id)} className="flex w-full animate-pulse items-center gap-3 rounded-2xl border border-bad/40 bg-bad/15 p-3.5 text-left">

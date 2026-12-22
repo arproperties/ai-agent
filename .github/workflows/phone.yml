@@ -1,0 +1,114 @@
+# The staff's phone app (phone/), built where there is a phone's tools: Android on Linux, iPhone on a Mac.
+#
+# The Android app comes out without a signature, after a trial on an emulated phone (phone/trial/run.sh). It is left on the
+# branch phone-build, with the trial's lines and pictures; it is signed on the office's computer (phone/sign.mjs) and put in
+# server/app/jnrpro.apk, which is what staff install. The iPhone app is only checked to build: installing one takes Apple's
+# membership. No key of any kind is in here.
+name: Phone app
+on:
+  push:
+    branches: [staff-app]
+    paths: ['phone/**', 'client/src/lib/phoneApp.js', '.github/workflows/phone.yml']
+permissions:
+  contents: read
+concurrency:
+  group: phone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - name: Build
+        working-directory: phone
+        shell: bash
+        run: |
+          mkdir -p out keys && chmod +x android/gradlew
+          npm ci --no-audit --no-fund
+          npx cap sync android
+          (cd android && ./gradlew --no-daemon assembleRelease -PbuildNumber=${{ github.run_number }}) 2>&1 | tee out/build.txt
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/jnrpro-unsigned.apk
+          # The trial's own app: the same one, talking to phone/trial/server.mjs on this machine.
+          sed -i 's#https://jnrpro.co#http://10.0.2.2:8080#' capacitor.config.json
+          npx cap copy android
+          (cd android && ./gradlew --no-daemon assembleRelease -Pcleartext=true) 2>&1 | tail -20
+          # A key made here and thrown away, to see that sign.mjs signs as Android wants it.
+          openssl req -x509 -newkey rsa:3072 -nodes -days 30 -subj "/CN=Trial" -keyout keys/key.pem -out keys/cert.pem 2>/dev/null
+          node sign.mjs android/app/build/outputs/apk/release/app-release-unsigned.apk trial.apk keys
+          node sign.mjs out/jnrpro-unsigned.apk real.apk keys
+          SIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          for a in trial real; do $SIGNER verify --verbose $a.apk; done | tee out/signature.txt
+      - name: Trial on an emulated phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          pre-emulator-launch-script: |
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sleep 2
+          script: bash phone/trial/run.sh trial.apk real.apk
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: android, path: phone/out, if-no-files-found: warn }
+  android-out:
+    needs: android
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: android, path: out }
+      - name: Leave it on its branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} ${{ needs.android.result }}" > result.txt
+          git init -q -b phone-build && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
+          git add -A && git commit -q -m "Build ${{ github.run_number }}"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" phone-build
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Build for the simulator
+        working-directory: phone
+        shell: bash
+        run: |
+          mkdir -p out && npm ci --no-audit --no-fund && npx cap sync ios
+          xcodebuild -version | tee out/build.txt
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee full.txt | grep -E "error:|warning: .*(deprecat|plist)|BUILD " | tee -a out/build.txt
+      - name: Open it once
+        working-directory: phone
+        shell: bash
+        run: |
+          APP=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)
+          ID=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0));console.log(Object.entries(d.devices).filter(([k])=>/iOS/.test(k)).flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name)).at(-1).udid)")
+          xcrun simctl boot $ID && xcrun simctl bootstatus $ID -b > /dev/null
+          xcrun simctl install $ID "$APP" && xcrun simctl launch $ID co.jnrpro.staff | tee -a out/build.txt
+          sleep 25 && xcrun simctl io $ID screenshot out/iphone.png
+      - name: Leave what it said on its branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        working-directory: phone
+        run: |
+          tail -60 full.txt > out/last-lines.txt || true
+          cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} ${{ job.status }}" > result.txt
+          git init -q -b phone-build-iphone && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
+          git add -A && git commit -q -m "Build ${{ github.run_number }}"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" phone-build-iphone
