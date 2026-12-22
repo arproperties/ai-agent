@@ -161,6 +161,8 @@ export async function getRequest(userId, id) {
   return db.prepare('SELECT * FROM ars_booking_requests WHERE id = ? AND user_id = ?').get(Number(id), userId);
 }
 
+// saifsys may have saved the booking before it stopped answering: never "not created", and never tried again unchecked.
+export const UNKNOWN = 'saifsys did not answer, so it is not known whether the booking was made. Check in saifsys before trying again.';
 const cardOut = ({ input, ...r }) => r; // the card needs the quote and the outcome, not the raw input
 
 export async function proposeBooking(user, input, conversationId = null) {
@@ -208,13 +210,34 @@ export async function decideBooking(user, id, create) {
       // Back to pending with the new price on the card: the person decides again.
       await db.prepare(`UPDATE ars_booking_requests SET status = 'pending', quote = ?, note = ? WHERE id = ?`)
         .run(JSON.stringify(e.quote), 'The price changed in saifsys. Check the new total, then tap Create again.', r.id);
-    } else if (e.code === 'no_answer') {
-      await finish({ status: 'failed', error: 'saifsys did not answer, so it is not known whether the booking was made. Check in saifsys before trying again.' });
+    } else if (e.code === 'no_answer' || e.status >= 500) {
+      await finish({ status: 'failed', error: UNKNOWN });
     } else {
       await finish({ status: 'failed', error: explain(e, email) });
     }
   }
   return getRequest(user.id, id);
+}
+
+/**
+ * The person's "YES <number>" on WhatsApp. Only a card made over WhatsApp for this person, still pending and under
+ * 30 minutes old, can be confirmed this way. Always returns the words to send back.
+ */
+export async function confirmByChat(user, id) {
+  const r = await getRequest(user.id, id);
+  if (!r || r.conversation_id !== null || r.status !== 'pending') return 'There is no booking waiting for that YES.';
+  const cancel = () => db.prepare(`UPDATE ars_booking_requests SET status = 'cancelled', decided_at = extract(epoch from now())::bigint WHERE id = ? AND status = 'pending'`).run(r.id);
+  if (Math.floor(Date.now() / 1000) - Number(r.created_at) > 30 * 60) { await cancel(); return 'That booking waited too long and was cancelled. Ask me again.'; }
+  try {
+    const d = await decideBooking(user, r.id, true);
+    if (d.status === 'created') return `Booked in saifsys: ${d.result?.booking_number || 'booking'} (${d.result?.status || 'pending'}).`;
+    await cancel(); // the price moved: it goes back to the person, with nothing left to tap
+    if (d.status === 'pending') return `Not booked: ${d.note || 'the price changed.'} New price: ${quoteLine(d.quote)} Ask me again if you still want it.`;
+    return d.error === UNKNOWN ? `Not sure it was booked. ${UNKNOWN}` : `Not booked: ${d.error || d.status}`;
+  } catch (e) {
+    await cancel(); // a refusal before anything was made leaves no card behind
+    return `Not booked: ${e.message}`;
+  }
 }
 
 // ---------- chat tools ----------
@@ -259,9 +282,9 @@ function definitions(user, chatCreate = false) {
       },
       {
         name: 'ars_create_booking',
-        description: 'Create the ARS booking in saifsys now. Call it only once the person has agreed, in this chat, to every detail and to the price. ' +
-          'It makes a real booking. Pass agreed_total: the total the person agreed to. If saifsys now charges a different total, nothing is made: ' +
-          'tell the person the new price and ask again.',
+        description: 'Prepare the ARS booking. Call it only once the person has agreed, in this chat, to every detail and to the price. ' +
+          'Pass agreed_total: the total the person agreed to. It does NOT make the booking: it returns a number, and you tell the person to reply exactly "YES <number>". ' +
+          'Only that reply makes it. If saifsys now charges a different total, nothing is prepared: tell the person the new price and ask again.',
         input_schema: { type: 'object', properties: { ...props, agreed_total: { type: 'number', description: 'The total price the person agreed to, in the unit\'s currency.' } }, required: [...required, 'vat_mode', 'agreed_total'] },
       },
     ];
@@ -305,20 +328,19 @@ export async function bookingKit(user, ctx = {}) {
     },
     ars_create_booking: async (input) => {
       const { agreed_total: agreed, ...rest } = input;
-      const card = await proposeBooking(user, { ...rest, internal_notes: rest.internal_notes || 'Entered from WhatsApp' }, ctx.conversationId);
-      // never a different price than the one the person said yes to, and never a card left behind to be tapped later
-      const drop = () => decideBooking(user, card.id, false);
+      // An earlier try that ended without an answer from saifsys: it may exist, so do not make it again unchecked.
+      const lost = (await db.prepare(`SELECT input FROM ars_booking_requests WHERE user_id = ? AND status = 'failed' AND error = ? AND decided_at > extract(epoch from now())::bigint - 86400`).all(user.id, UNKNOWN))
+        .some((r) => r.input.check_in === rest.check_in && r.input.check_out === rest.check_out);
+      if (lost) return `NOT created: an earlier try for these dates got no answer from saifsys, so it may already exist. Do not try again. Tell the person to check in saifsys first.`;
+      await db.prepare(`UPDATE ars_booking_requests SET status = 'cancelled' WHERE user_id = ? AND conversation_id IS NULL AND status = 'pending'`).run(user.id); // one waiting at a time
+      const card = await proposeBooking(user, { ...rest, internal_notes: rest.internal_notes || 'Entered from WhatsApp' }, null); // null: not a card in the app's chat
+      // never a different price than the one the person said yes to
       if (!(Math.abs(Number(card.quote?.price?.total) - Number(agreed)) < 0.005)) {
-        await drop();
+        await decideBooking(user, card.id, false);
         return `NOT created: saifsys now charges ${quoteLine(card.quote)} That is not the total the person agreed to. Tell them the new price and ask again.`;
       }
-      const r = await decideBooking(user, card.id, true);
-      if (r.status === 'created') return `Created in saifsys: ${r.result?.booking_number || 'booking'} (${r.result?.status || 'pending'}).`;
-      if (r.status === 'pending') {
-        await drop();
-        return `NOT created: ${r.note || 'the price changed.'} New price: ${quoteLine(r.quote)} Tell the person and ask again.`;
-      }
-      throw new Error(`Not created: ${r.error || r.status}`);
+      // Nothing is made here. The booking is made only when the person's own next message is "YES <number>": checked in code, not by the model.
+      return `Waiting, NOT created. ${quoteLine(card.quote)} Tell the person to reply exactly: YES ${card.id}   (anything else cancels it). Never say it is booked.`;
     },
     ars_propose_booking: async (input) => {
       const r = await proposeBooking(user, input, ctx.conversationId);

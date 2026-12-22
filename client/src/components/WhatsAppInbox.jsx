@@ -69,6 +69,7 @@ export default function WhatsAppInbox({ onBack }) {
   const [sel, setSel] = useState(null);
   const [thread, setThread] = useState([]);
   const [autoOff, setAutoOff] = useState(false);
+  const [autoFor, setAutoFor] = useState(null); // the chat the checkbox's setting was loaded for
   const [err, setErr] = useState('');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -93,8 +94,10 @@ export default function WhatsAppInbox({ onBack }) {
   }, [q, tick]);
 
   useEffect(() => {
-    if (!sel) { setThread([]); return; }
-    api.get(`/wa-inbox/chats/${sel}`).then((d) => { setThread(d.messages); setAutoOff(!!d.autoOff); }).catch((e) => setErr(e.message));
+    if (!sel) { setThread([]); return undefined; }
+    let stale = false; // an answer for the chat just left must not land on this one
+    api.get(`/wa-inbox/chats/${sel}`).then((d) => { if (stale) return; setThread(d.messages); setAutoOff(!!d.autoOff); setAutoFor(sel); }).catch((e) => { if (!stale) setErr(e.message); });
+    return () => { stale = true; };
   }, [sel, tick]);
 
   const toggleAuto = async () => {
@@ -152,7 +155,7 @@ export default function WhatsAppInbox({ onBack }) {
             {!sel && <p className="text-sm text-mute">Pick a number.</p>}
             {sel && (
               <label className="flex items-center gap-2 rounded-xl bg-white/5 px-3.5 py-2 text-sm">
-                <input type="checkbox" checked={!autoOff} onChange={toggleAuto} />
+                <input type="checkbox" checked={!autoOff} onChange={toggleAuto} disabled={autoFor !== sel} />
                 Automatic replies for this number <span className="text-mute">{autoOff ? '· off: only you answer' : '· on'}</span>
               </label>
             )}

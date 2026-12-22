@@ -4,6 +4,7 @@ import { chat } from './chat.js';
 import { isMaster } from './access.js';
 import { billAs } from './billing.js';
 import { loadRules, saveRules, ruleReply } from './waRules.js';
+import { confirmByChat } from './saifsys/booking.js';
 
 // The Reem agent: "reem" on WhatsApp opens the person's own Reem, so their questions are answered by the same chat
 // as in the app, with their agents, files and mail. It can read and say what they could see there, so who is asking
@@ -40,7 +41,11 @@ const expired = (s) => now() - Number(s.updated_at) > (s.step === 'in' ? VERIFIE
 export async function isReemTalk(phone, message) {
   if (!(await reemOn()) || !(await listed(phone))) return false;
   const s = await session(phone);
-  return (!!s && !expired(s)) || /^\/?reem$/i.test(String(message || '').trim());
+  if (s && !expired(s)) return true;
+  if (!/^\/?reem$/i.test(String(message || '').trim())) return false;
+  // Open the login now, not when the answer is made: the email can follow before that, and it must already be Reem's.
+  await save(phone, 'email');
+  return true;
 }
 
 /** Ask the app's own chat, as this person, and collect what it would have streamed to their screen. */
@@ -124,6 +129,11 @@ export async function reemHandle(phone, message) {
     await save(phone, 'email', s.tries + 1);
     return say('I could not match those details. Please type your Reem email.');
   }
+
+  // A booking prepared over WhatsApp is made only by this exact reply; any other message drops it.
+  const yes = /^yes\s+#?(\d+)$/i.exec(t);
+  if (yes) return { handled: true, answer: async () => forWhatsApp(await confirmByChat(user, Number(yes[1]))) };
+  await db.prepare("UPDATE ars_booking_requests SET status = 'cancelled', decided_at = extract(epoch from now())::bigint WHERE user_id = ? AND conversation_id IS NULL AND status = 'pending'").run(user.id);
 
   const own = await ruleReply('reem_rules', t);
   if (own) return say(own);

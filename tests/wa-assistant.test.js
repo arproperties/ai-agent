@@ -24,7 +24,7 @@ const buttons = (r) => r.out.flatMap((m) => (m.buttons || []).map((b) => b.title
 let sent;
 test.after(() => { useWaSender(null); server.close(); });
 test.beforeEach(async () => {
-  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_apartments; DELETE FROM wa_scripts; DELETE FROM wa_rent_sessions; DELETE FROM wa_rent_leads; DELETE FROM wa_rent_talks');
+  await db.exec('DELETE FROM wa_auto_off; DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_apartments; DELETE FROM wa_scripts; DELETE FROM wa_rent_sessions; DELETE FROM wa_rent_leads; DELETE FROM wa_rent_talks');
   sent = [];
   useWaSender(async (p) => { sent.push(p); return `wamid.OUT${sent.length}`; });
   await call('PUT', '/settings', { verifyToken: 'v', appSecret: 'shh', phoneId: '555', accessToken: 'tok' });
@@ -285,6 +285,19 @@ test('the summary goes by itself once a day, after 5 pm in Dubai', async () => {
   assert.equal(sent[0].template.name, 'booking_alert');
   await summaryTick(new Date('2026-12-22T13:05:00Z'));
   assert.equal(sent.length, 2);
+});
+
+test('the manager gets the summary as plain text inside 24 hours of writing, and as the template after', async () => {
+  await turnOn();
+  await call('PUT', '/rent/settings', { alertPhone: '971500000001', alertTemplate: 'booking_alert', alertSend: true });
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES ('wamid.mgr', 'in', '971500000001', '', 'text', 'hi', ?)").run(Math.floor(Date.now() / 1000) - 3600);
+  await summaryTick(new Date('2026-12-24T13:00:00Z'));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, 'text'); // inside the window: no template needed
+  await db.prepare("UPDATE wa_messages SET at = ? WHERE wa_id = 'wamid.mgr'").run(Math.floor(Date.now() / 1000) - 3 * 86400);
+  await summaryTick(new Date('2026-12-25T13:00:00Z'));
+  assert.equal(sent[1].type, 'template'); // outside it
+  assert.doesNotMatch(sent[1].template.components[0].parameters[0].text, /\n/);
 });
 
 test('while sending to the manager is off, the summary is only kept in Reem', async () => {

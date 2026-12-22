@@ -60,29 +60,73 @@ test('over WhatsApp the agent gets a quote tool and a create tool, with no fixed
   assert.deepEqual(app.definitions.map((d) => d.name), ['ars_quote_booking', 'ars_propose_booking']); // the app's chat is unchanged
 });
 
-test('the agent creates the booking itself, once the person has agreed', async () => {
+const { confirmByChat, UNKNOWN } = await import('../server/saifsys/booking.js');
+const waiting = async () => (await db.prepare("SELECT id FROM ars_booking_requests WHERE status = 'pending' ORDER BY id DESC").get())?.id;
+
+test('over WhatsApp the agent only prepares the booking: nothing is made until the person\'s own YES', async () => {
   const kit = await bookingKit(user, { fromWhatsApp: true });
   assert.match(await run(kit, 'ars_quote_booking'), /AED 1,000\.00/);
   assert.equal(created.length, 0); // a quote saves nothing
-  assert.match(await run(kit, 'ars_create_booking'), /Created in saifsys: ARS-26-00300 \(pending\)/);
+  const said = await run(kit, 'ars_create_booking');
+  assert.match(said, /Waiting, NOT created[\s\S]*reply exactly: YES \d+/);
+  assert.equal(created.length, 0); // the agent cannot make it, whatever an email told it
+  const id = await waiting();
+  assert.match(await confirmByChat(user, id), /Booked in saifsys: ARS-26-00300 \(pending\)/);
   assert.equal(created.length, 1);
   assert.equal(created[0].vat_mode, 'none');
   assert.equal(created[0].internal_notes, 'Entered from WhatsApp');
+  assert.match(await confirmByChat(user, id), /no booking waiting/); // a second YES makes nothing
+  assert.equal(created.length, 1);
+});
+
+test('a new request drops the one still waiting', async () => {
+  const kit = await bookingKit(user, { fromWhatsApp: true });
+  await run(kit, 'ars_create_booking');
+  const first = await waiting();
+  await run(kit, 'ars_create_booking');
+  assert.match(await confirmByChat(user, first), /no booking waiting/);
+  assert.equal(created.length, 0);
 });
 
 test('if the price changed nothing is made and the agent is told to ask again', async () => {
-  changePrice = true;
   const kit = await bookingKit(user, { fromWhatsApp: true });
-  assert.match(await run(kit, 'ars_create_booking'), /NOT created[\s\S]*1,200\.00[\s\S]*ask again/);
+  await run(kit, 'ars_create_booking');
+  const id = await waiting();
+  changePrice = true;
+  assert.match(await confirmByChat(user, id), /Not booked[\s\S]*1,200\.00/);
   assert.equal(created.length, 0);
   assert.equal((await left()).n, 0); // no card is left behind to be tapped later
 });
 
-test('a booking is never made at a total other than the one the person agreed to', async () => {
+test('a booking is never prepared at a total other than the one the person agreed to', async () => {
   const kit = await bookingKit(user, { fromWhatsApp: true });
   assert.match(await run(kit, 'ars_create_booking', { agreed_total: 900 }), /NOT created[\s\S]*not the total the person agreed to/);
   assert.equal(created.length, 0);
   assert.equal((await left()).n, 0);
   const tool = kit.definitions.find((d) => d.name === 'ars_create_booking');
   assert.ok(tool.input_schema.required.includes('agreed_total'));
+});
+
+test('a refusal before anything is made leaves no card behind', async () => {
+  const kit = await bookingKit(user, { fromWhatsApp: true });
+  await run(kit, 'ars_create_booking');
+  const id = await waiting();
+  await db.prepare('DELETE FROM imap_accounts WHERE user_id = ?').run(user.id); // the mailbox is disconnected before the YES
+  assert.match(await confirmByChat(user, id), /Not booked/);
+  assert.equal((await left()).n, 0);
+  assert.equal(created.length, 0);
+});
+
+test('a silent saifsys is reported as not known, and the same dates are not tried again unchecked', async () => {
+  const kit = await bookingKit(user, { fromWhatsApp: true });
+  await run(kit, 'ars_create_booking');
+  const id = await waiting();
+  fake.close(); fake.closeAllConnections(); // saifsys stops answering
+  const sentence = await confirmByChat(user, id);
+  assert.match(sentence, /Not sure it was booked/);
+  assert.doesNotMatch(sentence, /^Not booked/);
+  const row = await db.prepare('SELECT status, error FROM ars_booking_requests WHERE id = ?').get(id);
+  assert.equal(row.status, 'failed');
+  assert.equal(row.error, UNKNOWN);
+  assert.match(await run(kit, 'ars_create_booking'), /earlier try[\s\S]*Do not try again/);
 });

@@ -174,12 +174,14 @@ const inTurn = (phone, fn) => {
 export async function reemReply(incoming) {
   const answered = new Set();
   const work = [];
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
+  // Marked as Reem's when it was kept; if Reem does not take it after all, staff must see what was asked.
+  const giveBack = async (m) => { await db.prepare("UPDATE wa_messages SET body = ? WHERE wa_id = ? AND direction = 'in' AND body = ?").run(m.body, m.id, HIDDEN); changed(m.from); };
+  if (!(await setting('access_token')) || !(await setting('phone_id'))) { for (const m of incoming) await giveBack(m); return answered; }
   for (const m of incoming) {
     if (m.type !== 'text' || !m.body) continue;
     const job = inTurn(m.from, async () => {
       const r = await reemHandle(m.from, m.body);
-      if (!r.handled) return;
+      if (!r.handled) { await giveBack(m); return; }
       answered.add(m.from);
       // what they typed is theirs: the inbox others can open does not keep it
       await db.prepare("UPDATE wa_messages SET body = ? WHERE wa_id = ? AND direction = 'in'").run(HIDDEN, m.id);

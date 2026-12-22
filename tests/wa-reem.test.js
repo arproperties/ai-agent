@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { db } from '../server/db.js';
 import { waWebhookRoutes, waInboxRoutes, reemReply, useWaSender } from '../server/waInbox.js';
-import { useReemChat, forWhatsApp } from '../server/waReem.js';
+import { useReemChat, forWhatsApp, isReemTalk } from '../server/waReem.js';
 
 process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
 
@@ -22,7 +22,7 @@ let sent; let asked; let userId; let n = 0;
 
 test.after(async () => { useWaSender(null); useReemChat(null); server.close(); await db.prepare("DELETE FROM users WHERE email = 'sam.wa@example.com'").run(); });
 test.beforeEach(async () => {
-  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_reem_people; DELETE FROM wa_reem_sessions');
+  await db.exec('DELETE FROM wa_auto_off; DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_reem_people; DELETE FROM wa_reem_sessions');
   await db.prepare("DELETE FROM users WHERE email = 'sam.wa@example.com'").run();
   ({ id: userId } = await db.prepare("INSERT INTO users (email, name, password_hash) VALUES ('sam.wa@example.com', 'Sam Example', 'x') RETURNING id").run());
   who = { id: userId, role: 'master' };
@@ -136,4 +136,37 @@ test('the app\'s own chat runs behind it, and with no AI key says so in plain wo
   assert.ok(r.conversationId > 0, r.answer);
   assert.match(r.answer, /API key|went wrong/i);
   assert.equal((await db.prepare('SELECT user_id FROM conversations WHERE id = ?').get(r.conversationId)).user_id, userId);
+});
+
+test('"reem" opens the login at once, so an email that follows straight away is Reem\'s and never kept', async () => {
+  assert.equal(await isReemTalk(G, 'reem'), true);
+  assert.equal(await isReemTalk(G, 'sam.wa@example.com'), true); // before Reem has answered the first message
+  assert.equal(await isReemTalk(G, 'hello there'), true); // a session is open, so anything is Reem's
+  assert.equal(await isReemTalk('971500000009', 'reem'), false); // an unlisted number is not
+  assert.equal((await type('reem')).valueOf(), 1);
+  assert.match(sent.at(-1), /type your Reem email/);
+});
+
+test('a message marked as Reem\'s but not taken by Reem shows its words again, so the guest bot never answers unseen', async () => {
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES ('wamid.H1', 'in', ?, '', 'text', '[Reem chat]', ?)").run(G, Math.floor(Date.now() / 1000));
+  await call('PUT', '/reem', { on: true, people: [] }); // no longer listed by the time Reem looks at it
+  assert.equal((await reemReply([{ from: G, type: 'text', body: 'is unit 204 free?', id: 'wamid.H1' }])).size, 0);
+  assert.equal((await db.prepare("SELECT body FROM wa_messages WHERE wa_id = 'wamid.H1'").get()).body, 'is unit 204 free?');
+  await db.prepare("UPDATE wa_messages SET body = '[Reem chat]' WHERE wa_id = 'wamid.H1'").run();
+  await db.prepare("DELETE FROM wa_settings WHERE name = 'access_token'").run(); // Reem cannot send at all
+  await reemReply([{ from: G, type: 'text', body: 'is unit 204 free?', id: 'wamid.H1' }]);
+  assert.equal((await db.prepare("SELECT body FROM wa_messages WHERE wa_id = 'wamid.H1'").get()).body, 'is unit 204 free?');
+});
+
+test('a booking waiting for YES is dropped by any other message, and a YES with no booking makes nothing', async () => {
+  await type('reem'); await type('sam.wa@example.com');
+  const waiting = async () => (await db.prepare("SELECT COUNT(*)::int AS n FROM ars_booking_requests WHERE user_id = ? AND status = 'pending'").get(userId)).n;
+  const card = () => db.prepare("INSERT INTO ars_booking_requests (user_id, conversation_id, input, quote) VALUES (?, NULL, '{}', '{}')").run(userId);
+  await card();
+  await type('actually, what is due?');
+  assert.equal(await waiting(), 0);
+  await type('YES 99999');
+  assert.match(sent.at(-1), /no booking waiting/);
+  assert.equal(asked.length, 1); // the YES never went to the AI
+  await db.prepare('DELETE FROM ars_booking_requests WHERE user_id = ?').run(userId);
 });
