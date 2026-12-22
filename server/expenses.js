@@ -130,7 +130,8 @@ async function withLines(rows) {
   });
 }
 
-export async function listExpenses({ from, to, q, building_id } = {}, { all = false } = {}) {
+export async function listExpenses({ from, to, q, building_id, order } = {}, { all = false } = {}) {
+  const way = order === 'oldest' ? 'ASC' : 'DESC';
   const where = [];
   const args = [];
   const mine = onlyMine('e.building_id', 'e.created_by');
@@ -144,7 +145,7 @@ export async function listExpenses({ from, to, q, building_id } = {}, { all = fa
     const like = `%${String(q).trim()}%`;
     args.push(like, like, like, like, like);
   }
-  const rows = await db.prepare(`SELECT ${COLS} ${FROM} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY e.paid_on DESC, e.id DESC ${all ? '' : 'LIMIT 500'}`).all(...args);
+  const rows = await db.prepare(`SELECT ${COLS} ${FROM} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY e.paid_on ${way}, e.id ${way} ${all ? '' : 'LIMIT 500'}`).all(...args);
   return withLines(rows);
 }
 

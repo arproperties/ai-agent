@@ -1153,7 +1153,7 @@ async function toCredit(bookingId, installmentId, amount) {
 }
 
 /** Bookings confirmed before schedules (or deposits on them) were kept get theirs the first time anyone looks. */
-async function backfillSchedules() {
+export async function backfillSchedules() {
   const rows = await db.prepare(`${BOOKING_SELECT} WHERE b.status = 'confirmed' AND (NOT EXISTS (SELECT 1 FROM lease_installments i WHERE i.booking_id = b.id)
     OR (b.security_deposit > 0 AND NOT EXISTS (SELECT 1 FROM lease_installments i WHERE i.booking_id = b.id AND i.kind = 'deposit')))`).all();
   for (const b of rows) await writeSchedule(b);

@@ -261,6 +261,7 @@ const at = (path) => new RegExp(`^${path.replace(/:id/g, ONE)}$`);
 // decides; a request no line matches is refused.
 const ROUTES = [
   ['*', '/accounts/(?:choices|expenses|repeats|receipts/read)', OPEN],
+  ['GET', '/accounts/(?:payments|deposits)', OPEN], // cut to their own properties in server/moneyIn.js
   ['*', '/accounts/expenses/:id(?:/file)?', 'expense'],
   ['*', '/accounts/repeats/:id', 'repeat'],
 
