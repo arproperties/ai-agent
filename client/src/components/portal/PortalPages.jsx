@@ -2,13 +2,14 @@ import TalkBox from '../TalkBox';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle, ArrowLeft, Bell, CalendarClock, CheckCircle2, ChevronRight, CreditCard, Download, FileSignature, FileText, Home, KeyRound, Loader2, LogOut,
-  ClipboardList, Megaphone, MessageSquare, Palette, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Wrench,
+  ClipboardList, Megaphone, MessageSquare, Palette, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Wrench, Languages,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { myPlace, privacyOf } from '../../lib/place';
 import { usPhone } from '../../lib/usFormat';
 import DateField from '../DateField';
 import ColorPicker from '../ColorPicker';
+import LanguagePicker from '../LanguagePicker';
 import { GetApp, Notices } from './GetApp';
 import { useReturn } from '../../lib/tenantApp';
 import { BOX, CARD, PRIMARY, PLAIN, LINK, FileLink, money, date, when, ErrorLine, Title, DueBadge, setCurrency } from './ui';
@@ -650,6 +651,10 @@ export function Account({ onOut }) {
       <div className={`${CARD} space-y-3`}>
         <p className="flex items-center gap-2 font-medium"><Palette size={17} className="text-p1" /> Your colors</p>
         <div className="max-w-md"><ColorPicker /></div>
+      </div>
+      <div className={`${CARD} space-y-3`}>
+        <p className="flex items-center gap-2 font-medium"><Languages size={17} className="text-p1" /> Language</p>
+        <div className="max-w-md"><LanguagePicker signedIn /></div>
       </div>
 
       <form onSubmit={(e) => { e.preventDefault(); run('profile', async () => setP(await api.put('/portal/profile', v)), 'Saved.'); }} className={`${CARD} space-y-3`}>

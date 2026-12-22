@@ -1,3 +1,5 @@
+import { __e } from './say';
+
 async function request(path, { json, ...opts } = {}) {
   const res = await fetch(`/api${path}`, {
     ...opts,
@@ -5,7 +7,7 @@ async function request(path, { json, ...opts } = {}) {
     body: json ? JSON.stringify(json) : opts.body,
   });
   if (res.status === 401 && !path.startsWith('/auth')) window.dispatchEvent(new Event('jarvis:signedout'));
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(__e((await res.json().catch(() => ({}))).error) || `Request failed (${res.status})`);
   return res;
 }
 

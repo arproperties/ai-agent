@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download, Loader2, PenLine, ZoomIn, ZoomOut } from 'lucide-react';
 import { api } from '../lib/api';
+import LanguagePicker from './LanguagePicker';
 
 // A tenant signing their lease (/sign/<key>): no sign-in, the key in the link staff sent is the way in.
 // Every page is drawn below (pdf.js: a phone cannot show a PDF inside a page), then the signing box.
@@ -130,6 +131,7 @@ export default function SignPage() {
   return (
     <div data-scroller className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-3xl px-3 pb-16 pt-8 sm:px-4">
+        <div className="-mt-3 mb-4 flex justify-end"><LanguagePicker small /></div>
         <h1 className="text-2xl font-semibold">Your lease</h1>
         {lease && !lease.error && <p className="mt-1 text-sm text-mute">{lease.owner} · Unit {lease.unit_no}, {lease.building} · {day(lease.start_date)} to {day(lease.end_date)}</p>}
 

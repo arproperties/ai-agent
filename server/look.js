@@ -24,5 +24,10 @@ export function calendarLookFor(look) {
   }
   return JSON.stringify({ colors, bars: ['light', 'full', 'dots'].includes(look.bars) ? look.bars : 'light' });
 }
+/** The language somebody reads the app in (client/src/lib/say.js). */
+export function langFor(lang) {
+  if (!['en', 'es', 'ur', 'fa'].includes(lang)) throw Object.assign(new Error('Choose a language.'), { status: 400 });
+  return lang;
+}
 /** What was kept, as the app reads it. */
 export const lookOf = (kept) => { try { return kept ? JSON.parse(kept) : null; } catch { return null; } };

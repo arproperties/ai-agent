@@ -12,7 +12,7 @@ import { holders } from './modules.js';
 import { allLimits, myLimit, myPortalTenants, myTenants, onlyMine, sees } from './buildingAccess.js';
 import { region } from './leasingRegion.js';
 import { hasAgreed } from './textConsent.js';
-import { lookFor, lookOf } from './look.js';
+import { langFor, lookFor, lookOf } from './look.js';
 import { cardOfBuilding } from './places.js';
 import { dictationRoute } from './dictation.js';
 import { dropDevice, dropDevices, hasDevice, makePass, manifestFor, passSession, saveDevice, tellTenant, tenantOf, withPhones } from './tenantApp.js';
@@ -843,7 +843,7 @@ portalRoutes.get('/app.webmanifest', wrap(async (req, res) => res.type('applicat
 portalRoutes.get('/auth/me', wrap(async (req, res) => {
   const a = await currentAccount(req);
   if (a) await keepSession(req, res);
-  res.json({ account: a && { name: a.full_name, email: a.email, look: lookOf(a.look), place: await placeFor(a.tenant_id), voice: !!process.env.OPENAI_API_KEY } });
+  res.json({ account: a && { name: a.full_name, email: a.email, look: lookOf(a.look), lang: a.lang || null, place: await placeFor(a.tenant_id), voice: !!process.env.OPENAI_API_KEY } });
 }));
 
 portalRoutes.use(requireTenant); // everything below is the signed-in tenant's own
@@ -864,6 +864,11 @@ portalRoutes.put('/look', wrap(async (req, res) => {
   const look = lookFor(req.body?.look);
   await db.prepare('UPDATE portal_accounts SET look = ? WHERE id = ?').run(look, req.account.id);
   res.json({ look: lookOf(look) });
+}));
+portalRoutes.put('/lang', wrap(async (req, res) => {
+  const lang = langFor(req.body?.lang);
+  await db.prepare('UPDATE portal_accounts SET lang = ? WHERE id = ?').run(lang, req.account.id);
+  res.json({ lang });
 }));
 portalRoutes.get('/home', wrap(async (req, res) => res.json(await home(req.account))));
 portalRoutes.get('/payments', wrap(async (req, res) => res.json(await payments(req.account))));

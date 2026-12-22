@@ -3,9 +3,11 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import openDist from './openDist.js';
+import languages from './i18n/plugin.js';
 
 export default defineConfig({
   plugins: [
+    languages(), // first: the words of every screen are looked up in the reader's language
     react(),
     tailwindcss(),
     VitePWA({

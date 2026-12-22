@@ -4,6 +4,7 @@ import { SECTIONS, FILE_KINDS, FILES_NOTE, MOST_FILES, FILE_MB, TOTAL_MB, CONSEN
 import { api } from '../lib/api';
 import { privacyOf, termsOf, usePlaces } from '../lib/place';
 import PlacePicker from './PlacePicker';
+import LanguagePicker from './LanguagePicker';
 import Select from './Select';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
@@ -159,6 +160,7 @@ export default function ApplyPage() {
   return (
     <div ref={top} className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-3xl px-4 pb-16 pt-8">
+        <div className="-mt-3 mb-4 flex justify-end"><LanguagePicker small /></div>
         <h1 className="text-2xl font-semibold">Rental application</h1>
         {place && <p className="mt-1 text-sm">{place.name}{many && !done && <> · <button type="button" onClick={() => pick(null)} className="text-mute underline">Change</button></>}</p>}
         {place && form?.owner && form.owner !== place.name && <p className="mt-1 text-sm text-mute">{form.owner}</p>}
