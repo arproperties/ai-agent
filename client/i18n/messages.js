@@ -15,6 +15,13 @@ const stringy = (n) => isLit(n) || n.type === 'TemplateLiteral' || (n.type === '
 const attr = (el, name) => (el.openingElement?.attributes || []).find((a) => a.type === 'JSXAttribute' && a.name.name === name);
 const asIs = (el) => attr(el, 'translate')?.value?.value === 'no'; // what somebody typed: shown as they typed it
 
+// The parser leaves &rsquo; and the like as they are written.
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', ldquo: '\u201c', rdquo: '\u201d', lsquo: '\u2018', rsquo: '\u2019', hellip: '\u2026', mdash: '\u2014', ndash: '\u2013', middot: '\u00b7', rarr: '\u2192', larr: '\u2190', times: '\u00d7', copy: '\u00a9', bull: '\u2022' };
+const decode = (s, file) => s.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (all, e) => {
+  if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1));
+  if (!NAMED[e]) throw new Error(`${file}: write ${all} as the character itself`);
+  return NAMED[e];
+});
 /** What JSX makes of the text between two tags: lines trimmed and joined with one space. */
 function jsxText(raw) {
   const lines = raw.split(/\r\n|\n|\r/);
@@ -85,7 +92,7 @@ export function sites(code, file) {
           const v = a.value;
           if (!v) continue;
           const said = ATTRS.has(name) && !asIs(n);
-          if (isLit(v)) { if (said && LETTER.test(v.value)) add({ kind: 'attr', start: v.start, end: v.end, text: v.value }); else if (!isHost(n) && name !== 'className') add({ kind: 'word', text: v.value, start: v.start, end: v.end, via: name }); continue; }
+          if (isLit(v)) { if (said && LETTER.test(v.value)) add({ kind: 'attr', start: v.start, end: v.end, text: decode(v.value, file) }); else if (!isHost(n) && name !== 'className') add({ kind: 'word', text: decode(v.value, file), start: v.start, end: v.end, via: name }); continue; }
           if (v.type !== 'JSXExpressionContainer') { visit(v, {}); continue; }
           const e = v.expression;
           if (said && e.type !== 'JSXEmptyExpression' && !draws(e)) add({ kind: 'value', start: e.start, end: e.end });
@@ -93,7 +100,7 @@ export function sites(code, file) {
         }
         const kids = [];
         for (const c of n.children) {
-          if (c.type === 'JSXText') { const s = jsxText(c.raw); if (s) kids.push({ s, start: c.start, end: c.end, value: jsxText(c.value) }); }
+          if (c.type === 'JSXText') { const s = jsxText(c.raw); if (s) kids.push({ s, start: c.start, end: c.end, value: decode(s, file) }); }
           else if (c.type === 'JSXExpressionContainer' && c.expression.type === 'JSXEmptyExpression') continue;
           else if (c.type === 'JSXExpressionContainer' && plain(c.expression) !== null) kids.push({ s: plain(c.expression), value: plain(c.expression), start: c.start, end: c.end });
           else kids.push({ node: c.type === 'JSXExpressionContainer' ? c.expression : c, start: c.start, end: c.end, el: c.type !== 'JSXExpressionContainer' });
