@@ -43,11 +43,11 @@ const L = ({ text, children }) => <label className="block text-xs text-txt/80">{
 
 function Colors({ value, onChange }) {
   const own = !COLORS.some(([c]) => c === value);
-  const round = 'relative grid size-9 place-items-center rounded-full ring-offset-2 ring-offset-surface disabled:opacity-60';
+  const round = 'relative grid size-9 place-items-center sm:size-8 rounded-full ring-offset-2 ring-offset-surface disabled:opacity-60';
   return (
     <div>
       <p className="mb-2 text-xs text-txt/80">Color: {own ? 'your own' : COLORS.find(([c]) => c === value)[1].toLowerCase()}</p>
-      <div role="radiogroup" aria-label="Color of the note" className="flex flex-wrap gap-2.5">
+      <div role="radiogroup" aria-label="Color of the note" className="flex flex-wrap gap-2.5 sm:gap-2">
         {COLORS.map(([c, name]) => <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={name} title={name} onClick={() => onChange(c)} style={{ background: c, color: inkOn(c) }} className={`${round} ${value === c ? 'ring-2 ring-txt' : ''}`}>{value === c && <Check size={18} />}</button>)}
         <label title="Any color" style={own ? { background: value, color: inkOn(value) } : { background: 'conic-gradient(#ef4444, #facc15, #22c55e, #38bdf8, #a855f7, #ef4444)', color: '#000' }} className={`${round} cursor-pointer ${own ? 'ring-2 ring-txt' : ''}`}>
           {own ? <Check size={18} /> : <Plus size={18} />}
