@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import Orb from './Orb';
 import PasswordField from './PasswordField';
+import LanguagePicker from './LanguagePicker';
 import { byCity, privacyOf, telOf, usePlaces } from '../lib/place';
 
 const field = 'glass w-full rounded-2xl px-4 py-3 outline-none placeholder:text-mute/70 focus:border-p1/70';
@@ -127,6 +128,7 @@ export default function Auth({ onAuthed }) {
           </button>
         )}
       </form>
+      <div className="mt-8"><LanguagePicker small /></div>
       <Business />
       </div>
     </div>

@@ -174,7 +174,6 @@ export default function Renewal({ id, onBack, onFile }) {
   const chosen = r.quotes.find((q) => q.id === r.chosen_quote_id);
   const closingForMe = r.closing.filter((c) => c.status === 'pending' && c.draft_owner === r.me);
   const about = (sid) => r.suppliers.find((s) => s.supplier_id === sid)?.about || {};
-  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
   // The rows of who can be asked: those on the renewal and not yet written to, then the ones kept from before, then the ones found.
   const rows = [
@@ -199,14 +198,14 @@ export default function Renewal({ id, onBack, onFile }) {
     return ids.length ? api.post(`${base}/requests`, { supplier_ids: ids }) : v;
   }, () => { setPicks({}); setFound(null); setAsking(false); });
 
-  const approveAll = (list, what) => confirm(`Send ${plural(list.length, 'email')} now? ${what}`) && run('Sending…', async () => { for (const draftId of list) await settle(draftId, 'approve'); return true; })
+  const approveAll = (list, what) => confirm(`Send ${list.length} email${list.length === 1 ? '' : 's'} now? ${what}`) && run('Sending…', async () => { for (const draftId of list) await settle(draftId, 'approve'); return true; })
     .then(() => { reload(); setTimeout(reload, 2500); setTimeout(reload, 8000); });
 
   // What happens next, in one line: the only thing a person has to read to know what to do.
   const next = !open ? CLOSED[r.status]
     : chosen ? (closingForMe.length ? `Approve the email to ${chosen.supplier} below to accept their offer.` : 'When the new policy arrives, upload it below. That finishes the renewal.')
-      : r.quotes.length ? `${plural(r.quotes.length, 'quote')} in. Choose the one you want.`
-        : waitingForMe.length ? `Read the ${plural(waitingForMe.length, 'email')} below and approve ${waitingForMe.length === 1 ? 'it' : 'them'}. Nothing is sent until you do.`
+      : r.quotes.length ? `${r.quotes.length} quote${r.quotes.length === 1 ? '' : 's'} in. Choose the one you want.`
+        : waitingForMe.length ? (waitingForMe.length === 1 ? 'Read the email below and approve it. Nothing is sent until you do.' : `Read the ${waitingForMe.length} emails below and approve them. Nothing is sent until you do.`)
           : byHand.length ? 'Send the emails below yourself, then press “I have sent it” on each.'
             : silent.length ? `Waiting for ${silent.map((s) => s.name).join(', ')} to reply. Riley checks your inbox every half hour.`
               : busy ? 'One moment…' : 'Tick who to ask, give their email address, and press the button.';
@@ -252,9 +251,9 @@ export default function Renewal({ id, onBack, onFile }) {
             </div>
           )}
           <button className={`${PRIMARY} w-full justify-center py-3 text-base`} disabled={!!busy || !ready.length} onClick={ask}>
-            <Sparkles size={17} /> {ready.length ? `Write the email to ${ready.length === 1 ? ready[0].name : plural(ready.length, 'company', 'companies')}` : ticked.length ? 'Give an email address first' : 'Tick who to ask'}
+            <Sparkles size={17} /> {ready.length ? (ready.length === 1 ? `Write the email to ${ready[0].name}` : `Write the email to ${ready.length} companies`) : ticked.length ? 'Give an email address first' : 'Tick who to ask'}
           </button>
-          {ticked.length > ready.length && ready.length > 0 && <p className="text-center text-xs text-mute">{plural(ticked.length - ready.length, 'company', 'companies')} without an address will be left out.</p>}
+          {ticked.length > ready.length && ready.length > 0 && <p className="text-center text-xs text-mute">{ticked.length - ready.length === 1 ? '1 company without an address will be left out.' : `${ticked.length - ready.length} companies without an address will be left out.`}</p>}
         </div>
       )}
 

@@ -344,9 +344,8 @@ function PersonDetail({ person, agents, me, onBack, onChanged }) {
 
             {demoted > 0 && (
               <p className="rounded-xl border border-warn/40 bg-warn/10 px-3 py-2.5 text-xs leading-relaxed text-warn">
-                {person.name} used to chat with {demoted + 1} agents. A person has one now, so
-                {chatAgent ? ` ${chatAgent.name} is selected` : ' none is selected'} and the other {demoted === 1 ? 'one leaves' : `${demoted} leave`} their
-                sidebar when you save. Nothing is lost — {demoted === 1 ? 'its shelf is' : 'their shelves are'} still read in the background.
+                {person.name} used to chat with {demoted + 1} agents. A person has one now: {chatAgent?.name || 'none yet'}. The rest leave their
+                sidebar when you save. Nothing is lost: their files are still read in the background.
               </p>
             )}
 

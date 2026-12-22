@@ -66,7 +66,7 @@ export default function TellPeople({ people, ways, scope = '', initial, fill, su
       {all && can.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setHow(Object.fromEntries(can.map((p) => [p.id, best(p)])))} className={QUIET}><Check size={13} /> Choose all {can.length} who can get it</button>
-          {to.length > 0 && <button type="button" onClick={() => setHow({})} className={QUIET}>Clear</button>}
+          {to.length > 0 && <button type="button" onClick={() => setHow({})} className={QUIET}>Clear all</button>}
         </div>
       )}
       <ul className="max-h-96 divide-y divide-stroke/60 overflow-y-auto rounded-xl border border-stroke">

@@ -3,6 +3,7 @@ import { CheckCircle2, Loader2, Send } from 'lucide-react';
 import { TEXT_CONSENT, OFFER_CONSENT, wordsFor } from '../../../server/applicationForm.js';
 import { api } from '../lib/api';
 import Select from './Select';
+import LanguagePicker from './LanguagePicker';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
 import PlacePicker from './PlacePicker';
@@ -44,6 +45,7 @@ export default function InterestPage() {
   return (
     <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-2xl px-4 pb-16 pt-8">
+        <div className="-mt-3 mb-4 flex justify-end"><LanguagePicker small /></div>
         <h1 className="text-2xl font-semibold">Ask about an apartment</h1>
         {place && (
           <p className="mt-1 text-sm text-mute">{[place.name, place.address].filter(Boolean).join(', ')}{place.phone && <> · <a href={telOf(place.phone)} className="whitespace-nowrap underline">{place.phone}</a></>}

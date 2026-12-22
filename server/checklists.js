@@ -7,7 +7,7 @@ import { requireMaster } from './auth.js';
 // Deliberately not todos and not routines - a todo is one thing done once, a routine is
 // one thing that comes back, and a checklist is several steps that belong together.
 //
-// A person writes a title and a description, Reem decides the points (draftItems), and
+// A person writes a title and a description, Riley decides the points (draftItems), and
 // they change whatever they like before saving. Each person makes their own.
 //
 // Two kinds:
@@ -50,7 +50,7 @@ function clean({ title, description, kind }) {
   return out;
 }
 
-// ---------- Reem decides the points ----------
+// ---------- Riley decides the points ----------
 
 /** Title + description → the points, as many as the job needs. `asker` is swapped in tests. */
 export async function draftItems({ title, description }, asker = ask) {
@@ -68,7 +68,7 @@ Reply with ONLY JSON: {"items": ["<point>", "<point>"]}`,
   try {
     return cleanItems(JSON.parse(out.match(/\{[\s\S]*\}/)[0]).items).map((i) => i.text);
   } catch {
-    throw bad('Reem could not make the points this time. Try again, or add them yourself.', 502);
+    throw bad('Riley could not make the points this time. Try again, or add them yourself.', 502);
   }
 }
 

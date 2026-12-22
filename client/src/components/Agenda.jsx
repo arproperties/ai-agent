@@ -101,7 +101,7 @@ function Block({ i, d, on: top, alone, named }) {
     <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')} style={{ background: color, color: inkOn(color), flexGrow: i.look === 'day' ? 3 : 1 }}
       className={`flex min-h-4 min-w-0 shrink-0 basis-4 items-start gap-1 overflow-hidden px-1 text-[10px] font-semibold leading-4 md:min-h-5 md:basis-5 md:text-[11px] md:leading-5 @min-[6rem]:px-2 @min-[6rem]:text-xs ${top ? '' : 'mt-px'} ${leaves(i, d) ? 'w-3/5 pr-0 @min-[6rem]:w-1/2' : 'w-full'} ${i.done ? 'line-through opacity-60' : ''}`}>
       {i.clash ? <AlertTriangle size={12} className="mt-1 hidden shrink-0 @min-[6rem]:block" /> : <Icon size={12} className="mt-1 hidden shrink-0 @min-[6rem]:block" />}
-      <span className={`min-w-0 ${alone && !leaves(i, d) ? 'line-clamp-3 break-words' : 'truncate max-md:[text-overflow:clip]'}`}>{words && i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{words ? i.title : ''}</span>
+      <span dir="auto" className={`min-w-0 ${alone && !leaves(i, d) ? 'line-clamp-3 break-words' : 'truncate max-md:[text-overflow:clip]'}`}>{words && i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{words ? i.title : ''}</span>
     </span>
   );
 }
@@ -116,10 +116,10 @@ function Bar({ i, d, start, end, full, named }) {
   const color = colorOf(i);
   return (
     <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')}
-      style={solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset 5px 0 ${color}` : undefined }}
+      style={solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset calc(5px * var(--way, 1)) 0 ${color}` : undefined }}
       className={`flex min-w-0 shrink-0 items-center gap-1 overflow-hidden font-semibold max-md:text-[9px] ${LINE} ${full ? 'md:text-xs' : 'md:text-[11px]'} pl-1 md:pl-1.5 ${begins ? 'rounded-l' : start ? '' : '-ml-1 md:-ml-1.5'} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1 md:-mr-1.5'} ${i.done ? `line-through ${solid ? 'opacity-60' : 'text-mute'}` : ''}`}>
       {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 max-md:size-2 ${solid ? '' : 'text-bad'}`} /> : <Icon size={11} className="shrink-0 max-md:hidden" style={solid ? undefined : { color }} />)}
-      {said && <span className="truncate max-md:[text-overflow:clip]">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
+      {said && <span dir="auto" className="truncate max-md:[text-overflow:clip]">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
     </span>
   );
 }
@@ -163,7 +163,7 @@ function Paint({ kinds, onPick, error, onClose }) {
     <Sheet title="Calendar colors" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <div role="radiogroup" aria-label="How things are drawn" className="flex gap-2">
-          {[['full', 'Lines', <span key="a" className="h-3 w-full rounded" style={{ background: tint }} />], ['soft', 'Light lines', <span key="c" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset 5px 0 ${tint}` }} />], ['blocks', 'Whole day', <span key="b" className="h-6 w-10 rounded" style={{ background: tint }} />]].map(([k, name, look]) => (
+          {[['full', 'Lines', <span key="a" className="h-3 w-full rounded" style={{ background: tint }} />], ['soft', 'Light lines', <span key="c" className="h-3 w-full rounded" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, boxShadow: `inset calc(5px * var(--way, 1)) 0 ${tint}` }} />], ['blocks', 'Whole day', <span key="b" className="h-6 w-10 rounded" style={{ background: tint }} />]].map(([k, name, look]) => (
             <button key={k} type="button" role="radio" aria-checked={mine.bars === k} onClick={() => onPick({ ...mine, bars: k })} className={PICK(mine.bars === k)}><span className="grid h-6 w-full place-items-center">{look}</span>{name}</button>
           ))}
         </div>
@@ -331,10 +331,10 @@ function Item({ i, options, onClose, onSaved, onGo }) {
 
 function Row({ i, d, onOpen }) {
   return (
-    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 py-2.5 pl-5 pr-4 text-left hover:brightness-110" style={{ boxShadow: `inset 8px 0 ${colorOf(i)}`, background: `color-mix(in srgb, ${colorOf(i)} 18%, transparent)` }}>
+    <button onClick={() => onOpen(i)} className="flex w-full items-start gap-3 py-2.5 pl-5 pr-4 text-left hover:brightness-110" style={{ boxShadow: `inset calc(8px * var(--way, 1)) 0 ${colorOf(i)}`, background: `color-mix(in srgb, ${colorOf(i)} 18%, transparent)` }}>
       <Mark i={i} className="mt-0.5 size-7" />
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-sm font-medium ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}{i.title}</span>
+        <span className={`block truncate text-sm font-medium ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}<bdi>{i.title}</bdi></span>
         <span className="block truncate text-xs text-mute">{[kindOf(i) !== 'closed' && WORD[i.kind], i.unit && `Unit ${i.unit}`, i.building, i.sub].filter(Boolean).join(' · ')}</span>
         {i.clash && <span className="flex items-center gap-1 text-xs text-bad"><AlertTriangle size={12} /> {i.clash}</span>}
       </span>

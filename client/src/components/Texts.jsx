@@ -133,7 +133,7 @@ function InboxTab({ start, onRead }) {
                 <button onClick={() => setOpen(r.phone)} className={`flex w-full gap-3 px-3.5 py-3 text-left hover:bg-white/5 ${open === r.phone ? 'bg-p1/10' : ''}`}>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2"><span className={`truncate text-sm ${r.unread ? 'font-semibold' : ''}`}>{r.name || phoneOf(r.phone)}</span>{r.opted_out && <Ban size={12} className="shrink-0 text-bad" />}</span>
-                    <span className="block truncate text-xs text-mute">{r.direction === 'out' ? (r.event === 'ai' ? 'AI: ' : 'You: ') : ''}{r.body}</span>
+                    <span className="block truncate text-xs text-mute">{r.direction === 'out' ? (r.event === 'ai' ? 'AI: ' : 'You: ') : ''}<bdi>{r.body}</bdi></span>
                     {r.needs && <span className="mt-1 inline-block rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Needs a person</span>}
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1"><span className="text-[11px] text-mute">{when(r.created_at)}</span>
@@ -280,7 +280,7 @@ function Bulk({ people, onSent }) {
             {past.map((b) => (
               <li key={b.id} className="space-y-1 py-2">
                 <div className="flex items-center gap-2"><span className="flex-1 font-medium">{b.label}</span><span className="text-xs text-mute">{when(b.send_at || Number(b.created_at) * 1000)}</span></div>
-                <p className="line-clamp-2 text-xs text-txt/80">{b.body}</p>
+                <p dir="auto" className="line-clamp-2 text-xs text-txt/80">{b.body}</p>
                 <p className="text-xs text-mute">{b.count} people · {b.delivered} delivered{b.failed ? ` · ${b.failed} failed` : ''}{b.waiting ? ` · ${b.waiting} waiting` : ''}{b.test ? ` · ${b.test} test` : ''}{b.sent_by ? ` · by ${b.sent_by}` : ''}</p>
                 {b.waiting > 0 && canDo('edit') && <button onClick={() => cancel(b)} className="text-xs text-bad hover:underline">Stop the ones waiting</button>}
               </li>

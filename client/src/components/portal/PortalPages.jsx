@@ -2,13 +2,14 @@ import TalkBox from '../TalkBox';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle, ArrowLeft, Bell, CalendarClock, CheckCircle2, ChevronRight, CreditCard, Download, FileSignature, FileText, Home, KeyRound, Loader2, LogOut,
-  ClipboardList, Megaphone, MessageSquare, Palette, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Wrench,
+  ClipboardList, Megaphone, MessageSquare, Palette, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Wrench, Languages,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { myPlace, privacyOf } from '../../lib/place';
 import { usPhone } from '../../lib/usFormat';
 import DateField from '../DateField';
 import ColorPicker from '../ColorPicker';
+import LanguagePicker from '../LanguagePicker';
 import { GetApp, Notices } from './GetApp';
 import { useReturn } from '../../lib/tenantApp';
 import { BOX, CARD, PRIMARY, PLAIN, LINK, FileLink, money, date, when, ErrorLine, Title, DueBadge, setCurrency } from './ui';
@@ -468,7 +469,7 @@ export function Documents() {
               <li key={x.id} className="flex items-center gap-3 px-4 py-3">
                 <FileText size={18} className="shrink-0 text-p1" />
                 <span className="min-w-0 flex-1"><span className="block truncate font-medium">{x.title}</span><span className="text-xs text-mute">{x.lease} · {when(x.created_at)}</span></span>
-                <FileLink path={`/documents/${x.id}`} className={`${LINK} text-sm`}>Open</FileLink>
+                <FileLink path={`/documents/${x.id}`} className={`${LINK} text-sm`}>View</FileLink>
                 <FileLink path={`/documents/${x.id}?download=1`} here aria-label={`Download ${x.title}`} className="grid size-9 place-items-center rounded-full text-mute hover:bg-mute/10"><Download size={16} /></FileLink>
               </li>
             ))}
@@ -546,7 +547,7 @@ function RequestView({ id, onBack }) {
     <div className="space-y-4">
       <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-mute"><ArrowLeft size={16} /> Messages</button>
       <div className={CARD}>
-        <div className="flex flex-wrap items-center gap-2"><p className="flex-1 text-lg font-medium">{r.subject}</p><span className={`rounded-full px-2 py-0.5 text-[11px] ${REQ_TONE[r.status]}`}>{r.status_name}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><p dir="auto" className="flex-1 text-lg font-medium">{r.subject}</p><span className={`rounded-full px-2 py-0.5 text-[11px] ${REQ_TONE[r.status]}`}>{r.status_name}</span></div>
         <p className="text-xs text-mute">{r.kind_name}{r.move_out_date ? ` · moving out ${date(r.move_out_date)}` : ''}</p>
       </div>
       <div className="space-y-2">
@@ -593,7 +594,7 @@ export function Messages() {
               <li key={r.id}>
                 <button onClick={() => setOpen(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-mute/5">
                   {r.tenant_unread ? <Bell size={16} className="shrink-0 text-p1" /> : <MessageSquare size={16} className="shrink-0 text-mute" />}
-                  <span className="min-w-0 flex-1"><span className={`block truncate ${r.tenant_unread ? 'font-semibold' : 'font-medium'}`}>{r.subject}</span><span className="text-xs text-mute">{KIND[r.kind]} · {when(r.updated_at)}{r.tenant_unread ? ' · new reply' : ''}</span></span>
+                  <span className="min-w-0 flex-1"><span dir="auto" className={`block truncate ${r.tenant_unread ? 'font-semibold' : 'font-medium'}`}>{r.subject}</span><span className="text-xs text-mute">{KIND[r.kind]} · {when(r.updated_at)}{r.tenant_unread ? ' · new reply' : ''}</span></span>
                   <span className={`rounded-full px-2 py-0.5 text-[11px] ${REQ_TONE[r.status]}`}>{r.status_name}</span>
                 </button>
               </li>
@@ -650,6 +651,10 @@ export function Account({ onOut }) {
       <div className={`${CARD} space-y-3`}>
         <p className="flex items-center gap-2 font-medium"><Palette size={17} className="text-p1" /> Your colors</p>
         <div className="max-w-md"><ColorPicker /></div>
+      </div>
+      <div className={`${CARD} space-y-3`}>
+        <p className="flex items-center gap-2 font-medium"><Languages size={17} className="text-p1" /> Language</p>
+        <div className="max-w-md"><LanguagePicker signedIn /></div>
       </div>
 
       <form onSubmit={(e) => { e.preventDefault(); run('profile', async () => setP(await api.put('/portal/profile', v)), 'Saved.'); }} className={`${CARD} space-y-3`}>

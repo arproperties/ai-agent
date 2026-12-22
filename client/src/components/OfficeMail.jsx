@@ -13,7 +13,7 @@ const CARD = 'rounded-2xl border border-stroke bg-white/[0.02] p-4';
 const ago = (ms) => { const n = Math.round((Date.now() - Number(ms)) / 60000); return n < 1 ? 'just now' : n < 60 ? `${n} min ago` : n < 1440 ? `${Math.round(n / 60)} h ago` : `${Math.round(n / 1440)} days ago`; };
 
 const STEPS = [
-  ['Open', 'myaccount.google.com/security', 'signed in with the business Gmail, and turn on 2-Step Verification.'],
+  ['Go to', 'myaccount.google.com/security', 'signed in with the business Gmail, and turn on 2-Step Verification.'],
   ['Then open', 'myaccount.google.com/apppasswords', 'type a name like JNRPro and press Create.'],
   ['Google shows 16 letters. Copy them into the box here and press Connect.'],
 ];

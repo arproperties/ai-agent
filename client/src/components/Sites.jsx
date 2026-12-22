@@ -21,7 +21,7 @@ const CARD = 'rounded-2xl border border-stroke p-4';
 const CHIP = (on) => `shrink-0 rounded-full border px-3.5 py-1.5 text-sm transition ${on ? 'border-p1/60 bg-p1/15 text-txt' : 'border-stroke/70 text-mute hover:bg-white/5 hover:text-txt'}`;
 const TYPES = ['Studio', '1BR', '2BR', '3BR', '4BR', 'Villa', 'Shop', 'Office', 'Warehouse', 'Parking'];
 const SHORT = 8; // with more properties than this, only the cities show until one is picked
-const n = (count, one, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+const unitsOf = (n) => `${n.toLocaleString()} unit${n === 1 ? '' : 's'}`;
 const TEXTS = { on: ['Texts on', 'bg-ok/15 text-ok'], waiting: ['Texts waiting', 'bg-warn/15 text-warn'], off: ['Texts off', 'bg-white/10 text-mute'] };
 const Tag = ({ tone, children }) => <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${tone}`}>{children}</span>;
 const Field = ({ label, need, help, wide = '', children }) => (
@@ -34,7 +34,7 @@ function Row({ s, onOpen }) {
       <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-p1/15 text-p1"><Building2 size={18} /></span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{s.name}</span>
-        <span className="block truncate text-xs text-mute">{n(s.buildings, 'building')} · {n(s.units, 'unit')} · {s.let.toLocaleString()} rented</span>
+        <span className="block truncate text-xs text-mute">{`${s.buildings.toLocaleString()} building${s.buildings === 1 ? '' : 's'}`} · {unitsOf(s.units)} · {s.let.toLocaleString()} rented</span>
       </span>
       <span className="hidden gap-1.5 sm:flex">
         <Tag tone={s.open ? 'bg-ok/15 text-ok' : 'bg-white/10 text-mute'}>{s.open ? 'Taking applications' : 'Applications closed'}</Tag>
@@ -87,7 +87,7 @@ function Count({ typed }) {
   const list = unitList(typed);
   if (!list.length) return <span className="text-xs text-mute">Type a range like 101-112, with commas between them. You can add units later too.</span>;
   if (list.length > MOST_UNITS) return <span className="text-xs text-bad">At most {MOST_UNITS} units at a time.</span>;
-  return <span className="min-w-0 break-words text-xs text-ok">{n(list.length, 'unit')}: {list.length > 6 ? `${list.slice(0, 3).join(', ')} … ${list.at(-1)}` : list.join(', ')}</span>;
+  return <span className="min-w-0 break-words text-xs text-ok">{unitsOf(list.length)}: {list.length > 6 ? `${list.slice(0, 3).join(', ')} … ${list.at(-1)}` : list.join(', ')}</span>;
 }
 function BuildingRows({ rows, onChange, first }) {
   const set = (i, k) => (e) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: e.target.value } : r)));
@@ -186,7 +186,7 @@ export function AddSite({ companies, onDone, onCancel }) {
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
-        <button disabled={busy} className={PRIMARY}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {busy ? 'Adding…' : total ? `Add the property and ${n(total, 'unit')}` : 'Add the property'}</button>
+        <button disabled={busy} className={PRIMARY}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {busy ? 'Adding…' : total ? `Add the property and ${total.toLocaleString()} unit${total === 1 ? '' : 's'}` : 'Add the property'}</button>
       </div>
     </form>
   );
@@ -291,7 +291,7 @@ function Buildings({ s, master, onChange, onBuilding }) {
           <div key={b.id} className={CARD}>
             <div className="flex items-center gap-2">
               <button onClick={() => onBuilding(b)} className="min-w-0 flex-1 text-left"><span className="block truncate font-medium hover:text-p1">{b.name}</span>
-                <span className="block text-xs text-mute">{n(b.units, 'unit')} · {b.let} rented · {b.units - b.let} empty</span></button>
+                <span className="block text-xs text-mute">{unitsOf(b.units)} · {b.let} rented · {b.units - b.let} empty</span></button>
               {master && <button onClick={() => { setError(''); setMore(more?.id === b.id ? null : { id: b.id, units: '', type: '' }); }} className="shrink-0 rounded-full px-3 py-1.5 text-xs text-mute hover:bg-white/5 hover:text-txt">Add units</button>}
               <button onClick={() => onBuilding(b)} aria-label={`Open ${b.name}`} className="grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10"><ChevronRight size={16} /></button>
             </div>

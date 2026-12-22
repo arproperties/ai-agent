@@ -259,7 +259,7 @@ export default function GroupFeed({ group, topics, dm, onBack, voiceEnabled }) {
       {pending ? (
         <div className="border-t border-white/[0.06] bg-bar/85 px-3 pb-safe pt-3 backdrop-blur-xl md:px-4">
          <div className="mx-auto max-w-6xl space-y-2.5 pb-2">
-          <p className="line-clamp-2 rounded-xl bg-white/5 px-3 py-2 text-sm text-txt/90">{pending.body || (pending.file ? `📎 ${pending.file.name}` : '')}</p>
+          <p dir="auto" className="line-clamp-2 rounded-xl bg-white/5 px-3 py-2 text-sm text-txt/90">{pending.body || (pending.file ? `📎 ${pending.file.name}` : '')}</p>
           {pending.routing ? (
             <p className="flex items-center gap-2 text-sm text-mute"><Sparkles size={15} className="animate-pulse text-emerald-300" /> Riley is picking the topic…</p>
           ) : pending.choosing || !chosen ? (

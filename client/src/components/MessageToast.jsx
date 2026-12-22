@@ -21,7 +21,7 @@ export default function MessageToast({ toast, onOpen, onClose }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{toast.title}</span>
-            <span className="line-clamp-2 text-[13px] text-mute">{toast.body}</span>
+            <span dir="auto" className="line-clamp-2 text-[13px] text-mute">{toast.body}</span>
           </span>
         </button>
         <button onClick={onClose} aria-label="Close" className="shrink-0 rounded-full p-1 text-mute hover:bg-white/10 hover:text-txt">

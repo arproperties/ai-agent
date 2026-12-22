@@ -124,7 +124,7 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
             <span className="block font-medium">{file ? file.name : start?.file_name || 'Add the receipt or bill'}</span>
             <span className="block text-xs text-mute">{reading ? 'Reading it…' : 'A photo or PDF. The AI reads the vendor, date, amounts and accounts; you check them.'}</span>
           </span>
-          {start?.has_file && !file && <a href={`/api/accounts/expenses/${start.id}/file`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className={GHOST}><Paperclip size={13} /> Open</a>}
+          {start?.has_file && !file && <a href={`/api/accounts/expenses/${start.id}/file`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className={GHOST}><Paperclip size={13} /> View</a>}
           <input type="file" accept="image/*,application/pdf" className="hidden" onChange={pick} />
         </label>
         {read && (Object.keys(read).length

@@ -161,7 +161,7 @@ function Request({ id, onBack }) {
     <div className="max-w-3xl space-y-4">
       <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-mute hover:text-txt"><ArrowLeft size={16} /> Requests</button>
       <div className={CARD}>
-        <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 text-lg font-medium">{r.subject}</h2><Badge map={REQ} k={r.status} /></div>
+        <div className="flex flex-wrap items-center gap-2"><h2 dir="auto" className="flex-1 text-lg font-medium">{r.subject}</h2><Badge map={REQ} k={r.status} /></div>
         <p className="mt-1 text-sm text-mute">{r.kind_name} · {r.tenant}{r.unit_no ? ` · Unit ${r.unit_no}, ${r.building}` : ''}{r.lease_ref ? ` · ${r.lease_ref}` : ''}</p>
         {r.kind === 'move_out' && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm">
@@ -213,7 +213,7 @@ function Requests({ onSeen }) {
             <button key={r.id} onClick={() => setOpen(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5">
               {r.staff_unread && <span className="size-2 shrink-0 rounded-full bg-p1" aria-label="New" />}
               <div className="min-w-0 flex-1">
-                <p className={`truncate ${r.staff_unread ? 'font-semibold' : 'font-medium'}`}>{r.subject}</p>
+                <p dir="auto" className={`truncate ${r.staff_unread ? 'font-semibold' : 'font-medium'}`}>{r.subject}</p>
                 <p className="truncate text-xs text-mute">{r.kind_name} · {r.tenant}{r.unit_no ? ` · Unit ${r.unit_no}, ${r.building}` : ''} · {when(r.updated_at)}</p>
               </div>
               <Badge map={REQ} k={r.status} />

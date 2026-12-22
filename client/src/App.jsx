@@ -31,6 +31,7 @@ import MessageToast from './components/MessageToast';
 import Orb from './components/Orb';
 import { dictateTo } from './lib/dictate';
 import { accountLook } from './lib/theme';
+import { accountLang } from './lib/say';
 import { keepPlace } from './lib/place';
 import { setAtPlace } from './lib/at';
 import { OnlyThis } from './components/PlaceSwitch';
@@ -56,6 +57,7 @@ const notifiedLeasing = NOTIFIED.includes(params.get('leasing')) ? params.get('l
 const notifiedReminders = params.get('reminders') === '1'; // a reminder from someone else: it waits on the first screen of a new chat
 if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing) window.history.replaceState(null, '', '/');
 
+const wearLang = (u) => accountLang(u.lang, (lang) => api.put('/auth/lang', { lang }).catch(() => {}));
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
   const [config, setConfig] = useState({ models: [], voices: [], folders: [], voice: false });
@@ -88,7 +90,7 @@ export default function App() {
   useEffect(() => {
     // Staff start on the chat, the one screen everyone has; the master on the Overview; a notification's screen is
     // kept (the guard below still closes one they do not hold). Set with the person, so nothing is drawn in between.
-    api.get('/auth/me').then((r) => { if (r.user) { accountLook(r.user.look); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') { setPanel((p) => (p === 'leasing' && !notifiedLeasing ? homeOf(r.user) : p)); landOnJobs(r.user); } }).catch(() => setMe(null));
+    api.get('/auth/me').then((r) => { if (r.user) { accountLook(r.user.look); wearLang(r.user); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') { setPanel((p) => (p === 'leasing' && !notifiedLeasing ? homeOf(r.user) : p)); landOnJobs(r.user); } }).catch(() => setMe(null));
     const out = () => setMe(null);
     window.addEventListener('jarvis:signedout', out);
     return () => window.removeEventListener('jarvis:signedout', out);
@@ -202,7 +204,7 @@ export default function App() {
   if (me === undefined) return null;
   const resetting = new URLSearchParams(window.location.search).has('reset'); // opened a password-reset link
   if (!me || resetting) return <Auth onAuthed={(u) => {
-    accountLook(u.look); keepPlace(u.place);
+    accountLook(u.look); wearLang(u); keepPlace(u.place);
     setMe(u); setChat({ key: Date.now(), id: null });
     // Nobody inherits the screen the last person left open. The first sign-in on a page has no last person: the
     // screen it loaded with (a tapped notification's) stays, with only the staff default applied.

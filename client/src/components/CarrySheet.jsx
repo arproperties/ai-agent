@@ -85,7 +85,7 @@ export default function CarrySheet({ agents, currentId, picked, onClose, onDone 
                     : <span className="grid size-[34px] shrink-0 place-items-center rounded-full bg-white/10 text-mute"><Icon name="sparkles" size={15} /></span>}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px]">{c.title || 'Untitled chat'}</span>
-                    <span className="block truncate text-xs text-mute">{c.snippet || `${a ? `${a.name} · ` : ''}${when(c.updated_at)}`}</span>
+                    <span dir="auto" className="block truncate text-xs text-mute">{c.snippet || `${a ? `${a.name} · ` : ''}${when(c.updated_at)}`}</span>
                   </span>
                   <span className={`grid size-6 shrink-0 place-items-center rounded-full border transition ${
                     on ? 'border-p1 bg-p1 text-white' : 'border-stroke'}`}>

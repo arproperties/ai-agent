@@ -53,7 +53,7 @@ async function server() {
       if (set) cookie = set.split(';')[0];
       return { status: r.status, body: await r.json().catch(() => null), headers: r.headers };
     };
-    return { get: (p) => call('GET', p), post: (p, b) => call('POST', p, b), cookie: () => cookie };
+    return { get: (p) => call('GET', p), post: (p, b) => call('POST', p, b), put: (p, b) => call('PUT', p, b), cookie: () => cookie };
   };
   return { browser, close: () => new Promise((ok) => s.close(ok)) };
 }
@@ -85,6 +85,12 @@ test('a tenant is invited, chooses a password and signs in; nothing works before
     assert.equal(h.status, 200);
     assert.equal(h.headers.get('cache-control'), 'private, no-store');
     assert.match(ann2.cookie(), /^jnr_portal=/);
+
+    // The language they chose is kept with the account, so it is there on their next phone too.
+    assert.equal((await ann2.get('/auth/me')).body.account.lang, null);
+    assert.deepEqual((await ann2.put('/lang', { lang: 'es' })).body, { lang: 'es' });
+    assert.equal((await ann2.put('/lang', { lang: 'xx' })).status, 400);
+    assert.equal((await ann2.get('/auth/me')).body.account.lang, 'es');
 
     // Turned off: signed out at once, and cannot sign in.
     await setAccess(ann.tenant_id, false);

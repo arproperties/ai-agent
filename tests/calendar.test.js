@@ -175,3 +175,21 @@ test('a property’s own account sees its own buildings, and only the kinds it h
   assert.equal((await call('DELETE', `/notes/${elm.id}`)).status, 403, 'no Delete ticked');
   await new Promise((ok) => server.close(ok));
 });
+
+test('the language somebody works in is kept with their account', async () => {
+  const { createHash } = await import('node:crypto');
+  const { authRoutes } = await import('../server/auth.js');
+  await reset();
+  const mia = await makeUser('Mia');
+  await db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update('t1').digest('hex'), mia, Math.floor(Date.now() / 1000) + 600);
+  const app = express(); app.use(express.json()); app.use('/api/auth', authRoutes);
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message }));
+  const s = await new Promise((ok) => { const x = app.listen(0, () => ok(x)); });
+  const call = (method, path, body, cookie = 'jarvis_sid=t1') => fetch(`http://127.0.0.1:${s.address().port}/api/auth${path}`, { method, headers: { 'Content-Type': 'application/json', cookie }, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  try {
+    assert.equal((await call('PUT', '/lang', { lang: 'fa' }, '')).status, 401);
+    assert.deepEqual((await call('PUT', '/lang', { lang: 'fa' })).body, { lang: 'fa' });
+    assert.equal((await call('PUT', '/lang', { lang: 'zz' })).status, 400);
+    assert.equal((await db.prepare('SELECT lang FROM users WHERE id = ?').get(mia)).lang, 'fa');
+  } finally { await new Promise((ok) => s.close(ok)); }
+});

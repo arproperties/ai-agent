@@ -8,6 +8,8 @@ import { PortalHome, Payments, Repairs, Documents, Messages, Account } from './P
 import PortalInspection from './PortalInspection';
 import { GetApp } from './GetApp';
 import ColorPicker from '../ColorPicker';
+import LanguagePicker from '../LanguagePicker';
+import { accountLang } from '../../lib/say';
 import { appOpened, noticesLeave, noticesReturn, useReturn, wearApp } from '../../lib/tenantApp';
 import { BOX, CARD, PRIMARY, ErrorLine } from './ui';
 
@@ -39,7 +41,8 @@ function Frame({ children, place }) {
         <Brand place={place} className="text-center" />
         <h1 className="mt-1 text-center text-2xl font-semibold">Tenant portal</h1>
         {children}
-        <p className="mt-6 text-center text-xs text-mute"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>
+        <div className="mt-6"><LanguagePicker small /></div>
+        <p className="mt-4 text-center text-xs text-mute"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>
       </div>
     </div>
   );
@@ -216,7 +219,7 @@ function Shell({ me, onOut }) {
 export default function PortalApp() {
   const invite = /^\/portal\/invite\/([\w-]+)\/?$/.exec(window.location.pathname)?.[1];
   const [me, setMe] = useState(undefined);
-  const check = () => api.get('/portal/auth/me').then((r) => { if (r.account) { accountLook(r.account.look); keepPlace(r.account.place); wearApp(r.account.place); } dictateTo(r.account?.voice ? '/portal/dictate' : null); setMe(r.account); }).catch(() => setMe(null));
+  const check = () => api.get('/portal/auth/me').then((r) => { if (r.account) { accountLook(r.account.look); accountLang(r.account.lang, (lang) => api.put('/portal/lang', { lang }).catch(() => {})); keepPlace(r.account.place); wearApp(r.account.place); } dictateTo(r.account?.voice ? '/portal/dictate' : null); setMe(r.account); }).catch(() => setMe(null));
   useEffect(() => {
     wearApp(myPlace());
     if (!invite) check();

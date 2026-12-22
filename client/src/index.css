@@ -374,3 +374,19 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 }
 .seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgb(167 139 250 / 0.25); }
 .seek:hover::-webkit-slider-thumb, .seek:active::-webkit-slider-thumb { transform: scale(1.2); }
+
+/* ---------- Right to left ----------
+   Urdu and Persian (lib/say.js puts dir="rtl" on <html>). While the app is built every left and right in this file becomes
+   start and end (client/i18n/plugin.js), so the page turns around by itself. What is left: --way for what slides
+   sideways, the arrows, the fonts, and what people type. */
+[dir="rtl"] { --way: -1; --font-sans: "Segoe UI", Tahoma, "Geeza Pro", "Noto Sans Arabic", "Noto Naskh Arabic", system-ui, sans-serif; }
+[dir="rtl"] :is(.lucide-chevron-left, .lucide-chevron-right, .lucide-arrow-left, .lucide-arrow-right, .lucide-arrow-up-right, .lucide-log-in, .lucide-log-out, .lucide-undo-2, .lucide-reply, .lucide-send, .lucide-list) { scale: -1 1; }
+[dir="rtl"] :is(body::before, .sky::before) { transform: translateX(50%); }
+/* Joined letters fall apart when they are spaced out, and they stand taller than ours. */
+[dir="rtl"] :is([class*="tracking-"]) { letter-spacing: 0; }
+[dir="rtl"] .truncate { line-height: 1.6; }
+/* What people wrote runs the way it was written. */
+[dir="rtl"] :is(.whitespace-pre-wrap, .md, textarea, input:not([type])), [dir="rtl"] input[type="text"] { unicode-bidi: plaintext; text-align: start; }
+[dir="rtl"] :is(input[type="tel"], input[type="email"], input[type="url"], input[type="number"], input[type="password"]):not(:placeholder-shown) { direction: ltr; text-align: right; }
+[dir="rtl"] .seek { direction: ltr; }
+[dir="rtl"] [dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }

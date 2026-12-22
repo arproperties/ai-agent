@@ -7,7 +7,7 @@ import { userModules } from './modules.js';
 import { userActions } from './actions.js';
 import { limitOf } from './buildingAccess.js';
 import { cardOfLimit } from './places.js';
-import { calendarLookFor, lookFor, lookOf } from './look.js';
+import { calendarLookFor, langFor, lookFor, lookOf } from './look.js';
 
 const scryptAsync = promisify(scrypt);
 const SESSION_DAYS = 60;
@@ -55,7 +55,7 @@ const fail = (key) => {
 // (server/buildingAccess.js); the server checks each request again.
 const publicUser = async (u) => {
   const limit = await limitOf(u);
-  return { id: u.id, name: u.name, email: u.email, role: u.role, job: u.job || null, modules: await userModules(u), actions: await userActions(u), limited: !!limit, place: await cardOfLimit(limit), look: lookOf(u.look) };
+  return { id: u.id, name: u.name, email: u.email, role: u.role, job: u.job || null, modules: await userModules(u), actions: await userActions(u), limited: !!limit, place: await cardOfLimit(limit), look: lookOf(u.look), lang: u.lang || null };
 };
 
 export async function currentUser(req) {
@@ -126,6 +126,16 @@ authRoutes.put('/look', async (req, res, next) => {
     const look = lookFor(req.body?.look);
     await db.prepare('UPDATE users SET look = ? WHERE id = ?').run(look, user.id);
     res.json({ look: lookOf(look) });
+  } catch (e) { next(e); }
+});
+// The language they read it in, the same way.
+authRoutes.put('/lang', async (req, res, next) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'Not signed in' });
+    const lang = langFor(req.body?.lang);
+    await db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(lang, user.id);
+    res.json({ lang });
   } catch (e) { next(e); }
 });
 // And for the calendar (client/src/components/Agenda.jsx).
