@@ -145,7 +145,7 @@ export default function LeaseImport({ onClose, onDone }) {
           </div>
           <div className="overflow-x-auto rounded-2xl border border-stroke">
             <table className="w-full text-sm">
-              <thead><tr className={HEAD}><th className={TH} /><th className={TH}>Unit</th><th className={TH}>Tenant</th><th className={TH}>Rent ({currency()})</th><th className={TH}>Start</th><th className={TH}>End</th><th className={TH}>Status</th><th className={TH}>Noticed</th></tr></thead>
+              <thead><tr className={HEAD}><th className={TH} /><th className={TH}>Unit</th><th className={TH}>Tenant</th><th className={TH}>Rent ({currency()})</th><th className={TH}>Start date</th><th className={TH}>End date</th><th className={TH}>Status</th><th className={TH}>Noticed</th></tr></thead>
               <tbody className="divide-y divide-stroke/60">
                 {paged.rows.map((r) => {
                   const open = r.status === 'new' || r.status === 'check';

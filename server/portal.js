@@ -169,7 +169,7 @@ async function keepSession(req, res) {
   if (changes) giveCookie(req, res, token);
 }
 
-const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, a.look, t.full_name, t.phone, t.email AS contact_email
+const ACCOUNT = `SELECT a.id, a.tenant_id, a.email, a.status, a.look, a.lang, t.full_name, t.phone, t.email AS contact_email
   FROM portal_accounts a JOIN lease_tenants t ON t.id = a.tenant_id`;
 
 export async function currentAccount(req) {

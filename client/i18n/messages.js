@@ -77,6 +77,10 @@ const parts = (n) => { // `Unit ${no}` and 'Unit ' + no
   walk(n); return out;
 };
 
+/** Drawn one way and written the other: a turning wheel while it works, a word when it does not. */
+const partly = (n) => (n.type === 'ParenthesizedExpression' ? partly(n.expression) : n.type === 'ConditionalExpression' ? partly(n.consequent) || partly(n.alternate)
+  : n.type === 'LogicalExpression' ? partly(n.right) : !draws(n) && !(n.type === 'Literal' && typeof n.value !== 'string'));
+
 /** The places in a file where something is said. */
 export function sites(code, file) {
   const { program, errors } = parseSync(file.replace(/\?.*$/, ''), code, { lang: 'jsx' });
@@ -119,7 +123,7 @@ export function sites(code, file) {
         for (const k of kids) {
           if (!k.node) continue;
           const inside = worded && run.includes(k);
-          if (!inside && !k.el && !asIs(n) && isHost(n) && !written(n) && !draws(k.node)) add({ kind: 'value', start: k.node.start, end: k.node.end });
+          if (!inside && !k.el && !asIs(n) && isHost(n) && !written(n) && (!draws(k.node) || partly(k.node))) add({ kind: 'value', start: k.node.start, end: k.node.end });
           visit(k.node, { said: !asIs(n) });
         }
         return;

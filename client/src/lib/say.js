@@ -60,13 +60,20 @@ if (words) {
 
 const HAS_RTL = /[\u0590-\u08FF\uFB1D-\uFEFC]/;
 /** Between right-to-left words, a phone number, an amount or an English name keeps its own order. */
-const own = (s) => (rtl && /[\d@$#+]|[A-Za-z]/.test(s) && !HAS_RTL.test(s) ? `\u2066${s}\u2069` : s);
+const own = (s) => (rtl && /[\d@$#+]|[A-Za-z]/.test(s) && !HAS_RTL.test(s) ? s.replace(/^([\s·:;,–—]*)([^]*?)([\s·:;,–—]*)$/, '$1\u2066$2\u2069$3') : s); // the spaces and dots around it stay outside
 const find = (s) => words[s] ?? words[s.replace(/\s+/g, ' ')];
+// Lines the server puts together and keeps, with a name or a date in them.
+const RECORDS = ['by {0}', 'From {0}', 'Guest out {0}', 'Ask {0}', 'Added by {0}'];
+function record(s) {
+  for (const k of RECORDS) { const [a, z] = k.split('{0}'); if (s.length > a.length + z.length && s.startsWith(a) && s.endsWith(z) && words[k]) return words[k].replace('{0}', () => own(s.slice(a.length, z ? -z.length : undefined))); }
+  return undefined;
+}
 function look(s) {
-  const t = s.trim();
+  const t = s.replace(/^[\s·]+|[\s·]+$/g, ''); // a dot before or after it is between it and its neighbor
   if (!t) return s;
   let to = find(t);
-  if (to === undefined && t.includes(' · ')) to = t.split(' · ').map((x) => find(x) ?? own(x)).join(' · ');
+  if (to === undefined && t.includes(' · ')) to = t.split(' · ').map((x) => find(x) ?? record(x) ?? own(x)).join(' · ');
+  if (to === undefined) to = record(t);
   return to === undefined ? null : s.replace(t, () => to);
 }
 

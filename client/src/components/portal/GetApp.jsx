@@ -24,13 +24,16 @@ const SPOT = {
   'top-right': { arrow: 'top-[calc(env(safe-area-inset-top)+0.75rem)] right-3 flex-col-reverse items-end', card: 'justify-end pt-28', Ico: ArrowUp },
 };
 
+// The browser's own buttons are on the other side of a phone set to one of these languages.
+const MIRRORED = /^(ar|fa|he|ur)\b/.test(navigator.language || '');
+
 /** The arrow, moving, at the edge of the page nearest to the browser's own button. */
 function Arrow({ way }) {
   const { arrow, Ico } = SPOT[way.at];
   const [Pic, name] = BUTTON[way.tap];
   return (
-    <div className={`pointer-events-none absolute flex items-center gap-1.5 ${arrow}`}>
-      <span className="flex items-center gap-2 whitespace-nowrap rounded-full bg-[#fff] px-3.5 py-1.5 text-sm font-semibold text-[#1b1730] shadow-xl">Tap {name} <Pic size={17} className="text-[#7c3aed]" /></span>
+    <div dir={MIRRORED ? 'rtl' : 'ltr'} className={`pointer-events-none absolute flex items-center gap-1.5 ${arrow}`}>
+      <span dir={document.documentElement.dir} className="flex items-center gap-2 whitespace-nowrap rounded-full bg-[#fff] px-3.5 py-1.5 text-sm font-semibold text-[#1b1730] shadow-xl">Tap {name} <Pic size={17} className="text-[#7c3aed]" /></span>
       <span className="grid size-12 animate-bounce place-items-center rounded-full bg-gradient-to-b from-p1 to-p2 text-[#fff] shadow-xl motion-reduce:animate-none"><Ico size={28} strokeWidth={2.75} /></span>
     </div>
   );

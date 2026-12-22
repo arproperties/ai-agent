@@ -198,7 +198,7 @@ function Unit({ u, names, onClose, onSaved, onClean, onBack, onWork }) {
             <p className="text-sm font-medium">Block nights</p>
             {u.closed.map((c) => (
               <p key={c.id} className="mt-2 flex items-center gap-2 text-sm"><Lock size={14} className="shrink-0 text-mute" /><span className="min-w-0 flex-1 truncate">{fmt(c.start)} to {fmt(c.end)}<span className="text-mute"> · {c.ours ? c.note || 'Blocked here' : `Blocked on ${c.site}`}</span></span>
-                {c.ours && <button disabled={!!busy} onClick={() => run('open', () => api.post(`/leasing/airbnb/nights/${c.id}/open`))} className="text-xs text-p1 hover:underline">Open</button>}</p>
+                {c.ours && <button disabled={!!busy} onClick={() => run('open', () => api.post(`/leasing/airbnb/nights/${c.id}/open`))} className="text-xs text-p1 hover:underline">Open again</button>}</p>
             ))}
             <form onSubmit={async (e) => { e.preventDefault(); if (await run('close', () => api.post(`/leasing/airbnb/units/${u.unit_id}/close`, n))) setN({ start: '', end: '', note: '' }); }} className="mt-3 space-y-3">
               <div className="grid grid-cols-2 gap-3">

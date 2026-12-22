@@ -159,7 +159,7 @@ function Row({ t, onToggle, onOpen }) {
       </button>
       <button onClick={() => onOpen(t)} className="min-w-0 flex-1 text-left">
         <span className={`block text-[15px] leading-snug ${t.done ? 'text-mute line-through' : ''}`}>{t.text}</span>
-        {t.notes && <span className="mt-0.5 block line-clamp-2 text-xs leading-snug text-mute">{t.notes}</span>}
+        {t.notes && <span dir="auto" className="mt-0.5 block line-clamp-2 text-xs leading-snug text-mute">{t.notes}</span>}
         <span className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
           {t.done && t.done_at && <span className="text-mute">Done {stamp(t.done_at)}</span>}
           {r && <span className={`flex items-center gap-1 ${tone}`}><Bell size={11} /> {r.label}</span>}

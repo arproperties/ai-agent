@@ -65,11 +65,11 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
         note={[r.type, r.lease && `${r.lease.stage === 'reserved' ? 'reserved, ' : ''}moves in ${fmt(r.lease.start_date)}`, r.state === 'ready' ? `inspected ${fmt(r.inspection.date)}${r.inspection.damaged ? `, ${r.inspection.damaged} damaged` : ''}` : r.state === 'begun' && `${r.inspection.left} lines left`].filter(Boolean).join(' · ')}
         marks={<>{r.state === 'ready' ? <Mark tone={OK}>Inspected</Mark> : r.state === 'begun' ? <Mark tone={WARN}>Started</Mark> : <Mark tone={CALM}>Not inspected</Mark>}{r.make_ready === 'todo' && r.state !== 'ready' && <Mark tone={WARN}>Make ready first</Mark>}</>}>
         {r.state === 'ready' ? <>
-          <button onClick={() => open(r, { view: r.inspection.id }, r.lease)} className={QUIET}>Open</button>
+          <button onClick={() => open(r, { view: r.inspection.id }, r.lease)} className={QUIET}>View</button>
           {can('leasing') && add && (r.lease ? <button onClick={() => onBooking(r.lease.id)} className={GO}>Go to the lease <ArrowRight size={13} /></button> : <button onClick={() => onLease({ id: r.unit_id, unit_no: r.unit_no, building_id: r.building_id, company_id: r.company_id })} className={GO}><Plus size={13} /> Make the lease</button>)}
         </> : <>
           {!r.lease && can('leasing') && add && <button onClick={() => onReserve({ unit_id: r.unit_id, building_id: r.building_id, company_id: r.company_id })} className={QUIET}><CalendarCheck size={13} /> Reserve</button>}
-          {add ? <button onClick={() => open(r, 'move_in', r.lease)} className={GO}><LogIn size={13} /> {r.state === 'begun' ? 'Carry on' : 'Inspect'}</button> : <button onClick={() => open(r)} className={QUIET}>Open</button>}
+          {add ? <button onClick={() => open(r, 'move_in', r.lease)} className={GO}><LogIn size={13} /> {r.state === 'begun' ? 'Carry on' : 'Inspect'}</button> : <button onClick={() => open(r)} className={QUIET}>View</button>}
         </>}
       </Row>
     ),
@@ -90,14 +90,14 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
     ),
     move_out: (r) => (
       <Row key={r.unit_id} r={r} title={r.lease.tenant} note={r.late ? `lease ended ${fmt(r.day)}` : `leaves ${fmt(r.day)}`} marks={r.late ? <Mark tone={BAD}>Not done yet</Mark> : <Mark tone={CALM}>Coming up</Mark>}>
-        {add ? <button onClick={() => open(r, 'move_out', r.lease)} className={GO}><LogOut size={13} /> {r.begun ? 'Carry on' : 'Inspect'}</button> : <button onClick={() => open(r, undefined, r.lease)} className={QUIET}>Open</button>}
+        {add ? <button onClick={() => open(r, 'move_out', r.lease)} className={GO}><LogOut size={13} /> {r.begun ? 'Carry on' : 'Inspect'}</button> : <button onClick={() => open(r, undefined, r.lease)} className={QUIET}>View</button>}
       </Row>
     ),
     recent: (r) => {
       const [name] = KIND[r.kind];
       return (
         <Row key={r.id} r={r} title={r.tenant} note={[name, fmt(r.date), r.done_by && `by ${r.done_by}`].filter(Boolean).join(' · ')} marks={<>{r.damaged > 0 && <Mark tone={BAD}>{r.damaged} damaged</Mark>}{r.fair > 0 && <Mark tone={WARN}>{r.fair} fair</Mark>}{!r.damaged && !r.fair && <Check size={14} className="text-ok" />}</>}>
-          <button onClick={() => open(r, { view: r.id })} className={QUIET}>Open</button>
+          <button onClick={() => open(r, { view: r.id })} className={QUIET}>View</button>
         </Row>
       );
     },

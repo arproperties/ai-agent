@@ -389,3 +389,4 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 [dir="rtl"] :is(.whitespace-pre-wrap, .md, textarea, input:not([type])), [dir="rtl"] input[type="text"] { unicode-bidi: plaintext; text-align: start; }
 [dir="rtl"] :is(input[type="tel"], input[type="email"], input[type="url"], input[type="number"], input[type="password"]):not(:placeholder-shown) { direction: ltr; text-align: right; }
 [dir="rtl"] .seek { direction: ltr; }
+[dir="rtl"] [dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }

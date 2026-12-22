@@ -1511,7 +1511,7 @@ function Calendar({ onEdit, onNew }) {
                           onClick={(e) => {
                             // In a month-wide cell, the day is where along it the tap landed.
                             const box = e.currentTarget.getBoundingClientRect();
-                            const n = Math.min(s.days - 1, Math.max(0, Math.floor(((e.clientX - box.left) / box.width) * s.days)));
+                            const n = Math.min(s.days - 1, Math.max(0, Math.floor(((document.documentElement.dir === 'rtl' ? box.right - e.clientX : e.clientX - box.left) / box.width) * s.days)));
                             onNew({ company_id: companyId, building_id: buildingId, unit_id: u.id, start_date: iso(new Date(s.start.getFullYear(), s.start.getMonth(), s.start.getDate() + n)) });
                           }}
                           title={u.blocked ? 'Blocked' : view === 1 ? `Lease unit ${u.unit_no} from ${iso(s.start)}` : `Lease unit ${u.unit_no}`}
@@ -1522,13 +1522,13 @@ function Calendar({ onEdit, onNew }) {
                         const to = Math.min(total - 1, index(b.end_date));
                         return (
                           <button key={b.id} onClick={() => onEdit(b)} title={`${b.tenant} · ${fmt(b.start_date)} → ${fmt(b.end_date)} · ${b.ref}`}
-                            style={{ left: `calc(${share(from)} + 2px)`, width: `max(4px, calc(${share(to - from + 1)} - 4px))` }}
+                            style={{ insetInlineStart: `calc(${share(from)} + 2px)`, width: `max(4px, calc(${share(to - from + 1)} - 4px))` }}
                             className={`absolute inset-y-1.5 truncate rounded-md px-2 text-left text-[11px] font-medium ${BAR[b.stage]} ${b.start_date < first ? 'rounded-l-none' : ''} ${b.end_date > last ? 'rounded-r-none' : ''}`}>
                             {b.tenant}<span className="ml-1.5 font-normal opacity-75">until {fmt(b.end_date)}</span>
                           </button>
                         );
                       })}
-                      {todayAt != null && <span aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-p1" style={{ left: share(todayAt + 0.5) }} />}
+                      {todayAt != null && <span aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-p1" style={{ insetInlineStart: share(todayAt + 0.5) }} />}
                     </div>
                   </div>
                 ))}

@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { said, serverWords, sites, LETTER } from './messages.js';
+import { RECORDS } from './records.js';
 
 const files = readdirSync('src', { recursive: true }).map((f) => join('src', f).replaceAll('\\', '/')).filter((f) => /\.jsx?$/.test(f) && !/src\/(lang|lib\/(lang|say))|sw\.js/.test(f));
 const css = /^[a-z0-9:[\]()/.,%#!_*&>=+~'"\s-]+$/;
@@ -27,6 +28,7 @@ export function collect() {
     if (!all.has(t)) all.set(t, { kinds: new Set(), files: new Set() });
     all.get(t).kinds.add(s.kind); all.get(t).files.add(f.replace(/^src\/(components\/)?/, ''));
   }
+  for (const t of RECORDS) if (!all.has(t)) all.set(t, { kinds: new Set(['record']), files: new Set(['records']) });
   return all;
 }
 if (process.argv[1]?.endsWith('collect.js')) {

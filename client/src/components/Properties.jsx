@@ -273,7 +273,7 @@ function Form({ kind, start, onSave, onCancel, bare, saveLabel = 'Save' }) {
 
 
 /** One level of the tree: a list of rows, each opening the next level, with master-only add/edit/delete. */
-function Level({ kind, rows, master, onOpen, openLabel = 'Open', onAdd, onSave, onRemove, onChanged, addLabel, empty, line, details, stat, addOpen, onAddClose }) {
+function Level({ kind, rows, master, onOpen, openLabel = 'View', onAdd, onSave, onRemove, onChanged, addLabel, empty, line, details, stat, addOpen, onAddClose }) {
   const [editing, setEditing] = useState(null); // an id, 'new', or null
   const [error, setError] = useState('');
   const Ico = kind === 'company' ? Landmark : kind === 'building' ? Building2 : DoorOpen;

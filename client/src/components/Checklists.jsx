@@ -126,7 +126,7 @@ function Card({ c, readOnly, onChanged, onEdit }) {
             className="-mr-1.5 -mt-1 grid size-8 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><Pencil size={15} /></button>
         )}
       </div>
-      {c.description && <p className="line-clamp-2 whitespace-pre-wrap text-sm text-txt/70">{c.description}</p>}
+      {c.description && <p dir="auto" className="line-clamp-2 whitespace-pre-wrap text-sm text-txt/70">{c.description}</p>}
 
       {daily && <Points items={c.today.items} readOnly={readOnly} onTick={tickToday} />}
       {daily && (
