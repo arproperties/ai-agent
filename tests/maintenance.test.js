@@ -243,3 +243,62 @@ test('a new job keeps ringing their phone until they accept it, and then the off
   await heard();
   assert.equal(await ringCrew(noon + 60 * 60), 0, 'accepted: quiet');
 });
+
+const wants = (o, withPhoto = true) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.append(k, v); if (withPhoto) f.append('photo', new Blob([PNG], { type: 'image/png' }), 'part.png'); return f; };
+
+test('they ask for a material with a photo, its name and its number; the manager is told, answers, and they hear it', async () => {
+  const p = await place();
+  await as(p.manager);
+  const w = (await call('POST', '/work-orders', { unit_id: p.u1.id, category: 'AC', detail: 'Not cooling' })).body;
+  await as(p.vic);
+  await call('POST', `/work-orders/${w.id}/accept`);
+  await heard();
+
+  let r = await call('POST', `/work-orders/${w.id}/materials`, wants({ name: 'Capacitor', qty: '2', model_no: '45/5 MFD', note: 'Round one' }));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const [m] = r.body.materials;
+  assert.deepEqual([m.name, m.qty, m.model_no, m.note, m.status, m.has_photo, m.asked_by_name], ['Capacitor', 2, '45/5 MFD', 'Round one', 'asked', true, 'Victor Ruiz']);
+  assert.equal('file_path' in m, false);
+  let got = await heard();
+  assert.deepEqual(to(got), ['boss', 'mia'], 'the office, never the tenant');
+  assert.match(got[0].title, /^Material needed · Unit 101$/);
+  assert.match(got[0].body, /^Victor needs 2 × Capacitor, no\. 45\/5 MFD for the ac job WO-\d{4}-\d{4}, The Gates at Pine Hill\.$/);
+  for (const bad of [{ name: ' ' }, { name: 'Tape', qty: '0' }, { name: 'Tape', qty: '1.5' }, { name: 'Tape', qty: 'two' }]) assert.equal((await call('POST', `/work-orders/${w.id}/materials`, wants(bad, false))).status, 400, JSON.stringify(bad));
+  const doc = wants({ name: 'Tape' }, false); doc.append('photo', new Blob(['x'], { type: 'application/pdf' }), 'x.pdf');
+  assert.equal((await call('POST', `/work-orders/${w.id}/materials`, doc)).status, 400, 'a photo is a photo');
+  assert.equal((await call('POST', `/work-orders/materials/${m.id}`, { status: 'ordered' })).status, 403, 'the office answers, not they themselves');
+
+  await as(p.manager); // who may add, and neither edit nor delete
+  assert.deepEqual((await call('GET', '/work-orders/materials')).body.map((x) => [x.name, x.ref, x.unit_no]), [['Capacitor', w.ref, '101']]);
+  assert.equal((await call('GET', '/work-orders?status=active')).body.work_orders[0].materials_asked, 1);
+  const pic = await fetch(`${base}/work-orders/materials/${m.id}/file`);
+  assert.deepEqual([pic.status, pic.headers.get('content-type')], [200, 'image/png']);
+  r = await call('POST', `/work-orders/materials/${m.id}`, { status: 'ordered', answer: 'Comes Thursday' });
+  assert.deepEqual([r.body.materials[0].status, r.body.materials[0].answer], ['ordered', 'Comes Thursday']);
+  got = await heard();
+  assert.deepEqual(to(got), ['vic']);
+  assert.deepEqual([got[0].title, /^2 × Capacitor, no\. 45\/5 MFD · Unit 101 · WO-\d{4}-\d{4}\. Comes Thursday$/.test(got[0].body)], ['Ordered: Capacitor', true]);
+  assert.equal((await call('POST', `/work-orders/materials/${m.id}`, { status: 'ready' })).body.materials[0].status, 'ready');
+  assert.deepEqual((await call('GET', '/work-orders/materials')).body, [], 'nothing left to get');
+  await heard();
+
+  await as(p.vic);
+  const tape = (await call('POST', `/work-orders/${w.id}/materials`, wants({ name: 'Tape' }, false))).body.materials[1];
+  assert.deepEqual([tape.qty, tape.has_photo], [1, false], 'one, and no photo needed');
+  assert.equal((await call('POST', `/work-orders/materials/${tape.id}`, { status: 'cancelled' })).body.materials[1].status, 'cancelled');
+  assert.equal((await call('POST', `/work-orders/materials/${m.id}`, { status: 'cancelled' })).status, 409, 'too late: it was answered');
+
+  await as(p.pat); // another property's maintenance
+  assert.deepEqual((await call('GET', '/work-orders/materials')).body, []);
+  assert.equal((await call('GET', `/work-orders/materials/${m.id}/file`)).status, 404);
+  assert.equal((await call('POST', `/work-orders/materials/${m.id}`, { status: 'cancelled' })).status, 404);
+  assert.equal((await call('POST', `/work-orders/${w.id}/materials`, wants({ name: 'Tape' }, false))).status, 404);
+
+  const seen = await repair(p.account, w.id); // the tenant reads nothing of it
+  assert.doesNotMatch(JSON.stringify(seen), /Capacitor|Tape/);
+
+  await as(p.vic);
+  assert.equal((await call('PUT', `/work-orders/${w.id}`, { status: 'done', resolution: 'New capacitor' })).status, 200);
+  assert.deepEqual((await call('GET', '/work-orders?status=todo')).body.work_orders, [], 'done is no longer to do');
+  assert.equal((await call('POST', `/work-orders/${w.id}/materials`, wants({ name: 'Tape' }, false))).status, 409);
+});

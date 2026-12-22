@@ -149,8 +149,11 @@ test('a text for later waits for its time and can be cancelled; automatic and bu
   await queueSms({ phone: bob.tenant_phone || '409-555-0102', name: 'Bob Ray' }, 'Auto', { kind: 'auto', event: 'x', event_key: 'k1' });
   assert.equal(await queueSms({ phone: '409-555-0102' }, 'Auto', { kind: 'auto', event: 'x', event_key: 'k1' }), null, 'an automatic text goes once only');
   assert.equal(await sendWaiting({ hour: 23 }), 0, 'night: it waits');
+  await queueSms({ phone: '409-555-0102' }, 'On the way', { kind: 'auto', event: 'wo_on_way', event_key: 'k2' });
+  assert.equal(await sendWaiting({ hour: 23 }), 1, 'but maintenance about to knock is told now');
+  assert.match((await all()).at(-1).body, /^On the way/);
   assert.equal(await sendWaiting({ hour: 9 }), 1);
-  const auto = (await all()).at(-1);
+  const auto = (await all()).find((m) => m.event_key === 'k1');
   assert.match(auto.body, /\nReply STOP to opt out\.$/, 'automatic texts say how to stop');
 });
 

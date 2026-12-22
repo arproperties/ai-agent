@@ -170,6 +170,7 @@ const WHERE = {
   inspectionphoto: `SELECT u.building_id FROM prop_inspection_photos x JOIN prop_inspections i ON i.id = x.inspection_id ${UNIT} i.unit_id WHERE x.id = ?`,
   workorder: `SELECT u.building_id FROM lease_work_orders x ${UNIT} x.unit_id WHERE x.id = ?`,
   workorderfile: `SELECT u.building_id FROM lease_work_order_files x JOIN lease_work_orders w ON w.id = x.work_order_id ${UNIT} w.unit_id WHERE x.id = ?`,
+  workordermaterial: `SELECT u.building_id FROM lease_work_order_materials x JOIN lease_work_orders w ON w.id = x.work_order_id ${UNIT} w.unit_id WHERE x.id = ?`,
   archive: `SELECT u.building_id FROM lease_archive x ${UNIT} x.unit_id WHERE x.id = ?`,
   archivefile: `SELECT u.building_id FROM lease_archive_files x ${ARCHIVE} WHERE x.id = ?`,
   archivepayment: `SELECT u.building_id FROM lease_archive_payments x ${ARCHIVE} WHERE x.id = ?`,
@@ -265,6 +266,8 @@ const ROUTES = [
   ['GET', '/leasing/reports/[^/]+', OPEN],
   ['*', '/leasing/work-orders(?:/units|/link|/crew)?', OPEN],
   ['*', '/leasing/work-orders/files/:id(?:/file)?', 'workorderfile'],
+  ['*', '/leasing/work-orders/materials', OPEN],
+  ['*', '/leasing/work-orders/materials/:id(?:/file)?', 'workordermaterial'],
   ['*', '/leasing/work-orders/:id(?:/[^/]+)?', 'workorder'],
   ['*', '/leasing/prospects/waitlist(?:/tell)?', OPEN], // who is told is checked one by one in server/waitlist.js
   ['*', '/leasing/prospects/texts', OPEN], // and in server/prospectTexts.js

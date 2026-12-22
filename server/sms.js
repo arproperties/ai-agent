@@ -344,13 +344,16 @@ let sender = telnyxSend;
 /** For the tests: send through something else. */
 export const useSender = (fn) => { sender = fn || telnyxSend; };
 
-/** Send what is waiting and due. Automatic and bulk texts wait out the quiet hours. Returns how many were tried. */
+/**
+ * Send what is waiting and due. Automatic and bulk texts wait out the quiet hours, except "maintenance is on the way":
+ * somebody is about to knock, and in the morning it would be wrong. Returns how many were tried.
+ */
 export async function sendWaiting({ hour = hourHere(), limit = 25 } = {}) {
   const s = await getSmsSettings();
   const lines = await textLines(s);
   const quiet = isQuiet(s.quiet, hour);
   const due = await db.prepare(`SELECT id FROM sms_messages WHERE direction = 'out' AND status IN ('queued', 'scheduled') AND coalesce(send_at, 0) <= ?
-    ${quiet ? "AND kind NOT IN ('auto', 'bulk')" : ''} ORDER BY coalesce(send_at, 0), id LIMIT ?`).all(nowMs(), limit);
+    ${quiet ? "AND (kind NOT IN ('auto', 'bulk') OR event = 'wo_on_way')" : ''} ORDER BY coalesce(send_at, 0), id LIMIT ?`).all(nowMs(), limit);
   let n = 0;
   for (const { id } of due) {
     // Taken by this round only: a second server, or a second tick, finds it gone.

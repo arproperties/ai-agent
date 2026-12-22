@@ -46,6 +46,7 @@ export const LABELS = {
   lease_tenant_notices: { name: 'Tenant notice' },
   lease_work_orders: { name: 'Work order', about: (r) => r.title || r.category },
   lease_work_order_events: { name: 'Work order update', about: (r) => r.detail || r.kind },
+  lease_work_order_materials: { name: 'Material request', about: (r) => r.name },
   lease_archive: { name: 'Archived lease', about: (r) => [r.tenant_name, r.start_date && r.end_date && `${r.start_date} to ${r.end_date}`].filter(Boolean).join(', '),
     fields: { tenant_name: 'Tenant', ended_how: 'How it ended', unpaid_at_end: 'Unpaid at end' } },
   lease_archive_payments: { name: 'Archived payment', about: (r) => [r.received_on, r.amount].filter(Boolean).join(', '), fields: { received_on: 'Received on' } },

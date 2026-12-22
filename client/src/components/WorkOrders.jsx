@@ -1,6 +1,6 @@
 import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
-import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Navigation, Refrigerator, Snowflake, Zap, Loader2, MessageSquarePlus, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Navigation, Refrigerator, Snowflake, Zap, Loader2, MessageSquarePlus, Package, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, UserRound, Wrench, X } from 'lucide-react';
 import { canDo, isCrew } from '../lib/actions';
 import { NotifyBanner } from './Notifications';
 import { api } from '../lib/api';
@@ -325,7 +325,164 @@ function CrewSteps({ w, act, put, onFinish, onGone, attach }) {
   );
 }
 
-/** One work order: what it is, what can be done to it next, its files and its timeline. */
+/** The photo, name, number and count of one thing a job needs. */
+const MATERIAL = {
+  asked: ['Asked for', 'bg-warn/15 text-warn'], ordered: ['Ordered', 'bg-p3/15 text-p3'], ready: ['Ready to pick up', 'bg-ok/15 text-ok'],
+  no: ['Not getting it', 'bg-bad/15 text-bad'], cancelled: ['No longer needed', 'bg-white/10 text-mute'],
+};
+function MaterialLine({ m, children }) {
+  const src = `/api/leasing/work-orders/materials/${m.id}/file`;
+  return (
+    <div className="flex items-start gap-3">
+      {m.has_photo
+        ? <a href={src} target="_blank" rel="noreferrer" className="shrink-0"><img src={src} alt={m.name} loading="lazy" className="size-14 rounded-xl border border-stroke object-cover" /></a>
+        : <span className="grid size-14 shrink-0 place-items-center rounded-xl border border-stroke text-mute"><Package size={20} /></span>}
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <span className="font-medium">{m.qty} × {m.name}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[11px] ${MATERIAL[m.status][1]}`}>{MATERIAL[m.status][0]}</span>
+        </p>
+        {m.model_no && <p className="text-xs text-txt/80">Number {m.model_no}</p>}
+        {m.note && <p className="text-xs text-txt/80">{m.note}</p>}
+        <p className="text-xs text-mute">{m.asked_by_name ? `${m.asked_by_name} · ` : ''}{when(m.created_at)}</p>
+        {m.answer && <p className="mt-1 text-xs">{m.answered_by_name ? `${m.answered_by_name}: ` : ''}{m.answer}</p>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The office's answer to a request: ordered, ready to pick up, or not getting it, with a word about it when wanted. */
+function MaterialAnswer({ m, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const say = async (status) => {
+    const answer = prompt({ ordered: 'Ordered. When does it come? (optional)', ready: 'Where can they pick it up? (optional)', no: 'Why not? They will read this. (optional)' }[status]);
+    if (answer === null) return;
+    setBusy(true); setError('');
+    try { await onDone(await api.post(`/leasing/work-orders/materials/${m.id}`, { status, answer })); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  if (m.status === 'cancelled' || m.status === 'no') return null;
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {m.status === 'asked' && <button disabled={busy} onClick={() => say('ordered')} className={GHOST}><Check size={13} /> Ordered</button>}
+        {m.status !== 'ready' && <button disabled={busy} onClick={() => say('ready')} className={GHOST}><Package size={13} /> Ready to pick up</button>}
+        {m.status === 'asked' && <button disabled={busy} onClick={() => say('no')} className={`${GHOST} hover:text-bad`}><X size={13} /> Not getting it</button>}
+      </div>
+      {error && <p className="mt-1 text-xs text-bad">{error}</p>}
+    </>
+  );
+}
+
+/** What a job needs. The maintenance person asks: a photo, the name, how many and the number on the part; the office answers. */
+function Materials({ w, crew, onChange }) {
+  const BLANK = { name: '', qty: '1', model_no: '', note: '' };
+  const [v, setV] = useState(null); // the form, while it is open
+  const [photo, setPhoto] = useState(null);
+  const [shown, setShown] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (!photo) { setShown(''); return; } const u = URL.createObjectURL(photo); setShown(u); return () => URL.revokeObjectURL(u); }, [photo]);
+  const live = LIVE.includes(w.status);
+  if (!live && !w.materials?.length) return null;
+  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
+  const pick = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) setPhoto(f); };
+  const close = () => { setV(null); setPhoto(null); setError(''); };
+  const send = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      const form = new FormData();
+      Object.entries(v).forEach(([k, x]) => form.append(k, x));
+      if (photo) form.append('photo', photo);
+      await onChange(await api.upload(`/leasing/work-orders/${w.id}/materials`, form));
+      close();
+    } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  const takeBack = async (m) => {
+    if (!confirm(`You no longer need ${m.name}?`)) return;
+    try { await onChange(await api.post(`/leasing/work-orders/materials/${m.id}`, { status: 'cancelled' })); } catch (err) { setError(err.message); }
+  };
+  return (
+    <div className={CARD}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">Materials</p>
+        {live && !v && canDo('add') && <button onClick={() => setV(BLANK)} className={crew ? OUTLINE : GHOST}><Plus size={14} /> {crew ? 'Ask for material' : 'Add'}</button>}
+      </div>
+      {!v && !w.materials?.length && <p className="mt-2 text-sm text-mute">{crew ? 'Missing a part? Ask here and the office gets a notice.' : 'Nothing asked for.'}</p>}
+      {v && (
+        <form onSubmit={send} className="mt-3 space-y-3">
+          <div className="flex items-center gap-3">
+            {shown && <img src={shown} alt="The photo you picked" className="size-20 shrink-0 rounded-xl border border-stroke object-cover" />}
+            <div className="flex flex-1 flex-wrap gap-2">
+              <label className={`${OUTLINE} cursor-pointer`}><Camera size={16} /> {photo ? 'Take again' : 'Take a photo'}
+                <input type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
+              </label>
+              <label className={`${OUTLINE} cursor-pointer`}><Paperclip size={15} /> From the phone
+                <input type="file" accept="image/*" className="hidden" onChange={pick} />
+              </label>
+            </div>
+          </div>
+          <Label text="What do you need?" need><input value={v.name} onChange={set('name')} required maxLength={120} placeholder="AC capacitor, kitchen faucet…" className={FIELD} /></Label>
+          <div className="grid grid-cols-[6rem_1fr] gap-3">
+            <Label text="How many" need><input type="number" inputMode="numeric" min={1} max={999} value={v.qty} onChange={set('qty')} required className={FIELD} /></Label>
+            <Label text="Number on the part"><input value={v.model_no} onChange={set('model_no')} maxLength={80} placeholder="If it has one" className={FIELD} /></Label>
+          </div>
+          <Label text="Note"><input value={v.note} onChange={set('note')} maxLength={500} placeholder="Size, color, where to buy it…" className={FIELD} /></Label>
+          {error && <p className="text-sm text-bad">{error}</p>}
+          <div className="flex gap-2">
+            <button disabled={busy} className={PRIMARY}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {busy ? 'Sending…' : 'Send request'}</button>
+            <button type="button" onClick={close} className="rounded-full px-3 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
+          </div>
+        </form>
+      )}
+      {w.materials?.length > 0 && (
+        <ul className="mt-3 space-y-3">
+          {w.materials.map((m) => (
+            <li key={m.id}>
+              <MaterialLine m={m}>
+                {live && (crew
+                  ? m.status === 'asked' && <button onClick={() => takeBack(m)} className="mt-1 text-xs text-mute underline hover:text-txt">I no longer need it</button>
+                  : <MaterialAnswer m={m} onDone={onChange} />)}
+              </MaterialLine>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!v && error && <p className="mt-2 text-sm text-bad">{error}</p>}
+    </div>
+  );
+}
+
+/** The office's shopping list: what every job still going has asked for, on top of the work orders. */
+function MaterialsWanted({ onOpen, stamp, onChange }) {
+  const [rows, setRows] = useState([]);
+  const [all, setAll] = useState(false);
+  useEffect(() => { api.get('/leasing/work-orders/materials').then(setRows).catch(() => setRows([])); }, [stamp]);
+  if (!rows.length) return null;
+  const asked = rows.filter((m) => m.status === 'asked').length;
+  return (
+    <div className={`${CARD} ${asked ? 'border-warn/50' : ''}`}>
+      <p className="flex items-center gap-2 text-sm font-medium"><Package size={16} className="text-warn" /> Materials needed{asked ? ` · ${asked} to answer` : ' · all ordered'}</p>
+      <ul className="mt-3 space-y-3">
+        {(all ? rows : rows.slice(0, 5)).map((m) => (
+          <li key={m.id}>
+            <MaterialLine m={m}>
+              <button onClick={() => onOpen(m.work_order_id)} className="text-left text-xs text-p3 hover:underline">{m.ref} · Unit {m.unit_no} · {m.building}</button>
+              <MaterialAnswer m={m} onDone={onChange} />
+            </MaterialLine>
+          </li>
+        ))}
+      </ul>
+      {rows.length > 5 && !all && <button onClick={() => setAll(true)} className={`${GHOST} mt-3`}>Show all {rows.length}</button>}
+    </div>
+  );
+}
+
+/** One work order: what it is, what can be done to it next, its materials, its files and its timeline. */
 function WorkOrderView({ id, onBack, onEdit }) {
   const [w, setW] = useState(null);
   const [error, setError] = useState('');
@@ -434,6 +591,8 @@ function WorkOrderView({ id, onBack, onEdit }) {
           )}
         </div>
 
+        <Materials w={w} crew={crew} onChange={load} />
+
         {w.tenant_id && w.status !== 'cancelled' && (
           <div className={CARD}>
             <p className="text-sm font-medium">Message to {w.tenant}</p>
@@ -473,7 +632,7 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
   const title = crew && !scope ? 'My jobs' : named;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [status, setStatus] = useState(scope ? '' : 'active'); // one unit's or one tenant's list is its whole record
+  const [status, setStatus] = useState(scope ? '' : crew ? 'todo' : 'active'); // one unit's or one tenant's list is its whole record
   const [building, setBuilding] = useState('');
   const [urgent, setUrgent] = useState(false);
   const [overdue, setOverdue] = useState(false);
@@ -529,8 +688,9 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
             <span className="text-sm"><b>{waiting.length === 1 ? 'A new job is waiting for you.' : `${waiting.length} new jobs are waiting for you.`}</b> Tap here, then press Accept. It keeps ringing until you do.</span>
           </button>
         )}
+        {!crew && !scope && <MaterialsWanted onOpen={setOpen} stamp={data} onChange={load} />}
         <div className="flex flex-wrap gap-1">
-          {(crew ? [['active', 'To do'], ['done', 'Done'], ['', 'All']] : FILTERS).map(([k, l]) => <button key={k} onClick={() => setStatus(k)} aria-pressed={status === k} className={CHIP(status === k)}>{l}</button>)}
+          {(crew ? [['todo', 'To do'], ['done', 'Done'], ['', 'All']] : FILTERS).map(([k, l]) => <button key={k} onClick={() => setStatus(k)} aria-pressed={status === k} className={CHIP(status === k)}>{l}</button>)}
           <span className="mx-1 w-px self-stretch bg-stroke" />
           <button onClick={() => setUrgent(!urgent)} aria-pressed={urgent} className={CHIP(urgent)}>Urgent</button>
           {!crew && <button onClick={() => setOverdue(!overdue)} aria-pressed={overdue} className={CHIP(overdue)}>Overdue</button>}
@@ -548,6 +708,7 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="text-sm font-medium">{w.ref}{w.category ? ` · ${w.category}` : ''}</span>
                         <Pill w={w} />
+                        {w.materials_asked > 0 && <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Needs material</span>}
                       </span>
                       <span className="mt-0.5 block text-xs text-mute">Unit {w.unit_no} · {w.building} · {w.tenant || 'Vacant'} · reported {fmt(w.reported_on)}</span>
                       <span className="mt-1.5 block truncate text-sm text-txt/80">{w.detail}</span>

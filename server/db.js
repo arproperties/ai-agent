@@ -2468,6 +2468,25 @@ await db.exec(`
   ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS rung_at BIGINT; -- the last time the maintenance person's phone rang for it, until they accept
   ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS rings INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX IF NOT EXISTS idx_lease_work_orders_crew ON lease_work_orders(assigned_user_id) WHERE assigned_user_id IS NOT NULL;
+  -- a material a job needs: asked for by the maintenance person, ordered and handed over by the office (server/workOrders.js)
+  CREATE TABLE IF NOT EXISTS lease_work_order_materials (
+    id SERIAL PRIMARY KEY,
+    work_order_id INTEGER NOT NULL REFERENCES lease_work_orders(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    qty         INTEGER NOT NULL DEFAULT 1,
+    model_no    TEXT, -- the number on the part
+    note        TEXT,
+    file_path   TEXT, -- a photo of it
+    file_name   TEXT,
+    file_mime   TEXT,
+    status      TEXT NOT NULL DEFAULT 'asked', -- asked, ordered, ready, no, cancelled
+    answer      TEXT,
+    asked_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at  BIGINT DEFAULT ${NOW},
+    answered_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    answered_at BIGINT
+  );
+  CREATE INDEX IF NOT EXISTS idx_lease_work_order_materials ON lease_work_order_materials(work_order_id);
   -- a notice to every tenant of some buildings: what "every tenant" is for somebody limited to them
   ALTER TABLE portal_announcements ADD COLUMN IF NOT EXISTS building_ids INTEGER[];
 `);
