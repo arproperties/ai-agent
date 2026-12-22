@@ -1,0 +1,18 @@
+{
+  "appId": "co.jnrpro.staff",
+  "appName": "JNRPro Staff",
+  "webDir": "www",
+  "backgroundColor": "#0b0912",
+  "server": {
+    "url": "https://jnrpro.co",
+    "errorPath": "index.html"
+  },
+  "android": {
+    "useLegacyBridge": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}

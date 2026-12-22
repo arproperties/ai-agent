@@ -28,6 +28,7 @@ import { setModules, can, moduleOf } from './lib/modules';
 import { CREW, setActions, setCrew } from './lib/actions';
 import { NotifyPrompt } from './components/Notifications';
 import LocationGate from './components/LocationGate';
+import { unfollow } from './lib/phoneApp';
 import MessageToast from './components/MessageToast';
 import Orb from './components/Orb';
 import { dictateTo } from './lib/dictate';
@@ -193,6 +194,7 @@ export default function App() {
   const place = (stop) => () => { if (tour) return visit(stop); setPanel(stop); setDrawer(false); return undefined; };
   const chatIn = tour && panel === 'chat';
   const logout = async () => {
+    await unfollow(); // the installed app: the phone stops saying where it is
     await releasePush();
     await api.post('/auth/logout').catch(() => {});
     setAtPlace(null); // the next person on this device starts with all of theirs

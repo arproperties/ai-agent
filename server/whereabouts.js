@@ -10,7 +10,9 @@ import { CREW_JOBS, myLimit, sees } from './buildingAccess.js';
 // The admin decides whether it is on (lease_settings, key 'whereabouts'). While it is, everybody on the staff but the
 // admins has to have their location on to use the app (client/src/lib/whereabouts.js), and the app tells them what is
 // kept and who sees it. The phone asks them itself, once. A web page is only told where it is while it is open: with the
-// app closed or the phone locked nothing comes in, and that time is shown as not seen, never as something else.
+// page closed or the phone locked nothing comes in, and that time is shown as not seen, never as something else. The
+// installed app (phone/, server/phoneApp.js) goes on when it is closed. What it says then is kept only in working hours,
+// which the admin sets, or while they have started a job: nobody is followed home.
 //
 // The phone's motion sensors say whether it is moving (somebody walking about with it) or lying still: seconds of each are
 // kept with the place. A phone left on a table is still while its owner works, so it is a hint, and is shown as the phone's.
@@ -67,13 +69,32 @@ const miles = (m) => Math.round((m / 1609.344) * 10) / 10;
 
 // ---------- the switch, and what a phone says ----------
 
-export async function whereaboutsOn() {
+const USUAL = { on: true, from: 7, to: 19 }; // hours of the day, where the properties are; from = to: all day and night
+export async function rules() {
   const row = await db.prepare("SELECT value FROM lease_settings WHERE key = 'whereabouts'").get();
-  return row ? !!JSON.parse(row.value).on : true;
+  return { ...USUAL, ...(row ? JSON.parse(row.value) : {}) };
 }
-async function switchIt(on) {
-  await db.prepare("INSERT INTO lease_settings (key, value) VALUES ('whereabouts', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").run(JSON.stringify({ on: !!on }));
-  return { on: !!on };
+export const whereaboutsOn = async () => !!(await rules()).on;
+/** The admin turns it on or off, or sets the working hours. What is not said stays as it was. */
+async function setRules(body = {}) {
+  const next = await rules();
+  if ('on' in body) next.on = !!body.on;
+  for (const k of ['from', 'to']) {
+    if (!(k in body)) continue;
+    if (!Number.isInteger(body[k]) || body[k] < 0 || body[k] > 23) throw bad('Choose an hour.');
+    next[k] = body[k];
+  }
+  await db.prepare("INSERT INTO lease_settings (key, value) VALUES ('whereabouts', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").run(JSON.stringify(next));
+  return next;
+}
+const ON_A_JOB = 6 * 3600; // a job left open longer than this was forgotten, not worked on
+/** Whether what a closed app says is kept now: in working hours, or while a job they started is not done. */
+export async function onDuty(userId, now = nowSec()) {
+  const { from, to } = await rules();
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: region().timezone, hour: 'numeric', hourCycle: 'h23' }).format(new Date(now * 1000)));
+  if (from === to || (from < to ? hour >= from && hour < to : hour >= from || hour < to)) return true;
+  return !!(await db.prepare(`SELECT 1 FROM lease_work_orders w JOIN lease_work_order_events e ON e.work_order_id = w.id
+    WHERE w.assigned_user_id = ? AND w.status = 'in_progress' AND e.detail LIKE '%→ In progress%' AND e.created_at > ? LIMIT 1`).get(userId, now - ON_A_JOB));
 }
 /** Whether this person has to share where they are: everybody on the staff but the admins, while it is on. */
 export const mustShare = async (user) => user.role !== 'master' && whereaboutsOn();
@@ -181,6 +202,7 @@ const office = () => { if (myLimit()?.crew) throw bad('Not allowed', 403); };
 async function watched(viewer) {
   const mine = myLimit();
   const rows = await db.prepare(`SELECT u.id, u.name, u.role, u.job, l.building_ids, u.last_seen_at::float8 AS seen_at, s.state, s.lat, s.lng, s.accuracy, s.at::float8 AS at, s.said_at::float8 AS said_at, s.moved_at::float8 AS moved_at,
+      (SELECT json_build_object('kind', f.kind, 'at', f.last_at) FROM staff_phones f WHERE f.user_id = u.id AND f.last_at > extract(epoch from now()) - 7 * 86400 ORDER BY f.last_at DESC LIMIT 1) AS app,
       (SELECT array_agg(DISTINCT coalesce(pl.name, b.name)) FROM prop_buildings b LEFT JOIN prop_places pl ON pl.id = b.place_id WHERE b.id = ANY(l.building_ids)) AS properties
     FROM users u LEFT JOIN building_limits l ON l.user_id = u.id LEFT JOIN staff_locations s ON s.user_id = u.id
     WHERE NOT u.disabled AND u.role <> 'master' ORDER BY u.job NULLS LAST, lower(u.name), u.id`).all();
@@ -221,13 +243,13 @@ const tell = (x) => (x.kind === 'move' ? x : { kind: 'stay', lat: x.lat, lng: x.
 /** Everybody this person may see: where they are now and since when, and what today came to. */
 export async function whereBoard(viewer, now = nowSec()) {
   office();
-  const [who, spots, on, properties] = [await watched(viewer), await spotsFor(), await whereaboutsOn(), await propertiesOf()];
+  const [who, spots, { on, from, to }, properties] = [await watched(viewer), await spotsFor(), await rules(), await propertiesOf()];
   const ids = who.map((p) => p.id);
   const [a, b] = await bounds(todayHere());
   const [points, jobs] = ids.length ? [await pointsOf(ids, Math.min(a, now - 86400), b), await jobsOf(ids, a, b)] : [[], []];
   if (viewer.role === 'master' || !myLimit()) findSpots().catch((e) => console.error('[whereabouts]', e.message));
   return {
-    now, on, may_switch: viewer.role === 'master', properties, spots: spots.map(({ building_ids, ...s }) => s),
+    now, on, hours: [from, to], may_switch: viewer.role === 'master', properties, spots: spots.map(({ building_ids, ...s }) => s),
     people: who.map(({ building_ids, ...p }) => {
       const mine = points.filter((x) => x.user_id === p.id);
       const today = story(mine.filter((x) => x.until >= a), spots);
@@ -318,11 +340,11 @@ export function startWhereabouts() {
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 export const myLocationRoutes = Router(); // under /api/my-location: a person's own phone, whatever modules they have
-myLocationRoutes.get('/', wrap(async (req, res) => res.json({ must: await mustShare(req.user) })));
+myLocationRoutes.get('/', wrap(async (req, res) => { const { from, to } = await rules(); res.json({ must: await mustShare(req.user), hours: [from, to] }); }));
 myLocationRoutes.put('/', wrap(async (req, res) => res.json(await mustShare(req.user) ? await hear(req.user.id, req.body) : { ok: true, off: true }))); // switched off: nothing is kept
 
 export const whereRoutes = Router(); // under /api/leasing
 whereRoutes.get('/crew/where', wrap(async (req, res) => res.json(await whereBoard(req.user))));
 whereRoutes.get('/crew/where/:id', wrap(async (req, res) => res.json(await whereDay(req.user, req.params.id, req.query.day || undefined))));
 whereRoutes.post('/crew/where/spot', wrap(async (req, res) => res.json(await setSpot(req.body))));
-whereRoutes.post('/crew/where/switch', wrap(async (req, res) => { if (req.user.role !== 'master') throw bad('Not allowed', 403); res.json(await switchIt(req.body?.on)); }));
+whereRoutes.post('/crew/where/switch', wrap(async (req, res) => { if (req.user.role !== 'master') throw bad('Not allowed', 403); res.json(await setRules(req.body)); }));

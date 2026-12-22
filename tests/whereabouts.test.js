@@ -78,15 +78,15 @@ test('at the property for the job, or not, or not known', () => {
 
 test('everybody but the admins has to share; switched off, nothing is kept', async () => {
   const { boss, rosa, mia } = await place();
-  await as(boss); assert.deepEqual(await ok('GET', '/my-location'), { must: false });
-  await as(mia); assert.deepEqual(await ok('GET', '/my-location'), { must: true });
+  await as(boss); assert.equal((await ok('GET', '/my-location')).must, false);
+  await as(mia); assert.equal((await ok('GET', '/my-location')).must, true);
   assert.equal((await call('POST', '/leasing/crew/where/switch', { on: false })).status, 403, 'only the admin switches it');
-  await as(rosa); assert.deepEqual(await ok('GET', '/my-location'), { must: true });
+  await as(rosa); assert.equal((await ok('GET', '/my-location')).must, true);
   assert.equal((await call('PUT', '/my-location', { lat: 200, lng: 0, accuracy: 1 })).status, 400);
   assert.equal((await call('PUT', '/my-location', { lat: '30', lng: 0, accuracy: 1 })).status, 400);
   await ok('PUT', '/my-location', { ...PINE, accuracy: 12 });
   await as(boss); await ok('POST', '/leasing/crew/where/switch', { on: false });
-  await as(rosa); assert.deepEqual(await ok('GET', '/my-location'), { must: false });
+  await as(rosa); assert.equal((await ok('GET', '/my-location')).must, false);
   await ok('PUT', '/my-location', { ...OAK, accuracy: 12 });
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM staff_points').get()).n, 1);
 });

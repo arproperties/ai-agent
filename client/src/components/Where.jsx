@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { ChevronLeft, ChevronRight, Loader2, MapPin, MapPinPlus, Sparkles, UserRound, Wrench, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Loader2, MapPin, MapPinPlus, Smartphone, Sparkles, UserRound, Wrench, X } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { usDate } from '../lib/usFormat';
+import GetStaffApp from './GetStaffApp';
 import { DayBar, DayKey, DOT, long, WasThere, WhereLine, whereWords } from './WhereLine';
 import { clock } from './WorkOrders';
 
@@ -14,6 +15,8 @@ import { clock } from './WorkOrders';
 
 const CARD = 'rounded-2xl border border-stroke bg-surface p-4';
 const FIELD = 'w-full rounded-xl border border-stroke bg-transparent px-3 py-2 text-sm';
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hour = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 const ROLE = { cleaner: ['Cleaner', Sparkles], maintenance: ['Maintenance', Wrench] };
 const COLOR = { property: '#10b981', else: '#f59e0b', closed: '#94a3b8', none: '#94a3b8', off: '#ef4444' };
 const plusDay = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
@@ -138,6 +141,7 @@ export default function Where({ start = null }) {
     if (d.on && !confirm('Turn the location off for everybody? Nothing more is saved until you turn it on again.')) return;
     try { await api.post('/leasing/crew/where/switch', { on: !d.on }); await load(); } catch (e) { setError(e.message); }
   };
+  const times = async (k, h) => { setError(''); try { await api.post('/leasing/crew/where/switch', { [k]: Number(h) }); await load(); } catch (e) { setError(e.message); } };
   if (!d) return error ? <p className="text-sm text-bad">{error}</p> : <Loader2 size={18} className="mx-auto my-8 animate-spin text-mute" />;
   const p = d.people.find((x) => x.id === who);
   const left = d.properties.filter((b) => !d.spots.some((s) => !s.name && s.property === b.name));
@@ -160,7 +164,7 @@ export default function Where({ start = null }) {
           ) : canDo('add') && d.properties.length > 0 && (
             <button onClick={() => setSpot({ building_id: (left[0] || d.properties[0]).building_id, name: '' })} className="flex items-center gap-1.5 rounded-full border border-stroke px-3.5 py-2 text-xs hover:bg-white/5"><MapPinPlus size={14} /> {left.length ? `Put ${left[0].name} on the map` : 'Move a property or add its office'}</button>
           )}
-          <p className="text-xs text-mute">A phone knows where it is to about 30 to 60 feet: enough for the property, not for which unit. Phones say nothing while JNRPro is closed or the screen is locked. A phone left on a table counts as still, even while they work.</p>
+          <p className="text-xs text-mute">A phone knows where it is to about 30 to 60 feet: enough for the property, not for which unit. In a browser a phone says nothing while JNRPro is closed or the screen is locked. With the app installed it goes on. A phone left on a table counts as still, even while they work.</p>
         </div>
         <div className="space-y-3">
           {p ? <Day p={p} d={one} day={on} today={today} onDay={setDay} onClose={() => { setWho(null); setDay(null); }} now={d.now} /> : d.people.length ? d.people.map((x) => {
@@ -173,6 +177,7 @@ export default function Where({ start = null }) {
                   <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium" translate="no">{x.name}</span><span className="block truncate text-xs text-mute">{[role, x.properties.join(', ')].filter(Boolean).join(' · ')}</span></span>
                 </span>
                 <WhereLine p={x} now={d.now} />
+                <span className="flex items-center gap-1.5 text-xs text-mute"><Smartphone size={12} className={x.app ? 'text-ok' : ''} /> {x.app ? 'Has the app: seen also when it is closed' : 'No app yet: seen only while JNRPro is open'}</span>
                 <DayBar parts={x.today.strip} from={x.today.from} now={d.now} />
                 {(x.today.at_property > 0 || x.today.jobs > 0) && <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-mute">
                   {x.today.at_property > 0 && <span>{long(x.today.at_property)} at a property today</span>}
@@ -192,6 +197,22 @@ export default function Where({ start = null }) {
           <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${d.on ? 'bg-ok' : 'bg-white/20'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white transition-all ${d.on ? 'left-[22px]' : 'left-0.5'}`} /></span>
         </button>
       )}
+      {d.may_switch && d.on && (
+        <div className={`${CARD} space-y-2`}>
+          <p className="flex items-center gap-2 text-sm font-medium"><Clock size={16} className="text-p1" /> Working hours</p>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <select value={d.hours[0]} onChange={(e) => times('from', e.target.value)} className={`${FIELD} !w-auto`} aria-label="From">{HOURS.map((h) => <option key={h} value={h}>{hour(h)}</option>)}</select>
+            <span>to</span>
+            <select value={d.hours[1]} onChange={(e) => times('to', e.target.value)} className={`${FIELD} !w-auto`} aria-label="Until">{HOURS.map((h) => <option key={h} value={h}>{hour(h)}</option>)}</select>
+          </div>
+          <p className="text-xs text-mute">With the app closed, a phone is followed only in these hours, or while they are on a job they started. The same hour twice means day and night.</p>
+        </div>
+      )}
+      <GetStaffApp />
+      <a href="/phone.html" target="_blank" rel="noreferrer" className={`${CARD} flex items-center gap-3 text-left hover:bg-white/5`}>
+        <Smartphone size={18} className="text-p1" />
+        <span className="min-w-0 flex-1 text-sm"><span className="block font-medium">The phone app for staff</span><span className="block text-xs text-mute">For Android and iPhone. Send them this page: <span translate="no">jnrpro.co/phone.html</span></span></span>
+      </a>
     </div>
   );
 }

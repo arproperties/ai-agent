@@ -12,5 +12,7 @@ export const RECORDS = [
   'Office', 'Laundry room', 'Hallway', 'Hallways', 'Lobby', 'Gym', 'Pool', 'Parking', 'Clubhouse', 'Mail room', 'Outside', 'Make ready', 'Pre-clean', 'Final clean', 'Repair', 'Cleaned',
   // the papers of a lease
   'Move-out', 'none',
-  'House rules', 'Signed lease', 'Deposit given back', 'Lease', 'Receipt', 'Inspection',
+  'House rules', 'Signed lease', 'Deposit given back',
+  // Said by the phone itself, in the installed app (client/src/lib/whereabouts.js).
+  'Your location is on while you work.', 'Your phone was restarted. Tap here to turn your work location on again.', 'Open JNRPro and sign in again.', 'New jobs', 'Messages and reminders', 'Lease', 'Receipt', 'Inspection',
 ];

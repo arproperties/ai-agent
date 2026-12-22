@@ -3,6 +3,7 @@ import { Agent } from 'node:https';
 import webpush from 'web-push';
 import { db } from './db.js';
 import { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } from './config.js';
+import { noteFor } from './phones.js';
 
 // A buzz on the phone when Riley is closed.
 //
@@ -72,7 +73,8 @@ export const subscriptionsFor = (userId) =>
 const asSubscription = (r) => ({ endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth } });
 
 /**
- * Send one notice to every device these users have switched on.
+ * Send one notice to every device these users have switched on, and to each phone that has the installed app
+ * (server/phones.js), which picks it up itself.
  *
  * One device failing never stops the others, and a push service having a bad morning is
  * logged rather than raised: callers send this off and do not wait for it, because the
@@ -82,8 +84,10 @@ const asSubscription = (r) => ({ endpoint: r.endpoint, keys: { p256dh: r.p256dh,
  */
 export async function sendPush(userIds, { title, body, url = '/', tag, loud }) {
   const ids = [...new Set(userIds)].filter(Boolean);
-  if (!ready || !ids.length) return 0;
-  return deliver(await db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ANY(?::int[])').all(ids), { title, body, url, tag, loud });
+  if (!ids.length) return 0;
+  const phones = await noteFor(ids, { title, body, url, tag, loud }).catch((e) => { console.warn('[push] app', e.message); return 0; });
+  if (!ready) return phones;
+  return phones + await deliver(await db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ANY(?::int[])').all(ids), { title, body, url, tag, loud });
 }
 
 /** Send a notice to these devices, rows of push_subscriptions or of portal_devices (`table`), and drop the ones that are gone. */

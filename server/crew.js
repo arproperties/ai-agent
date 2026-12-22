@@ -4,6 +4,7 @@ import { bad, todayHere } from './leasing.js';
 import { CREW_JOBS, myLimit, onlyMine } from './buildingAccess.js';
 import { turnBoard } from './makeReady.js';
 import { listWithWords } from './ownWords.js';
+import { RINGS } from './phones.js';
 import { placed, whereBoard } from './whereabouts.js';
 import { getWorkOrder, giveWorkOrder, listWorkOrders, LIVE, remindCrew, sendBack } from './workOrders.js';
 
@@ -17,7 +18,7 @@ const office = () => { if (myLimit()?.crew) throw bad('Not allowed', 403); };
 /** The cleaners and maintenance people of the properties this person works with, and whether their phone can ring. */
 async function people() {
   const mine = myLimit();
-  const rows = await db.prepare(`SELECT u.id, u.name, u.job, l.building_ids, EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = u.id) AS rings,
+  const rows = await db.prepare(`SELECT u.id, u.name, u.job, l.building_ids, ${RINGS('u.id')} AS rings,
       (SELECT array_agg(DISTINCT coalesce(pl.name, b.name)) FROM prop_buildings b LEFT JOIN prop_places pl ON pl.id = b.place_id WHERE b.id = ANY(l.building_ids)) AS properties
     FROM users u LEFT JOIN building_limits l ON l.user_id = u.id WHERE u.job = ANY(?::text[]) AND NOT u.disabled ORDER BY u.job, lower(u.name), u.id`).all(CREW_JOBS);
   return rows.filter((p) => !mine || !p.building_ids || p.building_ids.some((b) => mine.ids.includes(b)))
