@@ -6,6 +6,7 @@ import { LIVE } from './workOrders.js';
 import { userModules } from './modules.js';
 import { mustBeMine, onlyMine } from './buildingAccess.js';
 import { getProspect, updateProspect } from './prospects.js';
+import { lookOf } from './look.js';
 import { addLink, addStay, listLinks, removeLink, removeStay, setStayUnit, staysBetween, syncAll } from './stays.js';
 
 // The office's calendar: one place for what happens on which day. Most of it is there by itself: tours booked with a
@@ -21,7 +22,7 @@ const text = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, 
 const day = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-const NOTE = `SELECT n.id, n.title, n.note, ${day('n.on_date')} AS date, ${day('n.until')} AS until, n.at_time AS time, n.building_id, n.unit_id, n.tenant_id, n.done_at, n.created_by, n.color, b.name AS building, u.unit_no, t.full_name AS tenant, w.name AS by
+const NOTE = `SELECT n.id, n.title, n.note, ${day('n.on_date')} AS date, ${day('n.until')} AS until, n.at_time AS time, n.building_id, n.unit_id, n.tenant_id, n.done_at, n.created_by, n.color, n.look, b.name AS building, u.unit_no, t.full_name AS tenant, w.name AS by
   FROM calendar_notes n LEFT JOIN prop_buildings b ON b.id = n.building_id LEFT JOIN prop_units u ON u.id = n.unit_id LEFT JOIN lease_tenants t ON t.id = n.tenant_id LEFT JOIN users w ON w.id = n.created_by`;
 
 /** Everything from one day to another: { items, kinds }. Each: kind, date, until (the last day), time, title, sub, unit, building, and the id of what it is. */
@@ -44,11 +45,11 @@ export async function between(from, to, user) {
     }
   }
   for (const s of await staysBetween(from, to)) {
-    add('stay', s, { date: s.start, until: s.end, title: s.blocked ? 'Closed nights' : s.guest || `${s.sites[0]} guest`, sub: [s.listing, s.sites.join(' + '), s.code, s.phone4 && `phone ends ${s.phone4}`].filter(Boolean).join(' · '), note: s.note, blocked: s.blocked, clash: s.clash, by_hand: s.by_hand, no_unit: !s.unit_id });
+    add('stay', s, { date: s.start, until: s.end, title: s.blocked ? 'Closed nights' : s.guest || `${s.sites[0]} guest`, sub: [s.listing, s.sites.join(' + '), s.code, s.phone4 && `phone ends ${s.phone4}`].filter(Boolean).join(' · '), note: s.note, blocked: s.blocked, site: s.sites[0], clash: s.clash, by_hand: s.by_hand, no_unit: !s.unit_id });
   }
   const notes = onlyMine('n.building_id', 'n.created_by');
   for (const n of await db.prepare(`${NOTE} WHERE n.on_date <= ?::date AND coalesce(n.until, n.on_date) >= ?::date${notes ? ` AND ${notes.sql}` : ''}`).all(to, from, ...(notes?.args || []))) {
-    add('note', n, { date: n.date, until: n.until, time: n.time, title: n.title, sub: [n.tenant && `From ${n.tenant}`, n.by && `by ${n.by}`].filter(Boolean).join(' · '), note: n.note, color: n.color, done: !!n.done_at, mine: n.created_by === user.id, raw: { building_id: n.building_id, unit_id: n.unit_id, tenant_id: n.tenant_id } });
+    add('note', n, { date: n.date, until: n.until, time: n.time, title: n.title, sub: [n.tenant && `From ${n.tenant}`, n.by && `by ${n.by}`].filter(Boolean).join(' · '), note: n.note, color: n.color, look: n.look, done: !!n.done_at, mine: n.created_by === user.id, raw: { building_id: n.building_id, unit_id: n.unit_id, tenant_id: n.tenant_id } });
   }
   if (have.includes('leasing')) {
     const L = `SELECT b.id, b.status, b.renewed_from, ${day('b.start_date')} AS start, ${day('b.end_date')} AS "end", ${day('b.expected_move_out')} AS leaving, t.full_name AS tenant, u.unit_no, bl.name AS building,
@@ -69,7 +70,8 @@ export async function between(from, to, user) {
   }
   items.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99') || a.kind.localeCompare(b.kind));
   const kinds = Object.entries(KINDS).filter(([k]) => !NEEDS[k] || have.includes(NEEDS[k])).map(([key, label]) => ({ key, label }));
-  return { items, kinds, today: todayHere() };
+  const mine = await db.prepare('SELECT calendar_look FROM users WHERE id = ?').get(user.id);
+  return { items, kinds, today: todayHere(), look: lookOf(mine?.calendar_look) };
 }
 
 // ---------- notes ----------
@@ -82,6 +84,7 @@ async function noteFields(body, was = null) {
   if ('until' in body) { out.until = body.until ? String(body.until) : null; if (out.until && !isDate(out.until)) throw bad('Choose the last day.'); }
   if ('time' in body) { out.at_time = body.time ? String(body.time) : null; if (out.at_time && !TIME.test(out.at_time)) throw bad('The time is not right.'); }
   if ('color' in body) { out.color = body.color ? String(body.color).toLowerCase() : null; if (out.color && !/^#[0-9a-f]{6}$/.test(out.color)) throw bad('Choose the color again.'); }
+  if ('look' in body) out.look = ['full', 'day'].includes(body.look) ? body.look : null;
   const start = out.on_date || was?.on_date;
   if (out.until && out.until < start) throw bad('The last day is before the first.');
   if (out.until === start) out.until = null;

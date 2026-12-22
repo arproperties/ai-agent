@@ -2492,4 +2492,6 @@ await db.exec(`
   -- a notice to every tenant of some buildings: what "every tenant" is for somebody limited to them
   ALTER TABLE portal_announcements ADD COLUMN IF NOT EXISTS building_ids INTEGER[];
   ALTER TABLE calendar_notes ADD COLUMN IF NOT EXISTS color TEXT; -- as #38bdf8, the one they picked for the note; none: the usual blue
+  ALTER TABLE calendar_notes ADD COLUMN IF NOT EXISTS look TEXT; -- 'full' (the whole bar in its color) or 'day' (the whole day); none: a light bar
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS calendar_look TEXT; -- the colours they picked for the calendar (look.js)
 `);
