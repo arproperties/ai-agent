@@ -51,24 +51,25 @@ more 'PAGE heard' 0 20 && ok "and the open page hears it too" || no "the page he
 noted "Your location is on while you work" 10 && ok "the phone shows that its location is on" || no "no line at the top of the phone"
 shot 1-open
 
+# Two more places each time, in 150 seconds: an emulated phone's own GPS says where it is every 30 to 60.
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 5
 n=$(count 'WHERE trial-key')
-( for i in $(seq 1 45); do place "30.09$(printf %02d $i)" -94.1000; sleep 2; done ) & MOVES=$!
-more 'WHERE trial-key' $((n + 1)) 90 && ok "locked, screen off: it goes on ($(( $(count 'WHERE trial-key') - n )) places)" || no "locked: it stopped"
-wait $MOVES
+( for i in $(seq 1 75); do place "30.09$(printf %02d $i)" -94.1000; sleep 2; done ) & MOVES=$!
+more 'WHERE trial-key' $((n + 1)) 150 && ok "locked, screen off: it goes on ($(( $(count 'WHERE trial-key') - n )) places)" || no "locked: it stopped"
+kill $MOVES 2>/dev/null; wait $MOVES 2>/dev/null
 
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 2
 TASK=$(adb shell dumpsys activity recents | grep -oE "Task\{[^}]*$APP[^}]*" | grep -oE '#[0-9]+' | head -1 | tr -d '#')
 adb shell am stack remove "$TASK" 2>&1 | head -2; sleep 4
 adb shell dumpsys activity activities | grep -q "ActivityRecord.*$APP" && no "the window is still there" || ok "swiped away: its window is gone"
 n=$(count 'WHERE trial-key')
-( for i in $(seq 1 45); do place "30.10$(printf %02d $i)" -94.1000; sleep 2; done ) & MOVES=$!
-more 'WHERE trial-key' $((n + 1)) 90 && ok "closed: it goes on ($(( $(count 'WHERE trial-key') - n )) places)" || no "closed: it stopped"
+( for i in $(seq 1 75); do place "30.10$(printf %02d $i)" -94.1000; sleep 2; done ) & MOVES=$!
+more 'WHERE trial-key' $((n + 1)) 150 && ok "closed: it goes on ($(( $(count 'WHERE trial-key') - n )) places)" || no "closed: it stopped"
 curl -s -d '{"title":"New job · 204","body":"Plumbing, Pine Hill","url":"/work","tag":"job-1","loud":true}' localhost:8080/note >/dev/null
 noted "New job · 204" 45 && ok "closed: a new job shows and rings" || no "closed: the job did not show"
 adb shell dumpsys notification --noredact | grep -A25 "New job · 204" | grep -oE "channel=[a-z]+|mSound=[^ ]+|importance=[0-9]" | sort -u | tr '\n' ' ' >> $T; echo >> $T
 adb shell cmd statusbar expand-notifications; sleep 2; shot 2-rings
-wait $MOVES
+kill $MOVES 2>/dev/null; wait $MOVES 2>/dev/null
 adb shell cmd statusbar collapse
 
 # Android ends the app for its own reasons: the location comes back by itself where the phone allows it.
