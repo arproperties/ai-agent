@@ -66,6 +66,11 @@ export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
         {tools && <span className="hud-tools">{tools}</span>}
       </header>
 
+      {/* The quick questions sit at the top, right under the bar (the boss asked, 2026-12-22). */}
+      <footer className="hud-asks">
+        {ASKS.map((q) => <button key={q} onClick={() => onAsk(q)} className="hud-btn">[ {q.toUpperCase()} ]</button>)}
+      </footer>
+
       {/* Hidden for now (2026-12-22): the boss wants the sorted inbox first. Set
           SHOW_DISPLAY back to true to bring the queue, core, numbers and crew back. */}
       {SHOW_DISPLAY && <div className={`hud-body ${booting ? 'hud-dim' : 'hud-on'}`}>
@@ -158,9 +163,6 @@ export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
         </div>
       )}
 
-      <footer className="hud-asks">
-        {ASKS.map((q) => <button key={q} onClick={() => onAsk(q)} className="hud-btn">[ {q.toUpperCase()} ]</button>)}
-      </footer>
     </div>
   );
 }
