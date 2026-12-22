@@ -14,6 +14,21 @@ count() { grep -c "$1" $L; }
 more() { for _ in $(seq "$3"); do [ "$(count "$1")" -gt "$2" ] && return 0; sleep 1; done; return 1; }
 noted() { for _ in $(seq "$2"); do adb shell dumpsys notification --noredact | grep -q "$1" && return 0; sleep 1; done; return 1; }
 
+# What the page says: only to somebody who asked before, so the first time there is nothing. $1: what to look for.
+reads() { for _ in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > $OUT/ui.xml; grep -qiE "$1" $OUT/ui.xml && return 0; sleep 4; done; return 1; }
+
+# A phone whose browser part is older than the site can do with: it is told what to update, and that is all there is to try.
+WEB=$(adb shell dumpsys webviewupdate | grep -m1 "Current WebView package" | grep -oE ', [0-9]+' | tr -d ', ')
+echo "      WebView $WEB" >> $T
+if [ "$WEB" -lt "$(grep -oE '"minWebViewVersion": [0-9]+' capacitor.config.json | grep -oE '[0-9]+')" ]; then
+  echo "an old one" > $L
+  adb install -r "$2" > $OUT/install.txt 2>&1 && ok "it installs" || no "it does not install"
+  adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 12
+  reads "Android System WebView" && ok "an old phone is told what to update" || no "an old phone is told nothing"
+  shot 1-old
+  ! grep -q '^FAIL' $T; exit
+fi
+
 node trial/server.mjs > $L 2>&1 & SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 sleep 2
@@ -22,7 +37,13 @@ adb install -r "$1" > $OUT/install.txt 2>&1 && ok "it installs, signed by sign.m
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $APP android.permission.$p; done
 adb shell cmd deviceidle whitelist +$APP >/dev/null
 place 30.0800 -94.1000
-adb shell am start -W -n $APP/.MainActivity >/dev/null
+# Opened with no signal: it says so, and comes by itself when there is one.
+adb shell cmd connectivity airplane-mode enable; sleep 4
+adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 6
+reads "No internet" && ok "opened without a signal: it says so" || no "opened without a signal, it does not say so"
+shot 0-nosignal
+adb shell cmd connectivity airplane-mode disable
+more 'PAGE path' 0 90 && ok "the signal is back: it opens by itself" || no "the signal is back, and it stays shut"
 more 'PAGE following' 0 60 && ok "the page finds the app around it, and starts the location" || no "the page did not start the location"
 for _ in 1 2 3 4 5; do place 30.0801 -94.1000; sleep 2; done
 more 'WHERE trial-key' 0 60 && ok "the phone itself says where it is, with its key" || no "nothing came from the phone"
@@ -52,10 +73,10 @@ adb shell cmd statusbar collapse
 
 # Android ends the app for its own reasons: the location comes back by itself where the phone allows it.
 PID=$(adb shell pidof $APP); echo "      process $PID after it was closed" >> $T
-n=$(count 'PAGE path /')
+n=$(count 'PAGE following')
 adb shell am start -W -n $APP/.MainActivity --es path /work >/dev/null
 more 'PAGE path /work' 0 40 && ok "a tapped notice opens its page" || no "the notice did not open its page"
-more 'PAGE following' 1 40 && ok "opened again, it goes on" || no "opened again, it did not start"
+more 'PAGE following' "$n" 40 && ok "opened again, it goes on" || no "opened again, it did not start"
 
 curl -s -X POST localhost:8080/end >/dev/null
 noted "Sign in" 45 && ok "the sign-in ended: it says so" || no "the sign-in ended, and it says nothing"
@@ -67,8 +88,6 @@ adb uninstall $APP >/dev/null
 # The real one, as staff get it: it opens jnrpro.co at its sign-in.
 adb install -r "$2" >/dev/null 2>&1
 adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 20; shot 3-real
-# A page says what is on it only to somebody who asked before: the first time there is nothing.
-for _ in 1 2 3 4; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > $OUT/ui.xml; grep -qiE 'sign in|password' $OUT/ui.xml && break; sleep 4; done
-grep -qiE "sign in|password" $OUT/ui.xml && ok "the real app opens jnrpro.co at the sign-in" || no "the real app does not show the sign-in"
+reads 'sign in|password' && ok "the real app opens jnrpro.co at the sign-in" || no "the real app does not show the sign-in"
 adb shell dumpsys package $APP | grep -E "versionCode|versionName" | tr -s ' ' >> $T
 ! grep -q '^FAIL' $T

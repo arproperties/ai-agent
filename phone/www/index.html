@@ -1,4 +1,20 @@
 <!doctype html>
+<!-- Shown in place of jnrpro.co: while it cannot be reached, and on an Android whose browser part is too old for the site
+     (android.minWebViewVersion in capacitor.config.json). Old browsers read this one, so nothing in it is newer than they are. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>JNRPro</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0912;color:#eceaf4;font:17px/1.5 system-ui,sans-serif;text-align:center}main{padding:24px;max-width:320px}a{display:block;margin-top:20px;padding:14px;border-radius:16px;background:#7c5cff;color:#fff;text-decoration:none}</style></head>
-<body><main><h1>No internet</h1><p>JNRPro cannot be reached. Check your signal and try again.</p><p lang="es">Sin internet. Revisa tu señal e inténtalo de nuevo.</p><a href="https://jnrpro.co/">Try again · Reintentar</a></main></body></html>
+<style>html,body{height:100%}body{margin:0;background:#0b0912;color:#eceaf4;font:17px/1.5 system-ui,sans-serif;text-align:center}main{padding:22vh 24px 24px;max-width:320px;margin:0 auto}a{display:block;margin-top:20px;padding:14px;border-radius:16px;background:#7c5cff;color:#fff;text-decoration:none}</style></head>
+<body>
+<main id="off"><h1>No internet</h1><p>JNRPro cannot be reached. It opens by itself when your signal is back.</p><p lang="es">Sin internet. JNRPro se abre solo cuando vuelva la señal.</p><a id="site" href="https://jnrpro.co/">Try again · Reintentar</a></main>
+<main id="old" style="display:none"><h1>One update first</h1><p>In the Play Store, update <b>Chrome</b> and <b>Android System WebView</b>. Then close JNRPro and open it again.</p><p lang="es">En Play Store, actualiza <b>Chrome</b> y <b>Android System WebView</b>. Luego cierra JNRPro y ábrelo de nuevo.</p><a href="https://play.google.com/store/apps/details?id=com.google.android.webview">Update · Actualizar</a></main>
+<script>
+var v = /Chrome\/(\d+)/.exec(navigator.userAgent);
+if (v && Number(v[1]) < 109) {
+  document.getElementById('off').style.display = 'none'; document.getElementById('old').style.display = 'block';
+} else {
+  // Nobody has to tap: a try that fails brings this page back, and that one tries again.
+  var go = function () { location.replace(document.getElementById('site').href); };
+  window.addEventListener('online', function () { setTimeout(go, 1000); });
+  setInterval(function () { if (navigator.onLine !== false) go(); }, 8000);
+}
+</script>
+</body></html>

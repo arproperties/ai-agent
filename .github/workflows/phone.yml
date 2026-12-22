@@ -1,6 +1,6 @@
 # The staff's phone app (phone/), built where there is a phone's tools: Android on Linux, iPhone on a Mac.
 #
-# The Android app comes out without a signature, and is tried on two emulated phones (phone/trial/run.sh). It is left on the
+# The Android app comes out without a signature, and is tried on three emulated phones (phone/trial/run.sh). It is left on the
 # branch phone-build, with the trials' lines and pictures; it is signed on the office's computer (phone/sign.mjs) and put in
 # server/app/jnrpro.apk, which is what staff install. The iPhone app is only checked to build: installing one takes Apple's
 # paid membership, so an iPhone sends its place with another app (client/src/components/GetStaffApp.jsx). No key of any kind
@@ -37,7 +37,7 @@ jobs:
           (cd android && ./gradlew --no-daemon assembleRelease -PbuildNumber=${{ github.run_number }})
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/jnrpro-unsigned.apk
           # The trial's own app: the same one, talking to phone/trial/server.mjs on this machine.
-          sed -i 's#https://jnrpro.co#http://10.0.2.2:8080#' capacitor.config.json
+          sed -i 's#https://jnrpro.co#http://10.0.2.2:8080#' capacitor.config.json www/index.html
           npx cap copy android
           (cd android && ./gradlew --no-daemon assembleRelease -Pcleartext=true) 2>&1 | tail -20
           # A key made here and thrown away, to see that sign.mjs signs as Android wants it.
@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { api: [33, 35] }
+      matrix: { api: [30, 33, 35] }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -101,7 +101,7 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
-          mkdir out && find all/built -maxdepth 2 -type f ! -name 'trial.apk' ! -name 'real.apk' -exec cp {} out/ \; ; for a in 33 35; do [ -d all/trial-$a ] && cp -r all/trial-$a out/$a; done
+          mkdir out && find all/built -maxdepth 2 -type f ! -name 'trial.apk' ! -name 'real.apk' -exec cp {} out/ \; ; for a in 30 33 35; do [ -d all/trial-$a ] && cp -r all/trial-$a out/$a; done
           cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} built ${{ needs.android.result }} trial ${{ needs.trial.result }}" > result.txt
           git init -q -b phone-build && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
           git add -A && git commit -q -m "Build ${{ github.run_number }}"
