@@ -87,9 +87,12 @@ n=$(count 'PAGE following'); adb shell am start -W -n $APP/.MainActivity >/dev/n
 more 'PAGE following' "$n" 40 && ok "opened, it goes on" || no "opened, it does not go on"
 sleep 3; adb shell dumpsys notification --noredact | grep -q "Location is off" && no "it still says that the location is off" || ok "and no longer says that it is off"
 adb shell dumpsys jobscheduler | grep -q "$APP/.Watch" && ok "it looks after itself every quarter of an hour" || no "it does not look after itself"
-away; OLD=$(adb shell pidof $APP)
-adb shell kill -9 "$(adb shell pidof com.google.android.gms.persistent)"; sleep 8
-[ -n "$OLD" ] && [ "$(adb shell pidof $APP)" = "$OLD" ] && ok "Google's part of the phone ended: the app does not go with it" || no "it ended with Google's part of the phone"
+away; OLD=$(adb shell pidof $APP); n=$(count 'WHERE trial-key')
+# Android's own page viewer asks Google for fonts, and Android ends whoever does when Google's part ends. The location has to go on.
+adb shell kill -9 "$(adb shell pidof com.google.android.gms.persistent)"; moves 10
+if more 'WHERE trial-key' $((n + 1)) 170; then [ "$(adb shell pidof $APP)" = "$OLD" ] && ok "Google's part of the phone ended: the app stays, the location goes on" || ok "Google's part of the phone ended: the app is back by itself, the location goes on"
+else no "Google's part of the phone ended, and the location with it"; fi
+still
 n=$(count 'WHERE trial-key'); ends; moves 11
 more 'WHERE trial-key' $((n + 1)) 170 && ok "ended by Android, allowed all the time: it comes back by itself ($(( $(count 'WHERE trial-key') - n )) places)" || no "ended by Android: it does not come back"
 still
