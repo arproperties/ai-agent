@@ -1486,7 +1486,7 @@ function Renewal({ id, onBack, chat = null }) {
     } catch (e) { setError(e.message); }
     setBusy('');
   };
-  // A renewal taken over from saifsys: the emails the staff and the tenant wrote before it, onto the timeline.
+  // Every email with the tenant in the Tenant care inbox since the lease began, onto the timeline.
   // Legal's notice: the emails with the tenant in legal@ and Tenant care, only when tapped.
   const bringLegal = async () => {
     setBusy('legal'); setError(''); setChecked('');
@@ -1520,6 +1520,15 @@ function Renewal({ id, onBack, chat = null }) {
     try { await api.post(`/lease-renewals/${id}/notes`, { text }); setNoting(false); await load(); } catch (err) { setError(err.message); }
   };
   useEffect(() => { load(); }, [load]);
+  // The first time a renewal is opened, the tenant's emails since the lease began come in by
+  // themselves (parking, repairs, the renewal), quietly: the button below looks again.
+  const lookedPast = useRef(false);
+  const neverLooked = r?.renewal && r.renewal.pastAt === null;
+  useEffect(() => {
+    if (!neverLooked || lookedPast.current) return;
+    lookedPast.current = true;
+    api.post(`/lease-renewals/${id}/past-emails`).then(({ n }) => n && load()).catch(() => {});
+  }, [neverLooked, id, load]);
 
   const mark = async (what) => {
     if (what === 'not_renewing_quiet' && !confirm(`Mark this tenant as not renewing without emailing them? They leave when the lease ends (${day(r.end_date)}). saifsys is told too, and no more renewal emails go to the tenant.`)) return;
@@ -1685,12 +1694,10 @@ function Renewal({ id, onBack, chat = null }) {
                     <StickyNote size={13} /> Add a note
                   </button>
                 )}
-                {rn.portal && (
-                  <button onClick={bringPast} disabled={busy === 'past'} title="The emails the staff and the tenant wrote from the Tenant care inbox before the takeover"
-                    className="flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs text-mute transition hover:text-txt disabled:opacity-60">
-                    <Mail size={13} className={busy === 'past' ? 'animate-pulse' : ''} /> {busy === 'past' ? 'Bringing in…' : 'Bring in past emails'}
-                  </button>
-                )}
+                <button onClick={bringPast} disabled={busy === 'past'} title="Every email with the tenant in the Tenant care inbox since the lease began"
+                  className="flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs text-mute transition hover:text-txt disabled:opacity-60">
+                  <Mail size={13} className={busy === 'past' ? 'animate-pulse' : ''} /> {busy === 'past' ? 'Bringing in…' : 'Bring in past emails'}
+                </button>
                 {!DONE.includes(s) && (
                   <button onClick={checkNow} disabled={busy === 'check'}
                     className="flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs text-mute transition hover:text-txt disabled:opacity-60">
