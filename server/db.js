@@ -2430,6 +2430,8 @@ await db.exec(`
   );
   -- a row can point at an agent made on the Agents page: it then answers from that agent's prompt
   ALTER TABLE wa_agents ADD COLUMN IF NOT EXISTS agent_id INTEGER REFERENCES agents(id) ON DELETE CASCADE;
+  -- what an agent may do in saifsys: none (text only), read or write (server/waDoor.js)
+  ALTER TABLE wa_agents ADD COLUMN IF NOT EXISTS door TEXT NOT NULL DEFAULT 'none';
   -- the renewal agent, once, switched off: deleting it does not bring it back
   INSERT INTO wa_agents (name, active, instructions)
     SELECT 'Renewal', FALSE, 'Questions about renewing a tenancy or extending a stay.
