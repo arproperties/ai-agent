@@ -32,7 +32,9 @@ export function buildModel(b, { dueNow, expiring = [], expiryOf, onOpenPanel, on
   return {
     b, w, docs, todos, needs, worked, today, priority, inbox,
     mail: { received: b.mail?.received || 0, passed: b.mail?.passed || 0 },
-    team: b.away, recent: b.recent || [], ars: b.ars?.summary || null,
+    // The ARS line (occupied · arriving · leaving) is off the main screen: not wanted there
+    // (2026-12-23). The briefing still carries it, so it can come back by undoing this line.
+    team: b.away, recent: b.recent || [], ars: null,
     // The four numbers every style leads with.
     stats: [
       { key: 'needs', n: needs, label: 'Need you', sub: needs ? 'waiting on you' : 'all clear', tone: needs ? 'p2' : 'ok', run: () => onOpenPanel('needsyou') },
