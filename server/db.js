@@ -2408,6 +2408,11 @@ await db.exec(`
     phone TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE
   );
+  -- numbers whose automatic replies (the picked agents and the greeting) are switched off, one chat at a time
+  CREATE TABLE IF NOT EXISTS wa_auto_off (
+    phone TEXT PRIMARY KEY,
+    created_at BIGINT DEFAULT ${NOW}
+  );
   CREATE TABLE IF NOT EXISTS wa_reem_sessions (
     phone TEXT PRIMARY KEY,
     step TEXT NOT NULL,
@@ -2423,6 +2428,8 @@ await db.exec(`
     sort INTEGER NOT NULL DEFAULT 0,
     created_at BIGINT DEFAULT ${NOW}
   );
+  -- a row can point at an agent made on the Agents page: it then answers from that agent's prompt
+  ALTER TABLE wa_agents ADD COLUMN IF NOT EXISTS agent_id INTEGER REFERENCES agents(id) ON DELETE CASCADE;
   -- the renewal agent, once, switched off: deleting it does not bring it back
   INSERT INTO wa_agents (name, active, instructions)
     SELECT 'Renewal', FALSE, 'Questions about renewing a tenancy or extending a stay.

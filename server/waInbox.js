@@ -3,10 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { db } from './db.js';
 import { encrypt, decrypt } from './secrets.js';
 import { EventEmitter } from 'node:events';
-import { rentHandle, waRentRoutes, summaryAlert, dailySummary } from './waAssistant.js';
+import { waRentRoutes } from './waAssistant.js';
 import { agentHandle, waAgentRoutes } from './waAgents.js';
-import { accountHandle } from './waAccounts.js';
-import { reemHandle, waReemRoutes, HIDDEN } from './waReem.js';
 import { isMaster } from './access.js';
 
 // The screens that are open hear about a new message the moment it is kept (GET /stream), so nobody reloads.
@@ -108,22 +106,21 @@ waWebhookRoutes.post('/', raw({ type: '*/*', limit: '2mb' }), async (req, res) =
   let fresh = [];
   try { fresh = await keep(readWebhook(payload, await setting('phone_id'))); } catch (e) { console.error('[whatsapp webhook]', e.message); } // still 200: Meta would resend the same post for days
   res.send('OK');
-  if (fresh.length) { // after the answer: Meta must not wait. The rent assistant first; the automatic reply for the rest.
-    summaryReply(fresh)
-      .then(async (summed) => {
-        const asked = fresh.filter((m) => !summed.has(m.id));
-        const reem = await reemReply(asked);
-        const notReem = asked.filter((m) => !reem.has(m.from));
-        const account = await accountReply(notReem);
-        const others = notReem.filter((m) => !account.has(m.from));
-        const rented = await assistantReply(others);
-        const rest = others.filter((m) => !rented.has(m.from));
-        const answered = await agentReply(rest);
-        return autoReply({ incoming: rest.filter((m) => !answered.has(m.from)) });
-      })
-      .catch((e) => console.error('[whatsapp reply]', e.message));
+  if (fresh.length) { // after the answer: Meta must not wait. The agents picked in Setup answer, then the greeting.
+    answerGuests(fresh).catch((e) => console.error('[whatsapp reply]', e.message));
   }
 });
+
+/** The agents picked in Setup answer, then the greeting. */
+async function answerGuests(incoming) {
+  // one number at a time, so two messages from it can never both get the greeting
+  const byNumber = new Map();
+  for (const m of incoming) byNumber.set(m.from, [...(byNumber.get(m.from) || []), m]);
+  await Promise.all([...byNumber].map(([phone, msgs]) => inTurn(`guest:${phone}`, async () => {
+    const answered = await agentReply(msgs);
+    await autoReply({ incoming: msgs.filter((m) => !answered.has(m.from)) });
+  })));
+}
 
 // Replying. Free text is allowed by WhatsApp only within 24 hours of the guest's last message; after that a template is needed.
 let waSender = null;
@@ -147,165 +144,26 @@ async function sendMeta(payload) {
 }
 const sendText = (to, text) => sendMeta({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } });
 
-/** A message of the assistant ({ text } or { body, buttons }) as Meta's message body. */
-export function metaPayload(to, m) {
-  if (Array.isArray(m.buttons) && m.buttons.length) {
-    return {
-      messaging_product: 'whatsapp', to, type: 'interactive',
-      interactive: { type: 'button', body: { text: String(m.body || '') }, action: { buttons: m.buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: String(b.id), title: String(b.title).slice(0, 20) } })) } },
-    };
-  }
-  return { messaging_product: 'whatsapp', to, type: 'text', text: { body: String(m.text || '') } };
-}
-const wordsOfOut = (m) => (Array.isArray(m.buttons) && m.buttons.length ? `${m.body} [${m.buttons.map((b) => b.title).join(' | ')}]` : String(m.text || ''));
-
-/** The rent assistant answers the guests who are talking to it. Returns the numbers it answered. Never throws. */
-export async function assistantReply(incoming) {
-  const answered = new Set();
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
-  for (const m of incoming) {
-    if (!['text', 'interactive', 'button'].includes(m.type) || !m.body) continue;
-    try {
-      const r = await rentHandle(m.from, m.body, m.replyId || '');
-      if (!r.handled) continue;
-      answered.add(m.from);
-      if (r.alert) await sendAlert(r.alert, m.id);
-      for (const [i, out] of r.out.entries()) {
-        let waId = `failed:${m.id}:${i}`;
-        let status = 'failed';
-        try { waId = (await sendMeta(metaPayload(m.from, out))) || `out:${m.id}:${i}`; status = 'sent'; }
-        catch (e) { console.error('[whatsapp assistant] sending failed:', e.message); }
-        await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Assistant', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-          .run(waId, m.from, wordsOfOut(out), status, Math.floor(Date.now() / 1000));
-        changed(m.from);
-      }
-    } catch (e) { console.error('[whatsapp assistant]', e.message); }
-  }
-  return answered;
-}
-
-// one answer at a time for each guest, in the order they asked
-const reemQueue = new Map();
+// one answer at a time for each number, in the order they asked
+const turnQueue = new Map();
 const inTurn = (phone, fn) => {
-  const next = (reemQueue.get(phone) || Promise.resolve()).then(fn).catch((e) => console.error('[whatsapp reem]', e.message));
-  reemQueue.set(phone, next);
-  next.finally(() => { if (reemQueue.get(phone) === next) reemQueue.delete(phone); });
+  const next = (turnQueue.get(phone) || Promise.resolve()).then(fn).catch((e) => console.error('[whatsapp]', e.message));
+  turnQueue.set(phone, next);
+  next.finally(() => { if (turnQueue.get(phone) === next) turnQueue.delete(phone); });
   return next;
 };
 
-/** Listed people talking to their own Reem: before everything else, and hidden in the inbox. Returns their numbers. */
-export async function reemReply(incoming) {
-  const answered = new Set();
-  const work = [];
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
-  for (const m of incoming) {
-    if (m.type !== 'text' || !m.body) continue;
-    const job = inTurn(m.from, async () => {
-      const r = await reemHandle(m.from, m.body);
-      if (!r.handled) return;
-      answered.add(m.from);
-      // what they typed is theirs: the inbox others can open does not keep it
-      await db.prepare("UPDATE wa_messages SET body = ? WHERE wa_id = ? AND direction = 'in'").run(HIDDEN, m.id);
-      changed(m.from);
-      for (const [i, text] of (await r.answer()).entries()) {
-        let waId = `failed:${m.id}:reem:${i}`;
-        let status = 'failed';
-        try { waId = (await sendText(m.from, text)) || `reem:${m.id}:${i}`; status = 'sent'; }
-        catch (e) { console.error('[whatsapp reem] sending failed:', e.message); }
-        await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Reem', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-          .run(waId, m.from, HIDDEN, status, Math.floor(Date.now() / 1000));
-        changed(m.from);
-      }
-    });
-    work.push(job);
-  }
-  await Promise.all(work);
-  return answered;
-}
-
-/** "/accounts" comes first: what is typed in it goes to no one else, the AI included. Returns the guests in it. Never throws. */
-export async function accountReply(incoming) {
-  const answered = new Set();
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
-  for (const m of incoming) {
-    if (m.type !== 'text' || !m.body) continue;
-    try {
-      const r = await accountHandle(m.from, m.body);
-      if (!r.handled) continue;
-      answered.add(m.from);
-      if (!r.text) continue; // left for a person to answer
-      let waId = `failed:${m.id}:account`;
-      let status = 'failed';
-      try { waId = (await sendText(m.from, r.text)) || `account:${m.id}`; status = 'sent'; }
-      catch (e) { console.error('[whatsapp accounts] sending failed:', e.message); }
-      await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Accounts', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-        .run(waId, m.from, r.text, status, Math.floor(Date.now() / 1000));
-      changed(m.from);
-    } catch (e) { console.error('[whatsapp accounts]', e.message); }
-  }
-  return answered;
-}
-
-/**
- * News for the person's own number. WhatsApp takes free text only within 24 hours of that number writing to us;
- * after that it takes an approved template, with the news as its one value. A miss shows in the inbox as failed.
- */
-async function sendAlert({ phone, text, template, lang, send }, id) {
-  const now = Math.floor(Date.now() / 1000);
-  const keepAlert = (waId, status) => db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Alert', 'text', ?, ?, ?) ON CONFLICT (wa_id) DO NOTHING")
-    .run(waId, phone, text, status, now);
-  if (!send) { // sending to the manager is paused: it is read in Reem
-    await keepAlert(`kept:${id}:alert`, 'kept');
-    changed(phone);
-    return;
-  }
-  const open = await db.prepare("SELECT 1 AS x FROM wa_messages WHERE phone = ? AND direction = 'in' AND at > ? LIMIT 1").get(phone, now - WINDOW_SECONDS);
-  let waId = `failed:${id}:alert`;
-  let status = 'failed';
-  try {
-    if (open) waId = (await sendText(phone, text)) || `alert:${id}`;
-    else if (template) {
-      waId = (await sendMeta({
-        messaging_product: 'whatsapp', to: phone, type: 'template',
-        template: { name: template, language: { code: lang }, components: [{ type: 'body', parameters: [{ type: 'text', text: text.replace(/\s*\n\s*/g, ' | ').slice(0, 900) }] }] },
-      })) || `alert:${id}`;
-    } else throw new Error('that number has not written in 24 hours and no template is set');
-    status = 'sent';
-  } catch (e) { console.error('[whatsapp alert]', e.message); }
-  await keepAlert(waId, status);
-  changed(phone);
-}
-
-/** The manager types "summary" and gets it at once. Returns the ids of those messages. Never throws. */
-export async function summaryReply(incoming) {
-  const answered = new Set();
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
-  for (const m of incoming) {
-    if (m.type !== 'text' || m.body.toLowerCase() !== 'summary') continue;
-    try {
-      const alert = await summaryAlert();
-      if (alert?.phone !== m.from) continue;
-      answered.add(m.id);
-      await sendAlert(alert, m.id);
-    } catch (e) { console.error('[whatsapp summary]', e.message); }
-  }
-  return answered;
-}
-
-/** The 5 pm summary to the manager. */
-export async function summaryTick(now = new Date()) {
-  if (!(await setting('access_token')) || !(await setting('phone_id'))) return;
-  const alert = await dailySummary(now);
-  if (alert) await sendAlert(alert, `summary:${now.toISOString().slice(0, 10)}`);
-}
-export function startWaSummary() {
-  const tick = () => summaryTick().catch((e) => console.error('[whatsapp summary]', e.message));
-  setInterval(tick, 5 * 60_000).unref();
-  tick();
-}
-
 /** The AI agents answer what the rent assistant did not take. Returns the guests they dealt with. Never throws. */
+// numbers whose automatic replies are switched off are left to a person
+const unmuted = async (incoming) => {
+  const phones = [...new Set(incoming.map((m) => m.from))];
+  if (!phones.length) return incoming;
+  const off = new Set((await db.prepare(`SELECT phone FROM wa_auto_off WHERE phone IN (${phones.map(() => '?').join(',')})`).all(...phones)).map((r) => r.phone));
+  return incoming.filter((m) => !off.has(m.from));
+};
+
 export async function agentReply(incoming) {
+  incoming = await unmuted(incoming);
   const answered = new Set();
   if (!(await setting('access_token')) || !(await setting('phone_id'))) return answered;
   // several messages at once from one guest are one question
@@ -337,6 +195,7 @@ const AUTO_QUIET_SECONDS = 12 * 60 * 60;
 
 /** The automatic reply: one fixed text, at most once in 12 hours per guest (a reply typed by hand counts too). Never throws. Returns how many were sent. */
 export async function autoReply(parsed) {
+  parsed = { ...parsed, incoming: await unmuted(parsed.incoming) };
   if ((await setting('auto_reply_on')).toLowerCase() !== 'true') return 0;
   const text = (await setting('auto_reply_text')).trim();
   if (!text || !(await setting('access_token')) || !(await setting('phone_id'))) return 0;
@@ -365,7 +224,8 @@ waInboxRoutes.get('/chats', async (req, res) => {
   const like = `%${q}%`;
   const rows = await db.prepare(
     `SELECT phone, COALESCE(MAX(name) FILTER (WHERE direction = 'in'), '') AS name, MAX(at) AS last_at, COUNT(*)::int AS count,
-            (ARRAY_AGG(body ORDER BY at DESC))[1] AS last_body
+            (ARRAY_AGG(body ORDER BY at DESC))[1] AS last_body,
+            EXISTS (SELECT 1 FROM wa_auto_off o WHERE o.phone = wa_messages.phone) AS auto_off
        FROM wa_messages
       WHERE (? = '' OR phone LIKE ? OR name ILIKE ? OR body ILIKE ?)
       GROUP BY phone ORDER BY MAX(at) DESC LIMIT 200`,
@@ -375,7 +235,16 @@ waInboxRoutes.get('/chats', async (req, res) => {
 waInboxRoutes.get('/chats/:phone', async (req, res) => {
   const phone = String(req.params.phone).replace(/\D/g, '');
   const rows = await db.prepare('SELECT id, direction, name, kind, body, status, at FROM wa_messages WHERE phone = ? ORDER BY at, id LIMIT 500').all(phone);
-  res.json({ phone, messages: rows });
+  const off = !!(await db.prepare('SELECT 1 AS x FROM wa_auto_off WHERE phone = ?').get(phone));
+  res.json({ phone, messages: rows, autoOff: off });
+});
+/** Automatic replies for one chat: { on: false } stops the picked agents and the greeting answering this number. */
+waInboxRoutes.put('/chats/:phone/auto', async (req, res) => {
+  const phone = String(req.params.phone).replace(/\D/g, '');
+  if (!phone || typeof req.body?.on !== 'boolean') return res.status(400).json({ error: 'Say on or off.' });
+  if (req.body.on) await db.prepare('DELETE FROM wa_auto_off WHERE phone = ?').run(phone);
+  else await db.prepare('INSERT INTO wa_auto_off (phone) VALUES (?) ON CONFLICT (phone) DO NOTHING').run(phone);
+  res.json({ phone, autoOff: !req.body.on });
 });
 
 /** The Setup box. The app secret is never sent back: only whether it is set. */
@@ -391,7 +260,6 @@ waInboxRoutes.get('/stream', (req, res) => {
 });
 waInboxRoutes.use('/rent', waRentRoutes);
 waInboxRoutes.use('/agents', waAgentRoutes);
-waInboxRoutes.use('/reem', waReemRoutes);
 waInboxRoutes.post('/chats/:phone/reply', async (req, res) => {
   const phone = String(req.params.phone).replace(/\D/g, '');
   const text = String(req.body?.text ?? '').trim();

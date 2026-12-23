@@ -22,7 +22,7 @@ const server = app.listen(0);
 const base = () => `http://127.0.0.1:${server.address().port}`;
 test.after(() => server.close());
 test.beforeEach(async () => {
-  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings');
+  await db.exec('DELETE FROM wa_auto_off; DELETE FROM wa_messages; DELETE FROM wa_settings');
   await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ verifyToken: 'verify-me', appSecret: 'shh', phoneId: '' }) });
 });
 

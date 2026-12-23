@@ -22,7 +22,7 @@ const guestWrote = (phone, ago) => db.prepare("INSERT INTO wa_messages (wa_id, d
 let sent;
 test.after(() => { useWaSender(null); server.close(); });
 test.beforeEach(async () => {
-  await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings');
+  await db.exec('DELETE FROM wa_auto_off; DELETE FROM wa_messages; DELETE FROM wa_settings');
   sent = [];
   useWaSender(async (payload) => { sent.push(payload); return `wamid.OUT${sent.length}`; });
   await put({ verifyToken: 'v', appSecret: 's', phoneId: '555', accessToken: 'tok-secret' });

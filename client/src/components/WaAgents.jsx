@@ -1,12 +1,11 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
-import { Booking } from './WaSettings';
-import { TextRules, WordRules } from './WaRules';
-import { ReemAgent } from './WaReem';
+import { TextRules } from './WaRules';
+import Picker from './Picker';
 
-// The WhatsApp inbox's Agents screen (server/waAgents.js): the AI agents that answer guests, each from its own notes,
-// and the default reply for everything they do not cover.
+// "Who answers" in the WhatsApp inbox's Setup (server/waAgents.js): each row picks an agent made on the Agents page,
+// and that agent answers guests from its own prompt. The default reply covers everything no agent answers.
 
 const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70';
 const BTN = 'rounded-xl bg-p1/80 px-4 py-2 text-sm font-medium disabled:opacity-40';
@@ -25,6 +24,7 @@ export function Agents() {
   const save = async (e) => {
     e.preventDefault();
     setMsg('');
+    if (data.agents.some((a) => a.pick && !a.agent_id)) return setMsg('Pick an agent in every row, or remove the empty row.');
     setBusy(true);
     try {
       // each agent has its own switch: the AI replies while any of them is on
@@ -42,41 +42,36 @@ export function Agents() {
     setBusy(false);
   };
 
-  const accounting = (
-        <section className="space-y-2 rounded-2xl bg-white/5 p-4">
-          <div className="flex items-center gap-2">
-            <div className="flex-1 font-medium">3. Accounting agent <span className="text-sm font-normal text-mute">/accounts · built in</span></div>
-            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={data.accounts} onChange={(e) => setData({ ...data, accounts: e.target.checked })} />Automatic reply</label>
-          </div>
-          <label className="block text-xs text-mute">When someone types /accounts, send this. Anything your rules do not cover is left for you to answer in Messages.
-            <textarea value={data.accountsReply || ''} onChange={(e) => setData({ ...data, accountsReply: e.target.value })} rows={2} maxLength={1000} className={`${FIELD} mt-1 text-sm text-white`} />
-          </label>
-      <WordRules list={data.accountingRules || []} onChange={(accountingRules) => setData({ ...data, accountingRules })} />
-        </section>
-  );
+  const used = new Set(data.agents.map((a) => a.agent_id).filter(Boolean));
 
   return (
     <div className="max-w-3xl space-y-4">
-      <Booking />
-      <form onSubmit={save} className="space-y-4">
+            <form onSubmit={save} className="space-y-4">
         {data.agents.map((a, i) => (
           <Fragment key={a.id ?? `new${a.key}`}>
           <section className="space-y-2 rounded-2xl bg-white/5 p-4">
             <div className="flex items-center gap-2">
-              <span className="font-medium">{i ? i + 3 : 2}.</span>
-              <input value={a.name} onChange={(e) => setAgent(i, { name: e.target.value })} maxLength={40} aria-label="Agent name" placeholder="Name, like Reception" className={`${FIELD} flex-1`} />
+              {a.agent_id || a.pick ? (
+                <div className="min-w-0 flex-1"><Picker value={a.agent_id || ''} onChange={(v) => setAgent(i, { agent_id: Number(v) || null, pick: true })} placeholder="Pick an agent" searchPlaceholder="Search agents"
+                  options={data.choices.filter((c) => !used.has(c.id) || c.id === a.agent_id).map((c) => ({ value: c.id, label: c.name }))} /></div>
+              ) : (
+                <input value={a.name} onChange={(e) => setAgent(i, { name: e.target.value })} maxLength={40} aria-label="Agent name" placeholder="Name, like Reception" className={`${FIELD} flex-1`} />
+              )}
               <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={a.active} onChange={(e) => setAgent(i, { active: e.target.checked })} />Automatic reply</label>
-              <button type="button" onClick={() => window.confirm(`Delete "${a.name || 'this agent'}"?`) && setData({ ...data, agents: data.agents.filter((_, j) => j !== i) })} aria-label={`Delete ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10"><Trash2 size={16} /></button>
+              <button type="button" onClick={() => window.confirm(`Remove "${a.name || 'this agent'}" from here?`) && setData({ ...data, agents: data.agents.filter((_, j) => j !== i) })} aria-label={`Remove ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10"><Trash2 size={16} /></button>
             </div>
-            <TextRules value={a.instructions} name={a.name || 'Agent'} onChange={(instructions) => setAgent(i, { instructions })} />
+            {a.agent_id || a.pick
+              ? <p className="text-xs text-mute">It answers guests from the prompt of this agent on the Agents page. Change it there.</p>
+              : <>
+                  <p className="text-xs text-amber-300">An old agent with its own notes. Make it on the Agents page, pick it here, then remove this one.</p>
+                  <TextRules value={a.instructions} name={a.name || 'Agent'} onChange={(instructions) => setAgent(i, { instructions })} />
+                </>}
           </section>
-          {i === 0 && accounting}
           </Fragment>
         ))}
-        {!data.agents.length && accounting}
-        <button type="button" onClick={() => setData({ ...data, agents: [...data.agents, { key: Date.now(), name: '', instructions: '', active: true }] })} disabled={data.agents.length >= 10} className="flex items-center gap-1 text-sm text-mute disabled:opacity-40"><Plus size={16} />Add agent</button>
+        <button type="button" onClick={() => setData({ ...data, agents: [...data.agents, { key: Date.now(), agent_id: null, pick: true, name: '', instructions: '', active: false }] })} disabled={data.agents.length >= 10} className="flex items-center gap-1 text-sm text-mute disabled:opacity-40"><Plus size={16} />Add an agent</button>
 
-        <label className="block rounded-2xl bg-white/5 p-4 text-sm">Default reply, when a question is outside every agent's rules
+        <label className="block rounded-2xl bg-white/5 p-4 text-sm">Default reply, when a question is outside every agent's prompt
           <textarea value={data.fallback} onChange={(e) => setData({ ...data, fallback: e.target.value })} rows={2} maxLength={1000} className={`${FIELD} mt-1`} />
           <span className="text-xs text-mute">Agents stay quiet for 12 hours after you reply to someone yourself. Each AI reply is charged.</span>
         </label>
@@ -86,8 +81,6 @@ export function Agents() {
           {msg && <span className="text-sm text-mute">{msg}</span>}
         </div>
       </form>
-
-      <ReemAgent />
 
       <form onSubmit={tryIt} className="space-y-2 rounded-2xl bg-white/5 p-4">
         <h3 className="font-medium">Try it</h3>

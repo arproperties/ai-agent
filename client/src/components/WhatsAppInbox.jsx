@@ -68,6 +68,8 @@ export default function WhatsAppInbox({ onBack }) {
   const [chats, setChats] = useState(null);
   const [sel, setSel] = useState(null);
   const [thread, setThread] = useState([]);
+  const [autoOff, setAutoOff] = useState(false);
+  const [autoFor, setAutoFor] = useState(null); // the chat the checkbox's setting was loaded for
   const [err, setErr] = useState('');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -92,10 +94,16 @@ export default function WhatsAppInbox({ onBack }) {
   }, [q, tick]);
 
   useEffect(() => {
-    if (!sel) { setThread([]); return; }
-    api.get(`/wa-inbox/chats/${sel}`).then((d) => setThread(d.messages)).catch((e) => setErr(e.message));
+    if (!sel) { setThread([]); return undefined; }
+    let stale = false; // an answer for the chat just left must not land on this one
+    api.get(`/wa-inbox/chats/${sel}`).then((d) => { if (stale) return; setThread(d.messages); setAutoOff(!!d.autoOff); setAutoFor(sel); }).catch((e) => { if (!stale) setErr(e.message); });
+    return () => { stale = true; };
   }, [sel, tick]);
 
+  const toggleAuto = async () => {
+    setErr('');
+    try { const d = await api.put(`/wa-inbox/chats/${sel}/auto`, { on: autoOff }); setAutoOff(d.autoOff); setTick((n) => n + 1); } catch (x) { setErr(x.message); }
+  };
   const lastIn = [...thread].reverse().find((m) => m.direction === 'in');
   const open = !!lastIn && Date.now() / 1000 - Number(lastIn.at) < 24 * 3600;
   const send = async (e) => {
@@ -114,13 +122,12 @@ export default function WhatsAppInbox({ onBack }) {
   return (
     <Page title="WhatsApp inbox" onBack={onBack}>
       <div className="mb-4 flex flex-wrap gap-1.5" role="tablist">
-        {[['messages', 'Messages'], ['agents', 'Agents'], ['setup', 'Setup']].map(([k, label]) => (
+        {[['messages', 'Messages'], ['setup', 'Setup']].map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-p1/80' : 'bg-white/5 text-mute hover:bg-white/10'}`}>{label}</button>
         ))}
       </div>
-      {tab === 'agents' && <Agents />}
-      {tab === 'setup' && <Setup />}
+      {tab === 'setup' && <><Setup /><div className="mt-4"><Agents /></div></>}
       {tab === 'messages' && <>
       <div className="relative mb-3 max-w-md">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
@@ -140,12 +147,18 @@ export default function WhatsAppInbox({ onBack }) {
                   <span className="shrink-0 text-xs text-mute">{c.count}</span>
                 </div>
                 <div className="truncate text-sm text-mute">{c.name ? `${shown(c.phone)} · ` : ''}{c.last_body}</div>
-                <div className="text-xs text-mute/70">{when(c.last_at)}</div>
+                <div className="text-xs text-mute/70">{when(c.last_at)}{c.auto_off ? ' · Automatic replies off' : ''}</div>
               </button>
             ))}
           </div>
           <div className="space-y-2">
             {!sel && <p className="text-sm text-mute">Pick a number.</p>}
+            {sel && (
+              <label className="flex items-center gap-2 rounded-xl bg-white/5 px-3.5 py-2 text-sm">
+                <input type="checkbox" checked={!autoOff} onChange={toggleAuto} disabled={autoFor !== sel} />
+                Automatic replies for this number <span className="text-mute">{autoOff ? '· off: only you answer' : '· on'}</span>
+              </label>
+            )}
             {thread.map((m) => (
               <div key={m.id} className={`max-w-[80%] whitespace-pre-line break-words rounded-2xl px-4 py-2.5 ${m.direction === 'out' ? 'ml-auto bg-p1/20' : 'bg-white/10'}`}>
                 {m.body}
