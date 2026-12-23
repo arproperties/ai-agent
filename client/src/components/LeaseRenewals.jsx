@@ -180,6 +180,8 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
     // A month after they left, a closed one is only under Done.
     ['all', 'All', leases.filter((l) => !leftAsAgreed(l) || l.days_left >= -30)],
     ['you', 'Needs you', leases.filter(needsYou).sort(byUrgency)],
+    // Offers saved as drafts and replies someone started but did not send, in one place (the user, 2026-12-23).
+    ['drafts', 'Drafts', leases.filter((l) => !finished(l) && (l.renewal?.status === 'draft' || !!l.ready_reply?.mine))],
     // Something happened on it since this person last opened it (the plan, 2026-12-17).
     ['changed', 'Changed', leases.filter((l) => l.changed && l.renewal && !DONE.includes(l.renewal.status)).sort(byUrgency)],
     ['going', 'In progress', leases.filter((l) => l.renewal && !DONE.includes(l.renewal.status) && l.renewal.status !== 'notice')],
