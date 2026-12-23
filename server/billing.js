@@ -69,7 +69,7 @@ export const JOBS = {
 };
 
 const PATHS = [
-  [/^\/(chat|conversations|messages|memories|suggestions|team-reminders|responsibilities|replies|address-book)\b/, 'chat'],
+  [/^\/(chat|conversations|messages|memories|suggestions|usual-questions|team-reminders|responsibilities|replies|address-book)\b/, 'chat'],
   [/^\/(documents|imports|file-access)\b/, 'files'],
   [/^\/lease-renewals\b/, 'renewals'],
   [/^\/case-focus\b/, 'cases'],

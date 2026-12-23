@@ -14,7 +14,7 @@ const READ_ICONS = { cards: ClipboardCheck, tenants: MessageSquareReply, mail: M
  */
 const SHOW_DISPLAY = false;
 
-export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
+export default function Command({ m, orb, onAsk, onOpenPanel, asks = ASKS, tools = null }) {
   const { b } = m;
   const now = useClock();
   const [booting, setBooting] = useState(() => !sessionStorage.getItem('reem:hud-booted'));
@@ -68,7 +68,7 @@ export default function Command({ m, orb, onAsk, onOpenPanel, tools = null }) {
 
       {/* The quick questions sit at the top, right under the bar (the boss asked, 2026-12-22). */}
       <footer className="hud-asks">
-        {ASKS.map((q) => <button key={q} onClick={() => onAsk(q)} className="hud-btn">[ {q.toUpperCase()} ]</button>)}
+        {asks.map((q) => <button key={q} onClick={() => onAsk(q)} className="hud-btn">[ {q.toUpperCase()} ]</button>)}
       </footer>
 
       {/* Hidden for now (2026-12-22): the boss wants the sorted inbox first. Set

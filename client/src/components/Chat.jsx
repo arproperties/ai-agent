@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ListTodo, Lightbulb, X, Bell, Scale, Newspaper, MonitorPlay } from 'lucide-react';
+import { ListTodo, Lightbulb, X, Bell, Scale, Newspaper, MonitorPlay, Sparkles } from 'lucide-react';
 import { api, streamChat } from '../lib/api';
 import { speakPieces, stopSpeaking, togglePause } from '../lib/voice';
 import { cutSelection } from '../lib/cut';
@@ -97,6 +97,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [browsing, setBrowsing] = useState([]); // websites Reem used in this chat, live while it works
   const [suggested, setSuggested] = useState([]); // reminders Reem spotted, waiting for a yes or no
   const [allSpotted, setAllSpotted] = useState(false); // under the briefing: the first few, or all
+  const [usual, setUsual] = useState([]); // the questions this person keeps asking, as buttons on the main screen
   // The master's briefing on the first screen (BriefingCard): while it shows, it carries the
   // to-dos and documents itself, so the plain welcome lines step aside.
   const briefs = user.role === 'master' && !embedded && !!onOpenPanel;
@@ -199,6 +200,8 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
     // Only on the first screen, where they are shown. The server decides whether it is
     // time for a real look; most of the time this just returns what is already waiting.
     if (!conversationId) api.post('/suggestions/scan').then(setSuggested).catch(() => {});
+    // The main screen only: not inside a chat, and not in a chat opened beside another page.
+    if (!conversationId && !embedded) api.get('/usual-questions').then((r) => setUsual(r.questions || [])).catch(() => {});
     // Leaving only stops listening: the server finishes the reply and saves it.
     return () => { abortRef.current?.abort(); clearTimeout(watchRef.current); stopSpeaking(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -498,7 +501,8 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 what waits on him), with the orb in it. Everyone else keeps the plain welcome. */}
             {briefs && (
               <BriefingCard orb={orb} dueNow={dueNow} expiring={expiring} expiryOf={expiry} onShown={setBriefState}
-                onOpenPanel={onOpenPanel} onOpenLists={onOpenLists} onOpenFiles={onOpenFiles} onAsk={(q) => send(q, [])} />
+                onOpenPanel={onOpenPanel} onOpenLists={onOpenLists} onOpenFiles={onOpenFiles} onAsk={(q) => send(q, [])}
+                asks={usual.length ? usual : undefined} />
             )}
             {!briefShown && (
               <>
@@ -618,7 +622,19 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 <Icon name="chevron" size={16} className="shrink-0 text-mute" />
               </button>
             )}
-            {!briefShown && starters.length > 0 && (
+            {/* Their usual questions take the place of the agents' fixed starters; someone
+                new, with too little asked yet, still gets the starters. */}
+            {!briefShown && usual.length > 0 && (
+              <div className="flex max-w-xl flex-wrap justify-center gap-2">
+                {usual.map((q) => (
+                  <button key={q} onClick={() => send(q, [])}
+                    className="glass flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] transition hover:-translate-y-px hover:bg-white/10">
+                    <Sparkles size={13} className="shrink-0 text-p1" /> {q}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!briefShown && !usual.length && starters.length > 0 && (
               <div className="flex max-w-xl flex-wrap justify-center gap-2">
                 {starters.map(({ s, a }) => (
                   <button key={a.id + s} onClick={() => send(s, [])}

@@ -4,7 +4,7 @@ import Inbox from './Inbox';
 import { CountUp, Typed, Ticker, Ring, ASKS, sinceLabel } from './parts';
 
 /** Aurora: soft glass and colour clouds, the orb with the day's numbers floating around it. */
-export default function Aurora({ m, orb, onAsk, onOpenPanel }) {
+export default function Aurora({ m, orb, onAsk, onOpenPanel, asks = ASKS }) {
   const { b, w } = m;
   const satellites = [
     { n: m.needs, label: 'need you', tone: m.needs ? 'p2' : 'ok' },
@@ -91,7 +91,7 @@ export default function Aurora({ m, orb, onAsk, onOpenPanel }) {
       {m.inbox && <div className="bf-rise bf-d3 mt-6"><Inbox inbox={m.inbox} onAsk={onAsk} /></div>}
 
       <section className="bf-rise bf-d3 mt-6 flex flex-wrap justify-center gap-2">
-        {ASKS.map((q) => <button key={q} onClick={() => onAsk(q)} className="bf-ask"><Sparkles size={13} /> {q}</button>)}
+        {asks.map((q) => <button key={q} onClick={() => onAsk(q)} className="bf-ask"><Sparkles size={13} /> {q}</button>)}
       </section>
     </div>
   );

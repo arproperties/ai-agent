@@ -1055,6 +1055,17 @@ await db.exec(`
   );
 `);
 
+// Your usual questions (server/usualQuestions.js): the buttons on the main screen, written
+// once a day from what this person has asked Reem lately. One row per person.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS usual_questions (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    questions TEXT NOT NULL DEFAULT '[]',
+    made_on TEXT NOT NULL,
+    made_at BIGINT DEFAULT ${NOW}
+  );
+`);
+
 // Tenant care — one shared inbox tenants write to (server/tenantCare.js). When a new email
 // does not say which building and unit it is about, Reem writes a reply asking, and the
 // people looking after the inbox tap Send. Its own tables, not imap_accounts: that mailbox

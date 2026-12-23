@@ -65,6 +65,7 @@ import { startCaseBriefs } from './caseBrief.js';
 import { recurringPaymentRoutes, startRecurringPayments } from './recurringPayments.js';
 import { fromSaifsys } from './fromSaifsys.js';
 import { suggestionRoutes } from './suggestions.js';
+import { usualQuestionRoutes } from './usualQuestions.js';
 import { pushRoutes } from './push.js';
 import { startReminders } from './reminders.js';
 import { saifsysRoutes } from './saifsys/index.js';
@@ -177,6 +178,7 @@ app.use('/api/whatsapp', whatsappRoutes); // each person's saved WhatsApp number
 app.use('/api/needs-you', needsYouRoutes); // what Reem has got ready that waits on this person's tap, across their chats
 app.use('/api/team-reminders', teamReminderRoutes); // reminders sent to other people, proposed in chat
 app.use('/api/suggestions', suggestionRoutes); // reminders Reem spots in new email and chat, one tap to keep
+app.use('/api/usual-questions', usualQuestionRoutes); // the main screen's buttons: what this person keeps asking, written once a day
 app.use('/api/routines', needsModule('todos'), routineRoutes); // things that come back, kept apart from the one-off todos
 app.use('/api/push', pushRoutes); // the phone buzzing while the app is shut
 app.use('/api/saifsys', saifsysRoutes); // live reads from the property system

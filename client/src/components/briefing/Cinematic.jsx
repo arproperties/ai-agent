@@ -9,7 +9,7 @@ import { CountUp, Typed, ASKS, speak } from './parts';
  * one story at a time on a stage under it (what to do first, each urgent item, what the team
  * did, the mail), moving on by itself every few seconds. The four numbers sit underneath.
  */
-export default function Cinematic({ m, orb, onAsk, onOpenPanel }) {
+export default function Cinematic({ m, orb, onAsk, onOpenPanel, asks = ASKS }) {
   const { b } = m;
   const slides = useMemo(() => [
     { key: 'advice', kicker: 'Reem suggests', icon: Sparkles, tone: 'p1', title: b.advice, action: { label: 'What needs me most?', run: () => onAsk(ASKS[0]) } },
@@ -74,7 +74,7 @@ export default function Cinematic({ m, orb, onAsk, onOpenPanel }) {
       {m.inbox && <div className="bf-rise bf-d3 mt-6"><Inbox inbox={m.inbox} onAsk={onAsk} /></div>}
 
       <section className="bf-rise bf-d3 mt-6 flex flex-wrap justify-center gap-2">
-        {ASKS.map((q) => <button key={q} onClick={() => onAsk(q)} className="bf-ask"><Sparkles size={13} /> {q}</button>)}
+        {asks.map((q) => <button key={q} onClick={() => onAsk(q)} className="bf-ask"><Sparkles size={13} /> {q}</button>)}
       </section>
     </div>
   );
