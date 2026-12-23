@@ -1776,6 +1776,35 @@ test('Take over: a last email from the tenant nobody answered waits for a person
   await assert.rejects(R.bringInPast(boss2, own.id), /Only a renewal taken over/);
 });
 
+test('the renewal chat reads every email with the tenant from Tenant care, both ways, not only the renewal\'s', async () => {
+  const boss = await setup();
+  stub();
+  const r = await start(boss);
+  const { conversationId } = await R.renewalChat({ ...boss, name: 'Boss' }, r.id);
+  const at = Math.floor(NOW / 1000);
+  world.past = [
+    pastMail(2, 'care@company.com', at - 20 * 86400, 'Our technician will fix the leak on Monday.', { subject: 'Re: Pool leak' }),
+    pastMail(1, LEASE.email, at - 30 * 86400, 'Water is leaking from the pool into my unit.', { subject: 'Pool leak' }),
+    pastMail(3, 'agent@broker.com', at - 10 * 86400, 'I act for the tenant.'), // neither the tenant nor us: left out
+  ];
+  const kit = await R.renewalKit(boss, conversationId);
+  assert.deepEqual(kit.definitions.map((d) => d.name), ['tenant_emails']);
+  const out = await kit.run({ id: 't1', name: 'tenant_emails', input: {} });
+  assert.ok(!out.is_error);
+  assert.equal(world.pastAsked.email, LEASE.email);
+  assert.equal(world.pastAsked.since, Date.parse(`${LEASE.start_date}T00:00:00Z`) / 1000, 'the whole current lease');
+  assert.match(out.content, /^2 email\(s\)/);
+  assert.match(out.content, /The tenant <tenant@mail.com> wrote, "Pool leak"[\s\S]*leaking from the pool[\s\S]*Our technician will fix/, 'oldest first, in full');
+  assert.doesNotMatch(out.content, /I act for the tenant/);
+
+  await kit.run({ id: 't2', name: 'tenant_emails', input: { since: '2024-01-01' } });
+  assert.equal(world.pastAsked.since, Date.parse('2024-01-01T00:00:00Z') / 1000, 'further back when asked');
+
+  const { id: plain } = await db.prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?) RETURNING id').run(boss.id, 'hello');
+  assert.equal(await R.renewalKit(boss, plain), null, 'an ordinary chat has no such tool');
+  assert.equal(await R.renewalKit({ id: await makeUser('Other') }, conversationId), null, 'nor someone else');
+});
+
 // ---------- Legal's notice of non-renewal ----------
 
 async function legalMailbox() {
