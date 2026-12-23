@@ -940,14 +940,16 @@ async function readPastMail(acc, email, since) {
 D.past = readPastMail;
 
 /**
- * From when to look: the lease's start, so the whole exchange with the tenant over this lease
+ * From when to look: the lease's start (a year back at least), so the whole exchange with the tenant over this lease
  * shows (parking, maintenance and the rest go under their own timeline tabs; 401 Ayla's
  * parking emails were missing, 2026-12-23). Earlier still if saifsys's notice came before it.
  */
 async function pastSince(r) {
   const first = await db.prepare(`SELECT min(at) AS at FROM lease_renewal_events WHERE renewal_id = ? AND data->>'saifsys_event' IS NOT NULL`).get(r.id);
+  // A short lease (401 Ayla: six months from 1 Aug) began after the talk did, so at least a year back.
   const start = Date.parse(`${r.lease.start_date}T00:00:00Z`);
-  const from = Number.isFinite(start) ? Math.floor(start / 1000) : Math.floor(Date.parse(`${addDays(r.lease.end_date, -365)}T00:00:00Z`) / 1000);
+  const year = Math.floor(Date.parse(`${addDays(r.lease.end_date, -365)}T00:00:00Z`) / 1000);
+  const from = Number.isFinite(start) ? Math.min(Math.floor(start / 1000), year) : year;
   return first?.at ? Math.min(from, Number(first.at) - 86400) : from;
 }
 

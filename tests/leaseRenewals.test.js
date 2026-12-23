@@ -1708,7 +1708,7 @@ test('Take over: the emails the staff and the tenant wrote are brought onto the 
   const r = await R.takeover(boss, LEASE.lease_id);
 
   assert.equal(world.pastAsked.email, LEASE.email);
-  assert.equal(world.pastAsked.since, Date.parse('2025-11-01T00:00:00Z') / 1000); // since the lease began
+  assert.equal(world.pastAsked.since, Date.parse('2025-10-31T00:00:00Z') / 1000); // a year before the end, the lease's start being later
   const t = await saifsysLine(r.id);
   const mails = t.filter((e) => e.data?.past);
   assert.deepEqual(mails.map((e) => e.kind), ['in', 'out', 'in', 'out']);
@@ -1785,7 +1785,7 @@ test('Past emails on every renewal: a draft shows the exchange since the lease b
   ];
   const { n, renewal } = await R.bringInPast(boss, r.id);
   assert.equal(n, 3);
-  assert.equal(world.pastAsked.since, Date.parse('2025-11-01T00:00:00Z') / 1000);
+  assert.equal(world.pastAsked.since, Date.parse('2025-10-31T00:00:00Z') / 1000);
   assert.ok(renewal.past_at > 0);
   assert.equal(renewal.status, 'draft');
   assert.equal(renewal.waiting, null); // a parking email is not a reply to an offer not yet sent
