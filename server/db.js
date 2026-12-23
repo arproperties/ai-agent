@@ -1641,6 +1641,9 @@ await db.exec(`
 // prorate: how a lease that does not start on the 1st charges its part first month (NULL: rent is due on
 // the move-in day each month; 'first': the part month at move-in, then the 1st; 'second': the part month with the 2nd).
 await db.exec('ALTER TABLE lease_bookings ADD COLUMN IF NOT EXISTS prorate TEXT');
+// last_part: how the last month (or week) is charged when the lease ends inside it: 'full', or 'days' (only the days
+// stayed). NULL: as the lease does by itself, which is by the day when it prorates and in full when it does not.
+await db.exec('ALTER TABLE lease_bookings ADD COLUMN IF NOT EXISTS last_part TEXT');
 
 // What Rent Manager's General tab keeps on a lease, for leases entered by hand from it.
 //   start_date stays the lease start (rent is billed from it); move_in_date is the day the tenant moved in.
@@ -1826,6 +1829,18 @@ await db.exec(`
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
   );
+  ALTER TABLE airbnb_units ADD COLUMN IF NOT EXISTS held_ok_on DATE; -- the last day somebody said it is still taken
+  ALTER TABLE airbnb_units ADD COLUMN IF NOT EXISTS reads_from BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint; -- since when (ms) we watch whether the sites read its calendar
+  -- the last time each site read a unit's own calendar (ms), and what it said it was
+  CREATE TABLE IF NOT EXISTS stay_reads (
+    unit_id INTEGER NOT NULL REFERENCES prop_units(id) ON DELETE CASCADE,
+    site TEXT NOT NULL,
+    first_at BIGINT NOT NULL,
+    last_at BIGINT NOT NULL,
+    times INTEGER NOT NULL DEFAULT 1,
+    agent TEXT,
+    PRIMARY KEY (unit_id, site)
+  );
   -- each time one has to be cleaned: from dirty_at (ms), until somebody says it is clean
   CREATE TABLE IF NOT EXISTS airbnb_cleanings (
     id SERIAL PRIMARY KEY,
@@ -1979,6 +1994,7 @@ await db.exec(`
 await db.exec(`
   ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS doc_id INTEGER REFERENCES lease_documents(id) ON DELETE SET NULL;
   ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS sent_at BIGINT;
+  ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS not_inspected BOOLEAN NOT NULL DEFAULT false; -- a move-out nobody inspected: it closes the lease, with nothing rated
   ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS signed_name TEXT;
   ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
   ALTER TABLE prop_inspections ADD COLUMN IF NOT EXISTS reviewed_at BIGINT;

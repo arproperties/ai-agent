@@ -147,6 +147,9 @@ async function ready(t, orders, by, today, push) {
   } else if (kept) await db.prepare('UPDATE prop_inspections SET items = ?, inspected_on = ? WHERE id = ?').run(JSON.stringify(items), today, kept);
   else kept = (await addInspectionRow({ unit_id: t.unit_id, kind: 'make_ready', inspected_on: today, items: JSON.stringify(items), complete: true, created_by: by ?? null })).id;
   await db.prepare('UPDATE unit_turns SET make_ready_id = ? WHERE id = ?').run(kept, t.id);
+  const last = did.filter((w) => isCleaning(w.category)).pop();
+  const { madeReady } = await import('./airbnb.js');
+  await madeReady(t.unit_id, { cleaner: last?.assigned_to || null, by }); // one let by the night is clean with it, and open on the sites again
   await quietly(tellManagers(t, `Ready · Unit ${t.unit_no}`, `Unit ${t.unit_no}, ${t.building}, is clean and ready. The move-in inspection can be done.`, by, push, { ...AT, tag: `turn-${t.id}` }));
 }
 
@@ -184,6 +187,27 @@ export async function readyNow(id, by, today = todayHere(), { push } = {}) {
   await ready(t, orders, by, today, push);
   return oneTurn(t.id, today);
 }
+
+/**
+ * An Airbnb unit was marked clean on its own screen (server/airbnb.js): its make-ready is finished with it, so nobody has
+ * to say it twice. Not while somebody is at work on it: gives that work order's number. `damaged: false`: not either when
+ * the move-out inspection found damage and the office has not said yet what is done about it.
+ */
+export const readyAsIs = (unitId, by, today = todayHere(), { push, damaged = true } = {}) => withLimit(null, async () => {
+  let t = await db.prepare('SELECT id, started_at, inspection_id FROM unit_turns WHERE unit_id = ? AND ready_at IS NULL').get(Number(unitId) || 0);
+  if (!t) {
+    // Moved out (or its make-ready was begun by hand) before this was kept here: it is written down as made ready now.
+    const last = await db.prepare("SELECT kind, complete, booking_id FROM prop_inspections WHERE unit_id = ? AND kind NOT IN ('full', 'tenant') ORDER BY inspected_on DESC, id DESC LIMIT 1").get(Number(unitId) || 0);
+    if (!last || !(last.kind === 'move_out' ? last.complete : last.kind === 'make_ready' && !last.complete)) return null;
+    t = await db.prepare('INSERT INTO unit_turns (unit_id, booking_id) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id').get(Number(unitId), last.booking_id ?? null);
+    if (!t) return null;
+  }
+  const going = (await ordersOf([t.id])).find((w) => LIVE.includes(w.status));
+  if (going) return workOrderRef(going);
+  if (!damaged && !t.started_at && await damagedIn(t.inspection_id)) return null;
+  await readyNow(t.id, by, today, { push });
+  return null;
+});
 
 // ---------- the board ----------
 

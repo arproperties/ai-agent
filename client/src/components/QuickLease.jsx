@@ -16,7 +16,7 @@ import { REQUIRED } from './BookingDocs';
 
 const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3 py-2 text-sm outline-none focus:border-p1/70';
 const PRIMARY = 'flex w-full items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60';
-const FREQ = [['monthly', 'Monthly'], ['quarterly', 'Every 3 months'], ['every_6_months', 'Every 6 months'], ['yearly', 'Yearly'], ['upfront', 'All upfront']];
+const FREQ = [['weekly', 'Weekly'], ['monthly', 'Monthly'], ['quarterly', 'Every 3 months'], ['every_6_months', 'Every 6 months'], ['yearly', 'Yearly'], ['upfront', 'All upfront']];
 
 /** The last day of a year that starts on this one. */
 const yearFrom = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10); };
@@ -62,7 +62,7 @@ export default function QuickLease({ unit, where, preset, onSaved, onFull, onCan
     setError('');
     try {
       const form = new FormData();
-      form.append('booking', JSON.stringify({ ...v, unit_id: unit.unit_id, rent_period: 'month', fees: [], status: 'draft',
+      form.append('booking', JSON.stringify({ ...v, unit_id: unit.unit_id, rent_period: v.payment_frequency === 'weekly' ? 'week' : 'month', fees: [], status: 'draft',
         ...(tenantMode === 'existing' ? { tenant_id: tenantId } : { tenant }) }));
       for (const [f] of REQUIRED) form.append(f, files[f]);
       made.current ||= await api.upload('/leasing/bookings', form);
@@ -106,7 +106,7 @@ export default function QuickLease({ unit, where, preset, onSaved, onFull, onCan
         <Label text="To"><DateField value={v.end_date} min={v.start_date} onChange={set('end_date')} aria-label="To" className={FIELD} /></Label>
       </div>
 
-      <Label text={`Rent a month (${currency()})`}>
+      <Label text={v.payment_frequency === 'weekly' ? `Rent a week (${currency()})` : `Rent a month (${currency()})`}>
         <input type="number" min="0" step="any" value={v.rent_amount} onChange={set('rent_amount')} className={FIELD} />
       </Label>
 

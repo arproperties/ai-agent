@@ -117,7 +117,10 @@ const MOUNTS = [['/properties/renewals', renewalRoutes], ['/properties', siteRou
   ['/leasing', workOrderRoutes], ['/leasing', archiveRoutes], ['/leasing/tenants/import', tenantImportRoutes], ['/leasing/bookings/import', leaseImportRoutes],
   ['/leasing', leasingRoutes], ['/leasing', smsRoutes], ['/leasing', calendarRoutes], ['/leasing', bonusRoutes], ['/accounts', expenseRoutes]];
 // The POSTs that make something new. Any other POST must be in OVERRIDES (server/actions.js).
-const CREATES = ['/leasing/tenants', '/leasing/services', '/leasing/sources', '/leasing/bookings', '/leasing/bookings/1/docs', '/leasing/bookings/1/renew',
+const CREATES = [
+  '/leasing/bookings/1/moved-out', // a move-out nobody inspected: written down like an inspection; one already finished is an edit, checked in the route
+  '/leasing/airbnb/units/1/still', // looked at: still taken
+  '/leasing/tenants', '/leasing/services', '/leasing/sources', '/leasing/bookings', '/leasing/bookings/1/docs', '/leasing/bookings/1/renew',
   '/leasing/bookings/1/payments', '/leasing/bookings/1/charges', '/leasing/installments/1/payments', '/leasing/tenants/1/log', '/leasing/log/1/files',
   '/leasing/units/1/inspections', '/leasing/inspections/1/photos', '/leasing/inspections/1/review', '/leasing/work-orders', '/leasing/work-orders/1/notes', '/leasing/work-orders/1/files',
   '/leasing/work-orders/1/materials', '/leasing/work-orders/materials/1', // what a job needs, and the office's answer

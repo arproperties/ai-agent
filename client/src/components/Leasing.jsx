@@ -4,7 +4,7 @@ import { Loader2, Plus, Pencil, Trash2, Search, CalendarDays, DoorOpen, Check, X
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
-import { money as aed, currency, region } from '../lib/region';
+import { money as aed, currency, region, today } from '../lib/region';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
 import { useBeforeLease } from '../lib/beforeLease';
 import Page from './Page';
@@ -39,6 +39,7 @@ import Agenda from './Agenda';
 import Airbnb from './Airbnb';
 import Bonuses from './Bonuses';
 import OfficeMail from './OfficeMail';
+import TakenMark from './TakenMark';
 import Archive, { ArchiveSheet, archiveLine } from './Archive';
 import { leasePreset } from '../lib/prospects';
 import { RENT_NAMES, DEPOSIT_NAME, fixedName, lookalike } from '../../../server/chargeNames.js';
@@ -79,7 +80,7 @@ function Signed({ b, onDocs, right }) {
   );
 }
 const STEPS = ['Where and when', 'Tenant', 'Rent and charges', 'Contract & notes']; // the booking form, a step at a time
-const FREQ = [['monthly', 'Monthly'], ['quarterly', 'Every 3 months'], ['every_6_months', 'Every 6 months'], ['yearly', 'Yearly'], ['upfront', 'All upfront']];
+const FREQ = [['weekly', 'Weekly'], ['monthly', 'Monthly'], ['quarterly', 'Every 3 months'], ['every_6_months', 'Every 6 months'], ['yearly', 'Yearly'], ['upfront', 'All upfront']];
 // Rent Manager's ticks on a lease, as server/leasing.js TICKS has them, with what each does here.
 const TICKS = [
   ['no_late_fees', 'Don’t charge late fees', 'No automatic late fee on this lease'],
@@ -183,18 +184,20 @@ function addMonths(s, n) {
 }
 const dayNo = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000;
 const daysIn = (s) => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7), 0)).getUTCDate();
+const isoOf = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
 const lastOfMonth = (s) => `${s.slice(0, 8)}${String(daysIn(s)).padStart(2, '0')}`;
 const firstOfNext = (s) => new Date((dayNo(lastOfMonth(s)) + 1) * 86400000).toISOString().slice(0, 10);
 /** A prorated lease's rent rows, as proratedSchedule() makes them on the server: the part first month
     (`head`, in days of its month), then each 1st, with `share` the months each row bills. */
 function proratedRows(v) {
   const part = (from, to) => (dayNo(to) - dayNo(from) + 1) / daysIn(from);
-  const headEnd = v.end_date < lastOfMonth(v.start_date) ? v.end_date : lastOfMonth(v.start_date);
+  const cut = (d) => v.end_date < lastOfMonth(d) && v.last_part !== 'full'; // how the last month was said to be charged, when the lease was ended
+  const headEnd = cut(v.start_date) ? v.end_date : lastOfMonth(v.start_date);
   const head = v.start_date.endsWith('-01') ? null
     : { due: v.start_date, share: part(v.start_date, headEnd), days: dayNo(headEnd) - dayNo(v.start_date) + 1, of: daysIn(v.start_date) };
   const rows = [];
   for (let d = head ? firstOfNext(v.start_date) : v.start_date; d <= v.end_date; d = firstOfNext(d)) {
-    rows.push({ due: d, share: v.end_date < lastOfMonth(d) ? part(d, v.end_date) : 1 });
+    rows.push({ due: d, share: cut(d) ? part(d, v.end_date) : 1 });
   }
   // The move-in day takes the month after the part month, at that month's rent (`month`), as on the server (`of`).
   if (head && v.prorate === 'second' && rows.length) rows.splice(0, 1, { due: v.start_date, share: rows[0].share, month: rows[0].due }, { due: rows[0].due, share: head.share, part: true });
@@ -207,7 +210,32 @@ const typedPart = (v) => (Number(v.part_month_amount) > 0 ? Number(v.part_month_
 const chargeDays = (f, dues) => dues.filter((d) => (!f.from || d >= f.from) && (!f.until || d <= f.until));
 /** What the dated discounts take off the rent of the month billed on `due`, as offOn() on the server. */
 const offOn = (v, due) => (v.discounts || []).reduce((t, d) => t + (Number(d.amount) > 0 && (!d.from || due >= d.from) && (!d.until || due <= d.until) ? Number(d.amount) : 0), 0);
+/** plan() for rent by the week, as weeklySchedule() on the server: every seven days from the first; the other charges by the month. */
+function weeklyPlan(v) {
+  const rent = Number(v.rent_amount || 0);
+  const off = Math.min(rent, v.discount_type === 'percent' ? (rent * Number(v.discount_value || 0)) / 100 : Number(v.discount_value || 0));
+  const rows = [];
+  for (let n = dayNo(v.start_date); n <= dayNo(v.end_date); n += 7) rows.push({ due: isoOf(n), share: v.last_part === 'days' ? Math.min(7, dayNo(v.end_date) - n + 1) / 7 : 1 });
+  const offOf = (r) => Math.min(rent - off, offOn(v, r.due)) * r.share;
+  const rentOf = (r) => Math.max(0, rentAt(v, r.due, rent - off) * r.share - offOf(r));
+  const rate = Number(v.tax_percent || 0) / 100;
+  const deposit = Number(v.security_deposit || 0);
+  const fees = v.fees.filter((f) => Number(f.amount) > 0);
+  let months = 1;
+  while (addMonths(v.start_date, months) < v.end_date) months++;
+  const dues = Array.from({ length: months }, (_, k) => addMonths(v.start_date, k));
+  const billsFirst = (f) => (f.repeats ? chargeDays(f, dues)[0] === v.start_date : !f.on || f.on <= v.start_date);
+  const firstFees = fees.reduce((t, f) => t + Number(f.amount) * (billsFirst(f) ? 1 : 0), 0);
+  const allFees = fees.reduce((t, f) => t + Number(f.amount) * (f.repeats ? chargeDays(f, dues).length : 1), 0);
+  const firstRent = rentOf(rows[0]), allRent = rows.reduce((t, r) => t + rentOf(r), 0);
+  const firstTax = (firstRent + firstFees) * rate, tax = (allRent + allFees) * rate;
+  return {
+    payments: rows.length, firstRent, deposit, fees: fees.map((f) => ({ ...f, amount: billsFirst(f) ? f.amount : 0 })), firstTax, tax,
+    discount: rows.reduce((t, r) => t + off * r.share + offOf(r), 0), charges: firstRent + firstFees + firstTax, first: firstRent + deposit + firstFees + firstTax, total: allRent + allFees + tax,
+  };
+}
 function plan(v) {
+  if (v.payment_frequency === 'weekly') return weeklyPlan(v);
   if (v.prorate && v.payment_frequency === 'monthly') return proratedPlan(v);
   let months = 1;
   while (addMonths(v.start_date, months) < v.end_date) months++;
@@ -227,7 +255,10 @@ function plan(v) {
   const offs = dues.map((d) => Math.min(monthly, offOn(v, d)));
   const dated = offs.reduce((t, o) => t + o, 0);
   // Each month's own rent: the dated rent lines it falls in, or the one rent.
-  const rentOf = (d) => rentAt(v, d, monthly);
+  // The last month by the days stayed, when that was said as the lease was ended.
+  const lastFrom = dues[months - 1], lastTo = isoOf(dayNo(addMonths(v.start_date, months)) - 1);
+  const lastShare = v.last_part === 'days' && v.end_date < lastTo ? (dayNo(v.end_date) - dayNo(lastFrom) + 1) / (dayNo(lastTo) - dayNo(lastFrom) + 1) : 1;
+  const rentOf = (d) => rentAt(v, d, monthly) * (d === lastFrom ? lastShare : 1);
   const allRent = dues.reduce((t, d) => t + rentOf(d), 0);
   const firstRent = dues.slice(0, step).reduce((t, d) => t + rentOf(d), 0) - offs.slice(0, step).reduce((t, o) => t + o, 0);
   // A one-time charge with a later date of its own is not owed at move-in.
@@ -354,7 +385,7 @@ function BookingForm({ start, preset, onDone, onCancel, onInspect, onReserve }) 
     // A new booking starts with the region's usual tax; one being edited keeps what it has. Empty is no tax.
     tax_percent: start ? start.tax_percent ?? '' : region().tax_percent || '',
     // A new lease prorates its first month and is then billed on the 1st; one being edited keeps what it has.
-    prorate: start?.prorate ?? (start?.id ? null : 'first'),
+    prorate: start?.prorate ?? (start?.id ? null : 'first'), last_part: start?.last_part || null,
     part_month_amount: start?.part_month_amount ?? '',
     shown_rent: start?.shown_rent ?? '', // shown on the lease and summary only, never billed
     // Rent Manager's General tab: the lease start is start_date; these sit beside it.
@@ -368,6 +399,7 @@ function BookingForm({ start, preset, onDone, onCancel, onInspect, onReserve }) 
   // Whether this lease is billed on the 1st: every new one is. A lease made before that (prorate empty)
   // keeps rent on its move-in day, and the form does not offer to change it.
   const onTheFirst = !start?.id || !!start?.prorate;
+  const weekly = v.payment_frequency === 'weekly';
   const locked = start?.status === 'confirmed' && start?.shown_rent != null; // the rent amount on the lease, once entered
   const taxName = region().tax_name;
   const [units, setUnits] = useState(null);
@@ -670,16 +702,24 @@ function BookingForm({ start, preset, onDone, onCancel, onInspect, onReserve }) 
       </Section>}
 
       {step === 2 && <Section title="Rent and charges">
+        {/* Each week, or each month. The other ways of paying (every 3 months…) stay on the leases that have them. */}
+        {['monthly', 'weekly'].includes(v.payment_frequency) && (
+          <Group title="How often is the rent paid?">
+            <Pick value={v.payment_frequency} onPick={(k) => setV({ ...v, payment_frequency: k, rent_period: k === 'weekly' ? 'week' : 'month', prorate: k === 'weekly' ? null : onTheFirst ? v.prorate || 'first' : null })}
+              options={[['monthly', 'Every month'], ['weekly', 'Every week']]} />
+            {weekly && <p className="mt-2 text-xs text-mute">Type the rent of one week below. It is due on the first day and every seven days after. A late fee counts for each week by itself.</p>}
+          </Group>
+        )}
         {/* The rent a month as the lease and the summary show it. Shown only: billing goes by the charge lines below. */}
-        <label className="block max-w-xs">
+        {!weekly && <label className="block max-w-xs">
           <span className="mb-1 block text-xs text-txt/80">Rent amount ({currency()}) · {locked ? 'locked, as on the lease' : 'shown on the lease and summary, not billed'}</span>
           {/* Locked once a confirmed lease has one (server refuses a change too); its contract is not made again. */}
           <input type="number" min="0" step="any" value={v.shown_rent} onChange={set('shown_rent')} placeholder="e.g. 831" disabled={locked} className={`${FIELD} disabled:opacity-60`} />
-        </label>
+        </label>}
         {/* Three lists only: the monthly charges (the rent among them), those due once (the deposit among them), and the prorated part month. */}
         {/* Other charges in two lists: monthly ones, each with its own start and end, then those due once. One list
             (v.fees) holds both; `repeats` says which. */}
-        {[[true, 'Recurring charges', 'billed every month between its dates · the rent too: a line named Rent (a second, Rent – HUD/Agency, for their part; a new line from the day it changes)', 'Add a monthly charge'],
+        {[[true, 'Recurring charges', weekly ? 'the rent every week, the others every month, each between its dates · the rent is a line named Rent, for one week' : 'billed every month between its dates · the rent too: a line named Rent (a second, Rent – HUD/Agency, for their part; a new line from the day it changes)', 'Add a monthly charge'],
           [false, 'One-time charges', 'security deposit, pet fee, application fee…, due once, on the first day or a date you choose', 'Add a one-time charge']].map(([monthly, title, hint, add]) => (
           <Group key={title} title={title} hint={hint}>
             {v.fees.map((f, i) => {
@@ -827,13 +867,13 @@ function BookingForm({ start, preset, onDone, onCancel, onInspect, onReserve }) 
           <>
             <div className="space-y-1.5 border-t border-stroke/60 pt-3">
               {/* The rent amount as typed for the lease; shown only. */}
-              {Number(v.shown_rent) > 0 && <Row k="Rent amount" strong>{aed(Number(v.shown_rent))}</Row>}
+              {!weekly && Number(v.shown_rent) > 0 && <Row k="Rent amount" strong>{aed(Number(v.shown_rent))}</Row>}
               {/* Rent due on the first day, part of "To collect"; left out when there is none (rent starting later). */}
-              {sum.firstRent > 0 && <Row k={sum.second ? 'Rent · at move-in' : sum.head && v.prorate ? 'First month · paid at move-in' : sum.payments > 1 ? 'First rent payment' : 'Rent'}>{aed(sum.firstRent)}</Row>}
+              {sum.firstRent > 0 && <Row k={sum.second ? 'Rent · at move-in' : sum.head && v.prorate ? 'First month · paid at move-in' : weekly ? 'First week' : sum.payments > 1 ? 'First rent payment' : 'Rent'}>{aed(sum.firstRent)}</Row>}
               {sum.fees.filter((f) => Number(f.amount) > 0).map((f, i) => <Row key={i} k={f.label || 'Other charge'}>{aed(Number(f.amount))}</Row>)}
               {sum.firstTax > 0 && <Row k={`${taxName} ${Number(v.tax_percent)}%`}>{aed(sum.firstTax)}</Row>}
               {v.discounts.filter((d) => Number(d.amount) > 0).map((d, i) => (
-                <Row key={i} k={`Discount${d.from && d.from > v.start_date ? ` from ${fmt(d.from)}` : ''}${d.until ? ` to ${fmt(d.until)}` : ''}`}>−{aed(Number(d.amount))} a month</Row>
+                <Row key={i} k={`Discount${d.from && d.from > v.start_date ? ` from ${fmt(d.from)}` : ''}${d.until ? ` to ${fmt(d.until)}` : ''}`}>{weekly ? `−${aed(Number(d.amount))} a week` : `−${aed(Number(d.amount))} a month`}</Row>
               ))}
               {sum.discount > 0 && <Row k="Discounts, whole stay · already taken off">−{aed(sum.discount)}</Row>}
               {sum.second && <Row k={`Prorated rent · on ${fmt(sum.second.due)}`}>{aed(sum.second.amount)}</Row>}
@@ -886,42 +926,124 @@ const TH = 'px-3 py-2.5 font-medium';
 const HEAD = 'border-b border-stroke text-left text-[11px] uppercase tracking-wider text-mute';
 
 /** One booking, as a card in the grid or (with `list`) as a row of the table. The same actions either way. */
-/** Move a confirmed booking's end date: a longer stay, or one shorter than was booked. Payments already recorded stay. */
-function ChangeEnd({ booking: b, onPay, onDone }) {
+/**
+ * End a confirmed lease, or move its end date: a longer stay, or one shorter than was leased. What it does to the rent is
+ * worked out by the server first (end/preview) and shown before anything is saved: the last month in full or by the days,
+ * the payments that come off, and the charges put on by hand after the end. Payments already recorded stay.
+ */
+function ChangeEnd({ booking: b, onPay, onInspect, onDone }) {
   const [end, setEnd] = useState(b.end_date);
+  const [last, setLast] = useState(null); // 'full' | 'days', once chosen
+  const [drop, setDrop] = useState(null); // the charges by hand to take off, once changed from the rent among them
+  const [look, setLook] = useState(null);
+  const [every, setEvery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(null);
+  const [gone, setGone] = useState(''); // moved out, not inspected: 'busy', 'done' or 'later'
   const longer = end > b.end_date;
+  const ask = { end_date: end, ...(last ? { last } : {}), ...(drop ? { drop } : {}) };
+  useEffect(() => {
+    if (!end) return undefined;
+    let on = true;
+    const t = setTimeout(() => api.post(`/leasing/bookings/${b.id}/end/preview`, ask).then((r) => { if (on) { setLook(r); setError(''); } }).catch((e) => { if (on) { setLook(null); setError(e.message); } }), 250);
+    return () => { on = false; clearTimeout(t); };
+  }, [end, last, drop]);
+  const to = (day) => { setEnd(day); setLast(null); setDrop(null); };
+  const off = drop || (look?.later || []).filter((c) => c.rent).map((c) => c.id);
+  const same = end === b.end_date && !(look?.rows.length);
   const save = async (e) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { setSaved(await api.post(`/leasing/bookings/${b.id}/end`, { end_date: end })); } catch (err) { setError(err.message); }
+    try { setSaved(await api.post(`/leasing/bookings/${b.id}/end`, { ...ask, ...(look?.part ? { last: look.last } : {}), drop: off })); } catch (err) { setError(err.message); }
     setBusy(false);
+  };
+  const leave = async () => {
+    setGone('busy'); setError('');
+    try { const i = await api.post(`/leasing/bookings/${b.id}/moved-out`, {}); setSaved((s) => ({ ...s, taken: s.taken || i.taken })); setGone('done'); } catch (err) { setError(err.message); setGone(''); }
   };
   if (saved) return (
     <div className="max-w-xl space-y-4 rounded-3xl border border-stroke p-5 md:p-7">
-      <p className="text-sm">The stay now ends on <span className="font-medium">{fmt(saved.end_date)}</span>. The payment schedule has been changed to match.</p>
+      <p className="text-sm">The lease ends on <span className="font-medium">{fmt(saved.end_date)}</span>. Its payments have been changed to match.</p>
       {saved.overpaid > 0 && <p className="rounded-xl bg-warn/15 px-3.5 py-2.5 text-sm text-warn">{aed(saved.overpaid)} of rent was already paid for the time taken off. Give it back to the tenant, or keep it against what they owe. It is written in the lease’s history.</p>}
+      {saved.end_date <= today() && !saved.moved_out && canDo('add') && gone !== 'later' && (gone === 'done'
+        ? <p className="flex items-center gap-2 rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3 text-sm"><Check size={15} className="shrink-0 text-ok" /> Saved as moved out, not inspected. The unit can be made ready now.</p>
+        : (
+          <div className="space-y-3 rounded-2xl border border-stroke bg-surface px-4 py-3 text-sm">
+            <p>Has {b.tenant} moved out? The unit is not empty in the app until this is answered.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={leave} disabled={gone === 'busy'} className={PRIMARY}><Check size={15} /> Moved out, not inspected</button>
+              <button type="button" onClick={onInspect} className={GHOST}><ClipboardCheck size={13} /> Do the move-out inspection</button>
+              <button type="button" onClick={() => setGone('later')} className={GHOST}>Not yet</button>
+            </div>
+          </div>
+        ))}
+      <TakenMark taken={saved.taken} />
+      {error && <p className="text-sm text-bad">{error}</p>}
       <div className="flex justify-end gap-2">
         <button onClick={onPay} className={GHOST}><Banknote size={13} /> See the payments</button>
         <button onClick={onDone} className={PRIMARY}><Check size={16} /> Done</button>
       </div>
     </div>
   );
+  const rows = look?.rows || [];
+  const shown = every ? rows : rows.slice(0, 6);
   return (
     <form onSubmit={save} className="max-w-xl space-y-4 rounded-3xl border border-stroke p-5 md:p-7">
-      <label className="block"><span className="mb-1 block text-xs text-txt/80">New end date (the last day of the stay)</span>
-        <DateField value={end} min={b.start_date} onChange={(e) => setEnd(e.target.value)} required className={FIELD} /></label>
+      <label className="block"><span className="mb-1 block text-xs text-txt/80">End date (the last day of the stay)</span>
+        <DateField value={end} min={b.start_date} onChange={(e) => to(e.target.value)} required className={FIELD} /></label>
       <p className="text-sm text-mute">
-        {end === b.end_date ? 'Pick a later date to extend the stay, or an earlier one if the stay is shorter than was leased.'
+        {end === b.end_date ? 'Pick an earlier date to end the lease, or a later one if they stay longer.'
           : longer ? 'Longer: the unit must be free for the extra days, and the extra rent is added to the payments.'
             : 'Shorter: payments not yet made for the time taken off are removed. What is due for the time actually stayed is still owed, and payments already recorded are kept.'}
       </p>
+      {look?.part && (
+        <div className="space-y-2 rounded-2xl border border-stroke bg-surface p-4">
+          <p className="text-sm font-medium">{look.week ? `The last week, from ${fmt(look.part.due)}` : `The last month, from ${fmt(look.part.due)}`}</p>
+          <p className="text-xs text-mute">It is not a whole one. Charge it in full, or only the days they stayed?</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[['full', look.week ? 'Full week' : 'Full month', look.part.full], ['days', 'Only the days stayed', look.part.days]].map(([k, name, amount]) => (
+              <button key={k} type="button" onClick={() => setLast(k)} aria-pressed={look.last === k} className={`rounded-xl border px-3.5 py-2.5 text-left text-sm ${look.last === k ? 'border-p1 bg-p1/10' : 'border-stroke hover:bg-white/5'}`}>
+                <span className="block">{name}</span><span className="block font-medium tabular-nums">{aed(amount)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {look?.later.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-stroke bg-surface p-4">
+          <p className="text-sm font-medium">Charges added by hand after the end date</p>
+          <p className="text-xs text-mute">The ticked ones come off. Rent is ticked already.</p>
+          <div className="max-h-64 space-y-1.5 overflow-y-auto">
+            {look.later.map((c) => (
+              <label key={c.id} className="flex items-center gap-2.5 text-sm">
+                <input type="checkbox" checked={off.includes(c.id)} onChange={(e) => setDrop(e.target.checked ? [...off, c.id] : off.filter((x) => x !== c.id))} className="size-4 shrink-0 accent-p1" />
+                <span className="min-w-0 flex-1 truncate">{c.name} <span className="text-mute">· {fmt(c.due)}</span></span><span className="tabular-nums">{aed(c.left)}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-stroke bg-surface p-4 text-sm">
+          <p className="font-medium">What changes</p>
+          <ul className="space-y-1.5">
+            {shown.map((r, i) => (
+              <li key={i} className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate">{r.name} <span className="text-mute">· {fmt(r.due)}</span></span>
+                <span className="shrink-0 text-right tabular-nums">{r.was != null && <span className={r.now == null ? '' : 'text-mute line-through'}>{aed(r.was)}</span>}{r.now == null ? <span className="ml-2 text-bad">comes off</span> : <span className="ml-2 font-medium">{aed(r.now)}</span>}</span>
+              </li>
+            ))}
+          </ul>
+          {rows.length > 6 && <button type="button" onClick={() => setEvery(!every)} className="text-xs text-p1 hover:underline">{every ? 'Show fewer' : `Show all ${rows.length}`}</button>}
+          <p className="flex justify-between gap-2 border-t border-stroke/60 pt-2"><span className="text-mute">Not paid yet on this lease</span><span className="tabular-nums"><span className="text-mute line-through">{aed(look.owed_before)}</span><span className="ml-2 font-medium">{aed(look.owed_after)}</span></span></p>
+          {look.overpaid > 0 && <p className="text-xs text-warn">{aed(look.overpaid)} was already paid for the time taken off: to give back, or to keep against what they owe.</p>}
+        </div>
+      )}
       {error && <p className="text-sm text-bad">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-mute hover:bg-white/10">Cancel</button>
-        <button disabled={busy || end === b.end_date} className={PRIMARY}>{busy ? 'Saving…' : longer ? 'Extend the stay' : 'Shorten the stay'}</button>
+        <button disabled={busy || !look || same} className={PRIMARY}>{busy ? 'Saving…' : longer ? 'Extend the lease' : end === b.end_date ? 'Save the changes' : 'End the lease'}</button>
       </div>
     </form>
   );
@@ -988,7 +1110,7 @@ function BookingCard({ b, list, fresh, onEdit, onDocs, onPay, onEnd, onInspect, 
       } catch (e) { setError(e.message); }
     },
       'Draft the next lease: same unit, tenant and rent, starting the day after this one ends'],
-    b.status === 'confirmed' && [CalendarDays, 'Change end date', onEnd, 'The tenant stays longer, or the stay is shorter than was leased'],
+    b.status === 'confirmed' && canDo('edit') && [CalendarDays, 'End lease or change date', onEnd, 'The tenant leaves, or stays longer. You see the new amounts before it is saved'],
     b.status === 'confirmed' && can('workorders') && [Wrench, 'Work orders', onWork, 'Repairs raised for this tenant during the lease'],
     // Any day while they live there, as often as the office wants: it goes to the lease's documents.
     canDo('add') && b.status === 'confirmed' && b.stage !== 'upcoming' && !b.moved_out && [ClipboardList, 'New inspection', () => onInspect('full'), 'Go through the unit on any day. It is kept with this lease’s documents, with the pictures'],
@@ -1546,7 +1668,7 @@ function Calendar({ onEdit, onNew }) {
 const BOOKING_TABS = [['bookings', 'Leasing'], ['vacant', 'Vacant'], ['3d', 'Building (3D view)'], ['calendar', 'Calendar'], ['archive', 'Archive']];
 
 // The module an alert's link leads into: the screen that deals with it.
-const alertModule = (a) => ({ documents: 'documents', tenants: 'tenants', workorder: 'workorders', prospects: 'prospects', waitlist: 'prospects' }[a.open] || 'leasing');
+const alertModule = (a) => ({ documents: 'documents', tenants: 'tenants', workorder: 'workorders', prospects: 'prospects', waitlist: 'prospects', airbnb: 'airbnb' }[a.open] || 'leasing');
 
 export default function LeasingPage({ tab, onTab: setTab, report, onReport, alert, onAlert, onBack }) {
   const [form, setForm] = useState(null); // { preset } for a new booking, a booking being edited, { docsOf } for its documents, { payOf } for its payments, { reserve } to reserve a unit, { unreserve } to cancel that, or null
@@ -1567,6 +1689,7 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
     if (a.open === 'documents') { setDocOpen(a.document_id); setRenewalOpen(a.renewal_id || null); setTab('documents'); return; }
     if (a.open === 'tenants') { setTab('tenants'); return; }
     if (a.open === 'prospects' || a.open === 'waitlist') { setWaitlist(a.open === 'waitlist'); setTab('prospects'); return; }
+    if (a.open === 'airbnb') { setTab('airbnb'); return; }
     if (a.open === 'workorder') { setForm({ workOf: { openId: a.work_order_id } }); return; }
     openBooking(a.booking_id, { pay: 'payOf', docs: 'docsOf' }[a.open]);
   };
@@ -1613,9 +1736,9 @@ export default function LeasingPage({ tab, onTab: setTab, report, onReport, aler
   if (form?.endOf) {
     const b = form.endOf;
     return (
-      <Page title={`Change end date · ${b.ref}`} onBack={close}>
+      <Page title={`End lease or change date · ${b.ref}`} onBack={close}>
         <p className="mb-4 text-sm text-mute">{b.tenant} · Unit {b.unit_no}, {b.building} · {fmt(b.start_date)} → {fmt(b.end_date)}</p>
-        <ChangeEnd booking={b} onPay={() => setForm({ payOf: b })} onDone={close} />
+        <ChangeEnd booking={b} onPay={() => setForm({ payOf: b })} onInspect={() => setForm({ inspectOf: b, start: 'move_out' })} onDone={close} />
       </Page>
     );
   }

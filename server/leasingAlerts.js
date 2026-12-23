@@ -8,6 +8,7 @@ import { register } from './properties.js';
 import { listWorkOrders } from './workOrders.js';
 import { listProspects } from './prospects.js';
 import { openings } from './waitlist.js';
+import { airbnbWarnings } from './airbnb.js';
 import { openByDocument, notRenewing } from './renewals.js';
 import { userModules, holders } from './modules.js';
 import { allLimits, myLimit, sees } from './buildingAccess.js';
@@ -35,6 +36,7 @@ const DEFAULTS = {
   prospect: { on: true },                                // a prospect on their follow-up day, until leased or lost
   reserved: { on: true, days: 7 },                       // a reserved unit's move-in day is near, or has passed, and the lease is not confirmed
   waitlist: { on: true },                                // a unit somebody waits for is empty, until they are told
+  airbnb: { on: true, every: 7 },                        // an Airbnb unit marked taken with nobody in it, one not marked clean for over a day, or a site that does not read our calendar; then every so many days
   summary: { on: true },                                 // the morning's one-line total, to the master
   quiet: { from: 22, to: 8 },                            // no buzz between these hours (the business's time zone)
   // A fee on rent still unpaid after the days of grace (weekdays): fixed or a share of the rent, then `daily` each day
@@ -42,7 +44,7 @@ const DEFAULTS = {
   latefee: { on: false, days: 3, amount: 50, percent: 0, daily: 5, cap: 100, email: 5 },
   tenant: { on: false, before: 3 },                      // email the tenant the reminder automatically: this many days before (0: not before), on the due day and the overdue days
 };
-export const RULES = ['overdue', 'due', 'upcoming', 'ending', 'contract', 'eid', 'document', 'workorder', 'reserved', 'prospect', 'waitlist'];
+export const RULES = ['overdue', 'due', 'upcoming', 'ending', 'contract', 'eid', 'document', 'workorder', 'reserved', 'prospect', 'waitlist', 'airbnb'];
 const aed = (n) => cash(Math.round(n));
 // Loaded when first needed, so the list and the rules still work where push was never set up.
 const sendPush = (userIds, note) => import('./push.js').then((m) => m.sendPush(userIds, note));
@@ -90,6 +92,7 @@ export async function saveSettings(body = {}, today = todayHere()) {
     prospect: { on: on('prospect') },
     reserved: { on: on('reserved'), days: pick('reserved', 'days', (v) => whole(v, 60, 'Days before a move-in')) },
     waitlist: { on: on('waitlist') },
+    airbnb: { on: on('airbnb'), every: pick('airbnb', 'every', (v) => Math.max(1, whole(v, 90, 'Repeat every'))) },
     summary: { on: on('summary') },
     quiet: { from: pick('quiet', 'from', (v) => whole(v, 23, 'Quiet from')), to: pick('quiet', 'to', (v) => whole(v, 23, 'Quiet until')) },
   };
@@ -230,6 +233,23 @@ export async function openAlerts(s, cfg, q = {}) {
         detail: `${[p.building, p.unit_no && `Unit ${p.unit_no}`].filter(Boolean).join(' · ') || 'Any unit'} · follow up ${usDate(p.follow_up)}`, fires: p.follow_up === s.today });
     }
   }
+  // An Airbnb unit that needs somebody to look (server/airbnb.js airbnbWarnings). The key has the day it began, so the
+  // next time it happens buzzes again; while it lasts, once, and then every so many days.
+  if (cfg.airbnb.on) {
+    const here = new Map(s.list.map((b) => [b.id, b]));
+    for (const w of await airbnbWarnings(s.today)) {
+      const bl = here.get(w.building_id);
+      if (!bl) continue;
+      const d = w.since ? s.T - dayNo(w.since) : null;
+      const [level, title, detail] = {
+        taken: ['bad', `Unit ${w.unit_no} is marked taken, but nobody is in it`, `no guest and no lease${w.since ? ` · since ${usDate(w.since)}` : ''} · clear the mark to open its nights`],
+        clean: ['warn', `Unit ${w.unit_no} is waiting to be marked clean`, `closed on Airbnb and Vrbo${w.since ? ` since ${usDate(w.since)}` : ''} · mark it clean to open its nights`],
+        read: ['bad', w.since ? `${w.site} stopped reading our calendar for unit ${w.unit_no}` : `${w.site} has never read our calendar for unit ${w.unit_no}`, `${w.since ? `last read ${usDate(w.since)} · ` : ''}it can book nights that are taken here · give ${w.site} the unit’s link again`],
+      }[w.kind];
+      out.push({ rule: 'airbnb', key: `airbnb:${w.kind}:${w.unit_id}:${w.site || ''}:${w.since || 'never'}`, unit_id: w.unit_id, unit_no: w.unit_no, building: w.building, building_id: w.building_id, company: bl.company,
+        owner: null, staff: s.staffOf.get(w.building_id) || [], level, open: 'airbnb', days: d, title, detail: `${w.building} · ${detail}`, fires: d != null && d > 0 && d % cfg.airbnb.every === 0 });
+    }
+  }
   // A unit that people on the waitlist (server/waitlist.js) asked for is empty and some of them have
   // not been told. The key has the day its last lease ended, so the next opening buzzes again.
   if (cfg.waitlist.on) {
@@ -268,6 +288,7 @@ export async function runAlerts(today = todayHere(), hour = hourHere(), { mail }
   const masters = (await db.prepare("SELECT id FROM users WHERE role = 'master'").all()).map((u) => u.id);
   const may = await holders('alerts'); // a notice opens the Alerts screen, so it goes only to people who have it
   const seesProspects = await holders('prospects'); // and a prospect's only to those who can open it from there
+  const seesAirbnb = await holders('airbnb');
   const limits = await allLimits(); // and never about a property they do not work with
   const fresh = (userId, key) => db.prepare('INSERT INTO lease_alerts_sent (user_id, key, day) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(userId, key, today).then((r) => r.changes > 0);
 
@@ -279,9 +300,9 @@ export async function runAlerts(today = todayHere(), hour = hourHere(), { mail }
   // was down. After that it keeps to the rule's days.
   const told = async (userId, key) => !!(await db.prepare('SELECT 1 FROM lease_alerts_sent WHERE user_id = ? AND key = ? LIMIT 1').get(userId, key));
   for (const a of all) {
-    for (const userId of new Set([a.owner, ...a.staff, ...masters].filter((id) => id && may.has(id) && (!['prospect', 'waitlist'].includes(a.rule) || seesProspects.has(id)) && sees(limits.get(id), a.building_id, a.owner)))) {
+    for (const userId of new Set([a.owner, ...a.staff, ...masters].filter((id) => id && may.has(id) && (!['prospect', 'waitlist'].includes(a.rule) || seesProspects.has(id)) && (a.rule !== 'airbnb' || seesAirbnb.has(id)) && sees(limits.get(id), a.building_id, a.owner)))) {
       // A prospect too: a follow-up day set in the quiet hours, or already past, still buzzes once.
-      const goes = a.fires || (['overdue', 'document', 'prospect', 'waitlist'].includes(a.rule) && !(await told(userId, a.key)));
+      const goes = a.fires || (['overdue', 'document', 'prospect', 'waitlist', 'airbnb'].includes(a.rule) && !(await told(userId, a.key)));
       if (goes && await fresh(userId, a.key)) give(userId, a);
     }
   }

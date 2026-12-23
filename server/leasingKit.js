@@ -172,8 +172,8 @@ export const LEASING_TOOLS = [
       properties: {
         building: str, unit_no: str, tenant: { ...str, description: "The tenant's name, as in leasing_list tenants." },
         start_date: { ...str, description: 'YYYY-MM-DD' }, end_date: { ...str, description: 'YYYY-MM-DD, the last day of the stay' },
-        rent_amount: { type: 'number' }, rent_period: { type: 'string', enum: ['month', 'year'], description: 'Whether rent_amount is per month or per year. Default month.' },
-        payment_frequency: { type: 'string', enum: ['monthly', 'quarterly', 'every_6_months', 'yearly', 'upfront'], description: 'Default monthly.' },
+        rent_amount: { type: 'number' }, rent_period: { type: 'string', enum: ['week', 'month', 'year'], description: 'Whether rent_amount is per week, per month or per year. Default month. Per week goes with payment_frequency weekly.' },
+        payment_frequency: { type: 'string', enum: ['weekly', 'monthly', 'quarterly', 'every_6_months', 'yearly', 'upfront'], description: 'Default monthly.' },
         security_deposit: { type: 'number' },
         discounts: { ...DISCOUNTS, description: 'Discounts off the monthly rent, in money, each between dates of its own. Only when the user gives one.' },
         tax_percent: { type: 'number', description: "Tax (VAT) on the rent and the charges, in percent; the deposit is never taxed. Left out, the lease gets the region's usual tax, as the lease form does: say so in the answer. 0 only when the user says there is no tax." },
@@ -219,8 +219,8 @@ export const LEASING_TOOLS = [
         booking: { ...str, description: 'The reference, like LS-2026-0007.' },
         unit_no: { ...str, description: 'Move it to this unit of the same building.' },
         start_date: { ...str, description: 'YYYY-MM-DD' }, end_date: { ...str, description: 'YYYY-MM-DD, the last day of the stay' },
-        rent_amount: { type: 'number' }, rent_period: { type: 'string', enum: ['month', 'year'] },
-        payment_frequency: { type: 'string', enum: ['monthly', 'quarterly', 'every_6_months', 'yearly', 'upfront'] },
+        rent_amount: { type: 'number' }, rent_period: { type: 'string', enum: ['week', 'month', 'year'] },
+        payment_frequency: { type: 'string', enum: ['weekly', 'monthly', 'quarterly', 'every_6_months', 'yearly', 'upfront'] },
         security_deposit: { type: 'number' },
         discounts: { ...DISCOUNTS, description: "The lease's whole list of discounts off the monthly rent, as it is to be: those it has (leasing_list shows them) and any new one. An empty list takes them all off. "
           + 'Rent already paid cannot change, so a discount agreed during the lease starts from the next rent still unpaid.' },
@@ -422,7 +422,7 @@ const reads = {
     // What is good is only counted: an inspection has sixty lines and more.
     const found = (i) => { const good = i.items.filter((it) => ['good', 'done', 'none'].includes(it.condition) && !it.note); return [good.length && `${good.length} of ${i.items.length} ${i.kind === 'make_ready' ? 'done' : 'good'}`, ...i.items.filter((it) => !good.includes(it)).slice(0, 40).map(item)].filter(Boolean).join('; '); };
     const line = (i) => `- ${i.date} ${KIND[i.kind]}${i.tenant ? `, ${i.tenant}` : ''}${i.ref ? ` [${i.ref}]` : ''}, ${i.complete ? 'finished' : 'NOT finished'}${i.done_by ? `, by ${i.done_by}` : ''}`
-      + `${i.photos.length ? `, ${i.photos.length} photo${i.photos.length === 1 ? '' : 's'}` : ''}: ${i.items.length > 15 ? found(i) : i.items.map(item).join('; ')}${i.notes ? `. Notes: ${i.notes}` : ''}`;
+      + `${i.photos.length ? `, ${i.photos.length} photo${i.photos.length === 1 ? '' : 's'}` : ''}: ${i.not_inspected ? 'they moved out and nobody inspected it' : i.items.length > 15 ? found(i) : i.items.map(item).join('; ')}${i.notes ? `. Notes: ${i.notes}` : ''}`;
     return [
       `Unit ${unit.unit_no}, ${b.name} (today is ${todayHere()}). ${lease ? `Its lease: ${bookingLine(lease)}.` : 'No lease now or to come.'}`,
       `Next: ${nextLine(next, lease)}.`,

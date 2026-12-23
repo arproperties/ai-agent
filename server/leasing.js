@@ -31,8 +31,8 @@ export const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date
 const text = (v, max = 300) => String(v ?? '').trim().slice(0, max) || null;
 const isTrue = (v) => v === true || v === 'true';
 
-const PERIODS = new Set(['month', 'year']);
-const FREQUENCIES = new Set(['monthly', 'quarterly', 'every_6_months', 'yearly', 'upfront']);
+const PERIODS = new Set(['week', 'month', 'year']);
+const FREQUENCIES = new Set(['weekly', 'monthly', 'quarterly', 'every_6_months', 'yearly', 'upfront']);
 const TYPES = new Set(['short_term', 'lease']);
 const DISCOUNTS = new Set(['percent', 'amount']);
 
@@ -138,7 +138,7 @@ const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amou
     b.deposit_passed_to, to_char(b.deposit_passed_on, 'YYYY-MM-DD') AS deposit_passed_on,
     (${LEASE_CHAIN('b.id')} SELECT count(*)::int FROM lease_documents d JOIN chain c ON c.lease_id = d.booking_id) AS docs,
     (b.import_batch IS NOT NULL OR EXISTS (SELECT 1 FROM prop_inspections i WHERE i.booking_id = b.id AND i.kind = 'move_in' AND i.complete)) AS moved_in,
-    b.import_batch, to_char(b.billed_from, 'YYYY-MM-DD') AS billed_from, b.prorate, b.part_month_amount, b.shown_rent, b.leasing_agent,
+    b.import_batch, to_char(b.billed_from, 'YYYY-MM-DD') AS billed_from, b.prorate, b.last_part, b.part_month_amount, b.shown_rent, b.leasing_agent,
     to_char(b.lease_sign_date, 'YYYY-MM-DD') AS lease_sign_date, to_char(b.move_in_date, 'YYYY-MM-DD') AS move_in_date,
     to_char(b.notice_date, 'YYYY-MM-DD') AS notice_date, to_char(b.expected_move_out, 'YYYY-MM-DD') AS expected_move_out,
     to_char(b.deposit_due, 'YYYY-MM-DD') AS deposit_due, to_char(b.reserved_on, 'YYYY-MM-DD') AS reserved_on,
@@ -262,8 +262,11 @@ function bookingFields(body = {}, { partial = false } = {}) {
     });
     out.rent_lines = lines.length ? JSON.stringify(lines) : null;
   } else if ('rent_amount' in body) out.rent_lines = null;
-  if ('rent_period' in body) { if (!PERIODS.has(body.rent_period)) throw bad('Rent is per month or per year.'); out.rent_period = body.rent_period; }
+  if ('rent_period' in body) { if (!PERIODS.has(body.rent_period)) throw bad('Rent is per week, per month or per year.'); out.rent_period = body.rent_period; }
   if ('payment_frequency' in body) { if (!FREQUENCIES.has(body.payment_frequency)) throw bad('Unknown payment frequency.'); out.payment_frequency = body.payment_frequency; }
+  // Rent by the week is paid every week, and the other way round: one goes with the other. It has no part month.
+  if (out.payment_frequency === 'weekly' || (out.rent_period === 'week' && !out.payment_frequency)) Object.assign(out, { payment_frequency: 'weekly', rent_period: 'week' });
+  else if (out.payment_frequency && out.rent_period === 'week') out.rent_period = 'month';
   if ('type' in body && body.type) { if (!TYPES.has(body.type)) throw bad('Unknown lease type.'); out.type = body.type; }
   for (const f of ['contract_no', 'notes']) if (f in body) out[f] = text(body[f], 2000);
   if ('source' in body) out.source = text(body.source, 60); // where the tenant came from: a name off the sources list
@@ -321,7 +324,7 @@ function bookingFields(body = {}, { partial = false } = {}) {
   if ('prorate' in body) {
     const v = body.prorate || null;
     if (v && !PRORATE.has(v)) throw bad('Unknown proration.');
-    out.prorate = v;
+    out.prorate = out.payment_frequency === 'weekly' ? null : v;
   }
   // The part month's rent as Rent Manager charged it, in place of the one worked out by the day. Empty: worked out.
   if ('part_month_amount' in body) {
@@ -379,7 +382,7 @@ const mustProrateMonthly = (b) => { if (b.prorate && b.payment_frequency !== 'mo
 /** An amount taken off the rent has to leave some rent. */
 const mustLeaveRent = (b) => {
   if (b.discount_type === 'amount' && Number(b.discount_value) >= Number(b.rent_amount)) throw bad('The discount must be less than the rent.');
-  if (discountsOf(b).some((d) => d.amount >= monthlyRent(b))) throw bad('A discount must be less than the rent for a month.');
+  if (discountsOf(b).some((d) => d.amount >= (byWeek(b) ? netRent(b) : monthlyRent(b)))) throw bad(byWeek(b) ? 'A discount must be less than the rent for a week.' : 'A discount must be less than the rent for a month.');
 };
 
 /**
@@ -632,6 +635,9 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
     const old = await getBooking(id);
     if (old.status === 'cancelled') throw bad('A cancelled lease cannot be changed.', 409);
     const row = bookingFields(body, { partial: true });
+    // From rent by the week to another way of paying, or the other way round: the rent is a week's no more, and has no part month.
+    if (row.payment_frequency && row.payment_frequency !== 'weekly' && !row.rent_period && old.rent_period === 'week') row.rent_period = 'month';
+    if (row.payment_frequency === 'weekly' && old.prorate) row.prorate = null;
     await mustBeMine('unit', body.unit_id, 'Unit not found');
     await mustBeMine('tenant', body.tenant_id, 'Tenant not found');
     if (row.referred_by !== old.referred_by) await mustBeMine('tenant', row.referred_by, 'Tenant not found');
@@ -735,14 +741,22 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
  *   Shorter: payments not yet made for the time taken off are removed; what was due for the
  *   time actually stayed is still owed. Rent already paid for time taken off stays on the
  *   books as received, and is reported back as `overpaid`, to give back or carry over.
+ *   Rent somebody put on by hand (each week as a charge of its own) comes off with it when it is
+ *   dated after the new end; any other charge after it stays, unless it is in `drop` (installment ids).
+ * `last`: how the last month (or week) is charged when it is not a whole one, 'full' or 'days'; left out, as the lease
+ * does it. The same end date again is for that alone, or for rent left behind after it.
  */
-export async function changeEnd(id, endDate, by) {
+export const changeEnd = (id, endDate, by, how) => tx(() => endOn(id, endDate, by, how));
+async function endOn(id, endDate, by, { last, drop } = {}) {
   const end = String(endDate ?? '').trim();
   if (!isDate(end)) throw bad('Choose the new end date.');
-  return tx(async () => {
+  if (last != null && !LAST_PART.has(last)) throw bad('The last month is charged in full, or by the days stayed.');
+  {
     const old = await getBooking(id);
     if (old.status !== 'confirmed') throw bad('Only a confirmed lease can be extended or ended early.', 409);
-    if (end === old.end_date) throw bad('That is the end date it already has.');
+    const how = last ?? old.last_part;
+    const byHand = (await chargesAfter(old.id, end)).filter((c) => (Array.isArray(drop) ? drop.map(Number).includes(c.id) : c.rent));
+    if (end === old.end_date && (how ?? usualLast(old)) === usualLast(old) && !byHand.length) throw bad('That is the end date it already has.');
     if (end < old.start_date) throw bad('The end date is before the start date.');
     const paidRent = Number((await db.prepare(`SELECT coalesce(sum(p.amount), 0) AS n FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id
       WHERE i.booking_id = ? AND i.kind = 'rent'`).get(old.id)).n);
@@ -751,7 +765,7 @@ export async function changeEnd(id, endDate, by) {
       if (old.payment_frequency === 'upfront' && paidRent > 0) throw bad('This stay was paid upfront. Use Renew to add the extra time as a new lease.', 409);
       await mustBeFree(old.unit_id, old.start_date, end, old.id);
     }
-    await db.prepare('UPDATE lease_bookings SET end_date = ? WHERE id = ?').run(end, old.id);
+    await db.prepare('UPDATE lease_bookings SET end_date = ?, last_part = ? WHERE id = ?').run(end, how ?? null, old.id);
     // The tenant's own next lease of the unit, made before this stay was ended, starts the day after now: it follows on from it.
     let follower = null;
     if (!(await db.prepare("SELECT 1 FROM lease_bookings WHERE renewed_from = ? AND status <> 'cancelled'").get(old.id))) {
@@ -760,11 +774,80 @@ export async function changeEnd(id, endDate, by) {
     }
     const now = await getBooking(id);
     await writeSchedule(now);
-    const overpaid = money(Math.max(0, paidRent - total(schedule(now))));
-    await logEvent(old.id, 'changed', `${end > old.end_date ? 'Stay extended' : 'Stay ended early'}: end date ${old.end_date} to ${end}${overpaid > 0 ? ` · ${cash(overpaid)} of rent was paid for time taken off` : ''}`, by);
+    // By hand: what nobody paid comes off, and one paid in part owes no more than it was paid.
+    let early = 0, off = 0;
+    for (const c of byHand) {
+      if (c.paid > 0) await db.prepare(`UPDATE lease_installments SET amount = ?, tax = ${TAX_OF_PAID} WHERE id = ?`).run(c.paid, c.id);
+      else await db.prepare('DELETE FROM lease_installments WHERE id = ?').run(c.id);
+      early += c.paid; off += c.amount - c.paid;
+    }
+    // A late fee on rent that is no longer asked for goes with it, unless it was paid.
+    await db.prepare(`DELETE FROM lease_installments i WHERE i.booking_id = ? AND i.kind = 'late' AND i.label > ? AND NOT EXISTS (SELECT 1 FROM lease_payments p WHERE p.installment_id = i.id)
+      AND NOT EXISTS (SELECT 1 FROM lease_installments r WHERE r.booking_id = i.booking_id AND r.kind = 'rent' AND to_char(r.due_date, 'YYYY-MM-DD') = i.label)`).run(old.id, end);
+    const overpaid = money(Math.max(0, paidRent - total(schedule(now))) + early);
+    const said = [
+      end !== old.end_date && `${end > old.end_date ? 'Stay extended' : 'Stay ended early'}: end date ${old.end_date} to ${end}`,
+      last != null && partOf(now) && `last ${byWeek(now) ? 'week' : 'month'} charged ${last === 'full' ? 'in full' : 'by the days stayed'}`,
+      off > 0 && `${cash(money(off))} of unpaid charges after the end date taken off`,
+      overpaid > 0 && `${cash(overpaid)} of rent was paid for time taken off`].filter(Boolean).join(' · ');
+    await logEvent(old.id, 'changed', said || 'Last month looked at again', by);
     if (follower) await logEvent(follower, 'changed', await logFollowOn(old.id, await getBooking(follower), by), by);
     return { ...now, overpaid };
-  });
+  }
+}
+
+/** How a lease's last month (or week) is charged: as it was chosen, else by the day only when it prorates. */
+const usualLast = (b) => b.last_part || (prorates(b) ? 'days' : 'full');
+const LAST_PART = new Set(['full', 'days']);
+/** A charge put on by hand that is rent, by its name: "Rent", "Weekly rent", "Week 3", "Rent 12/26 – 01/01". */
+const LIKE_RENT = /\brent(al)?\b|\bweek(ly|s)?\b|\bmonthly\b/i;
+/** The charges added by hand that fall due after `end` and are not paid in full, each with whether it is rent. */
+async function chargesAfter(bookingId, end) {
+  const rows = await db.prepare(`SELECT i.id, i.label, to_char(i.due_date, 'YYYY-MM-DD') AS due, i.amount, coalesce((SELECT sum(p.amount) FROM lease_payments p WHERE p.installment_id = i.id), 0) AS paid
+    FROM lease_installments i WHERE i.booking_id = ? AND i.kind = 'charge' AND i.due_date > ?::date ORDER BY i.due_date, i.id`).all(bookingId, end);
+  return rows.map((r) => ({ ...r, amount: Number(r.amount), paid: Number(r.paid), rent: LIKE_RENT.test(r.label) })).filter((r) => r.paid < r.amount - 0.004);
+}
+/** The last month (or week) of a lease that ends inside it, { full, days } as it would be charged each way; null when it ends with one. */
+function partOf(b) {
+  const at = (last_part) => schedule({ ...b, last_part }).pop();
+  const [full, days] = [at('full'), at('days')];
+  return full && days && Math.abs(full.amount - days.amount) > 0.004 ? { due: full.due, full: full.amount, days: days.amount } : null;
+}
+
+/**
+ * What changing the end date would do, with nothing kept: every payment that would come off, go on or change, what is
+ * owed in all before and after, the last month both ways (`part`), and the charges by hand dated after it. It is the
+ * change itself, taken back, so what is shown is what is saved.
+ */
+export async function previewEnd(id, endDate, by, { last, drop } = {}) {
+  const old = await getBooking(id);
+  const end = String(endDate ?? '').trim();
+  if (!isDate(end)) throw bad('Choose the new end date.');
+  const read = async () => (await db.prepare(`SELECT i.id, i.kind, i.label, to_char(i.due_date, 'YYYY-MM-DD') AS due, i.amount, coalesce((SELECT sum(p.amount) FROM lease_payments p WHERE p.installment_id = i.id), 0) AS paid
+    FROM lease_installments i WHERE i.booking_id = ? AND i.kind <> 'credit' ORDER BY i.due_date, i.id`).all(old.id)).map((r) => ({ key: `${r.kind}|${r.label}|${r.due}|${r.kind === 'charge' ? r.id : ''}`, name: dueName(r), due: r.due, amount: Number(r.amount), paid: Number(r.paid) }));
+  const later = end >= old.start_date ? await chargesAfter(old.id, end) : [];
+  const usual = usualLast(old);
+  const how = last ?? usual;
+  let after = null, overpaid = 0;
+  const before = await read();
+  const undo = new Error('undo');
+  try {
+    await tx(async () => {
+      const now = await endOn(id, end, by, { last: how, drop });
+      overpaid = now.overpaid;
+      after = await read();
+      throw undo;
+    });
+  } catch (e) {
+    if (e !== undo && !(end === old.end_date && /already has/.test(e.message))) throw e;
+  }
+  after ||= before;
+  const was = new Map(before.map((r) => [r.key, r])), is = new Map(after.map((r) => [r.key, r]));
+  const rows = [...new Set([...was.keys(), ...is.keys()])].map((k) => ({ name: (is.get(k) || was.get(k)).name, due: (is.get(k) || was.get(k)).due, was: was.get(k)?.amount ?? null, now: is.get(k)?.amount ?? null, paid: (is.get(k) || was.get(k)).paid }))
+    .filter((r) => r.was !== r.now).sort((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name));
+  const owed = (list) => total(list, (r) => Math.max(0, r.amount - r.paid));
+  return { end_date: end, was_end: old.end_date, rows, owed_before: owed(before), owed_after: owed(after), overpaid, last: how, usual, week: byWeek(old),
+    part: end >= old.start_date ? partOf({ ...old, end_date: end }) : null, later: later.map(({ id: cid, label, due, amount, paid, rent }) => ({ id: cid, name: label, due, left: money(amount - paid), rent })) };
 }
 
 export async function confirmBooking(id, by) {
@@ -926,7 +1009,9 @@ export const netRent = (b) => {
   const off = Number(b.discount_value) || 0;
   return b.discount_type === 'percent' ? rent - (rent * off) / 100 : b.discount_type === 'amount' ? rent - off : rent;
 };
-export const monthlyRent = (b) => netRent(b) / (b.rent_period === 'year' ? 12 : 1);
+export const monthlyRent = (b) => (b.rent_period === 'week' ? (netRent(b) * 52) / 12 : netRent(b) / (b.rent_period === 'year' ? 12 : 1));
+/** Rent paid every week, on the weekday the lease starts. */
+export const byWeek = (b) => b.payment_frequency === 'weekly';
 /** A booking's dated rent lines, whether still the JSON it is kept as or already read; none: one rent all along. */
 const rentLinesOf = (b) => (typeof b.rent_lines === 'string' ? JSON.parse(b.rent_lines) : b.rent_lines) || [];
 /** The rent of the month billed on `due`, and the HUD/Agency part of it: the dated lines it falls in, or the one rent. */
@@ -980,6 +1065,7 @@ const KEPT = "('late', 'charge', 'credit')";
     A part month counts as a month; "upfront" is the whole stay on the first day. The amount
     is the rent after its discount, with the tax on it (`tax`, on a booking that is taxed). */
 export function schedule(b) {
+  if (byWeek(b)) return weeklySchedule(b);
   if (b.billed_from) return importedSchedule(b);
   if (prorates(b)) return proratedSchedule(b);
   const months = monthsOf(b);
@@ -989,13 +1075,36 @@ export function schedule(b) {
   // does not divide by twelve still adds up to exactly itself.
   const upTo = (n) => money(monthlyRent(b) * n);
   const dated = rentLinesOf(b).length > 0;
+  // The last month in full, unless it was said to charge only the days stayed (last_part).
+  const lastFrom = addMonths(b.start_date, months - 1), lastTo = iso(dayNo(addMonths(b.start_date, months)) - 1);
+  const lastShare = b.last_part === 'days' && b.end_date < lastTo ? (dayNo(b.end_date) - dayNo(lastFrom) + 1) / (dayNo(lastTo) - dayNo(lastFrom) + 1) : 1;
   for (let k = 0; k < months; k += step) {
     // Less the dated discounts of each month the payment covers; with dated rent lines, each month's own rent.
     let off = 0, own = 0;
-    for (let j = k; j < Math.min(k + step, months); j++) { off += offOn(b, addMonths(b.start_date, j)); own += rentOn(b, addMonths(b.start_date, j)).rent; }
-    const rent = money(Math.max(0, (dated ? own : upTo(Math.min(k + step, months)) - upTo(k)) - off));
+    for (let j = k; j < Math.min(k + step, months); j++) { const s = j === months - 1 ? lastShare : 1; off += offOn(b, addMonths(b.start_date, j)) * s; own += rentOn(b, addMonths(b.start_date, j)).rent * s; }
+    const to = k + step >= months ? months - 1 + lastShare : k + step;
+    const rent = money(Math.max(0, (dated ? own : upTo(to) - upTo(k)) - off));
     const tax = taxOn(b, rent);
-    out.push({ due: addMonths(b.start_date, k), amount: money(rent + tax), ...(tax ? { tax } : {}), share: Math.min(step, months - k) });
+    out.push({ due: addMonths(b.start_date, k), amount: money(rent + tax), ...(tax ? { tax } : {}), share: to - k });
+  }
+  return out;
+}
+
+/**
+ * Rent by the week: due the day the lease starts and every seven days after, at the rent of a week. A last week the
+ * lease ends inside is charged in full, or by the days stayed (last_part). Dated rent lines and discounts are a week's too.
+ * On a lease from Rent Manager, from the first of those days that is billed here.
+ */
+function weeklySchedule(b) {
+  const out = [];
+  const lines = rentLinesOf(b).length > 0;
+  for (let n = dayNo(b.start_date); n <= dayNo(b.end_date); n += 7) {
+    const due = iso(n);
+    if (b.billed_from && due < b.billed_from) continue;
+    const share = b.last_part === 'days' ? Math.min(7, dayNo(b.end_date) - n + 1) / 7 : 1;
+    const rent = money(Math.max(0, ((lines ? rentOn(b, due).rent : netRent(b)) - offOn(b, due)) * share));
+    const tax = taxOn(b, rent);
+    out.push({ due, amount: money(rent + tax), ...(tax ? { tax } : {}), share });
   }
   return out;
 }
@@ -1010,7 +1119,8 @@ const lastOfMonth = (s) => `${s.slice(0, 8)}${String(daysIn(s)).padStart(2, '0')
 /**
  * A lease that prorates its first month, as Rent Manager bills: the days lived in the move-in month
  * are charged at the month's rent divided by that month's days, then full rent is due on each 1st.
- * The last month is cut the same way when the lease ends before it does. With 'first' the part month
+ * The last month is cut the same way when the lease ends before it does, unless it was said to charge it in full
+ * (last_part). With 'first' the part month
  * is due on the move-in day. With 'second' a full month's rent (the one after the part month) is taken
  * on the move-in day, and the part month is due on the next 1st instead; when the lease has no next 1st,
  * the part month is due on the move-in day. Each row's `share` is how many months it bills,
@@ -1020,9 +1130,10 @@ function proratedSchedule(b) {
   const part = (from, to) => (dayNo(to) - dayNo(from) + 1) / daysIn(from);
   const firstOfNext = (s) => iso(dayNo(lastOfMonth(s)) + 1);
   const rows = [];
-  const head = b.start_date.endsWith('-01') ? null : { due: b.start_date, share: part(b.start_date, b.end_date < lastOfMonth(b.start_date) ? b.end_date : lastOfMonth(b.start_date)) };
+  const cut = (d) => b.end_date < lastOfMonth(d) && b.last_part !== 'full';
+  const head = b.start_date.endsWith('-01') ? null : { due: b.start_date, share: part(b.start_date, cut(b.start_date) ? b.end_date : lastOfMonth(b.start_date)) };
   for (let d = head ? firstOfNext(b.start_date) : b.start_date; d <= b.end_date; d = firstOfNext(d)) {
-    rows.push({ due: d, share: b.end_date < lastOfMonth(d) ? part(d, b.end_date) : 1 });
+    rows.push({ due: d, share: cut(d) ? part(d, b.end_date) : 1 });
   }
   // With 'second' the move-in day takes the month after the part month: billed at that month's rent (`of`), so rent
   // lines starting on the 1st after a mid-month move-in still bill it (LS-2022-0200 lost October to a 0 row).
@@ -1041,18 +1152,20 @@ function proratedSchedule(b) {
 
 /**
  * A lease imported from Rent Manager: rent in full on the 1st of each month, as Rent Manager
- * bills it, from `billed_from` (a 1st) to the lease's end. What fell due before was billed there.
+ * bills it, from `billed_from` (a 1st) to the lease's end. What fell due before was billed there. A last month the
+ * lease ends inside is in full too, unless it was said to charge only the days stayed (last_part).
  */
 function importedSchedule(b) {
   const firsts = [];
   for (let d = b.billed_from; d <= b.end_date; d = addMonths(d, 1)) firsts.push(d);
   const step = STEP[b.payment_frequency] || firsts.length;
   const out = [];
+  const shareOf = (d) => (b.last_part === 'days' && b.end_date < lastOfMonth(d) ? (dayNo(b.end_date) - dayNo(d) + 1) / daysIn(d) : 1);
   for (let k = 0; k < firsts.length; k += step) {
-    const off = firsts.slice(k, k + step).reduce((t, d) => t + offOn(b, d), 0);
-    const rent = money(Math.max(0, firsts.slice(k, k + step).reduce((t, d) => t + rentOn(b, d).rent, 0) - off));
+    const its = firsts.slice(k, k + step);
+    const rent = money(Math.max(0, its.reduce((t, d) => t + (rentOn(b, d).rent - offOn(b, d)) * shareOf(d), 0)));
     const tax = taxOn(b, rent);
-    out.push({ due: firsts[k], amount: money(rent + tax), ...(tax ? { tax } : {}), share: Math.min(step, firsts.length - k) });
+    out.push({ due: firsts[k], amount: money(rent + tax), ...(tax ? { tax } : {}), share: its.reduce((t, d) => t + shareOf(d), 0) });
   }
   return out;
 }
@@ -1710,7 +1823,7 @@ export async function renewBooking(id, by) {
   const again = await db.prepare("SELECT id FROM lease_bookings WHERE renewed_from = ? AND status <> 'cancelled'").get(b.id);
   if (again) throw bad(`This lease already has a renewal (${bookingRef(await getBooking(again.id))}).`, 409);
   const start = iso(dayNo(b.end_date) + 1);
-  const end = iso(dayNo(addMonths(start, monthsOf(b))) - 1);
+  const end = byWeek(b) ? iso(dayNo(start) + dayNo(b.end_date) - dayNo(b.start_date)) : iso(dayNo(addMonths(start, monthsOf(b))) - 1);
   const { id: nextId } = await db.prepare(`INSERT INTO lease_bookings (unit_id, tenant_id, type, start_date, end_date, rent_amount, rent_period, payment_frequency, prorate, fees, tax_percent, source, referred_by, status, renewed_from, created_by, contract_terms)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?) RETURNING id`).run(b.unit_id, b.tenant_id, b.type, start, end, b.rent_amount, b.rent_period, b.payment_frequency, b.prorate,
     // A monthly charge that has already stopped stays behind; one still running carries on from the new start.
@@ -2017,7 +2130,12 @@ leasingRoutes.post('/bookings/:id/contract', wrap(async (req, res) => {
   res.json(await bookingDocs(req.params.id));
 }));
 leasingRoutes.post('/bookings/:id/confirm', wrap(async (req, res) => res.json(await confirmBooking(req.params.id, req.user.id))));
-leasingRoutes.post('/bookings/:id/end', wrap(async (req, res) => res.json(await keepsContract(await changeEnd(req.params.id, req.body?.end_date, req.user.id), req.user.id))));
+leasingRoutes.post('/bookings/:id/end/preview', wrap(async (req, res) => res.json(await previewEnd(req.params.id, req.body?.end_date, req.user.id, req.body))));
+leasingRoutes.post('/bookings/:id/end', wrap(async (req, res) => {
+  const b = await keepsContract(await changeEnd(req.params.id, req.body?.end_date, req.user.id, req.body), req.user.id);
+  const { heldOf } = await import('./airbnb.js');
+  res.json({ ...b, taken: b.end_date <= todayHere() ? await heldOf(b.unit_id) : null }); // the mark on its Airbnb unit, to be asked about
+}));
 leasingRoutes.post('/bookings/:id/cancel', wrap(async (req, res) => res.json(await cancelBooking(req.params.id, req.body?.reason, req.user.id, undefined, { refunded: req.body?.refunded, note: req.body?.note }))));
 leasingRoutes.delete('/bookings/:id', wrap(async (req, res) => res.json(await removeBooking(req.params.id))));
 

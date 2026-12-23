@@ -174,7 +174,9 @@ test('somebody pays by the week or the month: off Airbnb until it is marked back
   assert.deepEqual(await markBack(p.u1, p.master.id, '2026-12-20', at('2026-12-20', '10:00')), { ok: true, lease: null });
   b = await see(p, '2026-12-20', '12:00');
   assert.deepEqual([b['101'].state, b['101'].held, b['101'].cleaning.why, !!b['101'].cleaning.work_order], ['dirty', null, 'They moved out', true]);
-  assert.equal(parseIcs(await feed(key, 'airbnb.ics', '2026-12-20')).length, 0, 'open again');
+  assert.equal(parseIcs(await feed(key, 'airbnb.ics', '2026-12-20', at('2026-12-20', '12:00'))).length, 1, 'taken until it is clean');
+  await cleaned(b['101'].cleaning.id, {}, p.master.id, at('2026-12-20', '13:00'));
+  assert.equal(parseIcs(await feed(key, 'airbnb.ics', '2026-12-20', at('2026-12-20', '14:00'))).length, 0, 'open again');
   assert.equal(await turnovers('2026-12-20'), 0, 'one cleaning, not two');
   await assert.rejects(() => markBack(p.u1, p.master.id, '2026-12-20'), /already back/);
   await markBack(p.u2, p.master.id, '2026-12-20', at('2026-12-20', '10:00'));

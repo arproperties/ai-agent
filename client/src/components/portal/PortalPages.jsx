@@ -102,7 +102,7 @@ export function PortalHome({ go, onUnread }) {
             <p className="mt-1 text-lg font-medium">Unit {l.unit_no}, {l.building}</p>
             {l.address && <p className="text-sm text-mute">{l.address}</p>}
             <dl className="mt-3 grid grid-cols-2 gap-y-2 text-sm">
-              <dt className="text-mute">Monthly rent</dt><dd className="text-right">{money(l.rent)}</dd>
+              <dt className="text-mute">{l.rent_period === 'week' ? 'Weekly rent' : 'Monthly rent'}</dt><dd className="text-right">{money(l.rent)}</dd>
               <dt className="text-mute">Lease</dt><dd className="text-right">{date(l.start_date)} – {date(l.end_date)}</dd>
               {l.expected_move_out && <><dt className="text-mute">Moving out</dt><dd className="text-right">{date(l.expected_move_out)}</dd></>}
             </dl>
@@ -639,7 +639,7 @@ export function Account({ onOut }) {
           <dl className="mt-3 grid gap-y-1.5 text-sm sm:grid-cols-2">
             <dt className="text-mute">Unit</dt><dd>Unit {lease.unit_no}, {lease.building}</dd>
             <dt className="text-mute">Lease</dt><dd>{date(lease.start_date)} to {date(lease.end_date)} ({lease.ref})</dd>
-            <dt className="text-mute">Monthly rent</dt><dd>{money(lease.rent)}</dd>
+            <dt className="text-mute">{lease.rent_period === 'week' ? 'Weekly rent' : 'Monthly rent'}</dt><dd>{money(lease.rent)}</dd>
             {lease.deposit != null && <><dt className="text-mute">Security deposit</dt><dd>{money(lease.deposit)}</dd></>}
           </dl>
         )}

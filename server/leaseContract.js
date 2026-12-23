@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { db } from './db.js';
 import { DATA_DIR } from './config.js';
 import { saveFile } from './properties.js';
-import { bad, bookingRef, dayNo, getBooking, iso, monthlyRent, money, schedule } from './leasing.js';
+import { bad, bookingRef, dayNo, getBooking, iso, monthlyRent, netRent, money, schedule } from './leasing.js';
 import { getDefaults, termsOf, PET_FIELDS } from './leaseTerms.js';
 import { usDate, usPhone } from './usFormat.js';
 import { addRecord, fillForm } from './inspectionPdf.js';
@@ -126,6 +126,9 @@ export async function renderContract(p) {
   }
   const base = Number(p.shown_rent) > 0 ? Number(p.shown_rent) : monthlyRent(p);
   const totalMonthly = base + monthly.reduce((s, f) => s + Number(f.amount), 0);
+  // Rent by the week is printed as that: "$495 a week", and the monthly charges beside it.
+  const weekly = p.payment_frequency === 'weekly' ? `${cash(netRent(p))} a week` : null;
+  const besides = money(totalMonthly - base);
   const hud = Number(p.rent_amount_2) > 0 || (p.rent_lines || []).some((l) => l.hud);
 
   // ---- page 1: Floodplain and Flood Notice ----
@@ -156,7 +159,9 @@ export async function renderContract(p) {
   put(1, 475, 229, cash(d.device_extra), { w: 24, size: 7.5 });
   put(1, 78, 269, usDate(p.start_date), { w: 74, white: 76 });
   put(1, 132, 282, usDate(p.end_date), { w: 74, white: 76 });
-  put(1, 320, 269, cash(base), { w: 58 });
+  // By the week: over the blank and its "per month" too.
+  if (weekly) put(1, 320, 269, `${weekly}, due ${usDate(p.start_date)} and every 7 days after`, { w: 225, white: 112 });
+  else put(1, 320, 269, cash(base), { w: 58 });
   const part = partMonth(p);
   if (part) {
     const last = `${p.start_date.slice(0, 8)}${String(new Date(Date.UTC(+p.start_date.slice(0, 4), +p.start_date.slice(5, 7), 0)).getUTCDate()).padStart(2, '0')}`;
@@ -173,7 +178,7 @@ export async function renderContract(p) {
     put(1, 138, 376, rest.length > 1 ? rest.map((f) => f.label).join(', ') : rest[0].label, { w: 42, size: 6.5 });
     put(1, 189, 376, cash(rest.reduce((s, f) => s + Number(f.amount), 0)), { w: 25, size: 7 });
   }
-  put(1, 154, 389, cash(totalMonthly), { w: 58 });
+  put(1, 154, 389, weekly ? `${weekly}${besides > 0 ? ` + ${cash(besides)} a month` : ''}` : cash(totalMonthly), { w: 58 });
   if (!p.no_late_fees) {
     put(1, 367, 348, cash(t.late_initial), { w: 44, size: 7.5 });
     put(1, 468, 348, cash(t.late_daily), { w: 42, size: 7.5 });

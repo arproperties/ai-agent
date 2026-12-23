@@ -65,7 +65,7 @@ export async function saveRules(placeId, body = {}, by) {
 // ---------- the usual rents ----------
 
 // What its last lease paid a month.
-const LAST = `(SELECT round(b.rent_amount / CASE WHEN b.rent_period = 'year' THEN 12 ELSE 1 END, 2) FROM lease_bookings b
+const LAST = `(SELECT round(b.rent_amount * CASE b.rent_period WHEN 'year' THEN 1 / 12.0 WHEN 'week' THEN 52 / 12.0 ELSE 1 END, 2) FROM lease_bookings b
   WHERE b.unit_id = u.id AND b.status = 'confirmed' AND b.rent_amount > 0 ORDER BY b.start_date DESC, b.id DESC LIMIT 1)`;
 
 /** Every unit with its usual rent, and each property's rules. */

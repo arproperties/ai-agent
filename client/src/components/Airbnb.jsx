@@ -19,7 +19,7 @@ const GO = 'flex items-center justify-center gap-1.5 whitespace-nowrap rounded-f
 const QUIET = 'flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-stroke px-3 py-2 text-sm hover:bg-white/5 disabled:opacity-50';
 const BOX = 'rounded-2xl border border-stroke p-3.5';
 const STATE = {
-  dirty: ['Dirty', 'bg-bad/15 text-bad', 'bg-bad'], cleaning: ['Being cleaned', 'bg-warn/15 text-warn', 'bg-warn'], ready: ['Clean and empty', 'bg-ok/15 text-ok', 'bg-ok'],
+  dirty: ['Dirty', 'bg-bad/15 text-bad', 'bg-bad'], cleaning: ['Being cleaned', 'bg-warn/15 text-warn', 'bg-warn'], making: ['Being made ready', 'bg-warn/15 text-warn', 'bg-amber-500'], ready: ['Clean and empty', 'bg-ok/15 text-ok', 'bg-ok'],
   guest: ['Guest in', 'bg-p1/15 text-p1', 'bg-p1'], rented: ['Weekly or monthly', 'bg-p3/15 text-p3', 'bg-p3'], leased: ['On a lease', 'bg-p2/15 text-p2', 'bg-p2'], closed: ['Blocked', 'bg-white/10 text-mute', 'bg-slate-400'], unknown: ['Not checked yet', 'bg-white/10 text-mute', 'bg-white/30'],
 };
 const HOW_OUT = { Airbnb: 'On Airbnb: Calendar → pick the listing → Availability → Connect to another website. Paste this link there.', Vrbo: 'On Vrbo: Calendar → Availability → Connect calendars → Import. Paste this link there.' };
@@ -39,6 +39,7 @@ const when = (ms) => new Date(ms).toLocaleString('en-US', { month: 'short', day:
 /** One line saying how it is now. */
 function say(u) {
   if (u.state === 'dirty') return `${u.cleaning.why}${u.cleaning.assigned_to ? ` · ${u.cleaning.assigned_to} cleans it` : ' · nobody is on it yet'}`;
+  if (u.state === 'making') return u.turn?.started ? 'They moved out · being made ready' : 'They moved out · not made ready yet';
   if (u.state === 'cleaning') return `Started ${ago(u.cleaning.started_at)}${u.cleaning.assigned_to ? ` · ${u.cleaning.assigned_to}` : ''}`;
   if (u.held && (u.state === 'rented' || !u.stay)) return [u.held.who || u.lease?.tenant || (u.state === 'guest' ? 'A guest' : 'A tenant'), u.held.note, 'until you mark it back'].filter(Boolean).join(' · ');
   if (u.state === 'guest') return `${u.stay.guest}, ${u.leaves_today ? 'leaves today' : `until ${fmt(u.stay.end)}`}`;
@@ -48,7 +49,20 @@ function say(u) {
   return 'Is it clean? Tap to say.';
 }
 
-function Card({ u, busy, onAct, onClean, onBack, onOpen }) {
+/** When Airbnb and Vrbo last read our calendar for this unit, and whether they stopped (server/airbnb.js readsOf). */
+function Reads({ u }) {
+  return (u.reads || []).map((r) => {
+    const bad = ['never', 'stopped'].includes(r.state);
+    return (
+      <span key={r.site} className={`mt-1.5 flex items-start gap-1.5 text-xs ${bad ? 'text-bad' : 'text-mute'}`}>
+        {bad ? <AlertTriangle size={13} className="mt-0.5 shrink-0" /> : r.state === 'ok' ? <Check size={13} className="mt-0.5 shrink-0 text-ok" /> : <Link2 size={13} className="mt-0.5 shrink-0" />}
+        {r.state === 'never' ? `${r.site} has never read our calendar` : r.state === 'stopped' ? `${r.site} stopped reading our calendar: last ${ago(r.last)}` : r.state === 'ok' ? `${r.site} read our calendar ${ago(r.last)}` : `${r.site} has not read our calendar yet. Look again tomorrow`}
+      </span>
+    );
+  });
+}
+
+function Card({ u, busy, onAct, onClean, onBack, onStill, onOpen }) {
   const tone = STATE[u.state][1];
   const wait = busy === u.unit_id;
   return (
@@ -60,16 +74,22 @@ function Card({ u, busy, onAct, onClean, onBack, onOpen }) {
         </span>
         <span className="mt-2.5 block text-sm">{say(u)}</span>
         {u.held && <span className="mt-0.5 block text-xs text-mute">Off Airbnb until then{u.held.since ? ` · since ${fmt(u.held.since)}` : ''}</span>}
+        {u.waits && <span className="mt-0.5 flex items-center gap-1.5 text-xs text-warn"><Lock size={12} className="shrink-0" /> {u.waits === 'all' ? 'Closed on Airbnb and Vrbo until it is marked clean' : 'Tonight is closed until it is marked clean'}</span>}
+        {u.nobody && <span className="mt-1.5 flex items-start gap-1.5 text-xs text-bad"><AlertTriangle size={13} className="mt-0.5 shrink-0" /> Marked taken, but no guest or lease is in it</span>}
+        <Reads u={u} />
         {u.next && <span className="mt-0.5 block text-xs text-mute">Next guest {u.next.start === today() ? 'today' : fmt(u.next.start)}</span>}
-        {u.arrives_today && ['dirty', 'cleaning'].includes(u.state) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-bad"><AlertTriangle size={13} /> A guest arrives today</span>}
+        {u.arrives_today && ['dirty', 'cleaning', 'making'].includes(u.state) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-bad"><AlertTriangle size={13} /> A guest arrives today</span>}
         {(u.stay?.clash || u.next?.clash) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-bad"><AlertTriangle size={13} className="shrink-0" /> {u.stay?.clash || u.next.clash}</span>}
         {u.links.some((l) => !l.ok) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-warn"><Link2 size={13} /> Its calendar link is not working</span>}
       </button>
       {canDo('add') && u.held && ['guest', 'rented'].includes(u.state) && (
-        <div className="px-4 pb-3.5"><button disabled={wait} onClick={() => onBack(u)} className={`${QUIET} w-full`}><Busy on={wait} icon={Undo2} /> Mark back to Airbnb</button></div>
+        <div className="flex flex-wrap gap-2 px-4 pb-3.5">
+          <button disabled={wait} onClick={() => onBack(u)} className={`${u.nobody ? GO : QUIET} flex-1`}><Busy on={wait} icon={Undo2} /> {u.nobody ? 'Clear the mark' : 'Mark back to Airbnb'}</button>
+          {u.nobody && <button disabled={wait} onClick={() => onStill(u)} className={`${QUIET} flex-1`}>Still taken</button>}
+        </div>
       )}
-      {canDo('add') && ['dirty', 'cleaning', 'ready', 'unknown'].includes(u.state) && (
-        <div className="flex gap-2 px-4 pb-3.5">
+      {canDo('add') && ['dirty', 'cleaning', 'making', 'ready', 'unknown'].includes(u.state) && (
+        <div className="flex flex-wrap gap-2 px-4 pb-3.5">
           {u.state === 'dirty' && <button disabled={wait} onClick={() => onAct(u, `/cleanings/${u.cleaning.id}/start`)} className={`${QUIET} flex-1`}><Busy on={wait} icon={Sparkles} /> Start</button>}
           {u.state !== 'ready' && <button disabled={wait} onClick={() => onClean(u)} className={`${GO} flex-1`}><Check size={15} /> Mark it clean</button>}
           {['ready', 'unknown'].includes(u.state) && <button disabled={wait} onClick={() => onAct(u, `/units/${u.unit_id}/dirty`)} className={`${QUIET} flex-1`}><Busy on={wait} icon={Sparkles} /> Needs cleaning</button>}
@@ -90,18 +110,26 @@ function Who({ value, onChange, names }) {
 }
 
 function Clean({ u, names, onClose, onSaved }) {
-  const [v, setV] = useState({ cleaner: u.cleaning?.assigned_to || u.cleaner || '', note: '' });
+  const [v, setV] = useState({ cleaner: u.cleaning?.assigned_to || u.cleaner || '', note: '', held: '' });
+  const ask = u.held && !u.stay && !u.lease; // marked taken, with no guest or lease: is somebody in it?
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const save = async (e) => {
     e.preventDefault();
+    if (ask && !v.held) { setError('Say first if somebody still has it.'); return; }
     setBusy(true);
-    try { await api.post(`/leasing/airbnb/${u.open_cleaning ? `cleanings/${u.open_cleaning}/done` : `units/${u.unit_id}/clean`}`, v); onSaved(); onClose(); } catch (x) { setError(x.message); setBusy(false); }
+    try { const r = await api.post(`/leasing/airbnb/${u.open_cleaning ? `cleanings/${u.open_cleaning}/done` : `units/${u.unit_id}/clean`}`, v); onSaved(r); onClose(); } catch (x) { setError(x.message); setBusy(false); }
   };
   return (
     <Sheet title={`Mark ${nameOf(u)} clean`} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <L text="Who cleaned it?"><Who value={v.cleaner} onChange={(cleaner) => setV({ ...v, cleaner })} names={names} /></L>
+        {ask && (
+          <div className="rounded-2xl border border-warn/40 bg-warn/10 p-3.5">
+            <p className="text-sm">{u.held.since ? `It has been marked taken since ${fmt(u.held.since)}, with no guest or lease in it.` : 'It is marked taken, with no guest or lease in it.'} Is somebody still in it?</p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">{[['clear', 'No, open its nights'], ['keep', 'Yes, still taken']].map(([k, l]) => <button key={k} type="button" onClick={() => setV({ ...v, held: k })} aria-pressed={v.held === k} className={`rounded-xl border px-3 py-2 text-left text-sm ${v.held === k ? 'border-p1 bg-p1/10' : 'border-stroke hover:bg-white/5'}`}>{l}</button>)}</div>
+          </div>
+        )}
         <TalkBox value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} rows={3} placeholder="Anything broken or missing? (if needed)" className={FIELD} />
         {u.cleaning?.work_order && <p className="text-xs text-mute">This also finishes its work order, {u.cleaning.work_order.ref}.</p>}
         {error && <p className="text-sm text-bad">{error}</p>}
@@ -118,15 +146,16 @@ function Give({ u }) {
   return (
     <div className={BOX}>
       <p className="text-sm font-medium">Link to give to Airbnb or Vrbo</p>
-      <p className="mt-1 text-xs text-mute">It tells them which nights are taken by a lease, blocked here, or booked on another site, so nobody can book them twice. It shows no names.</p>
+      <p className="mt-1 text-xs text-mute">It tells them which nights are taken by a lease, blocked here, booked on another site, or waiting for the unit to be cleaned, so nobody can book them. It shows no names.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">{['Airbnb', 'Vrbo'].map((s) => <button key={s} type="button" onClick={() => copy(s)} className={QUIET}>{done === s ? <Check size={15} className="text-ok" /> : <Copy size={15} />} {done === s ? 'Copied' : `For ${s}`}</button>)}</div>
+      <Reads u={u} />
       {done && <p className="mt-2.5 text-xs text-mute">{HOW_OUT[done]} {done === 'Airbnb' && 'Airbnb looks at it again about every 3 hours.'}</p>}
     </div>
   );
 }
 
 /** Somebody has it with no day they leave: off Airbnb until it is marked back. */
-function Taken({ u, busy, run, onBack }) {
+function Taken({ u, busy, run, onBack, onStill }) {
   const [v, setV] = useState({ kind: u.held?.kind || '', who: u.held?.who || '', note: u.held?.note || '' });
   const same = u.held && v.kind === u.held.kind && v.who === (u.held.who || '') && v.note === (u.held.note || '');
   return (
@@ -141,12 +170,37 @@ function Taken({ u, busy, run, onBack }) {
           {!same && <button disabled={!!busy} className={`${GO} w-full`}><Busy on={busy === 'hold'} icon={UserCheck} /> {u.held ? 'Save' : 'Take it off Airbnb'}</button>}
         </form>
       )}
-      {u.held && <button type="button" disabled={!!busy} onClick={() => onBack(u)} className={`${QUIET} mt-3 w-full`}><Undo2 size={15} /> Mark back to Airbnb</button>}
+      {u.nobody && <p className="mt-3 flex items-start gap-1.5 text-xs text-bad"><AlertTriangle size={13} className="mt-0.5 shrink-0" /> No guest or lease is in it. If nobody has it, clear the mark.</p>}
+      {u.held && <div className="mt-3 flex gap-2">
+        <button type="button" disabled={!!busy} onClick={() => onBack(u)} className={`${u.nobody ? GO : QUIET} flex-1`}><Undo2 size={15} /> {u.nobody ? 'Clear the mark' : 'Mark back to Airbnb'}</button>
+        {u.nobody && <button type="button" disabled={!!busy} onClick={() => onStill(u)} className={`${QUIET} flex-1`}>Still taken</button>}
+      </div>}
     </div>
   );
 }
 
-function Unit({ u, names, onClose, onSaved, onClean, onBack, onWork }) {
+/** They are gone: is it clean already, or to be cleaned first? Its nights open once it is clean. */
+function Back({ u, onClose, onSaved }) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const go = async (clean) => {
+    setBusy(clean ? 'clean' : 'dirty'); setError('');
+    try { onSaved(await api.post(`/leasing/airbnb/units/${u.unit_id}/back`, { clean })); onClose(); } catch (e) { setError(e.message); setBusy(''); }
+  };
+  return (
+    <Sheet title={`${nameOf(u)}: nobody is in it?`} onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-sm text-mute">Its “taken” mark comes off. Is the unit clean?</p>
+        {error && <p className="text-sm text-bad">{error}</p>}
+        <button disabled={!!busy} onClick={() => go(true)} className={`${GO} w-full`}><Busy on={busy === 'clean'} icon={Check} /> It is clean: open its nights now</button>
+        <button disabled={!!busy} onClick={() => go(false)} className={`${QUIET} w-full`}><Busy on={busy === 'dirty'} icon={Sparkles} /> Not yet: send it to be cleaned first</button>
+        <p className="text-xs text-mute">Until it is marked clean, Airbnb and Vrbo see every night as taken.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+function Unit({ u, names, onClose, onSaved, onClean, onBack, onStill, onWork }) {
   const [v, setV] = useState({ name: u.name || '', cleaner: u.cleaner || '' });
   const [n, setN] = useState({ start: '', end: '', note: '' });
   const [url, setUrl] = useState('');
@@ -175,17 +229,18 @@ function Unit({ u, names, onClose, onSaved, onClean, onBack, onWork }) {
           <p>{labelOf(u)} · {say(u)}</p>
           <p className="text-xs text-mute">Unit {u.unit_no} · {u.building}{u.type ? ` · ${u.type}` : ''}</p>
           {u.cleaned && <p className="mt-1 text-xs text-mute">Last cleaned {when(u.cleaned.at)}{u.cleaned.cleaner ? ` by ${u.cleaned.cleaner}` : ''}{u.cleaned.note ? ` · ${u.cleaned.note}` : ''}</p>}
+          {u.waits && <p className="mt-2 flex items-center gap-1.5 text-xs text-warn"><Lock size={13} className="shrink-0" /> {u.waits === 'all' ? 'Closed on Airbnb and Vrbo until it is marked clean' : 'Tonight is closed until it is marked clean'}</p>}
           {u.forgotten && <p className="mt-2 flex items-center gap-1.5 text-xs text-warn"><AlertTriangle size={13} /> Nobody said it was cleaned before this guest came in.</p>}
         </div>
         {error && <p className="rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-sm">{error}</p>}
         {canDo('add') && (
           <div className="flex flex-wrap gap-2">
-            {u.open_cleaning ? <button onClick={onClean} className={`${GO} flex-1`}><Check size={15} /> Mark it clean</button>
+            {u.open_cleaning || u.waits || u.turn ? <button onClick={onClean} className={`${GO} flex-1`}><Check size={15} /> Mark it clean</button>
               : <button disabled={!!busy} onClick={() => run('dirty', () => api.post(`/leasing/airbnb/units/${u.unit_id}/dirty`), true)} className={`${QUIET} flex-1`}><Busy on={busy === 'dirty'} icon={Sparkles} /> Needs cleaning</button>}
             {u.cleaning?.work_order && onWork && <button onClick={() => onWork(u.cleaning.work_order.id)} className={`${QUIET} flex-1`}><Wrench size={15} /> {u.cleaning.work_order.ref}</button>}
           </div>
         )}
-        {canDo('add') && <Taken key={u.held?.kind || ''} u={u} busy={busy} run={run} onBack={onBack} />}
+        {canDo('add') && <Taken key={u.held?.kind || ''} u={u} busy={busy} run={run} onBack={onBack} onStill={onStill} />}
         {canDo('edit') && (
           <form onSubmit={(e) => { e.preventDefault(); run('save', () => api.put(`/leasing/airbnb/units/${u.unit_id}`, v)); }} className={`${BOX} space-y-3`}>
             <L text="Its name on Airbnb (the same words, so a booking email finds it)"><input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={120} className={`mt-1 ${FIELD}`} /></L>
@@ -300,6 +355,7 @@ function ConnectRow({ u, onSaved }) {
           <span key={l.id} className={`flex shrink-0 items-center gap-1 text-xs ${l.ok ? 'text-ok' : 'text-warn'}`}>{l.ok ? <Check size={13} /> : <AlertTriangle size={13} />} {l.site} {l.ok ? 'connected' : 'is not working'}</span>
         ))}
       </div>
+      <Reads u={u} />
       <form onSubmit={save} className="mt-2 flex gap-2">
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={u.links.length ? 'Paste another link, like Vrbo' : 'Paste its Airbnb link here'} autoComplete="off" aria-label={`Calendar link of ${nameOf(u)}`} className={FIELD} />
         <button disabled={busy || !url.trim()} className={`${GO} shrink-0`}><Busy on={busy} icon={Link2} /> Connect</button>
@@ -335,23 +391,20 @@ export default function Airbnb({ onWork }) {
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, []);
   const act = async (u, path) => { setBusy(u.unit_id); try { await api.post(`/leasing/airbnb${path}`); await load(); } catch (e) { setError(e.message); } setBusy(null); };
 
-  // They are gone: open on Airbnb again, and it needs cleaning.
-  const back = async (u) => {
-    if (!window.confirm(`${nameOf(u)}: they moved out? It goes back to Airbnb, and a cleaning is made for it.`)) return;
-    setBusy(u.unit_id); setOpen(null);
-    try {
-      const r = await api.post(`/leasing/airbnb/units/${u.unit_id}/back`);
-      await load();
-      setError(r.lease ? `${nameOf(u)} still has a lease until ${fmt(r.lease)}, so its nights stay taken. End that lease in Leasing to open it on Airbnb.` : '');
-    } catch (e) { setError(e.message); }
-    setBusy(null);
+  // They are gone (Back asks if it is clean), or it was marked clean: what still keeps its nights taken is said.
+  const back = (u) => setOpen({ back: u });
+  const after = (u) => async (r) => {
+    await load();
+    setError(r?.lease ? `${nameOf(u)} still has a lease until ${fmt(r.lease)}, so its nights stay taken. End that lease in Leasing to open it on Airbnb.`
+      : r?.making ? `${nameOf(u)} is marked clean, but ${r.making} of its make-ready is not finished, so its nights stay taken until it is.` : '');
   };
+  const still = (u) => act(u, `/units/${u.unit_id}/still`);
 
   const units = d?.units || [];
   const is = (u, k) => (k === 'out' ? u.leaves_today : k === 'in' ? u.arrives_today : u.state === k);
   const chips = [...Object.entries(STATE).map(([k, [l, , dot]]) => [k, l, dot]), ['out', 'Leaving today', 'bg-orange-400'], ['in', 'Arriving today', 'bg-violet-400']].map(([k, l, dot]) => [k, l, dot, units.filter((u) => is(u, k)).length]).filter(([k, , , n]) => n || ['dirty', 'ready', 'guest'].includes(k));
   const shown = only ? units.filter((u) => is(u, only)) : units;
-  const order = ['dirty', 'cleaning', 'unknown', 'ready', 'guest', 'rented', 'leased', 'closed'];
+  const order = ['dirty', 'cleaning', 'making', 'unknown', 'ready', 'guest', 'rented', 'leased', 'closed'];
   const groups = [...shown.reduce((m, u) => m.set(u.place || u.building, [...(m.get(u.place || u.building) || []), u]), new Map())].map(([p, list]) => [p, [...list].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state))]);
   const current = open?.unit && units.find((u) => u.unit_id === open.unit);
   const have = useMemo(() => new Set(units.map((u) => u.unit_id)), [d]);
@@ -380,7 +433,7 @@ export default function Airbnb({ onWork }) {
             <section key={p}>
               {groups.length > 1 && <h2 className="mb-2 text-sm font-medium">{p}</h2>}
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                {list.map((u) => <Card key={u.unit_id} u={u} busy={busy} onAct={act} onClean={(x) => setOpen({ clean: x })} onBack={back} onOpen={() => setOpen({ unit: u.unit_id })} />)}
+                {list.map((u) => <Card key={u.unit_id} u={u} busy={busy} onAct={act} onClean={(x) => setOpen({ clean: x })} onBack={back} onStill={still} onOpen={() => setOpen({ unit: u.unit_id })} />)}
               </div>
             </section>
           ))}
@@ -397,8 +450,9 @@ export default function Airbnb({ onWork }) {
         </>
       )}
       {open === 'add' && <Add have={have} onClose={() => setOpen(null)} onSaved={load} />}
-      {current && <Unit key={current.unit_id} u={current} names={d.cleaners} onClose={() => setOpen(null)} onSaved={load} onClean={() => setOpen({ clean: current })} onBack={back} onWork={onWork} />}
-      {open?.clean && <Clean u={open.clean} names={d.cleaners} onClose={() => setOpen(null)} onSaved={load} />}
+      {current && <Unit key={current.unit_id} u={current} names={d.cleaners} onClose={() => setOpen(null)} onSaved={load} onClean={() => setOpen({ clean: current })} onBack={back} onStill={still} onWork={onWork} />}
+      {open?.back && <Back u={open.back} onClose={() => setOpen(null)} onSaved={after(open.back)} />}
+      {open?.clean && <Clean u={open.clean} names={d.cleaners} onClose={() => setOpen(null)} onSaved={after(open.clean)} />}
     </div>
   );
 }
