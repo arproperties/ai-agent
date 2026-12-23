@@ -8,8 +8,7 @@ import { DOOR_LEVELS, doorTools, runDoor } from './waDoor.js';
 // The WhatsApp AI agents. Each has a name and notes: what it may answer, and the facts to answer from. A guest's
 // message that the rent assistant does not take is read once by Claude, which picks the agent it belongs to and
 // writes the reply from that agent's notes only. Anything the notes do not cover gets the person's default reply.
-// An agent has no tools unless its row is set to read or write (the door in waDoor.js): then it can look up and, for write,
-// act in saifsys, and its own prompt says when. It is off until the person switches it on.
+// An agent has no tools unless its row has the door open (waDoor.js): then it can look up and act in saifsys, and its own prompt says when. It is off until the person switches it on.
 
 const QUIET_SECONDS = 12 * 60 * 60; // after a reply typed by hand, or the same default reply, the agents stay quiet
 const DAILY_LIMIT = 20; // AI replies to one guest in a day

@@ -57,9 +57,7 @@ export function Agents() {
               ) : (
                 <input value={a.name} onChange={(e) => setAgent(i, { name: e.target.value })} maxLength={40} aria-label="Agent name" placeholder="Name, like Reception" className={`${FIELD} flex-1`} />
               )}
-              <select value={a.door || 'none'} onChange={(e) => setAgent(i, { door: e.target.value })} aria-label="What it may do in saifsys" className="glass rounded-xl px-2 py-2 text-sm">
-                <option value="none">No saifsys</option><option value="read">saifsys: look up</option><option value="write">saifsys: look up and act</option>
-              </select>
+              <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={a.door === 'write'} onChange={(e) => setAgent(i, { door: e.target.checked ? 'write' : 'none' })} />saifsys ARS door</label>
               <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={a.active} onChange={(e) => setAgent(i, { active: e.target.checked })} />Automatic reply</label>
               <button type="button" onClick={() => window.confirm(`Remove "${a.name || 'this agent'}" from here?`) && setData({ ...data, agents: data.agents.filter((_, j) => j !== i) })} aria-label={`Remove ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10"><Trash2 size={16} /></button>
             </div>

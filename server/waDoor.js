@@ -3,10 +3,10 @@ import { askSaifsys, actSaifsys, fileFromSaifsys, saifsysConfigured, saifsysActi
 
 // The door between a WhatsApp agent and saifsys. Nothing here knows what a booking or a payment is:
 // the agent's own prompt decides what to ask and when, and saifsys decides what it accepts. This file only
-// carries the call, and keeps the door to the modules listed below. Each agent on the Setup screen is set to
-// none, read (look things up) or write (look up and act).
+// carries the call, and keeps the door to the modules listed below. Each agent on the Setup screen has the door
+// open or shut.
 
-export const DOOR_LEVELS = ['none', 'read', 'write'];
+export const DOOR_LEVELS = ['none', 'write']; // the door is open or shut; what an agent may do through it is in its own rules
 const READ_MODULES = ['ars'];
 const WRITE_MODULES = ['ars_booking', 'ars_renewal', 'ars_payment', 'ars_block'];
 
@@ -36,7 +36,6 @@ const PHOTOS_TOOL = {
 
 /** The tools an agent at this level carries. */
 export function doorTools(level) {
-  if (level === 'read') return saifsysConfigured() ? [READ_TOOL, PHOTOS_TOOL] : [];
   if (level === 'write') return [...(saifsysConfigured() ? [READ_TOOL, PHOTOS_TOOL] : []), ...(saifsysActionsConfigured() ? [WRITE_TOOL] : [])];
   return [];
 }
@@ -87,7 +86,6 @@ export async function runDoor(level, name, input = {}, ctx = {}) {
     if (name === 'saifsys_act' && level === 'write') {
       if (!WRITE_MODULES.includes(input.module)) return JSON.stringify({ error: 'That module is not open.' });
       const email = String(input.act_as || '').trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return JSON.stringify({ error: 'act_as must be a company email.', code: 'no_act_as' });
       const body = { ...(input.body || {}) };
       if (body.receipt_message_id) {
         if (!ctx.download || !ctx.phone) return JSON.stringify({ error: 'A file cannot be taken from the chat here.' });

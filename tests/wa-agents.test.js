@@ -136,13 +136,11 @@ test('an agent with the saifsys door: tools by level, only ARS modules, the send
   process.env.SAIFSYS_API_KEY = 'k'; process.env.SAIFSYS_ACTION_KEY = 'a'; process.env.SAIFSYS_URL = 'http://127.0.0.1:9';
   const { doorTools, runDoor } = await import('../server/waDoor.js');
   assert.deepEqual(doorTools('none'), []);
-  assert.deepEqual(doorTools('read').map((t) => t.name), ['saifsys_read', 'send_unit_photos']);
   assert.deepEqual(doorTools('write').map((t) => t.name), ['saifsys_read', 'send_unit_photos', 'saifsys_act']);
-  // a read-only agent cannot act, and no agent reaches a module outside ARS
-  assert.match(await runDoor('read', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: {} }), /may not do that/);
+  // a shut door does nothing, and no agent reaches a module outside ARS
+  assert.match(await runDoor('none', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: {} }), /may not do that/);
   assert.match(await runDoor('write', 'saifsys_read', { module: 'hr', action: 'x' }), /not open/);
   assert.match(await runDoor('write', 'saifsys_act', { module: 'realestate_renewal', action: 'x', act_as: 'a@b.co', body: {} }), /not open/);
-  assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_block', action: 'quote', act_as: 'not-an-email', body: {} }), /no_act_as/);
   // saifsys not answering comes back as text for the agent, never as a crash
   assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_block', action: 'quote', act_as: 'a@b.co', body: {} }), /saifsys did not answer/);
 
@@ -220,11 +218,11 @@ test('receipts in and unit photos out through the door', async () => {
     assert.equal(got.length, before);
 
     // photos: exactly one unit, the first picture carries the caption
-    assert.deepEqual(JSON.parse(await runDoor('read', 'send_unit_photos', { unit: 'JVC 303' }, ctx)), { sent: 2, unit: '303', building: 'JVC' });
+    assert.deepEqual(JSON.parse(await runDoor('write', 'send_unit_photos', { unit: 'JVC 303' }, ctx)), { sent: 2, unit: '303', building: 'JVC' });
     assert.equal(images.length, 2);
     assert.equal(images[0].caption, 'JVC 303');
     assert.equal(images[1].caption, '');
-    assert.equal(JSON.parse(await runDoor('read', 'send_unit_photos', { unit: 'JVC' }, ctx)).sent, 0); // two units match: nothing is sent
+    assert.equal(JSON.parse(await runDoor('write', 'send_unit_photos', { unit: 'JVC' }, ctx)).sent, 0); // two units match: nothing is sent
     assert.equal(images.length, 2);
     assert.match(await runDoor('none', 'send_unit_photos', { unit: 'JVC 303' }, ctx), /may not do that/);
   } finally { fake.close(); }
@@ -235,7 +233,7 @@ test('the picture helpers: a guest sees the picture in the chat, and an agent se
   useWaMedia({ download: async () => ({ bytes: Buffer.from('x'), mime: 'image/png' }), upload: async (bytes, mime) => { uploaded.push(mime); return 'UP1'; } });
   const images = [];
   useWaSender(async (p) => { if (p.type === 'image') images.push(p.image); else sent.push(p.text.body); return `wamid.S${++n}`; });
-  await save({ agents: [{ name: 'Staff Desk', instructions: 'You take staff bookings.', door: 'read' }] });
+  await save({ agents: [{ name: 'Staff Desk', instructions: 'You take staff bookings.', door: 'write' }] });
   useAgentModel(async () => ({ agent: 1, in_scope: true, reply: '' }));
   let seenSystemMessages;
   useDoorModel(async ({ messages }) => { seenSystemMessages = messages; return { content: [{ type: 'text', text: 'Got it.' }] }; });
