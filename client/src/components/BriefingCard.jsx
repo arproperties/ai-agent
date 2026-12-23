@@ -88,7 +88,7 @@ function useSpokenBriefing(b, enabled) {
   return [state, stop];
 }
 
-export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expiryOf, onOpenPanel, onOpenLists, onOpenFiles, onAsk, onShown }) {
+export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expiryOf, onOpenPanel, onOpenLists, onOpenFiles, onAsk, onShown, asks }) {
   const [b, setB] = useState(null);
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(false);
@@ -133,7 +133,7 @@ export default function BriefingCard({ orb = 'idle', dueNow, expiring = [], expi
       )}
       {/* Command carries the Style menu and the settings button in its own top bar; the
           other looks have them under the display. */}
-      <View key={style} m={m} orb={orb} onAsk={onAsk} onOpenPanel={onOpenPanel}
+      <View key={style} m={m} orb={orb} onAsk={onAsk} onOpenPanel={onOpenPanel} asks={asks}
         tools={hudTools ? (
           <>
             <StylePicker style={style} onPick={pick} hud />
