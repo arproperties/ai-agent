@@ -939,11 +939,16 @@ async function readPastMail(acc, email, since) {
 }
 D.past = readPastMail;
 
-/** From when to look: a day before saifsys's first line on the renewal (the notice), else 150 days before the end. */
+/**
+ * From when to look: the lease's start, so the whole exchange with the tenant over this lease
+ * shows (parking, maintenance and the rest go under their own timeline tabs; 401 Ayla's
+ * parking emails were missing, 2026-12-23). Earlier still if saifsys's notice came before it.
+ */
 async function pastSince(r) {
   const first = await db.prepare(`SELECT min(at) AS at FROM lease_renewal_events WHERE renewal_id = ? AND data->>'saifsys_event' IS NOT NULL`).get(r.id);
-  if (first?.at) return Number(first.at) - 86400;
-  return Math.floor(Date.parse(`${addDays(r.lease.end_date, -150)}T00:00:00Z`) / 1000);
+  const start = Date.parse(`${r.lease.start_date}T00:00:00Z`);
+  const from = Number.isFinite(start) ? Math.floor(start / 1000) : Math.floor(Date.parse(`${addDays(r.lease.end_date, -365)}T00:00:00Z`) / 1000);
+  return first?.at ? Math.min(from, Number(first.at) - 86400) : from;
 }
 
 /** The past emails onto the renewal's timeline. Safe to run again: an email already there is skipped. Returns how many came in and went. */
@@ -962,6 +967,8 @@ async function importPast(r) {
     twice.add(key);
     return true;
   });
+  // Looked through: done by itself only the first time the renewal is opened; the button looks again.
+  await db.prepare('UPDATE lease_renewals SET past_at = ? WHERE id = ?').run(secs(), r.id);
 
   // Brought in earlier but not one of the tenant's emails (the first takeover took in other
   // units' emails, 2026-11-18): taken off the timeline, with their files.
@@ -1005,8 +1012,11 @@ async function importPast(r) {
   // were answered, so nothing waits on them. last_out_at is left alone on purpose: set from
   // an old email, the silence reminders would email the tenant by themselves.
   const last = await db.prepare(`SELECT id, kind FROM lease_renewal_events WHERE renewal_id = ? AND kind IN ('in', 'out') ORDER BY at DESC, id DESC LIMIT 1`).get(r.id);
-  await db.prepare(`UPDATE lease_renewal_events SET status = 'read' WHERE renewal_id = ? AND kind = 'in' AND status = 'new' AND id <> ?`).run(r.id, last.id);
   if (!last) return { added: added.length, removed };
+  await db.prepare(`UPDATE lease_renewal_events SET status = 'read' WHERE renewal_id = ? AND kind = 'in' AND status = 'new' AND id <> ?`).run(r.id, last.id);
+  // Before the offer goes, the tenant's last email is about something else (parking, a repair):
+  // it is there to read, not a reply to the renewal, so nothing waits on it.
+  if (['draft', 'scheduled'].includes(r.status)) return { added: added.length, removed };
   if (last.kind === 'in' && added.includes(last.id)) {
     await db.prepare(`UPDATE lease_renewal_events SET status = 'new', title = 'Tenant replied' WHERE id = ?`).run(last.id);
   } else if (last.kind === 'out' && r.waiting === 'reply') {
@@ -1015,11 +1025,10 @@ async function importPast(r) {
   return { added: added.length, removed };
 }
 
-/** "Bring in past emails", for a renewal taken over before Reem did it by itself. */
+/** "Bring in past emails": every email with the tenant in the Tenant care inbox since the lease began, on any renewal. */
 export async function bringInPast(user, id) {
   const r = await getRenewal(id);
   if (!r) throw bad('Not found', 404);
-  if (r.portal_seen === null || r.portal_seen === undefined) throw bad('Only a renewal taken over from saifsys has past emails to bring in.', 409);
   const { added, removed } = await importPast(r);
   if (added) await readInbound();
   return { n: added, removed, renewal: await getRenewal(r.id) };
@@ -2392,6 +2401,8 @@ const out = (r) => r && {
   papers: r.papers, reminders: r.reminders,
   // Taken over from the staff: the tenant can answer in the tenant portal as well as by email.
   portal: r.portal_seen !== null && r.portal_seen !== undefined,
+  // When the Tenant care inbox was last looked through for this tenant's emails; null = never.
+  pastAt: r.past_at ?? null,
   disputeReminder: r.dispute_reminder ? { n: r.dispute_reminder.n, readyAt: Number(r.dispute_reminder.created_at) } : null, lastOutAt: r.last_out_at, lastInAt: r.last_in_at, updatedAt: r.updated_at,
   auto: r.auto, reraPct: r.rera_pct, indexRent: r.rera_pct !== null ? indexRentFrom(r.lease.annual_rent, r.rera_pct) : null,
   sendOn: r.status === 'scheduled' ? sendDate(r.lease) : null,

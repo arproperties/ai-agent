@@ -1935,6 +1935,9 @@ await db.exec(`
   -- last line of saifsys's log Reem has read, so what the tenant does in the tenant portal
   -- after it comes in like an email. Null for every other renewal: those are email only.
   ALTER TABLE lease_renewals ADD COLUMN IF NOT EXISTS portal_seen INTEGER;
+  -- When the Tenant care inbox was looked through for the tenant's past emails (2026-12-23):
+  -- every renewal does it once, the first time it is opened.
+  ALTER TABLE lease_renewals ADD COLUMN IF NOT EXISTS past_at BIGINT;
   ALTER TABLE lease_renewals DROP CONSTRAINT IF EXISTS lease_renewals_status_check;
   ALTER TABLE lease_renewals ADD CONSTRAINT lease_renewals_status_check
     CHECK (status IN ('draft', 'scheduled', 'offer_sent', 'negotiating', 'agreed', 'papers_ok', 'converted', 'not_renewing', 'closed', 'notice'));
