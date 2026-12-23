@@ -1708,7 +1708,7 @@ test('Take over: the emails the staff and the tenant wrote are brought onto the 
   const r = await R.takeover(boss, LEASE.lease_id);
 
   assert.equal(world.pastAsked.email, LEASE.email);
-  assert.equal(world.pastAsked.since, T - 51 * 86400); // a day before saifsys's notice
+  assert.equal(world.pastAsked.since, Date.parse('2025-10-31T00:00:00Z') / 1000); // a year before the end, the lease's start being later
   const t = await saifsysLine(r.id);
   const mails = t.filter((e) => e.data?.past);
   assert.deepEqual(mails.map((e) => e.kind), ['in', 'out', 'in', 'out']);
@@ -1750,7 +1750,7 @@ test('Take over: the emails the staff and the tenant wrote are brought onto the 
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM lease_renewal_files WHERE renewal_id = ?').get(r.id)).n, 1);
 });
 
-test('Take over: a last email from the tenant nobody answered waits for a person; Bring in past emails is only for a taken-over renewal', async () => {
+test('Take over: a last email from the tenant nobody answered waits for a person', async () => {
   const boss = await setup();
   staffWorld({ replies: [{ intent: 'unclear', summary: 'Wants to discuss the rent', dispute: false }, { intent: 'unclear', summary: 'Asks for two cheques', dispute: false, asksLess: true }] });
   const r = await R.takeover(boss, LEASE.lease_id); // the inbox had nothing yet: the portal's "discuss" is read
@@ -1769,11 +1769,30 @@ test('Take over: a last email from the tenant nobody answered waits for a person
   await R.send(boss, { id: r.id, action: 'reply', text: 'Dear Mohamed,\n\nFour cheques stay.' });
   assert.match(lastMail(), /In-Reply-To: <past-2@mail>/);
   assert.match(lastMail(), /Two cheques please/);
+});
 
-  const boss2 = await setup();
+test('Past emails on every renewal: a draft shows the exchange since the lease began, and nothing waits on it', async () => {
+  const boss = await setup();
   stub();
-  const own = await start(boss2);
-  await assert.rejects(R.bringInPast(boss2, own.id), /Only a renewal taken over/);
+  const ask = { action: 'start', lease_id: LEASE.lease_id, rent: 39600 };
+  const first = await R.draft(boss, ask);
+  const r = await R.saveOfferDraft(boss, { ...ask, text: first.text });
+  assert.equal(r.past_at, null); // never looked: the screen looks once by itself
+  world.past = [
+    pastMail(1, LEASE.email, T - 90 * 86400, 'Car parking for July is paid.', { subject: 'Outstanding Extra Parking Charges' }),
+    pastMail(2, 'care@company.com', T - 80 * 86400, 'Thank you for the transfer receipt.', { subject: 'Re: Outstanding Extra Parking Charges' }),
+    pastMail(3, LEASE.email, T - 60 * 86400, 'September is paid too.', { subject: 'Re: Outstanding Extra Parking Charges' }),
+  ];
+  const { n, renewal } = await R.bringInPast(boss, r.id);
+  assert.equal(n, 3);
+  assert.equal(world.pastAsked.since, Date.parse('2025-10-31T00:00:00Z') / 1000);
+  assert.ok(renewal.past_at > 0);
+  assert.equal(renewal.status, 'draft');
+  assert.equal(renewal.waiting, null); // a parking email is not a reply to an offer not yet sent
+  const t = await saifsysLine(r.id);
+  assert.deepEqual(t.filter((e) => e.data?.past).map((e) => [e.kind, e.status]), [['in', 'read'], ['out', 'sent'], ['in', 'read']]);
+  assert.equal(world.sent.length, 0);
+  assert.equal((await R.bringInPast(boss, r.id)).n, 0); // again: nothing twice
 });
 
 // ---------- Legal's notice of non-renewal ----------
