@@ -1,6 +1,6 @@
 import TalkBox from './TalkBox';
 import { useEffect, useState } from 'react';
-import { Banknote, BellRing, CalendarCheck, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Coins, CreditCard, FileClock, FileWarning, Loader2, Mail, MessageSquareText, ListOrdered, Minus, Moon, Plus, SlidersHorizontal, TriangleAlert, UserPlus, Wrench, X } from 'lucide-react';
+import { Banknote, BedDouble, BellRing, CalendarCheck, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Coins, CreditCard, FileClock, FileWarning, Loader2, Mail, MessageSquareText, ListOrdered, Minus, Moon, Plus, SlidersHorizontal, TriangleAlert, UserPlus, Wrench, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { currency } from '../lib/region';
 
@@ -26,14 +26,15 @@ export const ALERT_KINDS = [
   ['reserved', 'Reserved', CalendarCheck, 'violet', 'Reserved units, lease not finished'],
   ['prospect', 'Prospects', UserPlus, 'amber', 'Prospects to follow up'],
   ['waitlist', 'Waitlist', ListOrdered, 'teal', 'Units open with people waiting'],
+  ['airbnb', 'Airbnb', BedDouble, 'rose', 'Airbnb units to look at'],
 ];
 const RULE = {
   overdue: ['Overdue', TriangleAlert], due: ['Due today', Banknote], upcoming: ['Coming up', CalendarClock],
   ending: ['Leases ending', CalendarDays], contract: ['No contract', FileWarning], eid: ['ID expiry', CreditCard], document: ['Documents', FileClock],
-  workorder: ['Work orders', Wrench], reserved: ['Reserved', CalendarCheck], prospect: ['Prospects', UserPlus], waitlist: ['Waitlist', ListOrdered],
+  workorder: ['Work orders', Wrench], reserved: ['Reserved', CalendarCheck], prospect: ['Prospects', UserPlus], waitlist: ['Waitlist', ListOrdered], airbnb: ['Airbnb', BedDouble],
 };
 const LEVEL = { bad: 'bg-bad/15 text-bad', warn: 'bg-warn/15 text-warn', info: 'bg-p3/15 text-p3' };
-const DOES = { pay: 'Record payment', docs: 'Add the contract', booking: 'Open lease', tenants: 'Open tenants', documents: 'Open document', workorder: 'Open work order', prospects: 'Open prospects', waitlist: 'Open the waitlist' };
+const DOES = { pay: 'Record payment', docs: 'Add the contract', booking: 'Open lease', tenants: 'Open tenants', documents: 'Open document', workorder: 'Open work order', prospects: 'Open prospects', waitlist: 'Open the waitlist', airbnb: 'Open Airbnb' };
 
 function Switch({ on, onChange, label }) {
   return (
@@ -48,7 +49,7 @@ function Switch({ on, onChange, label }) {
 export const TINT = {
   overdue: 'from-rose-400 to-red-500', due: 'from-amber-400 to-orange-500', upcoming: 'from-sky-400 to-blue-500',
   ending: 'from-violet-400 to-purple-500', contract: 'from-slate-400 to-slate-600', eid: 'from-teal-400 to-emerald-500',
-  document: 'from-lime-400 to-green-600', workorder: 'from-sky-400 to-cyan-600', reserved: 'from-violet-400 to-purple-500', prospect: 'from-amber-400 to-orange-500', waitlist: 'from-teal-400 to-emerald-500',
+  document: 'from-lime-400 to-green-600', workorder: 'from-sky-400 to-cyan-600', reserved: 'from-violet-400 to-purple-500', prospect: 'from-amber-400 to-orange-500', waitlist: 'from-teal-400 to-emerald-500', airbnb: 'from-rose-400 to-pink-600',
   summary: 'from-orange-400 to-pink-500', quiet: 'from-indigo-400 to-indigo-600',
   latefee: 'from-rose-400 to-pink-600', tenant: 'from-sky-400 to-indigo-500',
 };
@@ -148,6 +149,7 @@ function Rules({ start, onSaved }) {
     ['reserved', 'Reserved units', CalendarCheck, 'A unit was reserved on a deposit, the move-in is near, and the lease is not confirmed yet. Once the day has passed it stays until the lease is confirmed or the reservation cancelled.', [['Notify this long before the move-in', num('reserved', 'days', 'Days before the move-in', 60)]]],
     ['prospect', 'Prospects to follow up', UserPlus, 'A prospect on their follow-up day, every day until they are leased or lost. The phone is buzzed on the day itself.', []],
     ['waitlist', 'Unit open with people waiting', ListOrdered, 'A unit somebody on the waitlist asked for is empty, until they have been told. The phone is buzzed once for each opening.', []],
+    ['airbnb', 'Airbnb units', BedDouble, 'A unit marked taken with no guest or lease in it, one closed for more than a day waiting to be marked clean, and Airbnb or Vrbo not reading our calendar.', [['After the first one, again every', num('airbnb', 'every', 'Repeat every', 90, 'days', 1)]]],
     ['latefee', 'Late fee', Coins, 'Added to the lease when rent is still not paid after the days of grace, then a little more each day to the end of that month. Saturdays and Sundays do not count in the days of grace; after it, every day counts. Each month’s rent has its own. Only rent falling due from the day you switch this on.', [
       ['Days of grace after the due date (weekdays)', num('latefee', 'days', 'Days of grace', 60)],
       ['Charge', (

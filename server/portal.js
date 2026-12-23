@@ -6,7 +6,7 @@ import { db, tx } from './db.js';
 import { DATA_DIR, VAPID_PUBLIC_KEY } from './config.js';
 import { hashPassword, verifyPassword } from './auth.js';
 import { saveFile, sendDoc } from './properties.js';
-import { bad, isDate, bookingRef, listBookings, getBooking, bookingPayments, ledger, logEvent, monthlyRent, METHODS, todayHere, money } from './leasing.js';
+import { bad, isDate, bookingRef, listBookings, getBooking, bookingPayments, ledger, logEvent, monthlyRent, netRent, METHODS, todayHere, money } from './leasing.js';
 import { createWorkOrder, getWorkOrder, listWorkOrders, updateWorkOrder, addWorkOrderFiles, getWorkOrderFile, STAGE as WO_STATUS, LIVE } from './workOrders.js';
 import { holders } from './modules.js';
 import { allLimits, myLimit, myPortalTenants, myTenants, onlyMine, sees } from './buildingAccess.js';
@@ -267,7 +267,7 @@ const placeFor = async (tenantId) => cardOfBuilding((await leasesOf(tenantId))[0
 /** A lease as the tenant sees it: no notes, no office fields. */
 const leaseCard = (b) => ({
   id: b.id, ref: b.ref, stage: b.stage, unit_no: b.unit_no, building: b.building, building_id: b.building_id, company: b.company,
-  start_date: b.start_date, end_date: b.end_date, rent: money(monthlyRent(b)), rent_period: b.rent_period, payment_frequency: b.payment_frequency,
+  start_date: b.start_date, end_date: b.end_date, rent: money(b.rent_period === 'week' ? netRent(b) : monthlyRent(b)), rent_period: b.rent_period, payment_frequency: b.payment_frequency,
   agency_rent: Number(b.rent_amount_2) || 0, deposit: b.security_deposit == null ? null : Number(b.security_deposit),
   move_in_date: b.move_in_date, notice_date: b.notice_date, expected_move_out: b.expected_move_out,
 });

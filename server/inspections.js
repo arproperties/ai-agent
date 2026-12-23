@@ -5,6 +5,7 @@ import { db } from './db.js';
 import { DATA_DIR } from './config.js';
 import { saveFile, HELD } from './properties.js';
 import { bad, isDate, bookingRef, dayNo, todayHere, getBooking, confirmBooking, listBookings, logEvent, takeInspection, waitingInspection, WAITING_INSPECTION } from './leasing.js';
+import { userActions } from './actions.js';
 import { onlyMine } from './buildingAccess.js';
 import { AIRBNB } from './stays.js';
 import { areasFor, formOf, roomOf } from './inspectionForm.js';
@@ -38,7 +39,7 @@ const DOC_DIR = `${DATA_DIR}/leasing`; // where a lease's documents are
 const MAX_AREAS = 150;
 const text = (v, max) => String(v ?? '').trim().slice(0, max) || null;
 
-const SELECT = `SELECT i.id, i.unit_id, i.booking_id, i.kind, to_char(i.inspected_on, 'YYYY-MM-DD') AS date, i.tenant, i.notes, i.items, i.complete,
+const SELECT = `SELECT i.id, i.unit_id, i.booking_id, i.kind, to_char(i.inspected_on, 'YYYY-MM-DD') AS date, i.tenant, i.notes, i.items, i.complete, i.not_inspected,
     i.created_at, i.sent_at, i.signed_name, i.sent_back, i.reviewed_at, i.doc_id, r.name AS reviewed_by, w.name AS done_by, to_char(b.start_date, 'YYYY-MM-DD') AS start_date
   FROM prop_inspections i
   LEFT JOIN users w ON w.id = i.created_by
@@ -133,11 +134,44 @@ export async function updateInspection(id, body = {}, today = todayHere(), by = 
   const now = await getInspection(id);
   if (now.kind === 'tenant') throw bad("This is the resident's own inspection, so the office cannot change it. Send it back to them instead.", 409);
   const row = fields(now.kind, { date: now.date, notes: now.notes, items: now.items, ...body }, today, now.complete);
-  await db.prepare('UPDATE prop_inspections SET inspected_on = ?, notes = ?, items = ?, complete = ? WHERE id = ?').run(row.inspected_on, row.notes, row.items, row.complete, now.id);
+  // A move-out closed with nobody inspecting it, now inspected after all: the lease stays closed while it is filled in.
+  const still = now.not_inspected && !row.complete;
+  await db.prepare('UPDATE prop_inspections SET inspected_on = ?, notes = ?, items = ?, complete = ?, not_inspected = ? WHERE id = ?').run(row.inspected_on, row.notes, row.items, row.complete || still, still, now.id);
   const kept = places(JSON.parse(row.items));
   for (const p of now.photos.filter((p) => !kept.has(p.area))) await dropPhoto(p.id);
   await keepUp(now.id, by, today);
   return getInspection(id);
+}
+
+/**
+ * The tenant has moved out and nobody inspected the unit: the lease is closed as a move-out inspection closes it (the
+ * unit can be made ready, and let again), with nothing rated and no report. One that was filled in only to close the lease
+ * is changed to this: its ratings go, its notes and pictures stay. It can still be inspected later (updateInspection).
+ */
+export async function movedOut(bookingId, { date, note } = {}, by, today = todayHere(), { mayEdit = true } = {}) {
+  const b = await getBooking(bookingId);
+  if (b.status !== 'confirmed') throw bad('Only a confirmed lease can be closed as moved out.', 409);
+  const on = String(date ?? '').trim() || (b.end_date < today ? b.end_date : today);
+  if (!isDate(on)) throw bad('The date is not a date.');
+  if (on > today) throw bad('The date cannot be in the future.');
+  if (on < b.start_date) throw bad('That is before the lease started.');
+  const had = await db.prepare("SELECT id, items, notes, doc_id, complete FROM prop_inspections WHERE booking_id = ? AND kind = 'move_out' ORDER BY id DESC LIMIT 1").get(b.id);
+  if (had?.complete && !mayEdit) throw bad('The move-out inspection is finished. Changing it needs somebody who can edit.', 403);
+  const unit = await mustBeUnit(b.unit_id);
+  const items = JSON.stringify((had ? JSON.parse(had.items || '[]') : areasFor(unit.type).map((area) => ({ area }))).map((it) => ({ area: it.area, condition: null, note: it.note || null })));
+  const notes = text(note, 2000);
+  let id = had?.id;
+  if (had) {
+    await db.prepare('UPDATE prop_inspections SET inspected_on = ?, items = ?, notes = coalesce(?, notes), complete = true, not_inspected = true, doc_id = NULL WHERE id = ?').run(on, items, notes, had.id);
+    // The report it had said the unit was rated: it goes from the lease's documents.
+    const doc = had.doc_id && await db.prepare('DELETE FROM lease_documents WHERE id = ? RETURNING file_path').get(had.doc_id);
+    if (doc?.file_path) rmSync(doc.file_path, { force: true });
+  } else ({ id } = await addInspectionRow({ unit_id: unit.id, booking_id: b.id, tenant: b.tenant, kind: 'move_out', inspected_on: on, items, notes, complete: true, not_inspected: true, created_by: by ?? null }));
+  await logEvent(b.id, 'moved_out', `Moved out ${on}, not inspected`, by);
+  await keepUp(id, by, today);
+  // The lease may still run after the day they left, and its rent with it: the office is told to end it then.
+  const { heldOf } = await import('./airbnb.js');
+  return { ...(await getInspection(id)), lease_end: b.end_date > on ? b.end_date : null, taken: await heldOf(unit.id) };
 }
 
 /** Where a picture can be: under a line of the inspection, or under one of its rooms. */
@@ -164,7 +198,7 @@ async function keepUp(id, by, today = todayHere()) {
     if (i.kind === 'move_in' && b.status === 'draft') {
       const { keepContract } = await import('./leaseContract.js');
       await keepContract(b.id, by, { onlyIfKept: true });
-    } else if (b.status === 'confirmed') await fileReport(i.id, by);
+    } else if (b.status === 'confirmed' && !i.not_inspected) await fileReport(i.id, by);
   } catch (e) { console.error(`[inspections] ${id}:`, e.message); }
 }
 
@@ -175,6 +209,7 @@ async function keepUp(id, by, today = todayHere()) {
 export async function inspectionReport(id) {
   const row = await db.prepare(`${SELECT} WHERE i.id = ?`).get(Number(id) || 0);
   if (!row) throw bad('That inspection was not found.', 404);
+  if (row.not_inspected) throw bad('Nobody inspected this one, so it has no report.', 409);
   const i = await withFiles(row);
   const unit = await mustBeUnit(i.unit_id);
   const b = i.booking_id ? await getBooking(i.booking_id) : null;
@@ -312,7 +347,8 @@ export async function unitInspections(unitId, bookingId, today = todayHere()) {
     JOIN prop_inspections i ON i.id = p.inspection_id WHERE i.unit_id = ? ORDER BY p.id`).all(unit.id);
   const list = (await db.prepare(`${SELECT} WHERE i.unit_id = ? ORDER BY i.inspected_on DESC, i.id DESC`).all(unit.id)).map((i) => shape(i, photos));
   const waiting = await waitingInspection(unit.id, today);
-  return { unit, lease, next: nextStep(list, lease, today, !!waiting), needs_make_ready: needsMakeReady(list), turn: (await (await import('./makeReady.js')).turnBoard({ unit_id: unit.id }, today)).find((t) => !t.ready_at) || null, waiting, list, form: formOf(unit.type) };
+  return { unit, lease, next: nextStep(list, lease, today, !!waiting), needs_make_ready: needsMakeReady(list), turn: (await (await import('./makeReady.js')).turnBoard({ unit_id: unit.id }, today)).find((t) => !t.ready_at) || null, waiting, list, form: formOf(unit.type),
+    taken: !lease || lease.moved_out || lease.end_date < today ? await (await import('./airbnb.js')).heldOf(unit.id) : null }; // the mark on an Airbnb unit nobody has any more
 }
 
 /** A draft is confirmed once its unit was inspected; a renewal is not asked. The form and Riley both confirm through here. */
@@ -387,7 +423,7 @@ export async function inspectionBoard({ building_id } = {}, today = todayHere())
   out.turns = await (await import('./makeReady.js')).turnBoard({ building_id }, today);
   const { residentsList } = await import('./tenantInspection.js');
   out.residents = (await residentsList(leases, all, today)).map((r) => ({ ...of(place.get(r.unit_id)), ...r }));
-  out.recent = all.filter((i) => i.complete && place.has(i.unit_id)).slice(0, 60).map((i) => ({ ...of(place.get(i.unit_id)), id: i.id, kind: i.kind, date: i.date, tenant: i.tenant, ref: i.ref, done_by: i.kind === 'tenant' ? i.signed_name : i.done_by, fair: i.fair, damaged: i.damaged }));
+  out.recent = all.filter((i) => i.complete && place.has(i.unit_id)).slice(0, 60).map((i) => ({ ...of(place.get(i.unit_id)), id: i.id, kind: i.kind, date: i.date, tenant: i.tenant, ref: i.ref, not_inspected: i.not_inspected, done_by: i.kind === 'tenant' ? i.signed_name : i.done_by, fair: i.fair, damaged: i.damaged }));
   return out;
 }
 
@@ -417,6 +453,7 @@ inspectionRoutes.put('/inspections/:id', wrap(async (req, res) => res.json(await
 inspectionRoutes.delete('/inspections/:id', wrap(async (req, res) => res.json(await removeInspection(req.params.id))));
 inspectionRoutes.post('/inspections/:id/photos', upload.array('photos', MAX_PHOTOS), wrap(async (req, res) => res.json(await addInspectionPhotos(req.params.id, req.body?.area, req.files, req.user.id))));
 inspectionRoutes.delete('/inspection-photos/:id', wrap(async (req, res) => res.json(await removeInspectionPhoto(req.params.id, req.user.id))));
+inspectionRoutes.post('/bookings/:id/moved-out', wrap(async (req, res) => res.json(await movedOut(req.params.id, req.body, req.user.id, undefined, { mayEdit: (await userActions(req.user)).includes('edit') }))));
 // Ahead of the plain confirm in leasing.js: the form's Confirm goes through the inspection.
 inspectionRoutes.post('/bookings/:id/confirm', wrap(async (req, res) => res.json(await confirmInspected(req.params.id, req.user.id))));
 inspectionRoutes.get('/inspection-photos/:id', wrap(async (req, res) => {

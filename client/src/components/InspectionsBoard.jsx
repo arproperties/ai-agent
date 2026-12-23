@@ -4,7 +4,8 @@ import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
 import { usDate as fmt } from '../lib/usFormat';
-import Inspections, { KIND } from './Inspections';
+import Inspections, { KIND, notInspected, runsOn } from './Inspections';
+import TakenMark from './TakenMark';
 import { mayMakeReady, SendCleaner } from './MakeReady';
 import Page from './Page';
 import Select from './Select';
@@ -45,12 +46,18 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
   const [unit, setUnit] = useState(null); // { unit, booking, start }: one unit's page is open
   const [clean, setClean] = useState(null); // the empty unit the cleaner is being sent to
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [taken, setTaken] = useState(null); // the Airbnb unit somebody just left, still marked taken
   const load = () => api.get('/leasing/inspections').then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
 
   if (unit) return <Inspections unit={unit.unit} booking={unit.booking} start={unit.start} onLease={onLease} onBack={() => { setUnit(null); load(); }} />;
 
   const add = canDo('add');
+  const leftIt = async (l) => {
+    setError(''); setNote(''); setTaken(null);
+    try { const r = await notInspected(l); if (r) { setNote(runsOn(r)); setTaken(r.taken); await load(); } } catch (e) { setError(e.message); }
+  };
   const turnOf = (id) => (data?.turns || []).find((t) => t.unit_id === id && !t.ready_at);
   const open = (r, start, booking) => setUnit({ unit: { id: r.unit_id, unit_no: r.unit_no, building: r.building }, booking, start });
   const buildings = data ? [...new Map(Object.values(data).flatMap((l) => (Array.isArray(l) ? l : [])).map((r) => [r.building_id, r.building])).entries()].sort((a, b) => a[1].localeCompare(b[1])) : [];
@@ -96,13 +103,14 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
     ),
     move_out: (r) => (
       <Row key={r.unit_id} r={r} title={r.lease.tenant} note={r.late ? `lease ended ${fmt(r.day)}` : `leaves ${fmt(r.day)}`} marks={r.late ? <Mark tone={BAD}>Not done yet</Mark> : <Mark tone={CALM}>Coming up</Mark>}>
+        {add && r.day <= data.today && <button onClick={() => leftIt(r.lease)} className={QUIET}>Not inspected</button>}
         {add ? <button onClick={() => open(r, 'move_out', r.lease)} className={GO}><LogOut size={13} /> {r.begun ? 'Carry on' : 'Inspect'}</button> : <button onClick={() => open(r, undefined, r.lease)} className={QUIET}>View</button>}
       </Row>
     ),
     recent: (r) => {
       const [name] = KIND[r.kind];
       return (
-        <Row key={r.id} r={r} title={r.tenant} note={[name, fmt(r.date), r.done_by && `by ${r.done_by}`].filter(Boolean).join(' · ')} marks={<>{r.damaged > 0 && <Mark tone={BAD}>{r.damaged} damaged</Mark>}{r.fair > 0 && <Mark tone={WARN}>{r.fair} fair</Mark>}{!r.damaged && !r.fair && <Check size={14} className="text-ok" />}</>}>
+        <Row key={r.id} r={r} title={r.tenant} note={[name, fmt(r.date), r.done_by && `by ${r.done_by}`].filter(Boolean).join(' · ')} marks={r.not_inspected ? <Mark tone={CALM}>Not inspected</Mark> : <>{r.damaged > 0 && <Mark tone={BAD}>{r.damaged} damaged</Mark>}{r.fair > 0 && <Mark tone={WARN}>{r.fair} fair</Mark>}{!r.damaged && !r.fair && <Check size={14} className="text-ok" />}</>}>
           <button onClick={() => open(r, { view: r.id })} className={QUIET}>View</button>
         </Row>
       );
@@ -112,7 +120,7 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
     before: ['The empty units. Inspect a unit first; its lease can be made after that, and the inspection goes in the lease with the pictures.', 'No empty units to inspect.'],
     residents: ['When a lease starts, the tenant does their own inspection in the tenant portal on their phone, with pictures. It comes here, and is kept with the lease’s documents.', 'No tenant has an inspection to do right now. It starts on the day a lease made here begins.'],
     living: ['Go through a unit somebody lives in on any day you want. Each one is kept with that tenant’s lease documents, with the pictures. The ones not inspected for the longest are first. One in a Housing tenant’s unit that finds nothing damaged goes on the bonuses by itself.', 'Nobody lives in a unit yet.'],
-    move_out: ['Leases that end within two weeks, or ended. The unit is not vacant until this is done. After it, you send the cleaner.', 'No move-outs coming up.'],
+    move_out: ['Leases that end within two weeks, or ended. The unit is not vacant until this is done. If they left and nobody inspected it, press Not inspected. After it, you send the cleaner.', 'No move-outs coming up.'],
     recent: ['The last 60 finished.', 'Nothing finished yet.'],
   }[at];
 
@@ -132,6 +140,8 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
             {buildings.length > 1 && <Select value={building} onChange={(e) => setBuilding(e.target.value)} aria-label="Building" className={FIELD} wrap="sm:w-72" options={[['', 'Every building'], ...buildings.map(([id, name]) => [String(id), name])]} />}
           </div>
           <p className="text-sm text-mute">{SAY[0]}</p>
+          {note && <p className="rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">{note}</p>}
+          <TakenMark key={taken?.unit_id} taken={taken} />
           {rows.length ? <ul className="divide-y divide-stroke/60 rounded-2xl border border-stroke bg-surface">{rows.map(draw)}</ul>
             : <p className="rounded-2xl border border-dashed border-stroke px-4 py-6 text-center text-sm text-mute">{words.length || building ? 'Nothing matches.' : SAY[1]}</p>}
         </div>

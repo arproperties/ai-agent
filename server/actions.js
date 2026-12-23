@@ -64,7 +64,7 @@ export const COVERED = /^\/(leasing|properties|accounts)(\/|$)/;
 // a POST that changes nothing (Riley reading a file before anything is saved). A new
 // POST is an add until it is given a line (tests/actions.test.js keeps the list honest).
 const OVERRIDES = [
-  [/^\/leasing\/bookings\/[^/]+\/(contract|confirm|end|cancel|deposit|deposit\/pass)$/, 'edit'], // the state of a lease that is there
+  [/^\/leasing\/bookings\/[^/]+\/(contract|confirm|end|end\/preview|cancel|deposit|deposit\/pass)$/, 'edit'], // the state of a lease that is there
   [/^\/leasing\/bookings\/[^/]+\/signing(\/cancel)?$/, 'edit'],
   [/^\/leasing\/bookings\/[^/]+\/signing\/text$/, 'add'], // the signing link sent by text: a text is added
   [/^\/leasing\/sms\/(messages|bulk)\/[^/]+\/cancel$/, 'edit'], // a text not sent yet, or a whole bulk send, stopped

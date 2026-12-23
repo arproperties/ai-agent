@@ -12,6 +12,7 @@ import Select from './Select';
 import DateField from './DateField';
 import { mayMakeReady, SendCleaner, Steps } from './MakeReady';
 import RoomByRoom, { Pill, Thumbs } from './RoomByRoom';
+import TakenMark from './TakenMark';
 import WorkOrders from './WorkOrders';
 
 // One unit's condition over time: the make-ready of the empty unit, the move-in inspection done before
@@ -41,6 +42,7 @@ const ORDER = ['make_ready', 'move_in', 'lease', 'move_out']; // a unit's steps,
 
 /** "58 good · 1 fair · 1 damaged", or "4 of 6 done" for a make-ready. */
 function tally(i) {
+  if (i.not_inspected) return 'Moved out, not inspected';
   const n = (c) => i.items.filter((it) => it.condition === c).length;
   if (i.kind === 'make_ready') return `${n('done')} of ${i.items.length} done`;
   return [...['good', 'fair', 'damaged'].filter(n).map((c) => `${n(c)} ${c}`), n(null) && `${n(null)} not marked`].filter(Boolean).join(' · ');
@@ -125,8 +127,16 @@ function InspectionForm({ unit, booking, kind, start, other, form, leave, onDone
   );
 }
 
+/** They moved out and nobody inspected the unit: the lease is closed all the same, with nothing rated (server/inspections.js movedOut). */
+export const notInspected = async (lease) => {
+  if (!confirm(`${lease.tenant} moved out, and nobody inspected the unit? The lease is closed with nothing rated. It can still be inspected later.`)) return null;
+  return api.post(`/leasing/bookings/${lease.id}/moved-out`, {});
+};
+/** What is said after it, when the lease still runs past the day they left. */
+export const runsOn = (r) => (r?.lease_end ? `Saved. The lease still runs to ${fmt(r.lease_end)}, so its rent goes on until then. End it in Leasing: End lease or change date.` : '');
+
 /** One inspection, read, room by room; what is good is only counted until every line is asked for. With `versus`, the other one beside it. */
-function Sheet({ i, list, onEdit, onRemoved, onChanged }) {
+function Sheet({ i, list, onEdit, onRemoved, onChanged, onNotInspected }) {
   const others = list.filter((o) => o.id !== i.id);
   // A move-out and the tenant's own open beside the move-in of that lease: that is the question they answer.
   const [versusId, setVersusId] = useState(() => (['move_out', 'tenant'].includes(i.kind) && i.booking_id ? others.find((o) => o.kind === 'move_in' && o.booking_id === i.booking_id)?.id || '' : ''));
@@ -166,8 +176,9 @@ function Sheet({ i, list, onEdit, onRemoved, onChanged }) {
     <div className="max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 basis-full text-sm text-mute sm:basis-0">{[fmt(i.date), who(i), theirs ? i.signed_name && `Signed by ${i.signed_name}` : i.done_by && `By ${i.done_by}`, tally(i)].filter(Boolean).join(' · ')}</p>
-        {i.complete && <a href={`/api/leasing/inspections/${i.id}/report`} target="_blank" rel="noreferrer" className={GHOST}><FileText size={13} /> PDF</a>}
-        {!theirs && (canDo('edit') || (canDo('add') && !i.complete)) && <button onClick={onEdit} className={GHOST}><Pencil size={13} /> {i.complete ? 'Edit' : 'Carry on'}</button>}
+        {i.complete && !i.not_inspected && <a href={`/api/leasing/inspections/${i.id}/report`} target="_blank" rel="noreferrer" className={GHOST}><FileText size={13} /> PDF</a>}
+        {!theirs && (canDo('edit') || (canDo('add') && !i.complete)) && <button onClick={onEdit} className={GHOST}><Pencil size={13} /> {i.not_inspected ? 'Inspect it now' : i.complete ? 'Edit' : 'Carry on'}</button>}
+        {i.kind === 'move_out' && i.booking_id && !i.not_inspected && (canDo('edit') || (canDo('add') && !i.complete)) && <button onClick={onNotInspected} className={GHOST}><LogOut size={13} /> It was not inspected</button>}
         {canDo('delete') && <button onClick={remove} className={`${GHOST} hover:text-bad`}><Trash2 size={13} /> Delete</button>}
       </div>
       {theirs && i.complete && (
@@ -196,6 +207,7 @@ function Sheet({ i, list, onEdit, onRemoved, onChanged }) {
         </div>
       ) : more}
       {error && <p className="text-sm text-bad">{error}</p>}
+      {i.not_inspected && <p className="rounded-2xl border border-stroke bg-surface px-4 py-3 text-sm">They moved out and nobody inspected the unit, so nothing is rated. The lease is closed. If somebody looks at it later, press Inspect it now.</p>}
       {!theirs && i.kind !== 'make_ready' && !i.complete && <p className="rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">This inspection is not finished. Press Carry on to go on with it.</p>}
 
       <div className="overflow-hidden rounded-2xl border border-stroke">
@@ -251,6 +263,7 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
   const [orders, setOrders] = useState(false); // the unit's work orders are open
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
   const leave = useRef(null);
   const load = async () => {
     try { setData(await api.get(`/leasing/units/${unit.id}/inspections${booking ? `?booking=${booking.id}` : ''}`)); } catch (e) { setError(e.message); }
@@ -299,6 +312,11 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
     );
   }
 
+  const leftIt = async (l) => {
+    setError('');
+    try { const r = await notInspected(l); if (r) { setNote(runsOn(r)); setMode(null); await load(); } } catch (e) { setError(e.message); }
+  };
+
   // The tenant is out: the cleaner is sent from here, and what follows goes by itself (MakeReady.jsx).
   const turn = data?.turn;
   const toClean = mayMakeReady() && data && !turn?.started_at && (turn || next?.kind === 'make_ready');
@@ -313,8 +331,10 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
   const toLease = next?.kind === 'lease' && onLease && can('leasing') && canDo('add') && <button onClick={() => onLease(data.unit)} className={PRIMARY}><Plus size={16} /> Make the lease</button>;
   if (open) return (
     <Page title={`${KIND[open.kind][0]} · ${place}`} onBack={() => setMode(null)} action={open.id === data.waiting ? toLease : open.kind === 'move_out' && open.complete && sendCleaner}>
-      {open.kind === 'move_out' && open.complete && turn && turn.inspection_id === open.id && !turn.started_at && <p className="mb-4 max-w-3xl rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3 text-sm">The inspection is done. Next, send the cleaner: pre-clean, then repairs, then the final clean.</p>}
-      <Sheet key={`${open.id}-${open.reviewed_at}-${open.complete}`} i={open} list={list} onEdit={() => setMode({ form: open.kind, editing: open })} onRemoved={() => { setMode(null); load(); }} onChanged={load} />
+      {open.kind === 'move_out' && open.complete && turn && turn.inspection_id === open.id && !turn.started_at && <p className="mb-4 max-w-3xl rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3 text-sm">{open.not_inspected ? 'They moved out.' : 'The inspection is done.'} Next, send the cleaner: pre-clean, then repairs, then the final clean.</p>}
+      {error && <p className="mb-3 text-sm text-bad">{error}</p>}
+      {open.kind === 'move_out' && open.complete && data.taken && <div className="mb-4 max-w-3xl"><TakenMark taken={data.taken} /></div>}
+      <Sheet key={`${open.id}-${open.reviewed_at}-${open.complete}`} i={open} list={list} onEdit={() => setMode({ form: open.kind, editing: open })} onRemoved={() => { setMode(null); load(); }} onChanged={load} onNotInspected={() => leftIt({ id: open.booking_id, tenant: open.tenant })} />
     </Page>
   );
 
@@ -338,6 +358,7 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
       {sendCleaner}
       {canDo('add') && inside && soon && button('full', PRIMARY)}
       {canDo('add') && step && !(step === 'make_ready' && turn?.started_at) && button(step, (inside && soon) || sendCleaner ? OUTLINE : PRIMARY)}
+      {canDo('add') && step === 'move_out' && lease.end_date <= today() && <button onClick={() => leftIt(lease)} className={OUTLINE}><LogOut size={16} /> Moved out, not inspected</button>}
       {canDo('add') && beside && button(beside, OUTLINE)}
       {canDo('add') && inside && !soon && button('full', OUTLINE)}
       {can('workorders') && <button onClick={() => setOrders(true)} className={OUTLINE} title="Every repair done in this unit, whoever lived in it"><Wrench size={16} /> Work orders</button>}
@@ -379,6 +400,8 @@ export default function Inspections({ unit, booking, start, onBack, onLease }) {
             </div>
           ) : say && <p className={`rounded-2xl border px-4 py-3 text-sm ${warn ? 'border-warn/40 bg-warn/10' : 'border-stroke text-txt/80'}`}>{say}</p>}
 
+          {note && <p className="rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">{note}</p>}
+          <TakenMark taken={data.taken} />
           {turn?.started_at && <div className="space-y-2 rounded-2xl border border-stroke bg-surface p-4"><p className="text-sm font-medium">Being made ready now</p><Steps t={turn} /></div>}
           {action}
 

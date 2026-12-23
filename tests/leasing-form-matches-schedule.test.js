@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { reset, closeDb, makeUser } from './helpers/db.js';
 import { create } from '../server/properties.js';
-import { createBooking, bookingPayments } from '../server/leasing.js';
+import { createBooking, bookingPayments, changeEnd } from '../server/leasing.js';
 import * as names from '../server/chargeNames.js'; // the form imports these
 
 test.after(() => closeDb());
@@ -53,6 +53,22 @@ const CASES = {
     start_date: '2022-10-01', end_date: '2023-09-30', prorate: 'first',
     fees: [{ label: 'Rent', amount: '900', repeats: true }, { label: 'Pet fee', amount: '200', on: '2022-11-15' }],
   },
+  // By the week: the rent every seven days, the other charges by the month.
+  'rent by the week, with a monthly charge and a deposit': {
+    start_date: '2022-10-05', end_date: '2023-01-04', rent_period: 'week', payment_frequency: 'weekly', prorate: null,
+    fees: [{ label: 'Rent', amount: '495', repeats: true }, { label: 'Parking', amount: '25', repeats: true }, { label: 'Security deposit', amount: '250', on: '2022-10-05' }],
+  },
+  'rent by the week, the last one by the days stayed': {
+    start_date: '2022-10-05', end_date: '2022-10-28', rent_period: 'week', payment_frequency: 'weekly', prorate: null, last_part: 'days',
+    fees: [{ label: 'Rent', amount: '495', repeats: true }],
+  },
+  // Ended in the middle of a month: in full or by the days, as was said then.
+  'on the 1st, the last month in full though it ends inside it': {
+    start_date: '2022-10-12', end_date: '2023-03-10', prorate: 'first', last_part: 'full', fees: [{ label: 'Rent', amount: '1050', repeats: true }],
+  },
+  'from the move-in day, the last month by the days stayed': {
+    start_date: '2022-10-12', end_date: '2023-03-20', prorate: null, last_part: 'days', fees: [{ label: 'Rent', amount: '1050', repeats: true }],
+  },
 };
 
 for (const [name, c] of Object.entries(CASES)) {
@@ -67,6 +83,7 @@ for (const [name, c] of Object.entries(CASES)) {
     const lease = client.fromLines(v);
     const sum = client.plan(lease);
     const bk = await createBooking({ ...lease, unit_id: u.id, status: 'confirmed', tenant: { full_name: 'Bethany', phone: '050 123 4567' } }, staff);
+    if (v.last_part) await changeEnd(bk.id, v.end_date, staff, { last: v.last_part }); // said when a lease is ended
     const rows = await bookingPayments(bk.id, v.start_date);
     const money = (list) => Math.round(list.reduce((t, r) => t + r.amount, 0) * 100) / 100;
     const r2 = (n) => Math.round(n * 100) / 100;
