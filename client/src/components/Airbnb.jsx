@@ -109,6 +109,31 @@ function Who({ value, onChange, names }) {
   );
 }
 
+/** Who cleaned it was written wrong, or not at all: put right by somebody who can edit. `c`: the cleaning's id and its cleaner. */
+function Fix({ c, names, onSaved, children }) {
+  const [v, setV] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!canDo('edit')) return children;
+  if (v === null) return <>{children} <button type="button" onClick={() => { setError(''); setV(c.cleaner || ''); }} className="text-xs text-p1 hover:underline">Change who cleaned it</button></>;
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try { await api.put(`/leasing/airbnb/cleanings/${c.id}`, { cleaner: v }); await onSaved(); setV(null); } catch (x) { setError(x.message); }
+    setBusy(false);
+  };
+  return (
+    <form onSubmit={save} className={`${BOX} mt-2 w-full space-y-3 text-left`}>
+      <L text="Who cleaned it?"><Who value={v} onChange={setV} names={names} /></L>
+      {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      <div className="flex gap-2">
+        <button disabled={busy || !v.trim()} className={`${GO} flex-1`}><Busy on={busy} icon={Check} /> Save</button>
+        <button type="button" onClick={() => setV(null)} className={`${QUIET} flex-1`}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 function Clean({ u, names, onClose, onSaved }) {
   const [v, setV] = useState({ cleaner: u.cleaning?.assigned_to || u.cleaner || '', note: '', held: '' });
   const ask = u.held && !u.stay && !u.lease; // marked taken, with no guest or lease: is somebody in it?
@@ -228,7 +253,7 @@ function Unit({ u, names, onClose, onSaved, onClean, onBack, onStill, onWork }) 
         <div className="text-sm">
           <p>{labelOf(u)} · {say(u)}</p>
           <p className="text-xs text-mute">Unit {u.unit_no} · {u.building}{u.type ? ` · ${u.type}` : ''}</p>
-          {u.cleaned && <p className="mt-1 text-xs text-mute">Last cleaned {when(u.cleaned.at)}{u.cleaned.cleaner ? ` by ${u.cleaned.cleaner}` : ''}{u.cleaned.note ? ` · ${u.cleaned.note}` : ''}</p>}
+          {u.cleaned && <Fix c={u.cleaned} names={names} onSaved={onSaved}><p className="mt-1 text-xs text-mute">Last cleaned {when(u.cleaned.at)}{u.cleaned.cleaner ? ` by ${u.cleaned.cleaner}` : ''}{u.cleaned.note ? ` · ${u.cleaned.note}` : ''}</p></Fix>}
           {u.waits && <p className="mt-2 flex items-center gap-1.5 text-xs text-warn"><Lock size={13} className="shrink-0" /> {u.waits === 'all' ? 'Closed on Airbnb and Vrbo until it is marked clean' : 'Tonight is closed until it is marked clean'}</p>}
           {u.forgotten && <p className="mt-2 flex items-center gap-1.5 text-xs text-warn"><AlertTriangle size={13} /> Nobody said it was cleaned before this guest came in.</p>}
         </div>
@@ -308,11 +333,12 @@ function Add({ have, onClose, onSaved }) {
   );
 }
 
-function History() {
+function History({ names, onSaved }) {
   const [r, setR] = useState({ from: '', to: '' });
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
-  useEffect(() => { api.get(`/leasing/airbnb/cleanings?from=${r.from}&to=${r.to}`).then((x) => { setD(x); setError(''); }).catch((e) => setError(e.message)); }, [r]);
+  const load = () => api.get(`/leasing/airbnb/cleanings?from=${r.from}&to=${r.to}`).then((x) => { setD(x); setError(''); }).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, [r]);
   const by = [...(d?.rows || []).reduce((m, c) => m.set(c.cleaner || 'No name', (m.get(c.cleaner || 'No name') || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
   return (
     <div className="space-y-4">
@@ -328,6 +354,7 @@ function History() {
               <span className="min-w-0 flex-1 basis-0"><span className="block truncate font-medium">{c.name || `Unit ${c.unit_no}`}</span><span className="block truncate text-xs text-mute">Unit {c.unit_no} · {c.building}{c.work_order ? ` · ${c.work_order.ref}` : ''}</span></span>
               <span className="shrink-0 text-right"><span className="block">{c.cleaner || 'No name'}</span><span className="block text-xs text-mute">{when(c.cleaned_at)}</span></span>
               {(c.note || (c.marked_by && c.marked_by !== c.cleaner)) && <span className="w-full text-xs text-mute">{[c.note, c.marked_by && c.marked_by !== c.cleaner && `Saved by ${c.marked_by}`].filter(Boolean).join(' · ')}</span>}
+              <Fix c={c} names={names} onSaved={() => Promise.all([load(), onSaved()])} />
             </li>
           ))}
         </ul>
@@ -417,7 +444,7 @@ export default function Airbnb({ onWork }) {
         {canDo('add') && <button onClick={() => setOpen('add')} className={GO}><Plus size={16} /> Add a unit</button>}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
-      {tab === 'history' ? <History /> : tab === 'connect' && d ? <Connect units={units} onSaved={load} /> : !d ? !error && <Loader2 size={18} className="mx-auto my-10 animate-spin text-mute" /> : (
+      {tab === 'history' ? <History names={d?.cleaners || []} onSaved={load} /> : tab === 'connect' && d ? <Connect units={units} onSaved={load} /> : !d ? !error && <Loader2 size={18} className="mx-auto my-10 animate-spin text-mute" /> : (
         <>
           {units.length > 0 && (
             <div className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">

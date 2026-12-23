@@ -5,7 +5,7 @@ import { clockHere, msHere, todayHere } from './leasingRegion.js';
 import { mustBeMine, onlyMine } from './buildingAccess.js';
 import { userModules } from './modules.js';
 import { usDate } from './usFormat.js';
-import { createWorkOrder, LIVE, updateWorkOrder, workOrderRef } from './workOrders.js';
+import { createWorkOrder, LIVE, setWorker, updateWorkOrder, workOrderRef } from './workOrders.js';
 import { staysBetween } from './stays.js';
 
 // The units let by the night on Airbnb and the like. Each has the name it goes by there, which is how a booking
@@ -271,6 +271,17 @@ export async function cleaned(id, { cleaner, note, held } = {}, by, now = Date.n
   return { ok: true, ...(await settle(c.unit_id, held, by, dayOfMs(now))) };
 }
 
+/** Who cleaned it, put right afterwards: on the cleaning, and on its work order when that is finished. */
+export async function setCleaner(id, { cleaner } = {}, by) {
+  const c = await cleaningOf(id);
+  if (!c.cleaned_at) throw bad('It is not clean yet. Say who cleaned it when you mark it clean.', 409);
+  const who = text(cleaner, 120);
+  if (!who) throw bad('Write who cleaned it.');
+  await db.prepare('UPDATE airbnb_cleanings SET cleaner = ? WHERE id = ?').run(who, c.id);
+  if (c.work_order_id) await setWorker(c.work_order_id, who, by);
+  return { ok: true };
+}
+
 /** Said to be clean with no cleaning waiting: how a unit starts. */
 export async function saidClean(id, { cleaner, note, held } = {}, by, today = todayHere(), now = Date.now()) {
   const u = await unitOf(id);
@@ -446,7 +457,7 @@ async function unitsNow(names, today, now) {
       next: next ? { guest: who(next.guest, 'Guest'), start: next.start, end: next.end, clash: names ? next.clash : null } : null,
       closed: its.filter((s) => s.blocked).map((s) => ({ id: s.id, start: s.start, end: s.end, note: s.note, ours: s.by_hand, site: s.site })), off: blocked,
       cleaning: c && !forgotten ? { id: c.id, since: c.dirty_at, due_on: c.due_on, started_at: c.started_at, why: c.why, assigned_to: c.assigned_to, work_order: c.work_order } : null, open_cleaning: c?.id ?? null,
-      cleaned: done ? { at: done.cleaned_at, cleaner: done.cleaner || done.marked_by, note: done.note } : null,
+      cleaned: done ? { id: done.id, at: done.cleaned_at, cleaner: done.cleaner || done.marked_by, note: done.note } : null,
       links: links.filter((l) => l.unit_id === u.unit_id).map(({ unit_id, last_ok_at, ...l }) => ({ ...l, ok: !!last_ok_at && !l.last_error })),
       reads: names ? readsOf({ ...u, reads_from }, links, reads, now) : [],
       share_token: names ? share_token : undefined };
@@ -526,6 +537,7 @@ airbnbRoutes.post('/airbnb/units/:id/dirty', wrap(async (req, res) => res.json(a
 airbnbRoutes.post('/airbnb/units/:id/clean', wrap(async (req, res) => res.json(await saidClean(req.params.id, req.body, req.user.id))));
 airbnbRoutes.post('/airbnb/units/:id/close', wrap(async (req, res) => res.json(await closeNights(req.params.id, req.body, req.user.id))));
 airbnbRoutes.post('/airbnb/nights/:id/open', wrap(async (req, res) => res.json(await openNights(req.params.id))));
+airbnbRoutes.put('/airbnb/cleanings/:id', wrap(async (req, res) => res.json(await setCleaner(req.params.id, req.body, req.user.id))));
 airbnbRoutes.post('/airbnb/cleanings/:id/start', wrap(async (req, res) => res.json(await startCleaning(req.params.id, req.user.id))));
 airbnbRoutes.post('/airbnb/cleanings/:id/done', wrap(async (req, res) => res.json(await cleaned(req.params.id, req.body, req.user.id))));
 

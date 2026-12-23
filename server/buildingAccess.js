@@ -301,6 +301,7 @@ const ROUTES = [
   ['*', '/leasing/calendar/stays/:id(?:/unit)?', 'stay'],
   ['*', '/leasing/airbnb(?:/count|/cleanings|/units)?', OPEN],
   ['*', '/leasing/airbnb/units/:id(?:/[^/]+)?', 'unit'],
+  ['PUT', '/leasing/airbnb/cleanings/:id', 'cleaning'],
   ['POST', '/leasing/airbnb/cleanings/:id/[^/]+', 'cleaning'],
   ['POST', '/leasing/airbnb/nights/:id/open', 'stay'],
   ['*', '/leasing/office-mail(?:/.*)?', null],

@@ -456,6 +456,15 @@ export async function giveWorkOrder(id, body = {}, by, today = todayHere(), { pu
   return after;
 }
 
+/** Who did a finished job, put right afterwards (server/airbnb.js setCleaner). Nobody is told: there is nothing left to do. */
+export async function setWorker(id, name, by) {
+  const now = await getWorkOrder(id);
+  if (!['done', 'closed'].includes(now.status) || now.assigned_to === name) return;
+  const account = (await crewOf(now.building_id)).find((c) => c.name.trim().toLowerCase() === name.toLowerCase());
+  await db.prepare('UPDATE lease_work_orders SET assigned_to = ?, assigned_user_id = ? WHERE id = ?').run(name, account?.id ?? null, now.id);
+  await log(now.id, 'edited', `Done by ${name}${now.assigned_to ? `, not ${now.assigned_to}` : ''}`, by);
+}
+
 /** Finished, but not right: it goes back to whoever did it, with what is to be done again, and their phone rings as for a new one. */
 export async function sendBack(id, note, by, today = todayHere(), { push } = {}) {
   officeOnly();

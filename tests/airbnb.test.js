@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { reset, closeDb, db, makeUser, giveModules, giveActions } from './helpers/db.js';
 import { create } from '../server/properties.js';
-import { addUnit, airbnbRoutes, board, cleaned, closeNights, feed, history, hold, markBack, needsCleaning, openNights, saidClean, startCleaning, stayFeedRoutes, toLongTerm, turnovers, unitNamed, updateUnit } from '../server/airbnb.js';
+import { addUnit, airbnbRoutes, board, cleaned, closeNights, feed, history, hold, markBack, needsCleaning, openNights, saidClean, setCleaner, startCleaning, stayFeedRoutes, toLongTerm, turnovers, unitNamed, updateUnit } from '../server/airbnb.js';
 import { addLink, addStay, parseIcs, useGet } from '../server/stays.js';
 import { availability, overview } from '../server/leasing.js';
 import { unitStates } from '../server/waitlist.js';
@@ -110,6 +110,29 @@ test('finishing the work order is the same as tapping clean, and opening it agai
   await needsCleaning(p.u1, {}, p.master.id, T, at(T, '09:00'));
   await db.prepare('DELETE FROM lease_work_orders').run();
   assert.equal((await see(p, T, '12:00'))['101'].state, 'dirty', 'a work order that was deleted breaks nothing');
+});
+
+test('who cleaned it is put right afterwards, on its finished work order too, and nothing else changes', async () => {
+  const p = await place();
+  await addUnit({ unit_id: p.u1, name: 'Oak one' }, p.master.id, T);
+  await needsCleaning(p.u1, {}, p.master.id, T, at(T, '09:00'));
+  const open = (await see(p, T, '10:00'))['101'];
+  await assert.rejects(() => setCleaner(open.cleaning.id, { cleaner: 'Ana' }, p.master.id), /not clean yet/);
+  await cleaned(open.cleaning.id, { note: 'All fine' }, p.master.id, at(T, '11:00'));
+  const was = (await see(p, T, '12:00'))['101'];
+  assert.deepEqual([was.state, was.cleaned.cleaner], ['ready', 'Master'], 'nobody was named: whoever saved it');
+  const ana = await makeUser('Ana');
+  await db.prepare("UPDATE users SET job = 'cleaner' WHERE id = ?").run(ana);
+  await assert.rejects(() => setCleaner(was.cleaned.id, { cleaner: '  ' }, p.master.id), /Write who cleaned it/);
+  await setCleaner(was.cleaned.id, { cleaner: ' Ana ' }, p.master.id);
+  const now = (await see(p, T, '12:00'))['101'];
+  assert.deepEqual([now.state, now.cleaned], ['ready', { ...was.cleaned, cleaner: 'Ana' }], 'the time and the note stay');
+  const w = await getWorkOrder(open.cleaning.work_order.id, T);
+  assert.deepEqual([w.status, w.assigned_to, w.assigned_user_id], ['done', 'Ana', ana]);
+  assert.equal((await history({}, T)).rows.length, 1, 'it is the same cleaning, not one more');
+  await setCleaner(was.cleaned.id, { cleaner: 'Bea' }, p.master.id);
+  const other = await getWorkOrder(w.id, T);
+  assert.deepEqual([other.assigned_to, other.assigned_user_id], ['Bea', null], 'a name with no account');
 });
 
 test('a stay made longer, or cancelled, takes its cleaning back', async () => {
@@ -219,6 +242,11 @@ test('each property sees and changes only its own units; a cleaner sees no names
       assert.ok([400, 403, 404].includes((await call(m, path, body)).status), `${m} ${path}`);
     }
     assert.equal((await call('POST', `/leasing/airbnb/units/${p.u1}/longterm`, { sure: true })).status, 403, 'that is an edit');
+    const mine = await db.prepare('INSERT INTO airbnb_cleanings (unit_id, due_on, dirty_at, cleaned_at) VALUES (?, ?, 0, 1) RETURNING id').run(p.u1, now);
+    assert.equal((await call('PUT', `/leasing/airbnb/cleanings/${mine.id}`, { cleaner: 'Ana' })).status, 403, 'who cleaned it is an edit too');
+    await giveActions(caller.id, 'add', 'edit');
+    assert.equal((await call('PUT', `/leasing/airbnb/cleanings/${mine.id}`, { cleaner: 'Ana' })).status, 200);
+    assert.ok([403, 404].includes((await call('PUT', `/leasing/airbnb/cleanings/${other.id}`, { cleaner: 'Ana' })).status), 'never another property’s');
     const { share_token } = await db.prepare('SELECT share_token FROM airbnb_units WHERE unit_id = ?').get(p.u1);
     caller = { id: await makeUser('Nobody'), role: 'user' };
     assert.equal((await call('GET', '/leasing/airbnb')).status, 403);
