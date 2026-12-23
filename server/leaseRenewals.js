@@ -2587,24 +2587,81 @@ async function story(renewalId) {
   return out;
 }
 
+/** The renewal a chat was opened beside, for someone who still has Lease renewals; null otherwise. */
+async function chatRenewal(user, conversationId) {
+  const row = await db.prepare(`SELECT c.renewal_id FROM lease_renewal_chats c JOIN conversations v ON v.id = c.conversation_id
+    WHERE c.conversation_id = ? AND c.user_id = ? AND v.user_id = ?`).get(Number(conversationId) || 0, user.id, user.id);
+  if (!row) return null;
+  if (!isMaster(user) && !(await userModules(user)).includes('renewals')) return null;
+  return getRenewal(row.renewal_id);
+}
+
+const THREAD_MAX = 150_000; // characters of emails handed to the chat at once: a very long history keeps its newest part
+
+/**
+ * The renewal chat's tool: every email with the tenant, read live from Tenant care and legal@,
+ * so "show me the full email exchange" or "the emails about the maintenance" is answered with
+ * the emails themselves, not a summary of the renewal's timeline (the user, 2026-12-23).
+ * Null for any other chat.
+ */
+export async function renewalKit(user, conversationId) {
+  const r = await chatRenewal(user, conversationId).catch(() => null);
+  if (!r) return null;
+  const definitions = [{
+    name: 'tenant_emails',
+    description: 'Every email between this renewal\'s tenant and us, read now from the Tenant care inbox and legal@, oldest first, with each ' +
+      'email\'s full words, who sent it, to whom, the date and attached file names. Not only the renewal: maintenance, leaks, AC, parking, ' +
+      'NOCs, payments, notices, complaints, anything. Use it when the person asks for the full or entire email exchange, everything the ' +
+      'tenant wrote, or the emails about one matter. Then show the emails themselves, one by one in date order (date, who wrote, subject, ' +
+      'what was said, quoting the important lines word for word), not a short summary; for one matter, show only the emails about it ' +
+      '(including the replies on the same thread) and say how many there were.',
+    input_schema: { type: 'object', properties: {
+      since: { type: 'string', description: 'YYYY-MM-DD to look back to. Leave it out for the whole current lease; give an earlier date for older emails.' },
+    } },
+  }];
+  const run = async (block) => {
+    const done = (content, is_error) => ({ type: 'tool_result', tool_use_id: block.id, content, ...(is_error ? { is_error } : {}) });
+    try {
+      const tenant = String(r.lease.email || '').trim().toLowerCase();
+      if (!tenant) return done('saifsys has no email address for this tenant, so there are no emails to read.');
+      if (!(await inbox())) return done('The Tenant care inbox is not connected in Reem.', true);
+      const asked = /^\d{4}-\d{2}-\d{2}$/.test(block.input?.since || '') ? block.input.since : null;
+      const from = asked || (r.lease.start_date && r.lease.start_date < r.lease.end_date ? r.lease.start_date : addDays(r.lease.end_date, -400));
+      const mails = await tenantMail(tenant, Math.floor(Date.parse(`${from}T00:00:00Z`) / 1000));
+      const parts = mails.map((m) => [
+        `${m.at ? dubaiDate(m.at * 1000) : '?'} · ${m.fromTenant ? 'The tenant' : (m.name || m.from)} <${m.from}> wrote${m.subject ? `, "${m.subject}"` : ''}`,
+        `To: ${m.to.join(', ') || '-'}${m.cc.length ? ` · Cc: ${m.cc.join(', ')}` : ''}`,
+        m.text.slice(0, 8000),
+        m.files.length ? `Attached: ${m.files.join(', ')}` : '',
+      ].filter(Boolean).join('\n'));
+      let out = parts.join('\n\n---\n\n');
+      if (out.length > THREAD_MAX) out = `(the oldest emails are left out; ask with a later since date to read them)\n…${out.slice(-THREAD_MAX)}`;
+      return done(`${mails.length} email(s) with ${tenant} since ${from}, oldest first (at most the newest 100 per inbox).\n\n${out || '(none)'}`);
+    } catch (e) {
+      return done(`The emails could not be read: ${e.message}`, true);
+    }
+  };
+  return { definitions, status: () => 'Reading every email with the tenant…', run };
+}
+
 /**
  * What a renewal chat knows before anything is asked: the renewal, the lease file from
  * saifsys, the emails with the tenant and the advisors' views. Null for any other chat, or
  * for someone who no longer has Lease renewals.
  */
 export async function renewalChatBrief(user, conversationId) {
-  const row = await db.prepare(`SELECT c.renewal_id FROM lease_renewal_chats c JOIN conversations v ON v.id = c.conversation_id
-    WHERE c.conversation_id = ? AND c.user_id = ? AND v.user_id = ?`).get(Number(conversationId) || 0, user.id, user.id);
-  if (!row) return null;
-  if (!isMaster(user) && !(await userModules(user)).includes('renewals')) return null;
-  const r = await getRenewal(row.renewal_id);
+  const r = await chatRenewal(user, conversationId);
   if (!r) return null;
   const all = await story(r.id);
   return [
     `<lease_renewal>\nThis chat is about the renewal of one lease, opened from its page in Lease renewals. ${user.name} may ask anything about it: ` +
       'the tenant, the old lease and its charges, what was offered and said, what to reply. Answer from these facts; for another lease, or an earlier one ' +
       'on this unit, use lease_search and lease_file. When they want a reply to the tenant, write it in full so they can copy it into Reply on ' +
-      'the renewal page: the tenant is only emailed from there (from the Tenant care inbox), never from this chat.',
+      'the renewal page: the tenant is only emailed from there (from the Tenant care inbox), never from this chat. ' +
+      'The story below holds only the emails put on this renewal. When they ask for the full or entire email exchange or conversation, ' +
+      'or for the emails about one matter (maintenance, a leak, the AC, parking, a NOC, a payment, anything), call tenant_emails: it reads ' +
+      'every email with this tenant live from the Tenant care inbox and legal@. Never say his emails cannot be seen because they are in ' +
+      'Tenant care, and never look for them in the person\'s own mailbox.',
     `# The renewal\n${await teamFacts(r)}`,
     `# The lease that is ending, from saifsys\n${await contractOf(r)}`,
     `# Everything that happened on this renewal, oldest first: every email with the tenant, each step, the papers, emails to our team\n${all || '(nothing yet)'}`,
@@ -2648,6 +2705,36 @@ leaseRenewalRoutes.get('/expired', wrap(async (req, res) => {
   res.json({ leases: leases.map((l) => ({ ...card(l, null), move_out_date: l.move_out_date || null, saifsys_last: l.saifsys_last || null })) });
 }));
 
+/**
+ * Every email between a tenant and us since `since` (seconds), read live from the Tenant care
+ * inbox and legal@, oldest first: the tenant's own and ours (the inbox, or a colleague who
+ * copied it in); anyone else on the thread is left out. One email in both boxes shows once.
+ * Kept nowhere. The Expired tab and the renewal chat's tenant_emails both read it.
+ */
+async function tenantMail(tenant, since) {
+  const boxes = [await inbox(), await legalBox().catch(() => null)].filter(Boolean);
+  const ours = boxes.map((b) => String(b.email).toLowerCase());
+  const domain = ours[0]?.split('@')[1];
+  const twice = new Set();
+  const emails = [];
+  for (const acc of boxes) {
+    for (const m of await D.past(acc, tenant, since).catch(() => [])) {
+      const from = String(m.from || '').toLowerCase();
+      const fromTenant = from === tenant;
+      if (!onMail(m, tenant) || (!fromTenant && !(ours.includes(from) || (domain && from.endsWith(`@${domain}`))))) continue;
+      const key = m.messageId || `${from}|${m.subject || ''}|${Math.floor((m.at || 0) / 60)}`;
+      if (twice.has(key)) continue;
+      twice.add(key);
+      emails.push({
+        from, name: m.name || null, fromTenant, to: m.to || [], cc: m.cc || [], subject: String(m.subject || ''), at: m.at || null,
+        text: (tenantWords(m.text) || String(m.text || '')).slice(0, 20000),
+        files: (m.attachments || []).map((a) => a.filename).filter(Boolean),
+      });
+    }
+  }
+  return emails.sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+
 // An expired lease's emails with the tenant, from the Tenant care inbox and legal@, newest first,
 // so staff can read what was said and decide (the user, 2026-12-08). Read live, kept nowhere, no AI.
 leaseRenewalRoutes.get('/expired/:leaseId/emails', wrap(async (req, res) => {
@@ -2656,29 +2743,8 @@ leaseRenewalRoutes.get('/expired/:leaseId/emails', wrap(async (req, res) => {
   if (!lease) return res.status(404).json({ error: 'Not found' });
   const tenant = String(lease.email || '').trim().toLowerCase();
   if (!tenant) return res.json({ email: null, emails: [] });
-  const boxes = [await inbox(), await legalBox().catch(() => null)].filter(Boolean);
-  const ours = boxes.map((b) => String(b.email).toLowerCase());
-  const domain = ours[0]?.split('@')[1];
-  const since = legalSince(lease);
-  const twice = new Set();
-  const emails = [];
-  for (const acc of boxes) {
-    for (const m of await D.past(acc, tenant, since).catch(() => [])) {
-      const from = String(m.from || '').toLowerCase();
-      const fromTenant = from === tenant;
-      if (!onMail(m, tenant) || (!fromTenant && !(ours.includes(from) || (domain && from.endsWith(`@${domain}`))))) continue;
-      // One email in both boxes (or the Sent copy and ours) shows once.
-      const key = m.messageId || `${from}|${m.subject || ''}|${Math.floor((m.at || 0) / 60)}`;
-      if (twice.has(key)) continue;
-      twice.add(key);
-      emails.push({
-        from, name: m.name || null, fromTenant, subject: String(m.subject || ''), at: m.at || null,
-        text: (tenantWords(m.text) || String(m.text || '')).slice(0, 20000),
-        files: (m.attachments || []).map((a) => a.filename).filter(Boolean),
-      });
-    }
-  }
-  res.json({ email: tenant, emails: emails.sort((a, b) => (b.at || 0) - (a.at || 0)) });
+  const emails = await tenantMail(tenant, legalSince(lease));
+  res.json({ email: tenant, emails: emails.reverse() }); // newest first on screen
 }));
 
 leaseRenewalRoutes.get('/', wrap(async (req, res) => {

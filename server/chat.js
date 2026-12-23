@@ -39,7 +39,7 @@ import { pictureTag, makePicture, pictureKit } from './pictures.js';
 import { AUTO_MODEL, ADVISOR_MODEL, MASTER_MODEL } from './config.js';
 import { addressPrompt, addressKit, loadAddresses } from './addressBook.js';
 import { leaseKit } from './leases.js';
-import { renewalChatBrief } from './leaseRenewals.js';
+import { renewalChatBrief, renewalKit } from './leaseRenewals.js';
 import { lessonKit, lessonsFor, lessonsBlock } from './lessons.js';
 import { youtubeAsk, youtubeTurn } from './youtubeChat.js';
 import { browserKit } from './browser/kit.js';
@@ -873,6 +873,8 @@ async function runChat(req, res) {
     await noticeKit(user, { conversationId: convId, onCard: (c) => send('tenantNotice', c) }), // only with Tenant notices
     // A Dropbox link: read onto their Shelf in the background, into the case this chat is about.
     await dropboxKit(user, { conversationId: convId, agentId: agent.id, caseNumber: focus?.primary?.number }),
+    // A chat beside a lease renewal: every email with that tenant, read live from Tenant care and legal@.
+    ...(await renewalKit(user, convId).then((k) => (k ? [k] : []), () => [])),
     ...(saifsys ? [saifsys] : []), ...(saifsysAct ? [saifsysAct] : []), ...(leases ? [leases] : []), ...(email ? [email] : []), ...(browser ? [browser] : []), ...(mine ? [mine] : []),
     // The master's inbox as Reem sorted it in the background: "anything new?" answered at once.
     ...(email && inboxKit(user) ? [inboxKit(user)] : [])];
