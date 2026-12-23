@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
+import com.capgo.capacitor_background_geolocation.BackgroundGeolocationService;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -24,7 +26,22 @@ public class PhonePlugin extends Plugin {
             call.reject("Nothing to begin with");
             return;
         }
-        JobBell.begin(getContext(), url, key, call.getString("restarted"), call.getString("signIn"), call.getString("jobs"), call.getString("notices"));
+        JobBell.begin(getContext(), url, key, call.getString("stopped"), call.getString("signIn"), call.getString("jobs"), call.getString("notices"));
+        call.resolve();
+    }
+
+    /**
+     * The location began. Its service said to Android that it need not come back, because at that moment it did not know yet
+     * that it may go on without this page; told once more, it says that it has to.
+     */
+    @PluginMethod
+    public void keep(PluginCall call) {
+        try {
+            getContext().startService(new Intent(getContext(), BackgroundGeolocationService.class));
+        } catch (RuntimeException e) {
+            Log.w("Phone", "Not now: " + e.getMessage());
+        }
+        Watch.begin(getContext());
         call.resolve();
     }
 

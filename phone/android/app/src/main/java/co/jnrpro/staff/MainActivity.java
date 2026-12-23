@@ -10,10 +10,23 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        Watch.opened = true;
         registerPlugin(PhonePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         if (savedInstanceState == null) open(getIntent());
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        Watch.visible = true;
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        Watch.visible = false;
     }
 
     @Override

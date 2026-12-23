@@ -14,5 +14,5 @@ export const RECORDS = [
   'Move-out', 'none',
   'House rules', 'Signed lease', 'Deposit given back',
   // Said by the phone itself, in the installed app (client/src/lib/whereabouts.js).
-  'Your location is on while you work.', 'Your phone was restarted. Tap here to turn your work location on again.', 'Open JNRPro and sign in again.', 'New jobs', 'Messages and reminders', 'Lease', 'Receipt', 'Inspection',
+  'Your location is on while you work.', 'Your work location is off. Tap here to turn it on again.', 'When your phone restarts, JNRPro can turn your work location on again by itself. On the next page, pick the first choice: “Allow all the time”.', 'Open JNRPro and sign in again.', 'New jobs', 'Messages and reminders', 'Lease', 'Receipt', 'Inspection',
 ];

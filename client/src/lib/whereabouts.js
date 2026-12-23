@@ -102,7 +102,8 @@ export function useWhereabouts() {
         failed: (code) => { if (gone) return; if (code === 'NOT_AUTHORIZED') { going = false; setState('blocked'); tell({ state: 'off' }); } else { setState('on'); tell({ state: 'lost' }); } },
         words: {
           // Said by the phone itself, in the language of the app (client/i18n/records.js has them for the translators).
-          following: words.__t('Your location is on while you work.'), restarted: words.__t('Your phone was restarted. Tap here to turn your work location on again.'),
+          following: words.__t('Your location is on while you work.'), stopped: words.__t('Your work location is off. Tap here to turn it on again.'),
+          always: words.__t('When your phone restarts, JNRPro can turn your work location on again by itself. On the next page, pick the first choice: “Allow all the time”.'),
           signIn: words.__t('Open JNRPro and sign in again.'), jobs: words.__t('New jobs'), notices: words.__t('Messages and reminders'),
         },
       }).catch(() => { going = false; if (!gone) { setState('on'); tell({ state: 'lost' }); } });
