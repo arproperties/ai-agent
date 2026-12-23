@@ -94,6 +94,12 @@ function waitLine(l) {
   // A dispute we already answered is not a tenant waiting on us.
   const tenantWaits = r.waiting === 'reply' || (r.dispute && !(r.lastOutAt > (r.lastInAt || 0)));
   const since = tenantWaits ? (r.lastInAt || r.updatedAt) : r.waiting === 'no_answer' ? r.lastOutAt : null;
+  // We answered the tenant's last email (a dispute stays here after it): say so on the card, so
+  // nobody has to open it to know the reply went (the user, 2026-12-23).
+  if (!since && r.lastInAt && r.lastOutAt > r.lastInAt) {
+    const d = Math.floor((Date.now() / 1000 - r.lastOutAt) / 86400);
+    return [`You replied ${d < 1 ? 'today' : `${d} day${d === 1 ? '' : 's'} ago`} · waiting for the tenant`, 'text-ok'];
+  }
   if (!since) return null;
   const days = Math.floor((Date.now() / 1000 - since) / 86400);
   const span = days < 1 ? 'today' : `${days} day${days === 1 ? '' : 's'}`;
