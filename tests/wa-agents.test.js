@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { db } from '../server/db.js';
-import { waInboxRoutes, agentReply, autoReply, useWaSender } from '../server/waInbox.js';
+import { waInboxRoutes, agentReply, autoReply, useWaSender, useWaMedia, readWebhook } from '../server/waInbox.js';
+import http from 'node:http';
 import { useAgentModel, useDoorModel } from '../server/waAgents.js';
 
 process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
@@ -18,7 +19,7 @@ const call = (method, path, body) => fetch(`http://127.0.0.1:${server.address().
 const G = '971503334444';
 let sent; let asked; let n = 0;
 
-test.after(() => { useWaSender(null); useAgentModel(null); useDoorModel(null); server.close(); });
+test.after(() => { useWaSender(null); useAgentModel(null); useDoorModel(null); useWaMedia(null); server.close(); });
 test.beforeEach(async () => {
   await db.exec('DELETE FROM wa_messages; DELETE FROM wa_settings; DELETE FROM wa_agents; DELETE FROM wa_auto_off');
   sent = []; asked = [];
@@ -135,8 +136,8 @@ test('an agent with the saifsys door: tools by level, only ARS modules, the send
   process.env.SAIFSYS_API_KEY = 'k'; process.env.SAIFSYS_ACTION_KEY = 'a'; process.env.SAIFSYS_URL = 'http://127.0.0.1:9';
   const { doorTools, runDoor } = await import('../server/waDoor.js');
   assert.deepEqual(doorTools('none'), []);
-  assert.deepEqual(doorTools('read').map((t) => t.name), ['saifsys_read']);
-  assert.deepEqual(doorTools('write').map((t) => t.name), ['saifsys_read', 'saifsys_act']);
+  assert.deepEqual(doorTools('read').map((t) => t.name), ['saifsys_read', 'send_unit_photos']);
+  assert.deepEqual(doorTools('write').map((t) => t.name), ['saifsys_read', 'send_unit_photos', 'saifsys_act']);
   // a read-only agent cannot act, and no agent reaches a module outside ARS
   assert.match(await runDoor('read', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: {} }), /may not do that/);
   assert.match(await runDoor('write', 'saifsys_read', { module: 'hr', action: 'x' }), /not open/);
@@ -161,7 +162,87 @@ test('an agent with the saifsys door: tools by level, only ARS modules, the send
   });
   assert.equal((await incoming('PAYMENT: booking ARS-26-00294 500 cash')).size, 1);
   assert.match(seen[0].system, new RegExp(`\\+${G}`));
-  assert.deepEqual(seen[0].tools, ['saifsys_read', 'saifsys_act']);
+  assert.deepEqual(seen[0].tools, ['saifsys_read', 'send_unit_photos', 'saifsys_act']);
   assert.match(sent[0], /^Saifsys said: /);
   assert.match(sent[0], /saifsys did not answer/);
+});
+
+test('receipts in and unit photos out through the door', async () => {
+  // a fake saifsys that records what it is asked
+  const got = [];
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const fake = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      got.push({ path: `${url.searchParams.get('module')}/${url.searchParams.get('action')}`, body: raw ? JSON.parse(raw) : null });
+      const act = url.searchParams.get('action');
+      if (act === 'unit_photos') {
+        const two = url.searchParams.get('q') === 'JVC';
+        res.setHeader('content-type', 'application/json');
+        return res.end(JSON.stringify({ ok: true, units: two ? [{ unit: '303', building: 'JVC', photos: [] }, { unit: '304', building: 'JVC', photos: [] }]
+          : [{ unit: '303', building: 'JVC', photos: [{ photo_id: 7, primary: true }, { photo_id: 8, primary: false }] }] }));
+      }
+      if (act === 'unit_photo_file') { res.setHeader('content-type', 'image/png'); return res.end(PNG); }
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ ok: true, recorded: { payment_id: 1 } }));
+    });
+  }).listen(0);
+  process.env.SAIFSYS_API_KEY = 'k'; process.env.SAIFSYS_ACTION_KEY = 'a';
+  process.env.SAIFSYS_URL = `http://127.0.0.1:${fake.address().port}`;
+  try {
+    const { runDoor } = await import('../server/waDoor.js');
+    // the webhook keeps a file's id, not the file
+    const parsed = readWebhook({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '555' }, messages: [
+      { id: 'wamid.IMG1', from: G, type: 'image', timestamp: '1', image: { id: 'MEDIA1', mime_type: 'image/png', caption: 'receipt' } },
+      { id: 'wamid.AUD1', from: G, type: 'audio', timestamp: '1', audio: { id: 'MEDIA2' } }] } }] }] }, '555');
+    assert.deepEqual(parsed.incoming.map((m) => m.media), [{ id: 'MEDIA1', mime: 'image/png', name: '' }, null]);
+
+    const now = Math.floor(Date.now() / 1000);
+    const row = await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at, media_id, media_mime) VALUES ('wamid.IMG1', 'in', ?, '', 'image', '[photo] receipt', ?, 'MEDIA1', 'image/png') RETURNING id").get(G, now);
+    const other = await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at, media_id, media_mime) VALUES ('wamid.IMG2', 'in', '971500000000', '', 'image', '[photo]', ?, 'MEDIA9', 'image/png') RETURNING id").get(now);
+    const images = [];
+    const ctx = { phone: G, download: async () => ({ bytes: PNG, mime: 'image/png' }), sendImage: async (to, f) => { images.push({ to, mime: f.mime, caption: f.caption }); } };
+
+    // a receipt goes to saifsys with the payment: the number of the message is swapped for the file
+    const ok = JSON.parse(await runDoor('write', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: { booking_number: 'ARS-1', amount: 5, receipt_message_id: row.id } }, ctx));
+    assert.equal(ok.ok, true);
+    const posted = got.at(-1).body;
+    assert.equal(posted.receipt.data_base64, PNG.toString('base64'));
+    assert.match(posted.receipt.file_name, /^receipt-\d+\.png$/);
+    assert.equal(posted.receipt_message_id, undefined);
+    assert.equal(posted.email, 'a@b.co');
+    // a message from another chat, or one that does not exist, is refused and nothing goes to saifsys
+    const before = got.length;
+    assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: { receipt_message_id: other.id } }, ctx), /no file from this chat/);
+    assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: { receipt_message_id: 999999 } }, ctx), /no file from this chat/);
+    assert.equal(got.length, before);
+
+    // photos: exactly one unit, the first picture carries the caption
+    assert.deepEqual(JSON.parse(await runDoor('read', 'send_unit_photos', { unit: 'JVC 303' }, ctx)), { sent: 2, unit: '303', building: 'JVC' });
+    assert.equal(images.length, 2);
+    assert.equal(images[0].caption, 'JVC 303');
+    assert.equal(images[1].caption, '');
+    assert.equal(JSON.parse(await runDoor('read', 'send_unit_photos', { unit: 'JVC' }, ctx)).sent, 0); // two units match: nothing is sent
+    assert.equal(images.length, 2);
+    assert.match(await runDoor('none', 'send_unit_photos', { unit: 'JVC 303' }, ctx), /may not do that/);
+  } finally { fake.close(); }
+});
+
+test('the picture helpers: a guest sees the picture in the chat, and an agent sees the file as a message number', async () => {
+  const uploaded = [];
+  useWaMedia({ download: async () => ({ bytes: Buffer.from('x'), mime: 'image/png' }), upload: async (bytes, mime) => { uploaded.push(mime); return 'UP1'; } });
+  const images = [];
+  useWaSender(async (p) => { if (p.type === 'image') images.push(p.image); else sent.push(p.text.body); return `wamid.S${++n}`; });
+  await save({ agents: [{ name: 'Staff Desk', instructions: 'You take staff bookings.', door: 'read' }] });
+  useAgentModel(async () => ({ agent: 1, in_scope: true, reply: '' }));
+  let seenSystemMessages;
+  useDoorModel(async ({ messages }) => { seenSystemMessages = messages; return { content: [{ type: 'text', text: 'Got it.' }] }; });
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at, media_id, media_mime) VALUES ('wamid.R1', 'in', ?, '', 'image', '[photo] receipt', ?, 'M1', 'image/png')").run(G, Math.floor(Date.now() / 1000));
+  const id = (await db.prepare("SELECT id FROM wa_messages WHERE wa_id = 'wamid.R1'").get()).id;
+  assert.equal((await agentReply([{ from: G, type: 'image', body: '[photo] receipt', id: 'wamid.R1', media: { id: 'M1', mime: 'image/png', name: '' } }])).size, 1);
+  assert.match(seenSystemMessages.at(-1).content, new RegExp(`\\[file: message ${id}\\]`));
+  assert.deepEqual(sent, ['Got it.']);
+  useWaMedia(null);
 });

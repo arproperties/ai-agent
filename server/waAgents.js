@@ -90,7 +90,7 @@ async function decide(agents, history, text) {
  * An agent with the door: Claude works with the tools until it has the reply. The sender's number is the one Meta
  * reported, so it goes in as a fact apart from the message, which anyone can write anything in.
  */
-async function replyWithDoor(agent, history, text, phone) {
+async function replyWithDoor(agent, history, text, phone, media = {}) {
   const tools = doorTools(agent.door);
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
   const system = `${agent.instructions}\n\nToday in Dubai is ${today}. The sender's WhatsApp number, as reported by WhatsApp and not by the message, is +${phone}. ` +
@@ -108,7 +108,7 @@ async function replyWithDoor(agent, history, text, phone) {
     const uses = res.content.filter((b) => b.type === 'tool_use');
     if (!uses.length) return res.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim().slice(0, 1500);
     merged.push({ role: 'assistant', content: res.content });
-    merged.push({ role: 'user', content: await Promise.all(uses.map(async (u) => ({ type: 'tool_result', tool_use_id: u.id, content: await runDoor(agent.door, u.name, u.input) }))) });
+    merged.push({ role: 'user', content: await Promise.all(uses.map(async (u) => ({ type: 'tool_result', tool_use_id: u.id, content: await runDoor(agent.door, u.name, u.input, { ...media, phone }) }))) });
   }
   return '';
 }
@@ -117,7 +117,7 @@ async function replyWithDoor(agent, history, text, phone) {
  * One guest message. { handled: false } when the agents are off; otherwise handled, with what to send
  * ({ text, as }) or nothing (a person is already talking with them, or the default reply went out lately).
  */
-export async function agentHandle(phone, text, waId = '') {
+export async function agentHandle(phone, text, waId = '', media = {}) {
   const cfg = await config();
   if (!cfg.on) return { handled: false };
   const agents = await activeAgents();
@@ -131,10 +131,12 @@ export async function agentHandle(phone, text, waId = '') {
     : { handled: true, out: { text: cfg.fallback, as: `${SENT_AS}default reply` } });
   if ((await count('name LIKE ?', now - 24 * 60 * 60, `${SENT_AS}%`)) >= DAILY_LIMIT) return toDefault();
   try {
-    const history = await db.prepare('SELECT direction, body FROM wa_messages WHERE phone = ? AND wa_id <> ? ORDER BY at DESC, id DESC LIMIT 10').all(phone, waId);
+    const history = await db.prepare("SELECT direction, CASE WHEN media_id IS NULL THEN body ELSE body || ' [file: message ' || id || ']' END AS body FROM wa_messages WHERE phone = ? AND wa_id <> ? ORDER BY at DESC, id DESC LIMIT 10").all(phone, waId);
+    const file = await db.prepare('SELECT id FROM wa_messages WHERE wa_id = ? AND media_id IS NOT NULL').get(waId);
+    if (file) text = `${text} [file: message ${file.id}]`;
     const r = await decide(agents, history.reverse(), text);
     if (r.agent && r.agent.door !== 'none') {
-      const reply = await replyWithDoor(r.agent, history, text, phone);
+      const reply = await replyWithDoor(r.agent, history, text, phone, media);
       return reply ? { handled: true, out: { text: reply, as: `${SENT_AS}${r.agent.name}` } } : toDefault();
     }
     return r.agent ? { handled: true, out: { text: r.reply, as: `${SENT_AS}${r.agent.name}` } } : toDefault();
