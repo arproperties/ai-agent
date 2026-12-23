@@ -1,0 +1,365 @@
+
+added 95 packages in 2s
+✔ Copying web assets from www to android/app/src/main/assets/public in 3.55ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 559.87μs
+✔ copy android in 11.18ms
+✔ Updating Android plugins in 751.43μs
+[info] Found 1 Capacitor plugin for android:
+       @capgo/background-geolocation@9.0.1
+✔ update android in 25.95ms
+[info] Sync finished in 0.08s
+
+Welcome to Gradle 9.8.2!
+
+Here are the highlights of this release:
+ - Java 27 support
+ - Maven mirror settings reuse
+ - Linked problem locations in build output
+
+For more details see https://docs.gradle.org/9.8.2/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :capacitor-android:preBuild UP-TO-DATE
+> Task :capacitor-android:preReleaseBuild UP-TO-DATE
+> Task :capacitor-android:mergeReleaseJniLibFolders
+> Task :capacitor-android:mergeReleaseNativeLibs NO-SOURCE
+> Task :capgo-background-geolocation:preBuild UP-TO-DATE
+> Task :capgo-background-geolocation:preReleaseBuild UP-TO-DATE
+> Task :capacitor-android:copyReleaseJniLibsProjectOnly
+> Task :capgo-background-geolocation:mergeReleaseJniLibFolders
+> Task :capgo-background-geolocation:mergeReleaseNativeLibs NO-SOURCE
+> Task :capgo-background-geolocation:copyReleaseJniLibsProjectOnly
+> Task :capacitor-android:generateReleaseResources
+> Task :app:mergeReleaseNativeLibs NO-SOURCE
+> Task :app:stripReleaseDebugSymbols NO-SOURCE
+> Task :app:extractReleaseNativeSymbolTables NO-SOURCE
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :capacitor-android:packageReleaseResources
+> Task :capacitor-android:processReleaseNavigationResources
+> Task :capacitor-android:javaPreCompileRelease
+> Task :capgo-background-geolocation:generateReleaseBuildConfig
+> Task :capgo-background-geolocation:generateReleaseResources
+> Task :capgo-background-geolocation:packageReleaseResources
+> Task :capgo-background-geolocation:processReleaseNavigationResources
+> Task :capgo-background-geolocation:javaPreCompileRelease
+> Task :capgo-background-geolocation:parseReleaseLocalResources
+> Task :capacitor-android:parseReleaseLocalResources
+> Task :app:generateReleaseBuildConfig
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:generateReleaseResources
+> Task :capgo-background-geolocation:generateReleaseRFile
+> Task :capacitor-android:generateReleaseRFile
+> Task :app:packageReleaseResources
+> Task :capacitor-android:compileReleaseKotlin NO-SOURCE
+
+> Task :capacitor-android:compileReleaseJavaWithJavac
+Note: Some input files use unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+> Task :capacitor-android:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-android:exportReleaseConsumerProguardFiles
+> Task :capacitor-android:bundleLibCompileToJarRelease
+> Task :app:processReleaseNavigationResources
+> Task :capgo-background-geolocation:compileReleaseKotlin NO-SOURCE
+> Task :capgo-background-geolocation:compileReleaseJavaWithJavac
+> Task :capgo-background-geolocation:mergeReleaseGeneratedProguardFiles
+> Task :capgo-background-geolocation:exportReleaseConsumerProguardFiles
+> Task :capgo-background-geolocation:bundleLibCompileToJarRelease
+> Task :app:javaPreCompileRelease
+> Task :capacitor-android:prepareReleaseArtProfile
+> Task :capgo-background-geolocation:prepareReleaseArtProfile
+> Task :app:parseReleaseLocalResources
+> Task :app:mergeReleaseArtProfile
+> Task :app:generateReleaseRFile
+> Task :capacitor-android:writeReleaseAarMetadata
+> Task :capgo-background-geolocation:writeReleaseAarMetadata
+> Task :app:compileReleaseKotlin NO-SOURCE
+> Task :app:compileReleaseJavaWithJavac
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:checkReleaseAarMetadata
+> Task :app:compileReleaseNavigationResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease
+> Task :capacitor-android:extractDeepLinksRelease
+> Task :capgo-background-geolocation:extractDeepLinksRelease
+> Task :capacitor-android:mapReleaseSourceSetPaths
+> Task :capacitor-android:compileReleaseLibraryResources
+> Task :capgo-background-geolocation:mapReleaseSourceSetPaths
+> Task :capgo-background-geolocation:compileReleaseLibraryResources
+> Task :capgo-background-geolocation:processReleaseManifest
+> Task :capacitor-android:processReleaseManifest
+> Task :capacitor-android:bundleLibRuntimeToJarRelease
+> Task :capgo-background-geolocation:bundleLibRuntimeToJarRelease
+> Task :app:mergeReleaseResources
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :app:extractProguardFiles
+> Task :app:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-android:processReleaseJavaRes
+> Task :capgo-background-geolocation:processReleaseJavaRes NO-SOURCE
+> Task :app:mergeReleaseStartupProfile
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-android:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-android:mergeReleaseAssets
+> Task :capgo-background-geolocation:generateReleaseAssets UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseAssets
+> Task :app:mergeReleaseAssets
+> Task :app:compressReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :capacitor-android:createFullJarRelease
+> Task :capacitor-android:extractProguardFiles
+> Task :app:processReleaseResources
+> Task :app:mergeReleaseJavaResource
+> Task :capacitor-android:generateReleaseLintModel
+> Task :app:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-android:prepareLintJarForPublish
+> Task :capgo-background-geolocation:createFullJarRelease
+> Task :capgo-background-geolocation:extractProguardFiles
+> Task :capgo-background-geolocation:generateReleaseLintModel
+> Task :capgo-background-geolocation:prepareLintJarForPublish
+> Task :capgo-background-geolocation:checkReleaseAarMetadata
+> Task :app:generateReleaseLintVitalReportModel
+> Task :app:expandReleaseArtProfileWildcards
+> Task :capgo-background-geolocation:extractDeepLinksForAarRelease
+> Task :capgo-background-geolocation:extractReleaseAnnotations
+> Task :capgo-background-geolocation:mergeReleaseConsumerProguardFiles
+> Task :capgo-background-geolocation:mergeReleaseJavaResource
+> Task :capacitor-android:checkReleaseAarMetadata
+> Task :capgo-background-geolocation:syncReleaseLibJars
+> Task :capgo-background-geolocation:bundleReleaseLocalLintAar
+> Task :capacitor-android:extractDeepLinksForAarRelease
+> Task :capacitor-android:extractReleaseAnnotations
+> Task :capacitor-android:mergeReleaseConsumerProguardFiles
+> Task :capacitor-android:mergeReleaseJavaResource
+> Task :capacitor-android:syncReleaseLibJars
+> Task :capacitor-android:bundleReleaseLocalLintAar
+> Task :capacitor-android:writeReleaseLintModelMetadata
+> Task :capgo-background-geolocation:writeReleaseLintModelMetadata
+> Task :capacitor-android:generateReleaseLintVitalModel
+> Task :capgo-background-geolocation:generateReleaseLintVitalModel
+> Task :app:optimizeReleaseResources
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :capacitor-android:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-android:copyReleaseJniLibsProjectAndLocalJars
+> Task :capacitor-android:bundleReleaseAar
+> Task :capacitor-android:mergeReleaseResources
+> Task :capacitor-android:verifyReleaseResources
+> Task :capacitor-android:assembleRelease
+> Task :capgo-background-geolocation:stripReleaseDebugSymbols NO-SOURCE
+> Task :capgo-background-geolocation:copyReleaseJniLibsProjectAndLocalJars
+> Task :capgo-background-geolocation:bundleReleaseAar
+> Task :capgo-background-geolocation:mergeReleaseResources
+> Task :capgo-background-geolocation:verifyReleaseResources
+> Task :capgo-background-geolocation:assembleRelease
+> Task :capgo-background-geolocation:lintVitalAnalyzeRelease
+> Task :capacitor-android:lintVitalAnalyzeRelease
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:lintVitalReportRelease
+> Task :app:lintVitalRelease
+> Task :app:minifyReleaseWithR8
+> Task :app:compileReleaseArtProfile
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+
+[Incubating] Problems report is available at: file:///home/runner/work/ai-agent/ai-agent/phone/android/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 1m 18s
+120 actionable tasks: 120 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.2/userguide/configuration_cache_enabling.html
+✔ Copying web assets from www to android/app/src/main/assets/public in 3.94ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 645.83μs
+✔ copy android in 17.79ms
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders UP-TO-DATE
+> Task :capacitor-android:preBuild UP-TO-DATE
+> Task :capacitor-android:preReleaseBuild UP-TO-DATE
+> Task :capacitor-android:mergeReleaseJniLibFolders UP-TO-DATE
+> Task :capacitor-android:mergeReleaseNativeLibs NO-SOURCE
+> Task :capacitor-android:copyReleaseJniLibsProjectOnly UP-TO-DATE
+> Task :capgo-background-geolocation:preBuild UP-TO-DATE
+> Task :capgo-background-geolocation:preReleaseBuild UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseJniLibFolders UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseNativeLibs NO-SOURCE
+> Task :capgo-background-geolocation:copyReleaseJniLibsProjectOnly UP-TO-DATE
+> Task :app:mergeReleaseNativeLibs NO-SOURCE
+> Task :app:stripReleaseDebugSymbols NO-SOURCE
+> Task :app:extractReleaseNativeSymbolTables NO-SOURCE
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :capacitor-android:generateReleaseResources UP-TO-DATE
+> Task :capacitor-android:packageReleaseResources UP-TO-DATE
+> Task :capacitor-android:processReleaseNavigationResources UP-TO-DATE
+> Task :capacitor-android:parseReleaseLocalResources UP-TO-DATE
+> Task :capacitor-android:generateReleaseRFile UP-TO-DATE
+> Task :capacitor-android:compileReleaseKotlin NO-SOURCE
+> Task :capacitor-android:javaPreCompileRelease UP-TO-DATE
+> Task :capacitor-android:compileReleaseJavaWithJavac UP-TO-DATE
+> Task :capacitor-android:bundleLibCompileToJarRelease UP-TO-DATE
+> Task :capgo-background-geolocation:generateReleaseBuildConfig UP-TO-DATE
+> Task :capgo-background-geolocation:generateReleaseResources UP-TO-DATE
+> Task :capgo-background-geolocation:packageReleaseResources UP-TO-DATE
+> Task :capgo-background-geolocation:processReleaseNavigationResources UP-TO-DATE
+> Task :capgo-background-geolocation:parseReleaseLocalResources UP-TO-DATE
+> Task :capgo-background-geolocation:generateReleaseRFile UP-TO-DATE
+> Task :capgo-background-geolocation:compileReleaseKotlin NO-SOURCE
+> Task :capgo-background-geolocation:javaPreCompileRelease UP-TO-DATE
+> Task :capgo-background-geolocation:compileReleaseJavaWithJavac UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseGeneratedProguardFiles UP-TO-DATE
+> Task :capgo-background-geolocation:exportReleaseConsumerProguardFiles UP-TO-DATE
+> Task :capacitor-android:mergeReleaseGeneratedProguardFiles UP-TO-DATE
+> Task :capacitor-android:exportReleaseConsumerProguardFiles UP-TO-DATE
+> Task :app:checkReleaseDuplicateClasses UP-TO-DATE
+> Task :app:generateReleaseBuildConfig
+> Task :app:generateReleaseResources UP-TO-DATE
+> Task :app:packageReleaseResources UP-TO-DATE
+> Task :app:processReleaseNavigationResources
+> Task :app:parseReleaseLocalResources UP-TO-DATE
+> Task :app:generateReleaseRFile UP-TO-DATE
+> Task :capgo-background-geolocation:bundleLibCompileToJarRelease UP-TO-DATE
+> Task :app:compileReleaseKotlin NO-SOURCE
+> Task :app:javaPreCompileRelease UP-TO-DATE
+> Task :app:compileReleaseJavaWithJavac
+> Task :capacitor-android:prepareReleaseArtProfile UP-TO-DATE
+> Task :capgo-background-geolocation:prepareReleaseArtProfile UP-TO-DATE
+> Task :app:mergeReleaseArtProfile UP-TO-DATE
+> Task :capacitor-android:writeReleaseAarMetadata UP-TO-DATE
+> Task :capgo-background-geolocation:writeReleaseAarMetadata UP-TO-DATE
+> Task :app:checkReleaseAarMetadata UP-TO-DATE
+> Task :app:mapReleaseSourceSetPaths UP-TO-DATE
+> Task :app:compileReleaseNavigationResources UP-TO-DATE
+> Task :app:mergeReleaseResources UP-TO-DATE
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease
+> Task :capacitor-android:extractDeepLinksRelease UP-TO-DATE
+> Task :capacitor-android:processReleaseManifest UP-TO-DATE
+> Task :capgo-background-geolocation:extractDeepLinksRelease UP-TO-DATE
+> Task :capgo-background-geolocation:processReleaseManifest UP-TO-DATE
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :capacitor-android:mapReleaseSourceSetPaths UP-TO-DATE
+> Task :capacitor-android:compileReleaseLibraryResources UP-TO-DATE
+> Task :capgo-background-geolocation:mapReleaseSourceSetPaths UP-TO-DATE
+> Task :capgo-background-geolocation:compileReleaseLibraryResources UP-TO-DATE
+> Task :capacitor-android:bundleLibRuntimeToJarRelease UP-TO-DATE
+> Task :capgo-background-geolocation:bundleLibRuntimeToJarRelease UP-TO-DATE
+> Task :app:extractProguardFiles UP-TO-DATE
+> Task :app:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-android:processReleaseJavaRes UP-TO-DATE
+> Task :capgo-background-geolocation:processReleaseJavaRes NO-SOURCE
+> Task :app:processReleaseManifestForPackage
+> Task :app:mergeReleaseJavaResource UP-TO-DATE
+> Task :app:mergeReleaseStartupProfile UP-TO-DATE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-android:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-android:mergeReleaseAssets UP-TO-DATE
+> Task :capgo-background-geolocation:generateReleaseAssets UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseAssets UP-TO-DATE
+> Task :app:mergeReleaseAssets
+> Task :app:extractReleaseVersionControlInfo UP-TO-DATE
+> Task :capacitor-android:createFullJarRelease UP-TO-DATE
+> Task :capacitor-android:extractProguardFiles UP-TO-DATE
+> Task :app:compressReleaseAssets
+> Task :capacitor-android:generateReleaseLintModel UP-TO-DATE
+> Task :capacitor-android:prepareLintJarForPublish UP-TO-DATE
+> Task :capgo-background-geolocation:createFullJarRelease UP-TO-DATE
+> Task :capgo-background-geolocation:extractProguardFiles UP-TO-DATE
+> Task :capgo-background-geolocation:generateReleaseLintModel UP-TO-DATE
+> Task :capgo-background-geolocation:prepareLintJarForPublish UP-TO-DATE
+> Task :app:processReleaseResources
+> Task :app:generateReleaseLintVitalReportModel
+> Task :app:mergeReleaseGeneratedProguardFiles UP-TO-DATE
+> Task :capgo-background-geolocation:checkReleaseAarMetadata UP-TO-DATE
+> Task :capgo-background-geolocation:extractDeepLinksForAarRelease UP-TO-DATE
+> Task :capgo-background-geolocation:extractReleaseAnnotations UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseConsumerProguardFiles UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseJavaResource UP-TO-DATE
+> Task :capgo-background-geolocation:syncReleaseLibJars UP-TO-DATE
+> Task :capgo-background-geolocation:bundleReleaseLocalLintAar UP-TO-DATE
+> Task :capacitor-android:checkReleaseAarMetadata UP-TO-DATE
+> Task :capacitor-android:extractDeepLinksForAarRelease UP-TO-DATE
+> Task :capacitor-android:extractReleaseAnnotations UP-TO-DATE
+> Task :capacitor-android:mergeReleaseConsumerProguardFiles UP-TO-DATE
+> Task :capacitor-android:mergeReleaseJavaResource UP-TO-DATE
+> Task :capacitor-android:syncReleaseLibJars UP-TO-DATE
+> Task :capacitor-android:bundleReleaseLocalLintAar UP-TO-DATE
+> Task :capacitor-android:lintVitalAnalyzeRelease UP-TO-DATE
+> Task :capacitor-android:writeReleaseLintModelMetadata UP-TO-DATE
+> Task :capgo-background-geolocation:lintVitalAnalyzeRelease UP-TO-DATE
+> Task :capgo-background-geolocation:writeReleaseLintModelMetadata UP-TO-DATE
+> Task :app:expandReleaseArtProfileWildcards
+> Task :capacitor-android:generateReleaseLintVitalModel UP-TO-DATE
+> Task :capgo-background-geolocation:generateReleaseLintVitalModel UP-TO-DATE
+> Task :app:collectReleaseDependencies UP-TO-DATE
+> Task :app:sdkReleaseDependencyData UP-TO-DATE
+> Task :app:writeReleaseAppMetadata UP-TO-DATE
+> Task :app:writeReleaseSigningConfigVersions UP-TO-DATE
+> Task :capacitor-android:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-android:copyReleaseJniLibsProjectAndLocalJars UP-TO-DATE
+> Task :capacitor-android:bundleReleaseAar UP-TO-DATE
+> Task :app:optimizeReleaseResources
+> Task :capacitor-android:mergeReleaseResources UP-TO-DATE
+> Task :capacitor-android:verifyReleaseResources UP-TO-DATE
+> Task :capacitor-android:assembleRelease UP-TO-DATE
+> Task :capgo-background-geolocation:stripReleaseDebugSymbols NO-SOURCE
+> Task :capgo-background-geolocation:copyReleaseJniLibsProjectAndLocalJars UP-TO-DATE
+> Task :capgo-background-geolocation:bundleReleaseAar UP-TO-DATE
+> Task :capgo-background-geolocation:mergeReleaseResources UP-TO-DATE
+> Task :capgo-background-geolocation:verifyReleaseResources UP-TO-DATE
+> Task :capgo-background-geolocation:assembleRelease UP-TO-DATE
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:lintVitalReportRelease
+> Task :app:lintVitalRelease
+> Task :app:minifyReleaseWithR8
+> Task :app:compileReleaseArtProfile
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+
+[Incubating] Problems report is available at: file:///home/runner/work/ai-agent/ai-agent/phone/android/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 1m 2s
+120 actionable tasks: 21 executed, 99 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.2/userguide/configuration_cache_enabling.html
+Signed: trial.apk, 1.4 MB, sha256 75fa15f15a981e17a0a7abaa0e347344f5ef640d7d5548b79ed8a05c2c775eac
+Signed: real.apk, 1.4 MB, sha256 bbbf86da06215db701ccaabdd2fba77782d7e67d65a9b5cd07bdd46fae2b3046
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1

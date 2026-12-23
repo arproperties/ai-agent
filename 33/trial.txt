@@ -1,0 +1,31 @@
+      WebView 109
+PASS  it installs, signed by sign.mjs
+PASS  opened without a signal: it says so
+PASS  the signal is back: it opens by itself
+PASS  the page finds the app around it, and starts the location
+PASS  the phone itself says where it is, with its key
+PASS  and the open page hears it too
+PASS  the phone shows that its location is on
+PASS  locked, screen off: it goes on (2 places)
+PASS  swiped away: its window is gone
+PASS  closed: it goes on (2 places)
+PASS  closed: a new job shows and rings
+
+PASS  ended by Android, not allowed all the time: it asks to be opened
+PASS  opened, it goes on
+PASS  and no longer says that it is off
+PASS  it looks after itself every quarter of an hour
+PASS  Google's part of the phone ended: the app is back by itself, the location goes on
+PASS  ended by Android, allowed all the time: it comes back by itself (2 places)
+PASS  the phone was off and on: it starts by itself
+PASS  a tapped notice opens its page
+PASS  opened again, it goes on
+PASS  it says what to pick
+PASS  and the phone's own settings open
+PASS  back from there, it goes on
+PASS  the sign-in ended: it says so
+PASS  and asks no more
+PASS  it never crashed
+PASS  the real app opens jnrpro.co at the sign-in
+ versionCode=10 minSdk=26 targetSdk=37
+ versionName=1.0

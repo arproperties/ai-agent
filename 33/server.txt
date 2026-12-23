@@ -1,0 +1,59 @@
+14:27:20 ready
+14:27:44 PAGE path / inApp true android may granted
+14:27:44 ASKED ?after=0 trial-key
+14:27:47 PAGE following
+14:27:49 WHERE trial-key {"latitude":30.0801,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036068900,"source":"native"}
+14:27:49 PAGE heard {"lat":30.0801,"lng":-94.09999833333333,"accuracy":5}
+14:28:04 ASKED ?after=0 trial-key
+14:28:25 ASKED ?after=0 trial-key
+14:28:45 WHERE trial-key {"latitude":30.092098333333333,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036124913,"source":"native"}
+14:28:45 PAGE heard {"lat":30.092098333333333,"lng":-94.09999833333333,"accuracy":5}
+14:28:45 ASKED ?after=0 trial-key
+14:29:06 ASKED ?after=0 trial-key
+14:29:26 ASKED ?after=0 trial-key
+14:29:41 WHERE trial-key {"latitude":30.094898333333333,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036180919,"source":"native"}
+14:29:41 PAGE heard {"lat":30.094898333333333,"lng":-94.09999833333333,"accuracy":5}
+14:29:47 ASKED ?after=0 trial-key
+14:30:07 ASKED ?after=0 trial-key
+14:30:28 ASKED ?after=0 trial-key
+14:30:37 WHERE trial-key {"latitude":30.102498333333333,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036236926,"source":"native"}
+14:30:48 ASKED ?after=0 trial-key
+14:31:09 ASKED ?after=0 trial-key
+14:31:29 ASKED ?after=0 trial-key
+14:31:33 WHERE trial-key {"latitude":30.105298333333334,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036292932,"source":"native"}
+14:31:34 NOTE left
+14:31:50 ASKED ?after=0 trial-key
+14:31:58 ASKED ?after=1 trial-key
+14:32:03 WHERE trial-key {"latitude":30.1063,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036322936,"source":"native"}
+14:32:18 ASKED ?after=1 trial-key
+14:32:19 PAGE path / inApp true android may granted
+14:32:22 PAGE following
+14:32:24 PAGE heard {"lat":30.1063,"lng":-94.09999833333333,"accuracy":5}
+14:32:24 WHERE trial-key {"latitude":30.1063,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036343938,"source":"native"}
+14:32:37 ASKED ?after=1 trial-key
+14:32:58 ASKED ?after=1 trial-key
+14:33:18 ASKED ?after=1 trial-key
+14:33:38 WHERE trial-key {"latitude":30.1031,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036411947,"source":"native"}
+14:33:39 ASKED ?after=1 trial-key
+14:33:59 ASKED ?after=1 trial-key
+14:34:20 ASKED ?after=1 trial-key
+14:34:28 WHERE trial-key {"latitude":30.105898333333332,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036467952,"source":"native"}
+14:34:30 ASKED ?after=1 trial-key
+14:34:50 ASKED ?after=1 trial-key
+14:35:10 ASKED ?after=1 trial-key
+14:35:16 WHERE trial-key {"latitude":30.1123,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036515958,"source":"native"}
+14:35:31 ASKED ?after=1 trial-key
+14:35:51 ASKED ?after=1 trial-key
+14:36:11 ASKED ?after=1 trial-key
+14:36:12 WHERE trial-key {"latitude":30.1151,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036571965,"source":"native"}
+14:36:15 ASKED ?after=1 trial-key
+14:36:19 WHERE trial-key {"latitude":30.1202,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036578965,"source":"native"}
+14:36:19 PAGE path /work inApp true android may granted
+14:36:23 PAGE following
+14:36:25 ASKED ?after=1 trial-key
+14:36:26 PAGE path /ask inApp true android may granted
+14:36:30 WHERE trial-key {"latitude":30.1203,"longitude":-94.09999833333333,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":0,"time":1798036589968,"source":"native"}
+14:36:34 PAGE heard {"lat":30.1203,"lng":-94.09999833333333,"accuracy":5}
+14:36:39 PAGE following
+14:36:40 KEY ended
+14:36:45 ASKED ?after=1 trial-key
