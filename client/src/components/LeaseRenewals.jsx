@@ -69,7 +69,8 @@ const inSaifsys = (l) => !l.renewal && !!(l.saifsys_renewal || l.saifsys_rejecte
 // A finished renewal never needs anyone: renewed, closed, or the tenant left as agreed, even if
 // their last email (a move-out or key-handover note) is still marked as unanswered.
 const finished = (l) => leftAsAgreed(l) || ['converted', 'closed'].includes(l.renewal?.status);
-const needsYou = (l) => !finished(l) && !!(l.renewal?.waiting || (l.renewal?.dispute && !DONE.includes(l.renewal.status)) || l.renewal?.status === 'papers_ok' || l.renewal?.status === 'draft');
+// A saved offer draft is not here: it has its own Drafts tab (the user, 2026-12-23).
+const needsYou = (l) => !finished(l) && !!(l.renewal?.waiting || (l.renewal?.dispute && !DONE.includes(l.renewal.status)) || l.renewal?.status === 'papers_ok');
 
 // Needs you, most urgent first (the user, 2026-12-10): something broken, then a tenant waiting on
 // us (longest wait first), then papers or a renewal only needing a tap, then a quiet tenant to
@@ -287,8 +288,9 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
  */
 function quickStep(l) {
   const r = l.renewal;
-  if (!r || !needsYou(l)) return null;
+  if (!r || finished(l)) return null;
   if (r.status === 'draft') return r.draft?.ask ? { label: 'Send offer', icon: Send, ask: r.draft.ask } : null;
+  if (!needsYou(l)) return null;
   if (r.disputeReminder) return { label: 'Send reminder', icon: BellRing, ask: { id: r.id, action: 'remind' } };
   if (r.waiting === 'reply' || l.ready_reply) return { label: 'Reply', icon: Reply, ask: { id: r.id, action: 'reply' } };
   if (r.waiting === 'no_answer') return { label: 'Write to them', icon: Mail, ask: { id: r.id, action: 'reply' } };
