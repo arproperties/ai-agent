@@ -17,6 +17,7 @@ import { responsibilityKit } from './responsibilities.js';
 import { buildingKit } from './buildings.js';
 import { inventoryKit } from './inventory.js';
 import { projectKit } from './projects.js';
+import { moneyKit, moneyChatBrief, MONEY_RULE } from './projectMoney.js';
 import { planKit } from './projectPlans.js';
 import { caseKit } from './caseKit.js';
 import { whatsappKit } from './whatsapp.js';
@@ -151,7 +152,9 @@ const ALWAYS_LOADED = new Set(['search_files', 'read_file', 'search_chats', 'rea
   // A tenant's Emirates ID, passport, Ejari and signed contract sit on the lease in saifsys, not
   // on the Shelf. Hidden behind tool search, the Lawyer searched the Shelf only and told the boss
   // the tenant's ID was not on file while it was on the lease's Documents tab.
-  'lease_search', 'lease_documents', 'lease_document_read']);
+  'lease_search', 'lease_documents', 'lease_document_read',
+  // "How much is left for the contractor?" must find its answer, never be added up from memory.
+  'project_money']);
 // Haiku 4.5, tried on live, answered "List my routines" without looking for the tool: an agent
 // set to it keeps every tool loaded.
 export function withToolSearch(tools, model = '') {
@@ -866,6 +869,8 @@ async function runChat(req, res) {
       await inventoryKit(user, { conversationId: convId, onCard: (p) => send('inventoryAdd', p) }),
       // A building job: deliveries, material given out and manpower, each on a card; only for people on a project.
       await projectKit(user, { conversationId: convId, agentId: agent.id, onCard: (p) => send('projectCard', p) }),
+      // A building project's money (contracts, bills, payments, milestones, LPOs), each on a card: only with Project money.
+      await moneyKit(user, { conversationId: convId, agentId: agent.id, onCard: (c) => send('moneyCard', c) }),
       // The master's project plans: one file in, the full plan out, made in the background.
       planKit(user, { conversationId: convId, onCard: (p) => send('projectPlan', p) })]),
     // Their own case folders, from their own inbox: for someone from outside the company only.
@@ -941,6 +946,11 @@ async function runChat(req, res) {
     // A chat opened beside a lease renewal knows that renewal and its lease without being told.
     const renewal = await renewalChatBrief(user, convId).catch((e) => { console.warn('[chat] renewal brief:', e.message); return null; });
     if (renewal) system[1].text += `\n\n${renewal}`;
+    // Project money: a bill or a receipt in chat goes on a card, and money is never added up by the model.
+    if (kitFor('project_money')) {
+      const page = await moneyChatBrief(user, convId).catch((e) => { console.warn('[chat] money brief:', e.message); return null; });
+      system[1].text += `\n\n${MONEY_RULE}${page ? `\n\n${page}` : ''}`;
+    }
     // A job on a website is many small steps: once the browser is used, the turn gets more rounds.
     let rounds = MAX_ROUNDS;
     for (let round = 0; round < rounds; round++) {

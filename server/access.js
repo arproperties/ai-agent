@@ -19,6 +19,14 @@ export const isMaster = (user) => user?.role === 'master';
 export const isExternal = (user) => !!user?.external && !isMaster(user);
 
 /**
+ * Project money (server/projectMoney.js): contracts, bills and payments of every building
+ * project, for those holding the Project money module (the master holds it by default) and
+ * never anyone from outside the company. Separate from projectRole on purpose: the store
+ * keeper is on the project and never sees its money. modules: from userModules(user).
+ */
+export const seesProjectMoney = (user, modules = []) => !!user && !isExternal(user) && modules.includes('project_money');
+
+/**
  * What the master's "see everyone's" reads cover, as a condition on table alias `t`:
  * everybody's rows but an external person's.
  */

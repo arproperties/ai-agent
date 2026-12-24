@@ -40,6 +40,7 @@ import DiaryPage from './components/Diary';
 import DrawingsPage from './components/Drawings';
 import MyAgentsPage from './components/MyAgents';
 import WorkflowsPage from './components/Workflows';
+import ProjectMoneyPage from './components/ProjectMoney';
 import BuildingsPage from './components/Buildings';
 import InventoryPage from './components/Inventory';
 import Buildings3DPage from './components/Buildings3D';
@@ -73,15 +74,17 @@ const notifiedFeeds = params.get('feeds') === '1'; // the morning feed buzz
 // one of their own agents buzzed: /?myagents=3 opens its desk
 const notifiedMyAgent = params.has('myagents') ? (Number(params.get('myagents')) || 'list') : null;
 // one of their workflows has something due: /?workflows=3 opens it
+// the morning check found something on a project's money: /?projectmoney=2 opens that project
+const notifiedMoney = params.has('projectmoney') ? (Number(params.get('projectmoney')) || null) : undefined;
 const notifiedWorkflow = params.has('workflows') ? (Number(params.get('workflows')) || 'list') : null;
 const notifiedRenewals = params.has('renewals'); // that one, or the list: /?renewals=list
 // a staff job in one of their buildings needs them: /?building=2&job=41
 const notifiedBuilding = Number(params.get('building')) ? { building: Number(params.get('building')), job: Number(params.get('job')) || null } : null;
-if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || notifiedMailRouting || notifiedSharedInbox || notifiedMyInbox || notifiedDuties || notifiedRenewals || notifiedProject || notifiedBuilding || notifiedFeeds || notifiedMyAgent || notifiedWorkflow) window.history.replaceState(null, '', '/');
+if (outlookReturn || notifiedChat || notifiedTodos || notifiedTenantCare || notifiedMailRouting || notifiedSharedInbox || notifiedMyInbox || notifiedDuties || notifiedRenewals || notifiedProject || notifiedBuilding || notifiedFeeds || notifiedMyAgent || notifiedWorkflow || notifiedMoney !== undefined) window.history.replaceState(null, '', '/');
 
 // The module (server/modules.js) each screen belongs to. A screen not listed has its own rule.
 const PANEL_MODULE = { files: 'shelf', todos: 'todos', translate: 'translate', meetings: 'meetings', transcribe: 'transcribe',
-  duties: 'duties', diary: 'diary', drawing: 'drawing', myagents: 'my_agents', workflows: 'workflows', observer: 'whatsapp_observer', wainbox: 'whatsapp_inbox', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
+  duties: 'duties', diary: 'diary', drawing: 'drawing', myagents: 'my_agents', workflows: 'workflows', projectmoney: 'project_money', observer: 'whatsapp_observer', wainbox: 'whatsapp_inbox', memory: 'memory', email: 'email', claudemail: 'claude_mail', renewals: 'renewals', buildings3d: 'buildings_3d', docrenewals: 'document_renewals', case: 'case_focus' };
 
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
@@ -105,10 +108,11 @@ export default function App() {
   const openMenu = () => { if (window.matchMedia('(min-width: 768px)').matches) toggleRail(false); else setDrawer(true); };
   const [editing, setEditing] = useState(null); // agent being edited, or {} for a new one
   const [caseKey, setCaseKey] = useState(null); // the case Case Home shows
-  const [panel, setPanel] = useState(outlookReturn ? 'email' : notifiedChat ? 'messages' : notifiedTodos ? 'todos' : notifiedTenantCare ? 'tenantcare' : notifiedMailRouting ? 'mailrouting' : notifiedSharedInbox ? 'sharedinbox' : notifiedMyInbox ? 'myinbox' : notifiedDuties ? 'duties' : notifiedRenewals ? 'renewals' : notifiedDocRenewal ? 'docrenewals' : notifiedBuilding ? 'buildings' : notifiedFeeds ? 'feeds' : notifiedMyAgent ? 'myagents' : notifiedWorkflow ? 'workflows' : null); // 'files' | 'memory' | 'email' | 'people' | 'messages' | 'todos' | 'meetings' | 'transcribe' | 'translate' | 'tenantcare' | 'duties' | 'checklists' | 'buildings'
+  const [panel, setPanel] = useState(outlookReturn ? 'email' : notifiedChat ? 'messages' : notifiedTodos ? 'todos' : notifiedTenantCare ? 'tenantcare' : notifiedMailRouting ? 'mailrouting' : notifiedSharedInbox ? 'sharedinbox' : notifiedMyInbox ? 'myinbox' : notifiedDuties ? 'duties' : notifiedRenewals ? 'renewals' : notifiedDocRenewal ? 'docrenewals' : notifiedBuilding ? 'buildings' : notifiedFeeds ? 'feeds' : notifiedMyAgent ? 'myagents' : notifiedWorkflow ? 'workflows' : notifiedMoney !== undefined ? 'projectmoney' : null); // 'files' | 'memory' | 'email' | 'people' | 'messages' | 'todos' | 'meetings' | 'transcribe' | 'translate' | 'tenantcare' | 'duties' | 'checklists' | 'buildings'
   const [feedsView, setFeedsView] = useState(notifiedFeeds ? 'feeds' : null); // which Feeds tab the chat header's icon (or the morning buzz) asked for
   const [jumpToChat, setJumpToChat] = useState(notifiedChat); // a team chat a notification asked for
   const [jumpToRenewal, setJumpToRenewal] = useState(notifiedRenewal); // a lease renewal a notification asked for
+  const [moneyFocus, setMoneyFocus] = useState(notifiedMoney || null); // the project a morning-check buzz is about
   const [jumpToDocRenewal, setJumpToDocRenewal] = useState(notifiedDocRenewal); // a document a notification asked for
   const [hasBuildings, setHasBuildings] = useState(false); // the master, or someone who runs a building
   const [modules, setModules] = useState(null); // Reem's own modules the master has given this person; null until they are known
@@ -182,6 +186,7 @@ export default function App() {
       if (where.get('inbox') === '1') { setPanel('myinbox'); return; }
       if (where.get('responsibilities') === '1') { setPanel('duties'); return; }
       if (where.has('renewals')) { setJumpToRenewal(Number(where.get('renewals')) || null); setPanel('renewals'); return; }
+      if (where.has('projectmoney')) { setMoneyFocus(Number(where.get('projectmoney')) || null); setPanel('projectmoney'); return; }
       if (where.get('docrenewals')) { setJumpToDocRenewal(where.get('docrenewals')); setPanel('docrenewals'); return; }
       if (Number(where.get('building'))) {
         setJumpToBuilding({ building: Number(where.get('building')), job: Number(where.get('job')) || null });
@@ -307,6 +312,7 @@ export default function App() {
           drawingOpen={panel === 'drawing'} onDrawing={() => { setPanel('drawing'); setDrawer(false); }}
           myAgentsOpen={panel === 'myagents'} onMyAgents={() => { setPanel('myagents'); setDrawer(false); }}
           workflowsOpen={panel === 'workflows'} onWorkflows={() => { setPanel('workflows'); setDrawer(false); }}
+          moneyOpen={panel === 'projectmoney'} onMoney={() => { setPanel('projectmoney'); setDrawer(false); }}
           hasBuildings={hasBuildings} buildingsOpen={panel === 'buildings'} onBuildings={() => { setJumpToBuilding(null); setPanel('buildings'); setDrawer(false); }}
           inventoryOpen={panel === 'inventory'} onInventory={() => { setPanel('inventory'); setDrawer(false); }}
           buildings3dOpen={panel === 'buildings3d'} onBuildings3d={() => { setPanel('buildings3d'); setDrawer(false); }}
@@ -389,6 +395,8 @@ export default function App() {
         {panel === 'team3d' && me.role === 'master' && <Suspense fallback={null}><TeamView3D agents={agents} onChat={(draft) => openChat(null, draft)} onBack={() => setPanel(null)} /></Suspense>}
         {panel === 'office' && me.role === 'master' && <Suspense fallback={null}><OfficeView onBack={() => setPanel(null)} /></Suspense>}
         {panel === 'docrenewals' && <DocumentRenewalsPage key={jumpToDocRenewal || 'list'} start={jumpToDocRenewal} onBack={() => { setJumpToDocRenewal(null); setPanel(null); }} />}
+        {panel === 'projectmoney' && <ProjectMoneyPage key={moneyFocus || 'first'} focus={moneyFocus} onBack={() => setPanel(null)}
+          chat={agents.length ? { user: me, agents, folders: config.folders, dm, voiceEnabled: config.voice, onOpenFiles: () => setPanel('files') } : null} />}
         {panel === 'renewals' && <LeaseRenewalsPage key={jumpToRenewal || 'list'} open={jumpToRenewal} onBack={() => setPanel(null)}
           chat={agents.length ? { user: me, agents, folders: config.folders, dm, voiceEnabled: config.voice, onOpenFiles: () => setPanel('files') } : null} />}
         {panel === 'case' && caseKey && (
