@@ -10,6 +10,9 @@ import Picker from './Picker';
 const FIELD = 'glass w-full rounded-xl px-3.5 py-2.5 outline-none focus:border-p1/70';
 const BTN = 'rounded-xl bg-p1/80 px-4 py-2 text-sm font-medium disabled:opacity-40';
 
+// Off answers from its notes only; Look up reads saifsys and sends unit photos; Look up and act can also book.
+const DOORS = [['none', 'Off'], ['read', 'Look up'], ['write', 'Look up and act']];
+
 export function Agents() {
   const [data, setData] = useState(null);
   const [msg, setMsg] = useState('');
@@ -59,6 +62,15 @@ export function Agents() {
               )}
               <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={a.active} onChange={(e) => setAgent(i, { active: e.target.checked })} />Automatic reply</label>
               <button type="button" onClick={() => window.confirm(`Remove "${a.name || 'this agent'}" from here?`) && setData({ ...data, agents: data.agents.filter((_, j) => j !== i) })} aria-label={`Remove ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-full text-mute hover:bg-white/10"><Trash2 size={16} /></button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-mute">saifsys ARS</span>
+              <div role="radiogroup" aria-label="What it may do in saifsys" className="flex rounded-full border border-stroke p-1">
+                {DOORS.map(([d, label]) => (
+                  <button key={d} type="button" role="radio" aria-checked={(a.door || 'none') === d} onClick={() => setAgent(i, { door: d })}
+                    className={`rounded-full px-3 py-1 ${(a.door || 'none') === d ? 'bg-white/10 text-txt' : 'text-mute hover:text-txt'}`}>{label}</button>
+                ))}
+              </div>
             </div>
             {a.agent_id || a.pick
               ? <p className="text-xs text-mute">It answers guests from the prompt of this agent on the Agents page. Change it there.</p>

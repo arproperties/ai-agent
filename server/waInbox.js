@@ -58,6 +58,12 @@ function wordsOf(m) {
   return caption ? `${kind} ${caption}` : kind;
 }
 
+// A photo or a file (a receipt) someone sent: Meta's id for it, to fetch later. Voice notes and videos are not kept.
+function mediaOf(m) {
+  const x = ['image', 'document'].includes(m.type) ? m[m.type] : null;
+  return x?.id ? { id: String(x.id), mime: String(x.mime_type || ''), name: String(x.filename || '') } : null;
+}
+
 /** What one post holds: { incoming: [...], statuses: [{ id, status }] }. Posts about another number are left out. */
 export function readWebhook(payload, only = '') {
   const out = { incoming: [], statuses: [] };
@@ -68,7 +74,7 @@ export function readWebhook(payload, only = '') {
       const names = new Map((v.contacts || []).map((c) => [String(c.wa_id), String(c.profile?.name || '').trim()]));
       for (const m of v.messages || []) {
         if (!m?.id || !m.from) continue;
-        out.incoming.push({ id: String(m.id), from: String(m.from).replace(/\D/g, ''), name: names.get(String(m.from)) || '', type: String(m.type || ''), body: wordsOf(m), replyId: String(m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || ''), at: Number(m.timestamp) || Math.floor(Date.now() / 1000) });
+        out.incoming.push({ id: String(m.id), from: String(m.from).replace(/\D/g, ''), name: names.get(String(m.from)) || '', type: String(m.type || ''), body: wordsOf(m), replyId: String(m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || ''), media: mediaOf(m), at: Number(m.timestamp) || Math.floor(Date.now() / 1000) });
       }
       for (const s of v.statuses || []) if (s?.id && s.status) out.statuses.push({ id: String(s.id), status: String(s.status) });
     }
@@ -81,9 +87,9 @@ async function keep(parsed) {
   for (const m of parsed.incoming) {
     if (!(await db.prepare('SELECT 1 AS x FROM wa_messages WHERE wa_id = ?').get(m.id))) fresh.push(m);
     await db.prepare(
-      `INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES (?, 'in', ?, ?, ?, ?, ?)
+      `INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at, media_id, media_mime, media_name) VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (wa_id) DO NOTHING`,
-    ).run(m.id, m.from, m.name, m.type, m.body, m.at);
+    ).run(m.id, m.from, m.name, m.type, m.body, m.at, m.media?.id || null, m.media?.mime || null, m.media?.name || null);
   }
   for (const s of parsed.statuses) await db.prepare('UPDATE wa_messages SET status = ? WHERE wa_id = ?').run(s.status, s.id);
   if (fresh.length || parsed.statuses.length) changed(fresh[0]?.from);
@@ -142,6 +148,46 @@ async function sendMeta(payload) {
   if (!r.ok) throw new Error(`Meta said ${r.status}: ${j?.error?.message || 'no reason given'}`);
   return String(j?.messages?.[0]?.id || '');
 }
+// Pictures, both ways. Tests replace the two calls to Meta with useWaMedia({ download, upload }).
+let waMedia = null;
+export function useWaMedia(fn) { waMedia = fn || null; }
+const MAX_FILE = 10 * 1024 * 1024;
+const graph = () => `https://graph.facebook.com/${process.env.WHATSAPP_API_VERSION || 'v25.0'}`;
+
+/** A file someone sent, by Meta's media id: { bytes, mime }. */
+async function downloadMedia(mediaId) {
+  if (waMedia) return waMedia.download(mediaId);
+  const auth = { authorization: `Bearer ${await setting('access_token')}` };
+  const info = await (await fetch(`${graph()}/${encodeURIComponent(mediaId)}`, { headers: auth, signal: AbortSignal.timeout(15000) })).json().catch(() => ({}));
+  if (!info?.url) throw new Error('Meta has no such file any more.');
+  if (Number(info.file_size) > MAX_FILE) throw new Error('That file is over 10 MB.');
+  const r = await fetch(info.url, { headers: auth, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`Meta said ${r.status} for the file.`);
+  const bytes = Buffer.from(await r.arrayBuffer());
+  if (bytes.length > MAX_FILE) throw new Error('That file is over 10 MB.');
+  return { bytes, mime: String(info.mime_type || '') };
+}
+
+/** One picture to a guest, shown in the chat like any reply. */
+async function sendImage(to, { bytes, mime, caption = '' }) {
+  let mediaId;
+  if (waMedia) mediaId = await waMedia.upload(bytes, mime);
+  else {
+    const form = new FormData();
+    form.set('messaging_product', 'whatsapp');
+    form.set('type', mime);
+    form.set('file', new Blob([bytes], { type: mime }), 'photo');
+    const r = await fetch(`${graph()}/${await setting('phone_id')}/media`, { method: 'POST', headers: { authorization: `Bearer ${await setting('access_token')}` }, body: form, signal: AbortSignal.timeout(30000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.id) throw new Error(`Meta said ${r.status}: ${j?.error?.message || 'the picture was not accepted'}`);
+    mediaId = j.id;
+  }
+  const waId = (await sendMeta({ messaging_product: 'whatsapp', to, type: 'image', image: { id: mediaId, ...(caption ? { caption } : {}) } })) || `agent:img:${Date.now()}`;
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, status, at) VALUES (?, 'out', ?, 'Agent: photo', 'image', ?, 'sent', ?) ON CONFLICT (wa_id) DO NOTHING")
+    .run(waId, to, caption ? `[photo] ${caption}` : '[photo]', Math.floor(Date.now() / 1000));
+  changed(to);
+}
+
 const sendText = (to, text) => sendMeta({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } });
 
 // one answer at a time for each number, in the order they asked
@@ -169,13 +215,13 @@ export async function agentReply(incoming) {
   // several messages at once from one guest are one question
   const asked = new Map();
   for (const m of incoming) {
-    if (m.type !== 'text' || !m.body) continue;
+    if (!m.body || (m.type !== 'text' && !m.media)) continue;
     const had = asked.get(m.from);
-    asked.set(m.from, had ? { ...m, body: `${had.body}\n${m.body}` } : m);
+    asked.set(m.from, had ? { ...m, body: `${had.body}\n${m.body}`, ids: [...had.ids, m.id] } : { ...m, ids: [m.id] });
   }
   for (const m of asked.values()) {
     try {
-      const r = await agentHandle(m.from, m.body, m.id);
+      const r = await agentHandle(m.from, m.body, m.ids, { download: downloadMedia, sendImage });
       if (!r.handled) continue;
       answered.add(m.from);
       if (!r.out) continue;

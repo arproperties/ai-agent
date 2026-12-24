@@ -2433,6 +2433,12 @@ await db.exec(`
   );
   -- a row can point at an agent made on the Agents page: it then answers from that agent's prompt
   ALTER TABLE wa_agents ADD COLUMN IF NOT EXISTS agent_id INTEGER REFERENCES agents(id) ON DELETE CASCADE;
+  -- a photo or file a person sent: only Meta's id is kept, the agent fetches the file when it needs it
+  ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS media_id TEXT;
+  ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS media_mime TEXT;
+  ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS media_name TEXT;
+  -- what an agent may do in saifsys: none (text only), read or write (server/waDoor.js)
+  ALTER TABLE wa_agents ADD COLUMN IF NOT EXISTS door TEXT NOT NULL DEFAULT 'none';
   -- the renewal agent, once, switched off: deleting it does not bring it back
   INSERT INTO wa_agents (name, active, instructions)
     SELECT 'Renewal', FALSE, 'Questions about renewing a tenancy or extending a stay.
