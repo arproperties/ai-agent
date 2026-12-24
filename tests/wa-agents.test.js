@@ -132,23 +132,32 @@ test('automatic replies can be switched off for one chat, and back on', async ()
   assert.deepEqual(sent, ['Check-in is from 3 PM.']);
 });
 
-test('an agent with the saifsys door: tools by level, only ARS modules, the sender number as a fact, refusals handed back', async () => {
+test('an agent with the saifsys door: tools by level, booking only, the sender number as a fact, refusals handed back', async () => {
   process.env.SAIFSYS_API_KEY = 'k'; process.env.SAIFSYS_ACTION_KEY = 'a'; process.env.SAIFSYS_URL = 'http://127.0.0.1:9';
   const { doorTools, runDoor } = await import('../server/waDoor.js');
   assert.deepEqual(doorTools('none'), []);
+  assert.deepEqual(doorTools('read').map((t) => t.name), ['saifsys_read', 'send_unit_photos']);
   assert.deepEqual(doorTools('write').map((t) => t.name), ['saifsys_read', 'send_unit_photos', 'saifsys_act']);
-  // a shut door does nothing, and no agent reaches a module outside ARS
-  assert.match(await runDoor('none', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: {} }), /may not do that/);
-  assert.match(await runDoor('write', 'saifsys_read', { module: 'hr', action: 'x' }), /not open/);
-  assert.match(await runDoor('write', 'saifsys_act', { module: 'realestate_renewal', action: 'x', act_as: 'a@b.co', body: {} }), /not open/);
+  assert.equal(doorTools('write').at(-1).input_schema.properties.act_as, undefined); // the model cannot name who acts
+  // a shut door does nothing, Look up cannot act, and nothing reaches a module beyond ARS bookings
+  const ctx = { phone: G };
+  assert.match(await runDoor('none', 'saifsys_read', { module: 'ars', action: 'x' }, ctx), /may not do that/);
+  assert.match(await runDoor('read', 'saifsys_act', { module: 'ars_booking', action: 'quote', body: {} }, ctx), /may not do that/);
+  assert.match(await runDoor('write', 'saifsys_read', { module: 'hr', action: 'x' }, ctx), /not open/);
+  for (const module of ['ars_payment', 'ars_renewal', 'ars_block', 'realestate_renewal']) {
+    assert.match(await runDoor('write', 'saifsys_act', { module, action: 'quote', body: {} }, ctx), /not open/);
+  }
+  assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_booking', action: 'cancel', body: {} }, ctx), /Only quote and create/);
   // saifsys not answering comes back as text for the agent, never as a crash
-  assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_block', action: 'quote', act_as: 'a@b.co', body: {} }), /saifsys did not answer/);
+  assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_booking', action: 'quote', body: {} }, ctx), /saifsys did not answer/);
 
-  await save({ agents: [{ name: 'Staff Desk', instructions: 'You take staff bookings.', door: 'write' }] });
-  assert.equal((await (await call('GET', '/agents')).json()).agents[0].door, 'write');
+  for (const door of ['read', 'write', 'none']) {
+    await save({ agents: [{ name: 'Desk', instructions: 'x', door }] });
+    assert.equal((await (await call('GET', '/agents')).json()).agents[0].door, door);
+  }
   assert.equal((await save({ agents: [{ name: 'X', instructions: 'x', door: 'root' }] })).status, 200); // an unknown level becomes none
   assert.equal((await (await call('GET', '/agents')).json()).agents[0].door, 'none');
-  await save({ agents: [{ name: 'Staff Desk', instructions: 'You take staff bookings.', door: 'write' }] });
+  await save({ agents: [{ name: 'Booking Desk', instructions: 'You take bookings.', door: 'write' }] });
 
   useAgentModel(async () => ({ agent: 1, in_scope: true, reply: '' })); // the router only picks the agent
   const seen = [];
@@ -156,69 +165,89 @@ test('an agent with the saifsys door: tools by level, only ARS modules, the send
     seen.push({ system, tools: tools.map((t) => t.name) });
     return messages.at(-1).content?.[0]?.type === 'tool_result'
       ? { content: [{ type: 'text', text: 'Saifsys said: ' + messages.at(-1).content[0].content.slice(0, 40) }] }
-      : { content: [{ type: 'tool_use', id: 't1', name: 'saifsys_act', input: { module: 'ars_payment', action: 'quote', act_as: 'a@b.co', body: {} } }] };
+      : { content: [{ type: 'tool_use', id: 't1', name: 'saifsys_act', input: { module: 'ars_booking', action: 'quote', body: {} } }] };
   });
-  assert.equal((await incoming('PAYMENT: booking ARS-26-00294 500 cash')).size, 1);
+  assert.equal((await incoming('Book unit 303 from 5 to 10 Jan')).size, 1);
   assert.match(seen[0].system, new RegExp(`\\+${G}`));
   assert.deepEqual(seen[0].tools, ['saifsys_read', 'send_unit_photos', 'saifsys_act']);
   assert.match(sent[0], /^Saifsys said: /);
   assert.match(sent[0], /saifsys did not answer/);
 });
 
-test('receipts in and unit photos out through the door', async () => {
-  // a fake saifsys that records what it is asked
+test('a booking goes in as Reem WhatsApp Agent for the sender, and the last reply carries its reference', async () => {
   const got = [];
-  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   const fake = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     let raw = '';
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       got.push({ path: `${url.searchParams.get('module')}/${url.searchParams.get('action')}`, body: raw ? JSON.parse(raw) : null });
-      const act = url.searchParams.get('action');
-      if (act === 'unit_photos') {
-        const two = url.searchParams.get('q') === 'JVC';
-        res.setHeader('content-type', 'application/json');
-        return res.end(JSON.stringify({ ok: true, units: two ? [{ unit: '303', building: 'JVC', photos: [] }, { unit: '304', building: 'JVC', photos: [] }]
-          : [{ unit: '303', building: 'JVC', photos: [{ photo_id: 7, primary: true }, { photo_id: 8, primary: false }] }] }));
-      }
-      if (act === 'unit_photo_file') { res.setHeader('content-type', 'image/png'); return res.end(PNG); }
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ ok: true, recorded: { payment_id: 1 } }));
+      res.end(JSON.stringify(url.searchParams.get('action') === 'create'
+        ? { ok: true, booking: { booking_id: 9, booking_number: 'ARS-26-00500', total: 1050 } }
+        : { ok: true, quote: { total: 1050 } }));
     });
   }).listen(0);
   process.env.SAIFSYS_API_KEY = 'k'; process.env.SAIFSYS_ACTION_KEY = 'a';
   process.env.SAIFSYS_URL = `http://127.0.0.1:${fake.address().port}`;
   try {
     const { runDoor } = await import('../server/waDoor.js');
-    // the webhook keeps a file's id, not the file
+    // whatever the model puts in, the name, the number and the guest come from Reem
+    const done = [];
+    await runDoor('write', 'saifsys_act', { module: 'ars_booking', action: 'create',
+      body: { unit_id: 3, check_in: '2027-01-05', check_out: '2027-01-10', expected_total: 1050, email: 'owner@x.co', act_as: 'owner@x.co', guest_id: 77, wa_phone: '971500000000' } }, { phone: G, done });
+    const posted = got.at(-1).body;
+    assert.equal(posted.as_agent, 'whatsapp');
+    assert.equal(posted.wa_phone, G);
+    assert.equal(posted.email, undefined);
+    assert.equal(posted.act_as, undefined);
+    assert.equal(posted.guest_id, undefined);
+    assert.equal(posted.unit_id, 3);
+    assert.deepEqual(done, [{ booking_number: 'ARS-26-00500' }]);
+
+    // the reply leaves out the reference: it is added
+    await save({ agents: [{ name: 'Booking Desk', instructions: 'You take bookings.', door: 'write' }] });
+    useAgentModel(async () => ({ agent: 1, in_scope: true, reply: '' }));
+    const create = { type: 'tool_use', id: 't1', name: 'saifsys_act', input: { module: 'ars_booking', action: 'create', body: { unit_id: 3, check_in: '2027-01-05', check_out: '2027-01-10', expected_total: 1050 } } };
+    useDoorModel(async ({ messages }) => (messages.at(-1).content?.[0]?.type === 'tool_result' ? { content: [{ type: 'text', text: 'You are booked!' }] } : { content: [create] }));
+    await incoming('YES');
+    assert.equal(sent.at(-1), 'You are booked!\n\nYour booking reference: ARS-26-00500');
+
+    // out of steps after the booking: one last answer with no tools says what was done
+    sent.length = 0;
+    const calls = [];
+    useDoorModel(async (a) => { calls.push(a); return a.tools ? { content: [{ ...create, id: `t${calls.length}` }] } : { content: [{ type: 'text', text: 'Booked unit 303, 5 to 10 Jan.' }] }; });
+    await incoming('YES');
+    assert.equal(calls.at(-1).tools, undefined);
+    assert.match(calls.at(-1).messages.at(-1).content.at(-1).text, /Stop using tools/);
+    assert.equal(sent.at(-1), 'Booked unit 303, 5 to 10 Jan.\n\nYour booking reference: ARS-26-00500');
+  } finally { fake.close(); }
+});
+
+test('unit photos out through the door; a webhook keeps a file\'s id', async () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const fake = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const act = url.searchParams.get('action');
+    if (act === 'unit_photo_file') { res.setHeader('content-type', 'image/png'); return res.end(PNG); }
+    const two = url.searchParams.get('q') === 'JVC';
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: true, units: two ? [{ unit: '303', building: 'JVC', photos: [] }, { unit: '304', building: 'JVC', photos: [] }]
+      : [{ unit: '303', building: 'JVC', photos: [{ photo_id: 7, primary: true }, { photo_id: 8, primary: false }] }] }));
+  }).listen(0);
+  process.env.SAIFSYS_API_KEY = 'k'; process.env.SAIFSYS_ACTION_KEY = 'a';
+  process.env.SAIFSYS_URL = `http://127.0.0.1:${fake.address().port}`;
+  try {
+    const { runDoor } = await import('../server/waDoor.js');
     const parsed = readWebhook({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '555' }, messages: [
       { id: 'wamid.IMG1', from: G, type: 'image', timestamp: '1', image: { id: 'MEDIA1', mime_type: 'image/png', caption: 'receipt' } },
       { id: 'wamid.AUD1', from: G, type: 'audio', timestamp: '1', audio: { id: 'MEDIA2' } }] } }] }] }, '555');
     assert.deepEqual(parsed.incoming.map((m) => m.media), [{ id: 'MEDIA1', mime: 'image/png', name: '' }, null]);
 
-    const now = Math.floor(Date.now() / 1000);
-    const row = await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at, media_id, media_mime) VALUES ('wamid.IMG1', 'in', ?, '', 'image', '[photo] receipt', ?, 'MEDIA1', 'image/png') RETURNING id").get(G, now);
-    const other = await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at, media_id, media_mime) VALUES ('wamid.IMG2', 'in', '971500000000', '', 'image', '[photo]', ?, 'MEDIA9', 'image/png') RETURNING id").get(now);
     const images = [];
-    const ctx = { phone: G, download: async () => ({ bytes: PNG, mime: 'image/png' }), sendImage: async (to, f) => { images.push({ to, mime: f.mime, caption: f.caption }); } };
-
-    // a receipt goes to saifsys with the payment: the number of the message is swapped for the file
-    const ok = JSON.parse(await runDoor('write', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: { booking_number: 'ARS-1', amount: 5, receipt_message_id: row.id } }, ctx));
-    assert.equal(ok.ok, true);
-    const posted = got.at(-1).body;
-    assert.equal(posted.receipt.data_base64, PNG.toString('base64'));
-    assert.match(posted.receipt.file_name, /^receipt-\d+\.png$/);
-    assert.equal(posted.receipt_message_id, undefined);
-    assert.equal(posted.email, 'a@b.co');
-    // a message from another chat, or one that does not exist, is refused and nothing goes to saifsys
-    const before = got.length;
-    assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: { receipt_message_id: other.id } }, ctx), /no file from this chat/);
-    assert.match(await runDoor('write', 'saifsys_act', { module: 'ars_payment', action: 'record', act_as: 'a@b.co', body: { receipt_message_id: 999999 } }, ctx), /no file from this chat/);
-    assert.equal(got.length, before);
-
-    // photos: exactly one unit, the first picture carries the caption
-    assert.deepEqual(JSON.parse(await runDoor('write', 'send_unit_photos', { unit: 'JVC 303' }, ctx)), { sent: 2, unit: '303', building: 'JVC' });
+    const ctx = { phone: G, sendImage: async (to, f) => { images.push({ to, mime: f.mime, caption: f.caption }); } };
+    // photos: exactly one unit, the first picture carries the caption; Look up may send them too
+    assert.deepEqual(JSON.parse(await runDoor('read', 'send_unit_photos', { unit: 'JVC 303' }, ctx)), { sent: 2, unit: '303', building: 'JVC' });
     assert.equal(images.length, 2);
     assert.equal(images[0].caption, 'JVC 303');
     assert.equal(images[1].caption, '');
@@ -243,4 +272,21 @@ test('the picture helpers: a guest sees the picture in the chat, and an agent se
   assert.match(seenSystemMessages.at(-1).content, new RegExp(`\\[file: message ${id}\\]`));
   assert.deepEqual(sent, ['Got it.']);
   useWaMedia(null);
+});
+
+test('files in every message sent together are seen, not only the last one', async () => {
+  await save({ agents: [{ name: 'Booking Desk', instructions: 'You take bookings.', door: 'read' }] });
+  useAgentModel(async () => ({ agent: 1, in_scope: true, reply: '' }));
+  let last;
+  useDoorModel(async ({ messages }) => { last = messages; return { content: [{ type: 'text', text: 'Thanks.' }] }; });
+  const now = Math.floor(Date.now() / 1000);
+  const img = await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at, media_id, media_mime) VALUES ('wamid.B1', 'in', ?, '', 'image', '[photo]', ?, 'M1', 'image/png') RETURNING id").get(G, now);
+  await db.prepare("INSERT INTO wa_messages (wa_id, direction, phone, name, kind, body, at) VALUES ('wamid.B2', 'in', ?, '', 'text', 'here is my receipt', ?)").run(G, now);
+  await agentReply([
+    { from: G, type: 'image', body: '[photo]', id: 'wamid.B1', media: { id: 'M1', mime: 'image/png', name: '' } },
+    { from: G, type: 'text', body: 'here is my receipt', id: 'wamid.B2' },
+  ]);
+  assert.equal(last.length, 1); // the batch is one question, not repeated from the history
+  assert.match(last[0].content, new RegExp(`\\[file: message ${img.id}\\]`));
+  assert.deepEqual(sent, ['Thanks.']);
 });

@@ -217,11 +217,11 @@ export async function agentReply(incoming) {
   for (const m of incoming) {
     if (!m.body || (m.type !== 'text' && !m.media)) continue;
     const had = asked.get(m.from);
-    asked.set(m.from, had ? { ...m, body: `${had.body}\n${m.body}` } : m);
+    asked.set(m.from, had ? { ...m, body: `${had.body}\n${m.body}`, ids: [...had.ids, m.id] } : { ...m, ids: [m.id] });
   }
   for (const m of asked.values()) {
     try {
-      const r = await agentHandle(m.from, m.body, m.id, { download: downloadMedia, sendImage });
+      const r = await agentHandle(m.from, m.body, m.ids, { download: downloadMedia, sendImage });
       if (!r.handled) continue;
       answered.add(m.from);
       if (!r.out) continue;

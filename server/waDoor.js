@@ -1,14 +1,17 @@
-import { db } from './db.js';
 import { askSaifsys, actSaifsys, fileFromSaifsys, saifsysConfigured, saifsysActionsConfigured } from './saifsys/client.js';
 
 // The door between a WhatsApp agent and saifsys. Nothing here knows what a booking or a payment is:
 // the agent's own prompt decides what to ask and when, and saifsys decides what it accepts. This file only
-// carries the call, and keeps the door to the modules listed below. Each agent on the Setup screen has the door
-// open or shut.
+// carries the call, and keeps the door to the modules listed below. Each agent on the Setup screen is Off, Look up
+// (read and send photos) or Look up and act.
+//
+// The agent acts with no saifsys user: every change goes in as "Reem WhatsApp Agent" (as_agent below), never under
+// a person the model names, and with the sender's number as Meta reported it, so saifsys books for that guest only.
+// For now it may only make a booking; payments (waiting for an admin's check) and date changes come next.
 
-export const DOOR_LEVELS = ['none', 'write']; // the door is open or shut; what an agent may do through it is in its own rules
+export const DOOR_LEVELS = ['none', 'read', 'write'];
 const READ_MODULES = ['ars'];
-const WRITE_MODULES = ['ars_booking', 'ars_renewal', 'ars_payment', 'ars_block'];
+const WRITE_MODULES = ['ars_booking'];
 
 const READ_TOOL = {
   name: 'saifsys_read',
@@ -19,12 +22,12 @@ const READ_TOOL = {
 };
 const WRITE_TOOL = {
   name: 'saifsys_act',
-  description: `Ask saifsys to do something. module is one of: ${WRITE_MODULES.join(', ')}; action is the saifsys action (most modules have a "quote" that saves nothing, then the real one). ` +
-    'act_as is the company email of the saifsys user the change is recorded under, as your instructions say. body is the JSON saifsys expects. ' +
-    'To attach a photo or file the person sent in this chat (a receipt) to a payment, put the number of its message in body.receipt_message_id; it is filed with the payment. ' +
-    'A refusal comes back as { error, code }: tell the person what saifsys said, never pretend it worked.',
-  input_schema: { type: 'object', required: ['module', 'action', 'act_as', 'body'], properties: {
-    module: { type: 'string', enum: WRITE_MODULES }, action: { type: 'string' }, act_as: { type: 'string' }, body: { type: 'object' } } },
+  description: `Make a booking in saifsys for the person you are chatting with. module is ${WRITE_MODULES.join(', ')}; action "quote" checks the unit, dates and price and saves nothing, then "create" ` +
+    'with expected_total = the quote\'s total makes it, only after the person said YES to the unit, dates and price. body: unit_id, check_in, check_out (YYYY-MM-DD, the day they leave), num_guests, ' +
+    'new_guest {first_name, last_name, email, nationality}. saifsys sets the price and finds the guest by their WhatsApp number itself. ' +
+    'A refusal comes back as { error, code }: tell the person what saifsys said, never pretend it worked. After a booking, give the booking number.',
+  input_schema: { type: 'object', required: ['module', 'action', 'body'], properties: {
+    module: { type: 'string', enum: WRITE_MODULES }, action: { type: 'string', enum: ['quote', 'create'] }, body: { type: 'object' } } },
 };
 
 const PHOTOS_TOOL = {
@@ -36,20 +39,9 @@ const PHOTOS_TOOL = {
 
 /** The tools an agent at this level carries. */
 export function doorTools(level) {
-  if (level === 'write') return [...(saifsysConfigured() ? [READ_TOOL, PHOTOS_TOOL] : []), ...(saifsysActionsConfigured() ? [WRITE_TOOL] : [])];
-  return [];
-}
-
-const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
-
-/** A file this chat's person sent, ready for saifsys: { file_name, data_base64 }. Only from the same chat, only what they sent. */
-async function receiptFrom(messageId, ctx) {
-  const row = await db.prepare("SELECT id, phone, direction, media_id, media_mime, media_name FROM wa_messages WHERE id = ?").get(Number(messageId) || 0);
-  if (!row || row.direction !== 'in' || row.phone !== ctx.phone || !row.media_id) throw new Error('That message has no file from this chat.');
-  const { bytes, mime } = await ctx.download(row.media_id);
-  const type = mime || row.media_mime || '';
-  const name = row.media_name || `receipt-${row.id}.${EXT[type] || 'jpg'}`;
-  return { file_name: name, data_base64: bytes.toString('base64') };
+  if (level === 'none' || !DOOR_LEVELS.includes(level)) return [];
+  const look = saifsysConfigured() ? [READ_TOOL, PHOTOS_TOOL] : [];
+  return level === 'write' && saifsysActionsConfigured() ? [...look, WRITE_TOOL] : look;
 }
 
 async function sendPhotos(input, ctx) {
@@ -75,24 +67,25 @@ async function sendPhotos(input, ctx) {
 /** Runs one tool call; always returns text for the model, never throws. */
 export async function runDoor(level, name, input = {}, ctx = {}) {
   try {
-    if (name === 'send_unit_photos' && level !== 'none') {
+    if (!DOOR_LEVELS.includes(level) || level === 'none') return JSON.stringify({ error: 'This agent may not do that.' });
+    if (name === 'send_unit_photos') {
       if (!ctx.sendImage || !ctx.phone) return JSON.stringify({ error: 'Pictures cannot be sent here.' });
       return await sendPhotos(input, ctx);
     }
-    if (name === 'saifsys_read' && level !== 'none') {
+    if (name === 'saifsys_read') {
       if (!READ_MODULES.includes(input.module)) return JSON.stringify({ error: 'That module is not open.' });
       return JSON.stringify(await askSaifsys(input.module, String(input.action || ''), input.params || {}));
     }
     if (name === 'saifsys_act' && level === 'write') {
       if (!WRITE_MODULES.includes(input.module)) return JSON.stringify({ error: 'That module is not open.' });
-      const email = String(input.act_as || '').trim().toLowerCase();
-      const body = { ...(input.body || {}) };
-      if (body.receipt_message_id) {
-        if (!ctx.download || !ctx.phone) return JSON.stringify({ error: 'A file cannot be taken from the chat here.' });
-        body.receipt = await receiptFrom(body.receipt_message_id, ctx);
-        delete body.receipt_message_id;
-      }
-      return JSON.stringify(await actSaifsys(input.module, String(input.action || ''), { ...body, email }));
+      const action = String(input.action || '');
+      if (!['quote', 'create'].includes(action)) return JSON.stringify({ error: 'Only quote and create are open.' });
+      if (!ctx.phone) return JSON.stringify({ error: 'The sender\'s number is missing.' });
+      // who it is recorded under and whose booking it is come from here, never from the model
+      const { email, act_as, as_agent, wa_phone, guest_id, ...body } = input.body || {};
+      const answer = await actSaifsys(input.module, action, { ...body, as_agent: 'whatsapp', wa_phone: ctx.phone });
+      if (action === 'create' && answer.booking) ctx.done?.push({ booking_number: answer.booking.booking_number });
+      return JSON.stringify(answer);
     }
     return JSON.stringify({ error: 'This agent may not do that.' });
   } catch (e) {
