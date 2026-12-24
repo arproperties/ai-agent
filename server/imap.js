@@ -189,24 +189,28 @@ const msgIds = (s) => String(s || '').match(/<[^>]+>/g) || [];
  * sent email in the same subject went to the person who wrote it.
  */
 export function answered(inbox, sent) {
+  return new Map([...answeredBy(inbox, sent)].map(([key, s]) => [key, s ? s.at : null]));
+}
+
+/** The same as answered(), but each key maps to the sent email that answered it (null = only flagged). */
+export function answeredBy(inbox, sent) {
   const byId = new Map();
   for (const s of sent) {
     for (const id of [s.inReplyTo, ...(s.references || [])].filter(Boolean)) {
-      if (!byId.has(id) || byId.get(id) > s.at) byId.set(id, s.at);
+      if (!byId.has(id) || byId.get(id).at > s.at) byId.set(id, s);
     }
   }
-  const out = new Map(); // key -> Date | null (null = answered, date unknown)
+  const out = new Map(); // key -> sent email | null (null = answered, which email unknown)
   for (const m of inbox) {
-    let when = m.messageId ? byId.get(m.messageId) : undefined;
-    if (!when) {
+    let hit = m.messageId ? byId.get(m.messageId) : undefined;
+    if (!hit) {
       const subj = bareSubject(m.subject);
       if (subj.length >= 4) {
-        const hit = sent.filter((s) => s.at > m.at && bareSubject(s.subject) === subj && s.to.some((a) => m.from.includes(a)))
+        hit = sent.filter((s) => s.at > m.at && bareSubject(s.subject) === subj && s.to.some((a) => m.from.includes(a)))
           .sort((a, b) => a.at - b.at)[0];
-        when = hit?.at;
       }
     }
-    if (when) out.set(m.key, when);
+    if (hit) out.set(m.key, hit);
     else if (m.answeredFlag) out.set(m.key, null);
   }
   return out;
@@ -224,6 +228,7 @@ export async function sentSince(c, since) {
     if (!uids.length) return out;
     for await (const m of c.fetch(uids, { uid: true, envelope: true, internalDate: true, headers: ['references'] }, { uid: true })) {
       out.push({
+        uid: m.uid,
         inReplyTo: msgIds(m.envelope?.inReplyTo)[0],
         references: msgIds(m.headers?.toString()),
         subject: m.envelope?.subject,

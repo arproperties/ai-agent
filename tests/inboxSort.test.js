@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, reset, makeUser, closeDb } from './helpers/db.js';
-import { sortInbox, inboxSummary, decide, pushNew, quietHour, inboxKit } from '../server/inboxSort.js';
+import { sortInbox, inboxSummary, decide, pushNew, quietHour, inboxKit, ownWords } from '../server/inboxSort.js';
 import { briefing } from '../server/briefing.js';
 
 test.after(() => closeDb());
@@ -143,4 +143,60 @@ test('the briefing carries the inbox and the chat tool answers from it; staff ge
   assert.match(out.content, /NEEDS YOU \(1\)/);
   assert.match(out.content, /\[id: INBOX:1\]/);
   assert.equal(inboxKit({ id: 9, role: 'user' }), null);
+});
+
+test('one answer closes the other open emails from that sender it settles, and only those', async () => {
+  await reset();
+  const u = await master();
+  await sortInbox(u, { at: NOON, ask: model, read: mailbox([
+    mail(1, 'hr@company.ae', 'Invoice: settlement for Ashique', NOON - 3000),
+    mail(2, 'hr@company.ae', 'Invoice: flight ticket for Hany', NOON - 2900),
+    mail(3, 'hr@company.ae', 'Invoice: reminder, settlements', NOON - 2800),
+    mail(4, 'lawyer@law.ae', 'Invoice: court fee', NOON - 2700),
+  ]) });
+  const items = await db.prepare('SELECT id, uid FROM inbox_items WHERE user_id = ? ORDER BY uid').all(u.id);
+  const idOf = (uid) => items.find((i) => i.uid === uid).id;
+  const prompts = [];
+  // He answers the reminder (uid 3); the model says his answer also settles ref 1.
+  const read = async () => ({
+    mail: [], lastUid: 100, uidValidity: 7, replied: new Set([`o${idOf(3)}`]),
+    answers: new Map([[`o${idOf(3)}`, { at: NOON - 100, text: 'Approved. Please proceed with the settlements.' }]]),
+  });
+  await sortInbox(u, { at: NOON, read, ask: async (p, o) => { prompts.push(p); return /<his_answer>/.test(p) ? '[1]' : model(p, o); } });
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /Approved\. Please proceed/);
+  assert.match(prompts[0], /settlement for Ashique/);
+  assert.match(prompts[0], /flight ticket for Hany/);
+  assert.doesNotMatch(prompts[0], /court fee/, 'only the same sender');
+  const s = await inboxSummary(u.id, NOON);
+  assert.deepEqual(s.needs.map((n) => n.subject).sort(), ['Invoice: court fee', 'Invoice: flight ticket for Hany']);
+});
+
+test('a broken answer from the model leaves the other emails open and keeps the look', async () => {
+  await reset();
+  const u = await master();
+  await sortInbox(u, { at: NOON, ask: model, read: mailbox([mail(1, 'hr@company.ae', 'Invoice one', NOON - 3000), mail(2, 'hr@company.ae', 'Invoice two', NOON - 2000)]) });
+  const two = await db.prepare('SELECT id FROM inbox_items WHERE uid = 2').get();
+  const read = async () => ({ mail: [], lastUid: 100, uidValidity: 7, replied: new Set([`o${two.id}`]), answers: new Map([[`o${two.id}`, { at: NOON, text: 'ok' }]]) });
+  await sortInbox(u, { at: NOON, read, ask: async () => 'no json here' });
+  const s = await inboxSummary(u.id, NOON);
+  assert.deepEqual(s.needs.map((n) => n.subject), ['Invoice one']);
+});
+
+test('"that is resolved" in the chat takes the email off the list', async () => {
+  await reset();
+  const u = await master();
+  await sortInbox(u, { at: NOON, ask: model, read: mailbox([mail(1, 'hr@company.ae', 'Invoice one'), mail(2, 'hr@company.ae', 'Invoice two')]) });
+  const kit = inboxKit(u);
+  const out = await kit.run({ id: 't', name: 'inbox_done', input: { email_ids: ['INBOX:1'] } });
+  assert.match(out.content, /Off the list: Invoice one/);
+  const s = await inboxSummary(u.id, NOON);
+  assert.deepEqual(s.needs.map((n) => n.subject), ['Invoice two']);
+  assert.match((await kit.run({ id: 't', name: 'inbox_done', input: { email_ids: ['INBOX:1'] } })).content, /None of those/);
+});
+
+test('his own words in a reply leave out the quoted email', () => {
+  assert.equal(ownWords('Approved. Please proceed.\n\nOn Tue, 23 Dec 2026 at 10:42, HR <hr@x.ae> wrote:\n> Dear Sir'), 'Approved. Please proceed.');
+  assert.equal(ownWords('Fine\n-----Original Message-----\nFrom: HR'), 'Fine');
+  assert.equal(ownWords('Just this'), 'Just this');
 });
