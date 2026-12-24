@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, reset, makeUser, closeDb } from './helpers/db.js';
-import { sortInbox, inboxSummary, decide, pushNew, quietHour, inboxKit, ownWords } from '../server/inboxSort.js';
+import { sortInbox, inboxSummary, decide, pushNew, quietHour, inboxKit, ownWords, sameThread } from '../server/inboxSort.js';
 import { briefing } from '../server/briefing.js';
 
 test.after(() => closeDb());
@@ -199,4 +199,45 @@ test('his own words in a reply leave out the quoted email', () => {
   assert.equal(ownWords('Approved. Please proceed.\n\nOn Tue, 23 Dec 2026 at 10:42, HR <hr@x.ae> wrote:\n> Dear Sir'), 'Approved. Please proceed.');
   assert.equal(ownWords('Fine\n-----Original Message-----\nFrom: HR'), 'Fine');
   assert.equal(ownWords('Just this'), 'Just this');
+});
+
+test('a later email in the thread from staff that shows it is handled closes the open one', async () => {
+  await reset();
+  const u = await master();
+  const fee = 'Court fee for the rent case against a tenant';
+  await sortInbox(u, { at: NOON, ask: model, read: mailbox([
+    mail(1, 'accounts@law.ae', `Invoice: ${fee}`, NOON - 7200),
+    mail(2, 'bank@bank.ae', 'Invoice to sign', NOON - 7100),
+  ]) });
+  const prompts = [];
+  const rona = { ...mail(3, 'rona@company.ae', `Payment Confirmation - RE: Invoice: ${fee}`, NOON - 600), text: 'Payment done, receipt attached.' };
+  const read = async () => ({ mail: [rona], lastUid: 101, uidValidity: 7, replied: new Set(), answers: new Map() });
+  await sortInbox(u, { at: NOON, read, ask: async (p, o) => {
+    if (/<later>/.test(p)) { prompts.push(p); return '{"settled": true}'; }
+    return model(p, o);
+  } });
+  assert.equal(prompts.length, 1, 'only the email in that thread is checked');
+  assert.match(prompts[0], /Payment done, receipt attached/);
+  const s = await inboxSummary(u.id, NOON);
+  const subjects = s.needs.map((n) => n.subject);
+  assert.ok(!subjects.includes(`Invoice: ${fee}`), 'the fee is off the list');
+  assert.ok(subjects.includes('Invoice to sign'), 'another thread stays');
+});
+
+test('a later email that only chases it leaves it open', async () => {
+  await reset();
+  const u = await master();
+  await sortInbox(u, { at: NOON, ask: model, read: mailbox([mail(1, 'a@law.ae', 'Invoice: status update required', NOON - 7200)]) });
+  const read = async () => ({ mail: [mail(2, 'legal@company.ae', 'Re: Invoice: status update required', NOON - 600)], lastUid: 101, uidValidity: 7, replied: new Set(), answers: new Map() });
+  await sortInbox(u, { at: NOON, read, ask: async (p, o) => (/<later>/.test(p) ? '{"settled": false}' : model(p, o)) });
+  const s = await inboxSummary(u.id, NOON);
+  assert.equal(s.needs.filter((n) => n.subject === 'Invoice: status update required').length, 1);
+});
+
+test('same thread: a reply to it, or its subject carried inside a new one; short subjects never match', () => {
+  const item = { message_id: '<a@x>', subject: 'Court fee for the rent case' };
+  assert.equal(sameThread(item, { refs: ['<a@x>'], subject: 'anything' }), true);
+  assert.equal(sameThread(item, { refs: [], subject: 'Payment Confirmation - RE: Court fee for the  rent case' }), true);
+  assert.equal(sameThread(item, { refs: [], subject: 'Another matter' }), false);
+  assert.equal(sameThread({ subject: 'Re: Hi' }, { subject: 'Hi there' }), false);
 });
