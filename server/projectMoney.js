@@ -778,7 +778,7 @@ export async function undoMoneyCard(user, id) {
 
 const PROJECT = { type: 'string', description: 'The project, if there is more than one (e.g. "JVC School"). Leave out when there is one.' };
 const CONTRACT = {
-  contractor: { type: 'string', description: 'Whose contract: the contractor\'s name as said ("Al Adeeb").' },
+  contractor: { type: 'string', description: 'Whose contract: the contractor\'s name as said ("Builder Co").' },
   contract_id: { type: 'integer', description: 'The contract\'s id from project_money, when the contractor has more than one.' },
 };
 const FILE = { type: 'string', description: 'The name of the file attached in this chat that this comes from (the PDF or photo), exactly as attached. Leave out if none.' };
