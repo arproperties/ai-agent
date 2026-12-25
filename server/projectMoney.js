@@ -1096,16 +1096,32 @@ export async function projectFiles(user, projectId) {
   return { files };
 }
 
+/** The project whose own chat this is (its page under Projects), for someone who sees project money; else null. */
+export async function moneyPage(user, conversationId) {
+  const row = await db.prepare(`SELECT p.id, p.name FROM project_money_chats c JOIN projects p ON p.id = c.project_id
+    WHERE c.user_id = ? AND c.conversation_id = ?`).get(user.id, Number(conversationId) || 0);
+  return row && (await canSeeMoney(user)) ? row : null;
+}
+
 export async function moneyChatBrief(user, conversationId) {
   const row = await db.prepare(`SELECT p.id, p.name FROM project_money_chats c JOIN projects p ON p.id = c.project_id
     WHERE c.user_id = ? AND c.conversation_id = ?`).get(user.id, Number(conversationId) || 0);
   if (!row || !(await canSeeMoney(user))) return null;
+  // The project's own notes are its memory here, in place of the person's memory and other chats,
+  // which this chat does not see: everyone on the project works from the same notes.
+  const notes = await db.prepare(`SELECT n.body, n.created_at, u.name AS by_name FROM project_money_notes n LEFT JOIN users u ON u.id = n.created_by
+    WHERE n.project_id = ? ORDER BY n.id DESC LIMIT 20`).all(row.id);
   // The page is this chat and nothing else: a small side panel holds the totals and the files, and any
   // picture of the money (milestones, payments, a trend) is drawn here in the chat, the way it is asked for.
   return `<project_money_page>\nThis chat is the page of ${row.name}: there is no fixed layout, only this chat and a small side panel with the totals and the files. ` +
     `${user.name} records by saying it or sending the file; you get each one ready on a card (money_ tools) and the totals update when they tap Save. ` +
     `When asked to show something (milestones, payments, what is left, a trend), draw it here as a dashboard block in the style asked for, ` +
-    `with the figures exactly as project_money gives them. Pass project "${row.name}". Answer money questions from project_money.\n</project_money_page>`;
+    `with the figures exactly as project_money gives them. Pass project "${row.name}". Answer money questions from project_money.\n` +
+    `This project is kept apart: this chat does not see ${user.name}'s memory or their other chats, and nothing said here is added to them. ` +
+    `Work only from this project's records, its notes and the files sent here. Anything to remember for the project (an agreement, a rule, a decision) ` +
+    `goes in a project note (money_note); never write a running total or a balance in a note, since project_money works those out fresh.\n` +
+    (notes.length ? `Project notes, newest first:\n${notes.map((n) => `- ${dubaiDate(Number(n.created_at) * 1000)} ${n.by_name || ''}: ${n.body}`).join('\n')}\n` : 'No project notes yet.\n') +
+    `</project_money_page>`;
 }
 
 // ---------- the morning check ----------

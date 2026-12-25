@@ -17,7 +17,7 @@ import { responsibilityKit } from './responsibilities.js';
 import { buildingKit } from './buildings.js';
 import { inventoryKit } from './inventory.js';
 import { projectKit } from './projects.js';
-import { moneyKit, moneyChatBrief, moneyHere, MONEY_RULE } from './projectMoney.js';
+import { moneyKit, moneyChatBrief, moneyHere, moneyPage, MONEY_RULE } from './projectMoney.js';
 import { planKit } from './projectPlans.js';
 import { caseKit } from './caseKit.js';
 import { whatsappKit } from './whatsapp.js';
@@ -893,6 +893,13 @@ async function runChat(req, res) {
       onPicture: (drawn, says) => { pictures.push(...drawn); caption = says; send('picture', pictures); },
     }));
   }
+  // A project's own chat (its page under Projects) is a project apart: it neither reads nor adds to the
+  // person's memory and their other chats. What it must remember goes in the project's notes instead.
+  const projectPage = !external && await moneyPage(user, convId).catch(() => null);
+  if (projectPage) {
+    const apart = new Set(['memory_history', 'search_chats', 'read_chat']);
+    for (let i = kits.length - 1; i >= 0; i--) if (kits[i].definitions.some((d) => apart.has(d.name))) kits.splice(i, 1);
+  }
   const kitFor = (name) => kits.find((k) => k.definitions.some((d) => d.name === name));
   // The case's number goes into the search too, so the case's own files come up first.
   // The company's own people get the Shelf the lean way (knowledge.js): pieces only when they
@@ -900,7 +907,10 @@ async function runChat(req, res) {
   // outside the company keeps the full hand: their Shelf is their own case, small and all of it to the point.
   const lean = !external;
   const lookFor = text || meta.map((f) => f.name).join(' ');
-  const { memories, pinned, knowledge } = await recall(reader, [lookFor, focus?.primary?.number].filter(Boolean).join(' '), { lean, said: lookFor });
+  const recalled = await recall(reader, [lookFor, focus?.primary?.number].filter(Boolean).join(' '), { lean, said: lookFor });
+  const { knowledge } = recalled;
+  const memories = projectPage ? [] : recalled.memories;
+  const pinned = projectPage ? [] : recalled.pinned;
   const library = { ...await libraryCatalog(reader, lean ? LEAN_FILES : 40), lean }; // same every turn, so read it once
   // Chats brought in by this message, plus any brought in earlier: once a chat is carried
   // into this conversation it stays for every message after it, which is what "this chat
@@ -1066,5 +1076,6 @@ async function runChat(req, res) {
   if (!res.writableEnded) { send('done', { messageId, userMessageId }); res.end(); }
 
   // 4. Learn from this turn (background, never blocks the reply)
-  if (reply && text) learn(user, text, reply, { agentId: agent.id, conversationId: convId }).catch((e) => console.error('[learn]', e.message));
+  // Not from a project's own chat: its facts are its records and notes, never the person's memory.
+  if (reply && text && !projectPage) learn(user, text, reply, { agentId: agent.id, conversationId: convId }).catch((e) => console.error('[learn]', e.message));
 }
