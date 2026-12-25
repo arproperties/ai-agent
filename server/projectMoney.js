@@ -695,9 +695,30 @@ const APPLY = {
     const now = await db.prepare(`SELECT ${keys.join(', ')} FROM ${spec.table} WHERE id = ?`).get(d.id);
     if (!now) throw bad('That record is no longer there.');
     await db.prepare(`UPDATE ${spec.table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => d.changes[k]), d.id);
+    // A payment made smaller must not stay counted in full on its bills and milestones: a 1,269,187.92
+    // payment corrected to 900,000 kept 1,269,187.92 on its bill. What it was for is cut to fit, in order.
+    if (d.what === 'payment' && 'amount' in d.changes) return { id: d.id, before: { ...now, _links: await fitLinks(d.id, Number(d.changes.amount)) } };
     return { id: d.id, before: now };
   },
 };
+
+/** Cut a payment's bill and milestone shares down to its amount (oldest bill first); returns them as they were, for Undo. */
+async function fitLinks(paymentId, amount) {
+  const bills = await db.prepare(`SELECT x.bill_id, x.amount FROM project_payment_bills x JOIN project_bills b ON b.id = x.bill_id
+    WHERE x.payment_id = ? ORDER BY b.bill_date, b.id`).all(paymentId);
+  const milestones = await db.prepare('SELECT milestone_id, amount FROM project_payment_milestones WHERE payment_id = ? ORDER BY milestone_id').all(paymentId);
+  for (const [list, table, key] of [[bills, 'project_payment_bills', 'bill_id'], [milestones, 'project_payment_milestones', 'milestone_id']]) {
+    let left = amount;
+    for (const x of list) {
+      const keep = Math.round(Math.min(Number(x.amount), Math.max(left, 0)) * 100) / 100;
+      left -= keep;
+      if (keep === Number(x.amount)) continue;
+      if (keep > 0) await db.prepare(`UPDATE ${table} SET amount = ? WHERE payment_id = ? AND ${key} = ?`).run(keep, paymentId, x[key]);
+      else await db.prepare(`DELETE FROM ${table} WHERE payment_id = ? AND ${key} = ?`).run(paymentId, x[key]);
+    }
+  }
+  return { bills, milestones };
+}
 
 // Undo: what Save did, taken back. Anything since built on it (a payment on a bill) stops it, and says so.
 const UNDO = {
@@ -738,8 +759,14 @@ const UNDO = {
   note: async (row) => { await db.prepare('DELETE FROM project_money_notes WHERE id = ?').run(row.saved_id); },
   correct: async (row) => {
     const spec = FIELDS[row.data.what];
-    const keys = Object.keys(row.before || {});
-    if (keys.length) await db.prepare(`UPDATE ${spec.table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => row.before[k]), row.saved_id);
+    const { _links: links, ...before } = row.before || {};
+    const keys = Object.keys(before);
+    if (links) {
+      await db.prepare('DELETE FROM project_payment_bills WHERE payment_id = ?').run(row.saved_id);
+      await db.prepare('DELETE FROM project_payment_milestones WHERE payment_id = ?').run(row.saved_id);
+      await insertLinks(row.saved_id, links);
+    }
+    if (keys.length) await db.prepare(`UPDATE ${spec.table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => before[k]), row.saved_id);
   },
 };
 
