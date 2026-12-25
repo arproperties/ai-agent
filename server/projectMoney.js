@@ -1044,13 +1044,41 @@ export async function moneyChat(user, projectId) {
 }
 
 /** For chat.js: a chat opened on a project's money page knows which project it is about. */
+/**
+ * A project's files, newest first, for the page's side panel: every file behind a record (anyone's,
+ * like the records themselves), then what this person sent in their own chat on the page and is not
+ * a record yet. Each file once, with what it is.
+ */
+export async function projectFiles(user, projectId) {
+  const project = (await moneyProjects(user)).find((p) => p.id === Number(projectId));
+  if (!project) return null;
+  const rows = await db.prepare(`
+    SELECT d.id, d.name, d.mime, d.created_at, f.what, f.ref FROM (
+      SELECT doc_id, 'Contract' AS what, contractor AS ref, 1 AS rank FROM project_contracts WHERE project_id = ? AND doc_id IS NOT NULL
+      UNION ALL SELECT b.doc_id, 'Bill', b.number, 2 FROM project_bills b JOIN project_contracts c ON c.id = b.contract_id WHERE c.project_id = ? AND b.doc_id IS NOT NULL
+      UNION ALL SELECT p.doc_id, 'Receipt', p.paid_on, 3 FROM project_payments p JOIN project_contracts c ON c.id = p.contract_id WHERE c.project_id = ? AND p.doc_id IS NOT NULL
+      UNION ALL SELECT doc_id, 'LPO', number, 4 FROM project_lpos WHERE project_id = ? AND doc_id IS NOT NULL
+      UNION ALL SELECT d.id, 'Sent in chat', NULL, 5 FROM documents d JOIN project_money_chats m ON m.conversation_id = d.conversation_id AND m.user_id = d.user_id
+        WHERE m.project_id = ? AND m.user_id = ?
+    ) f JOIN documents d ON d.id = f.doc_id AND d.path IS NOT NULL
+    ORDER BY f.rank, d.created_at DESC, d.id DESC`).all(project.id, project.id, project.id, project.id, project.id, user.id);
+  const seen = new Set();
+  const files = rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
+    .map((r) => ({ id: r.id, name: r.name, mime: r.mime, what: r.what, ref: r.ref || '', at: r.created_at }));
+  files.sort((a, b) => b.at - a.at || b.id - a.id);
+  return { files };
+}
+
 export async function moneyChatBrief(user, conversationId) {
   const row = await db.prepare(`SELECT p.id, p.name FROM project_money_chats c JOIN projects p ON p.id = c.project_id
     WHERE c.user_id = ? AND c.conversation_id = ?`).get(user.id, Number(conversationId) || 0);
   if (!row || !(await canSeeMoney(user))) return null;
-  return `<project_money_page>\nThis chat is on the money page of ${row.name}: the page beside it shows the contracts, bills, payments, milestones and LPOs. ` +
-    `${user.name} records by saying it or sending the file; you get each one ready on a card (money_ tools) and the page updates when they tap Save. ` +
-    `Pass project "${row.name}". Answer money questions from project_money.\n</project_money_page>`;
+  // The page is this chat and nothing else: a small side panel holds the totals and the files, and any
+  // picture of the money (milestones, payments, a trend) is drawn here in the chat, the way it is asked for.
+  return `<project_money_page>\nThis chat is the page of ${row.name}: there is no fixed layout, only this chat and a small side panel with the totals and the files. ` +
+    `${user.name} records by saying it or sending the file; you get each one ready on a card (money_ tools) and the totals update when they tap Save. ` +
+    `When asked to show something (milestones, payments, what is left, a trend), draw it here as a dashboard block in the style asked for, ` +
+    `with the figures exactly as project_money gives them. Pass project "${row.name}". Answer money questions from project_money.\n</project_money_page>`;
 }
 
 // ---------- the morning check ----------
@@ -1130,11 +1158,16 @@ projectMoneyRoutes.post('/cards/:id/undo', wrap(async (req, res) => send(res, aw
 projectMoneyRoutes.get('/watch', wrap(async (req, res) => res.json(await getWatch(req.user))));
 projectMoneyRoutes.put('/watch', wrap(async (req, res) => res.json(await setWatch(req.user, !!req.body?.on))));
 
-// A record's file (the contract, the bill, the receipt), for anyone who sees project money, whoever sent it.
+projectMoneyRoutes.get('/projects/:id/files', wrap(async (req, res) => send(res, await projectFiles(req.user, req.params.id))));
+
+// A record's file (the contract, the bill, the receipt), for anyone who sees project money, whoever sent it;
+// or a file this person sent in their own chat on a project's page.
 projectMoneyRoutes.get('/files/:doc', wrap(async (req, res) => {
   const id = Number(req.params.doc) || 0;
   const used = await db.prepare(`SELECT 1 FROM project_contracts WHERE doc_id = ? UNION ALL SELECT 1 FROM project_bills WHERE doc_id = ?
-    UNION ALL SELECT 1 FROM project_payments WHERE doc_id = ? UNION ALL SELECT 1 FROM project_lpos WHERE doc_id = ? LIMIT 1`).get(id, id, id, id);
+    UNION ALL SELECT 1 FROM project_payments WHERE doc_id = ? UNION ALL SELECT 1 FROM project_lpos WHERE doc_id = ?
+    UNION ALL SELECT 1 FROM documents d JOIN project_money_chats c ON c.conversation_id = d.conversation_id AND c.user_id = d.user_id
+      WHERE d.id = ? AND d.user_id = ? LIMIT 1`).get(id, id, id, id, id, req.user.id);
   const doc = used && await db.prepare('SELECT name, mime, path FROM documents WHERE id = ? AND path IS NOT NULL').get(id);
   if (!doc) return res.status(404).json({ error: 'Not found' });
   res.set('Cache-Control', 'private, max-age=3600').set('X-Content-Type-Options', 'nosniff')

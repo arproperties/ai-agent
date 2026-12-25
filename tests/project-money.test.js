@@ -5,7 +5,7 @@ import { saveProject, proposeDelivery, acceptDelivery } from '../server/projects
 import {
   canSeeMoney, moneyProjects, moneyKit, projectBook, getCard, chatMoneyCards, saveMoneyCard, cancelMoneyCard, undoMoneyCard,
   proposeContract, proposeBill, proposePayment, proposeLink, proposeMilestones, proposeProgress, proposeLpo, proposeLpoUpdate, proposeNote, proposeCorrect,
-  moneyChat, moneyChatBrief, moneyHere, setWatch, morningCheck, money, cleanDate,
+  moneyChat, moneyChatBrief, moneyHere, projectFiles, setWatch, morningCheck, money, cleanDate,
 } from '../server/projectMoney.js';
 
 test.after(() => closeDb());
@@ -217,9 +217,28 @@ test('the page has its own chat, which knows its project', async () => {
   const b = await moneyChat(s.francis, s.projectId);
   assert.equal(a.conversationId, b.conversationId);
   assert.equal(a.agentId, s.director);
-  assert.match(await moneyChatBrief(s.francis, a.conversationId), /money page of JVC School/);
+  assert.match(await moneyChatBrief(s.francis, a.conversationId), /This chat is the page of JVC School/);
   assert.equal(await moneyChat(s.store, s.projectId), null);
   assert.equal(await moneyChatBrief(s.tauqeer, a.conversationId), null);
+});
+
+test('the side panel lists the files behind records for all, and chat files only for who sent them', async () => {
+  const s = await setup();
+  const page = await moneyChat(s.francis, s.projectId);
+  const doc = async (user, name, conv) => (await db.prepare(`INSERT INTO documents (user_id, name, mime, path, conversation_id)
+    VALUES (?, ?, 'application/pdf', '/tmp/x.pdf', ?) RETURNING id`).run(user.id, name, conv)).id;
+  const contractDoc = await doc(s.francis, 'contract.pdf', page.conversationId);
+  const sent = await doc(s.francis, 'boq.pdf', page.conversationId);
+  await doc(s.francis, 'elsewhere.pdf', s.conv); // a file in another chat is not the project's
+  await save(s.francis, await proposeContract(s.francis, { contractor: 'Builder Co LLC', title: 'Structure', value: '1,000,000', file: 'contract.pdf' }, { conversationId: page.conversationId }));
+
+  const mine = (await projectFiles(s.francis, s.projectId)).files;
+  assert.deepEqual(mine.map((f) => [f.name, f.what]).sort(), [['boq.pdf', 'Sent in chat'], ['contract.pdf', 'Contract']]);
+  assert.equal(mine.find((f) => f.id === contractDoc).ref, 'Builder Co LLC');
+  // Tauqeer sees the contract's file, not what Francis sent in his own chat.
+  assert.deepEqual((await projectFiles(s.tauqeer, s.projectId)).files.map((f) => f.id), [contractDoc]);
+  assert.ok(!(await projectFiles(s.tauqeer, s.projectId)).files.some((f) => f.id === sent));
+  assert.equal(await projectFiles(s.store, s.projectId), null);
 });
 
 test('the morning check: only for who switched it on, once a morning, and only what is new', async () => {
