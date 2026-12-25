@@ -5,7 +5,7 @@ import { saveProject, proposeDelivery, acceptDelivery } from '../server/projects
 import {
   canSeeMoney, moneyProjects, moneyKit, projectBook, getCard, chatMoneyCards, saveMoneyCard, cancelMoneyCard, undoMoneyCard,
   proposeContract, proposeBill, proposePayment, proposeLink, proposeMilestones, proposeProgress, proposeLpo, proposeLpoUpdate, proposeNote, proposeCorrect,
-  moneyChat, moneyChatBrief, moneyHere, projectFiles, setWatch, morningCheck, money, cleanDate,
+  moneyChat, moneyChatBrief, moneyHere, moneyPage, projectFiles, setWatch, morningCheck, money, cleanDate,
 } from '../server/projectMoney.js';
 
 test.after(() => closeDb());
@@ -241,6 +241,19 @@ test('the page has its own chat, which knows its project', async () => {
   assert.match(await moneyChatBrief(s.francis, a.conversationId), /This chat is the page of JVC School/);
   assert.equal(await moneyChat(s.store, s.projectId), null);
   assert.equal(await moneyChatBrief(s.tauqeer, a.conversationId), null);
+});
+
+test('a project\'s own chat is kept apart: it is known as the project\'s page, and its notes are its memory', async () => {
+  const s = await setup();
+  const page = await moneyChat(s.francis, s.projectId);
+  assert.deepEqual(await moneyPage(s.francis, page.conversationId), { id: s.projectId, name: 'JVC School' });
+  assert.equal(await moneyPage(s.francis, s.conv), null); // an ordinary chat is not
+  assert.equal(await moneyPage(s.tauqeer, page.conversationId), null); // nor someone else\'s page chat
+  await withContract(s);
+  await save(s.francis, await proposeNote(s.francis, { note: 'Retention is released 5% at handover' }, { conversationId: page.conversationId }));
+  const brief = await moneyChatBrief(s.francis, page.conversationId);
+  assert.match(brief, /does not see Francis's memory or their other chats/);
+  assert.match(brief, /Retention is released 5% at handover/);
 });
 
 test('the side panel lists the files behind records for all, and chat files only for who sent them', async () => {
