@@ -176,6 +176,27 @@ test('a correction changes the field and Undo puts it back; a receipt can be att
   await assert.rejects(proposeCorrect(s.store, { what: 'payment', id: pay.saved_id, changes: { amount: 1 } }), /There is no payment/);
 });
 
+test('a payment corrected down is cut to fit on its bill, and Undo puts the old share back', async () => {
+  const s = await setup();
+  await withContract(s);
+  const bill = await save(s.francis, await proposeBill(s.francis, { number: 'BC/07', bill_date: '2026-05-15', kind: 'progress', basis: 'this_bill', work: 1_000_000,
+    taxable: 1_000_000, vat: 50_000, total: 1_050_000 }, { conversationId: s.conv }));
+  const pay = await save(s.francis, await proposePayment(s.francis, { paid_on: '2026-05-25', amount: 1_050_000, bills: [{ bill: `#${bill.saved_id}` }] }, { conversationId: s.conv }));
+  const share = async () => Number((await db.prepare('SELECT amount FROM project_payment_bills WHERE payment_id = ?').get(pay.saved_id)).amount);
+  assert.equal(await share(), 1_050_000);
+
+  const fix = await save(s.francis, await proposeCorrect(s.francis, { what: 'payment', id: pay.saved_id, changes: { amount: '900,000' } }, { conversationId: s.conv }));
+  assert.equal(await share(), 900_000);
+  let b = (await projectBook(s.francis, s.projectId)).contracts[0].bills[0];
+  assert.equal(b.paid, 900_000);
+  assert.equal(b.status, 'part');
+
+  await undoMoneyCard(s.francis, fix.id);
+  assert.equal(await share(), 1_050_000);
+  b = (await projectBook(s.francis, s.projectId)).contracts[0].bills[0];
+  assert.equal(b.status, 'paid');
+});
+
 test('an LPO counts the deliveries the store recorded in Projects, and what is said came', async () => {
   const s = await setup();
   await save(s.francis, await proposeLpo(s.francis, { number: '45', supplier: 'Block Co', lpo_date: '2026-11-01', due_date: '2026-11-20',
