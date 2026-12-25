@@ -350,6 +350,8 @@ app.get('/api/conversations', wrap(async (req, res) => {
   res.json(await db.prepare(`SELECT c.id, c.title, c.updated_at, c.pinned_at,
       (SELECT agent_id FROM messages m WHERE m.conversation_id = c.id AND agent_id IS NOT NULL ORDER BY m.id DESC LIMIT 1) agent_id
     FROM conversations c WHERE c.user_id = ?
+      -- a project's money chat lives on its Project money page, never in the chat list
+      AND NOT EXISTS (SELECT 1 FROM project_money_chats p WHERE p.conversation_id = c.id)
     ORDER BY c.pinned_at DESC NULLS LAST, c.updated_at DESC LIMIT 200`).all(req.user.id));
 }));
 // search chat titles and message text; returns a short snippet around the match
@@ -361,7 +363,7 @@ app.get('/api/conversations/search', wrap(async (req, res) => {
       (SELECT agent_id FROM messages m WHERE m.conversation_id = c.id AND agent_id IS NOT NULL ORDER BY m.id DESC LIMIT 1) agent_id,
       (SELECT content FROM messages m WHERE m.conversation_id = c.id AND m.content ILIKE ? ESCAPE '\\' ORDER BY m.id DESC LIMIT 1) hit
     FROM conversations c
-    WHERE c.user_id = ? AND (c.title ILIKE ? ESCAPE '\\' OR EXISTS
+    WHERE c.user_id = ? AND NOT EXISTS (SELECT 1 FROM project_money_chats p WHERE p.conversation_id = c.id) AND (c.title ILIKE ? ESCAPE '\\' OR EXISTS
       (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.content ILIKE ? ESCAPE '\\'))
     ORDER BY c.updated_at DESC LIMIT 50`).all(like, req.user.id, like, like);
   res.json(rows.map(({ hit, ...c }) => {
