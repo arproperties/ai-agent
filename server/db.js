@@ -3470,3 +3470,170 @@ await db.exec(`
     day TEXT NOT NULL
   );
 `);
+
+// ---------- Project money (2026-12-25) ----------
+// A building project's contractors, their bills, the payments and what they paid, milestones and
+// LPOs, recorded from chat on a card (server/projectMoney.js, the sums in projectMoneyMath.js).
+// Beside the Projects tables, never changing them. Amounts in AED; dates "YYYY-MM-DD".
+//   project_contracts: value is without VAT. replaced_by: the contract that applies instead, when
+//     two were signed for the same job, so the two are never mixed.
+//   project_milestones: main_id set on a sub-milestone (one level). amount without VAT; 0 on a main
+//     one = the sum of its subs. done_pct only when a person said it, else worked out.
+//   project_bills: what a contractor claimed. basis: the work figure is to date or this bill only.
+//     total is what the bill asks, VAT in. words_total the amount in words, when it was read.
+//     refers_to: the bill a supplementary one corrects.
+//   project_bill_parts: a bill's work by milestone, this bill only (without VAT).
+//   project_payments: money sent, as paid (VAT in). doc_id the receipt.
+//   project_payment_bills / project_payment_milestones: what a payment was for, when someone said.
+//     Anything not said is matched by the code each time it is read, and shown as Reem's match.
+//   project_lpos / project_lpo_lines: delivered_said is what someone said came; deliveries the store
+//     records in Projects are matched to it by supplier and item.
+//   project_money_cards: what Reem got ready from chat; nothing is written until Save. before: what
+//     a change replaced, so Undo puts it back.
+//   project_money_chats: the chat on a project's page, one per person and project.
+//   project_money_watch: the morning check, per person, off until they switch it on.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS project_contracts (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    contractor TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    reference TEXT,
+    value NUMERIC(14,2) NOT NULL DEFAULT 0,
+    vat_pct NUMERIC(5,2) NOT NULL DEFAULT 5,
+    retention_pct NUMERIC(5,2) NOT NULL DEFAULT 0,
+    advance_pct NUMERIC(5,2) NOT NULL DEFAULT 0,
+    terms TEXT NOT NULL DEFAULT '',
+    signed_on TEXT,
+    doc_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    replaced_by INTEGER REFERENCES project_contracts(id) ON DELETE SET NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW},
+    updated_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS project_contracts_project ON project_contracts (project_id);
+  CREATE TABLE IF NOT EXISTS project_milestones (
+    id SERIAL PRIMARY KEY,
+    contract_id INTEGER NOT NULL REFERENCES project_contracts(id) ON DELETE CASCADE,
+    main_id INTEGER REFERENCES project_milestones(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+    target_date TEXT,
+    done_pct INTEGER CHECK (done_pct BETWEEN 0 AND 100),
+    notes TEXT,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS project_milestones_contract ON project_milestones (contract_id);
+  CREATE TABLE IF NOT EXISTS project_bills (
+    id SERIAL PRIMARY KEY,
+    contract_id INTEGER NOT NULL REFERENCES project_contracts(id) ON DELETE CASCADE,
+    number TEXT NOT NULL DEFAULT '',
+    certificate TEXT,
+    bill_date TEXT,
+    kind TEXT NOT NULL DEFAULT 'progress' CHECK (kind IN ('advance', 'progress', 'supplementary', 'retention', 'other')),
+    basis TEXT NOT NULL DEFAULT 'this_bill' CHECK (basis IN ('to_date', 'this_bill')),
+    work NUMERIC(14,2),
+    retention NUMERIC(14,2),
+    advance_back NUMERIC(14,2),
+    prev_certified NUMERIC(14,2),
+    taxable NUMERIC(14,2),
+    vat NUMERIC(14,2),
+    total NUMERIC(14,2) NOT NULL,
+    words_total NUMERIC(14,2),
+    refers_to INTEGER REFERENCES project_bills(id) ON DELETE SET NULL,
+    doc_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    notes TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS project_bills_contract ON project_bills (contract_id);
+  CREATE TABLE IF NOT EXISTS project_bill_parts (
+    bill_id INTEGER NOT NULL REFERENCES project_bills(id) ON DELETE CASCADE,
+    milestone_id INTEGER NOT NULL REFERENCES project_milestones(id) ON DELETE CASCADE,
+    amount NUMERIC(14,2) NOT NULL,
+    PRIMARY KEY (bill_id, milestone_id)
+  );
+  CREATE TABLE IF NOT EXISTS project_payments (
+    id SERIAL PRIMARY KEY,
+    contract_id INTEGER NOT NULL REFERENCES project_contracts(id) ON DELETE CASCADE,
+    paid_on TEXT NOT NULL,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    method TEXT,
+    reference TEXT,
+    doc_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    notes TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS project_payments_contract ON project_payments (contract_id);
+  CREATE TABLE IF NOT EXISTS project_payment_bills (
+    payment_id INTEGER NOT NULL REFERENCES project_payments(id) ON DELETE CASCADE,
+    bill_id INTEGER NOT NULL REFERENCES project_bills(id) ON DELETE CASCADE,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    PRIMARY KEY (payment_id, bill_id)
+  );
+  CREATE TABLE IF NOT EXISTS project_payment_milestones (
+    payment_id INTEGER NOT NULL REFERENCES project_payments(id) ON DELETE CASCADE,
+    milestone_id INTEGER NOT NULL REFERENCES project_milestones(id) ON DELETE CASCADE,
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    PRIMARY KEY (payment_id, milestone_id)
+  );
+  CREATE TABLE IF NOT EXISTS project_lpos (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    number TEXT NOT NULL DEFAULT '',
+    supplier TEXT NOT NULL DEFAULT '',
+    lpo_date TEXT,
+    due_date TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
+    notes TEXT,
+    doc_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS project_lpos_project ON project_lpos (project_id);
+  CREATE TABLE IF NOT EXISTS project_lpo_lines (
+    id SERIAL PRIMARY KEY,
+    lpo_id INTEGER NOT NULL REFERENCES project_lpos(id) ON DELETE CASCADE,
+    item TEXT NOT NULL,
+    quantity NUMERIC(14,3) NOT NULL CHECK (quantity > 0),
+    unit TEXT,
+    rate NUMERIC(14,2),
+    delivered_said NUMERIC(14,3) NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS project_money_notes (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    contract_id INTEGER REFERENCES project_contracts(id) ON DELETE SET NULL,
+    body TEXT NOT NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS project_money_cards (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    data JSONB NOT NULL,
+    before JSONB,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'saved', 'cancelled', 'undone')),
+    saved_id INTEGER,
+    decided_at BIGINT,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS project_money_cards_chat ON project_money_cards (user_id, conversation_id);
+  CREATE TABLE IF NOT EXISTS project_money_chats (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, project_id)
+  );
+  CREATE TABLE IF NOT EXISTS project_money_watch (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    on_ BOOLEAN NOT NULL DEFAULT false,
+    sent_on TEXT,
+    told JSONB NOT NULL DEFAULT '[]'
+  );
+`);

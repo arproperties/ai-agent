@@ -8,7 +8,7 @@ const KEY = 'jarvis:pet-chat';
 const CARRY_ON_MS = 10 * 60 * 1000;
 // What a turn can put on screen for the person to confirm. The pet does not rebuild these cards;
 // it says one is waiting and opens the chat, where they live.
-const CARDS = new Set(['teamReminder', 'responsibility', 'companyAddress', 'myAgent', 'lesson','inventoryAdd', 'projectCard', 'projectPlan', 'caseFolder', 'tenantNotice', 'arsBooking', 'draft', 'browser', 'whatsapp']);
+const CARDS = new Set(['teamReminder', 'responsibility', 'companyAddress', 'myAgent', 'lesson','inventoryAdd', 'projectCard', 'moneyCard', 'projectPlan', 'caseFolder', 'tenantNotice', 'arsBooking', 'draft', 'browser', 'whatsapp']);
 
 const lastChat = () => {
   try {

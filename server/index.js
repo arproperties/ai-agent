@@ -53,6 +53,7 @@ import { sendingOn } from './renewalCases.js';
 import { buildingRoutes, startBuildings } from './buildings.js';
 import { inventoryRoutes } from './inventory.js';
 import { projectRoutes, startProjects } from './projects.js';
+import { projectMoneyRoutes, startProjectMoney } from './projectMoney.js';
 import { planRoutes, startPlanWatch } from './projectPlans.js';
 import { caseRoutes } from './caseRoutes.js';
 import { startCaseFolders } from './caseWatch.js';
@@ -213,6 +214,8 @@ app.use('/api/inventory', inventoryRoutes); // the things kept in each unit and 
 // A building job's stock, deliveries, manpower and plan. There is no Projects screen any more:
 // it is all done in chat and on its cards, and each route checks who is on the project itself.
 app.use('/api/projects', projectRoutes);
+// A building project's money: contracts, bills, payments, milestones, LPOs (the Project money module).
+app.use('/api/project-money', needsModule('project_money'), projectMoneyRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/cases', caseShareRoutes); // a case folder emailed, or its link turned on and off (external only)
 app.use('/api/cases', caseRoutes); // an external person's case folders, got ready from their inbox in chat (external only)
@@ -745,6 +748,7 @@ app.listen(PORT, '0.0.0.0', () => {
   // People's own agents: they read real mailboxes and renewals and buzz real phones, so the same rule.
   if (sending) startMyAgents();
   if (sending) startWorkflows(); // one buzz a morning about a person's own workflows, when something is due
+  if (sending) startProjectMoney(); // the morning check on project money, for those who switched it on
   if (sending) startBackupReminder(); // a buzz to the master when nobody has downloaded a backup for a week
   // The 5 pm "today's manpower not sent" push to a project's store keeper. Live only unless asked
   // for, like the document alerts: a local copy of the live database holds real people's phones.

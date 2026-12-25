@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, MessageCircle, BellRing, Users, ListTodo, AudioLines, Captions, Languages, Building2, ClipboardList, HardHat, Package, Split, Moon, Sun, FileSignature, Inbox, BookUser, Receipt, KeyRound, UsersRound, Activity, FileClock, ChevronRight, MailCheck, Search, NotebookPen, PencilRuler, PawPrint, Smile, Timer, Plug, DatabaseBackup, Newspaper, Box, Globe, Bot, Eye, Route } from 'lucide-react';
+import { ClipboardCheck, MessageCircle, BellRing, Users, ListTodo, AudioLines, Captions, Languages, Building2, ClipboardList, HardHat, Package, Split, Moon, Sun, FileSignature, Inbox, BookUser, Receipt, KeyRound, UsersRound, Activity, FileClock, ChevronRight, MailCheck, Search, NotebookPen, PencilRuler, PawPrint, Smile, Timer, Plug, DatabaseBackup, Newspaper, Box, Globe, Bot, Eye, Route, Landmark } from 'lucide-react';
 import Icon from './Icon';
 import { CaseTimeSheet } from './CaseRails';
 import { Row, Count } from './NavRow';
@@ -43,7 +43,7 @@ function Group({ title, open, onToggle, count = 0, q = '', children }) {
   );
 }
 
-export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, waInboxOpen, onWaInbox, observerOpen, onObserver, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, staffAuditOpen, onStaffAudit, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, myInboxOpen, onMyInbox, filesOpen, todosOpen, translateOpen, meetingsOpen, transcribeOpen, tenantCareOpen, dutiesOpen, diaryOpen, onDiary, drawingOpen, onDrawing, myAgentsOpen, onMyAgents, workflowsOpen, onWorkflows, hasBuildings, buildingsOpen, inventoryOpen, buildings3dOpen, onBuildings3d, modules = [], petOn, onPet, faceOn, onFace, renewalsOpen, onRenewals, onFiles, onTodos, onTranslate, onMeetings, onTranscribe, onTenantCare, onDuties, onBuildings, onInventory, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople }) {
+export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantCare, mailRoutingOpen, onMailRouting, addressBookOpen, onAddressBook, whatsappOpen, onWhatsApp, waInboxOpen, onWaInbox, observerOpen, onObserver, needsOpen, onNeeds, feedsOpen, onFeeds, billingOpen, onBilling, teamActivityOpen, onTeamActivity, staffAuditOpen, onStaffAudit, healthOpen, onHealth, backupsOpen, onBackups, aiKeysOpen, onAiKeys, appsOpen, onApps, browserOpen, onBrowser, docRenewalsOpen, onDocRenewals, sharedInbox, sharedInboxOpen, onSharedInbox, myInboxOpen, onMyInbox, filesOpen, todosOpen, translateOpen, meetingsOpen, transcribeOpen, tenantCareOpen, dutiesOpen, diaryOpen, onDiary, drawingOpen, onDrawing, myAgentsOpen, onMyAgents, workflowsOpen, onWorkflows, moneyOpen, onMoney, hasBuildings, buildingsOpen, inventoryOpen, buildings3dOpen, onBuildings3d, modules = [], petOn, onPet, faceOn, onFace, renewalsOpen, onRenewals, onFiles, onTodos, onTranslate, onMeetings, onTranscribe, onTenantCare, onDuties, onBuildings, onInventory, onMemory, onEmail, claudeMailOpen, onClaudeMail, onPeople }) {
   const [open, setOpen] = useState(false);
   const [theme, setWorn] = useState(currentTheme);
   const wrap = useRef(null);
@@ -110,6 +110,7 @@ export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantC
             {/* Their own proactive agents: never the chat agents or Autonomous Agents. */}
             {has('my_agents') && <Row role="menuitem" icon={<Bot size={17} strokeWidth={1.75} />} label="My agents" active={myAgentsOpen} onClick={go(onMyAgents)} />}
             {has('workflows') && <Row role="menuitem" icon={<Route size={17} strokeWidth={1.75} />} label="Workflows" active={workflowsOpen} onClick={go(onWorkflows)} />}
+            {has('project_money') && <Row role="menuitem" icon={<Landmark size={17} strokeWidth={1.75} />} label="Project money" active={moneyOpen} onClick={go(onMoney)} />}
             {/* What the case timer in each case chat added up to: their own time only. */}
             {has('case_focus') && <Row role="menuitem" icon={<Timer size={17} strokeWidth={1.75} />} label="Time on cases" onClick={go(() => setTimeOpen(true))} />}
           </Group>

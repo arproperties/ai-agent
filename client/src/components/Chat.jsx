@@ -16,6 +16,7 @@ import LessonCard from './LessonCard';
 import PlanCard from './PlanCard';
 import InventoryCard from './InventoryCard';
 import ProjectCard from './ProjectCard';
+import MoneyCard from './MoneyCard';
 import CaseCard from './CaseCard';
 import BookingCard from './BookingCard';
 import WhatsAppCard from './WhatsAppCard';import NoticeCard from './NoticeCard';
@@ -59,7 +60,7 @@ const IconBtn = ({ icon, label, onClick, className = '' }) => (
 
 const DONE_MAIL = ['sent', 'rejected', 'failed'];
 
-export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [] }, onDueChanged, onConversation = () => {}, onMenu, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, railHidden = false, draft = '', onOpenCase, onOpenFeeds, onOpenPanel, faceOn = false, embedded = false, title = '', subtitle = '', onClose, intro = null }) {
+export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [] }, onDueChanged, onConversation = () => {}, onMenu, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, railHidden = false, draft = '', onOpenCase, onOpenFeeds, onOpenPanel, faceOn = false, embedded = false, title = '', subtitle = '', onClose, intro = null, onMoneyChanged }) {
   // intro: what an embedded chat opens on instead of the general welcome: { title, text, prompts }.
   // embedded: the chat inside another screen's side panel (the renewal page): no menu, Feeds or
   // New chat in its header, its own title, and a close button.
@@ -89,6 +90,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [lessons, setLessons] = useState([]); // rules Reem offers to learn from a correction (master only)
   const [stock, setStock] = useState([]); // inventory items got ready in this chat, waiting for Add
   const [site, setSite] = useState([]); // a project's deliveries, material out and manpower got ready in this chat
+  const [money, setMoney] = useState([]); // a project's contracts, bills, payments and LPOs got ready in this chat (Project money)
   const [plans, setPlans] = useState([]); // project plans made from a file in this chat (master only)
   const [cases, setCases] = useState([]); // case folders got ready from the inbox, waiting for Save (external only)
   const [bookings, setBookings] = useState([]); // ARS bookings got ready in this chat, waiting for Create
@@ -155,6 +157,8 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
     api.get(`/my-agents/proposals?conversation=${id}`).then(setMyAgents).catch(() => {});
     api.get(`/inventory/proposals?conversation=${id}`).then(setStock).catch(() => {});
     if (!user.external) api.get(`/projects/proposals?conversation=${id}`).then(setSite).catch(() => {});
+    // Refused without the Project money module: then there are none.
+    if (!user.external) api.get(`/project-money/cards?conversation=${id}`).then(setMoney).catch(() => {});
     if (user.external) api.get(`/cases/proposals?conversation=${id}`).then(setCases).catch(() => {});
     api.get(`/notices/chat?conversation=${id}`).then(setNotices).catch(() => {});
     api.get(`/browser/tasks?conversation=${id}`).then(setBrowsing).catch(() => {}); // refused without the Browser module
@@ -299,6 +303,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
           else if (event === 'lesson') { acted = true; setLessons((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'inventoryAdd') { acted = true; setStock((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'projectCard') { acted = true; setSite((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
+          else if (event === 'moneyCard') { acted = true; setMoney((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'projectPlan') { acted = true; setPlans((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'caseFolder') { acted = true; setCases((cs) => [...cs.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'tenantNotice') { acted = true; setNotices((ns) => [...ns.filter((x) => x.id !== d.id), d]); toBottom(); }
@@ -699,6 +704,9 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             ))}
             {site.map((c) => (
               <ProjectCard key={c.id} card={c} onChanged={(u) => setSite((ps) => ps.map((x) => (x.id === u.id ? u : x)))} />
+            ))}
+            {money.map((c) => (
+              <MoneyCard key={c.id} card={c} onChanged={(u) => { setMoney((ps) => ps.map((x) => (x.id === u.id ? u : x))); onMoneyChanged?.(u); }} />
             ))}
             {plans.map((p) => (
               <PlanCard key={p.id} plan={p} onChanged={(u) => setPlans((ps) => ps.map((x) => (x.id === u.id ? u : x)))} />
