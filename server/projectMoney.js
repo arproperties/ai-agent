@@ -1022,6 +1022,14 @@ export const MONEY_RULE = 'Project money: when someone sends or mentions a contr
   'a milestone or an LPO for a building project, get it ready on a card with the money_ tools (project_money first to see what is there). Read each figure off the file exactly. ' +
   'For any question about what was paid, owed or left, or which payment was for what, use project_money and repeat its figures: never add up money yourself.';
 
+/** Is this chat about project money: the money page's own chat, or a building project's own agent? */
+export async function moneyHere(user, conversationId, agentId) {
+  const ps = await moneyProjects(user);
+  if (!ps.length) return false;
+  if (agentId && ps.some((p) => p.agent_id === agentId)) return true;
+  return !!(await db.prepare('SELECT 1 FROM project_money_chats WHERE user_id = ? AND conversation_id = ?').get(user.id, Number(conversationId) || 0));
+}
+
 /** The page's own chat: one per person and project, made the first time. */
 export async function moneyChat(user, projectId) {
   const p = (await moneyProjects(user)).find((x) => x.id === Number(projectId));

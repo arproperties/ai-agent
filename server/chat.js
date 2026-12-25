@@ -17,7 +17,7 @@ import { responsibilityKit } from './responsibilities.js';
 import { buildingKit } from './buildings.js';
 import { inventoryKit } from './inventory.js';
 import { projectKit } from './projects.js';
-import { moneyKit, moneyChatBrief, MONEY_RULE } from './projectMoney.js';
+import { moneyKit, moneyChatBrief, moneyHere, MONEY_RULE } from './projectMoney.js';
 import { planKit } from './projectPlans.js';
 import { caseKit } from './caseKit.js';
 import { whatsappKit } from './whatsapp.js';
@@ -152,19 +152,20 @@ const ALWAYS_LOADED = new Set(['search_files', 'read_file', 'search_chats', 'rea
   // A tenant's Emirates ID, passport, Ejari and signed contract sit on the lease in saifsys, not
   // on the Shelf. Hidden behind tool search, the Lawyer searched the Shelf only and told the boss
   // the tenant's ID was not on file while it was on the lease's Documents tab.
-  'lease_search', 'lease_documents', 'lease_document_read',
-  // "How much is left for the contractor?" must find its answer, never be added up from memory.
-  'project_money']);
+  'lease_search', 'lease_documents', 'lease_document_read']);
 // Haiku 4.5, tried on live, answered "List my routines" without looking for the tool: an agent
 // set to it keeps every tool loaded.
-export function withToolSearch(tools, model = '') {
+// also: more tools loaded up front for this one chat (project money in its own chats).
+export function withToolSearch(tools, model = '', also = []) {
   if (tools.length < DEFER_FROM || model.startsWith('claude-haiku-4')) return { tools, searching: false };
-  return { tools: [TOOL_SEARCH, ...tools.map((t) => (ALWAYS_LOADED.has(t.name) ? t : { ...t, defer_loading: true }))], searching: true };
+  const up = (n) => ALWAYS_LOADED.has(n) || also.includes(n);
+  return { tools: [TOOL_SEARCH, ...tools.map((t) => (up(t.name) ? t : { ...t, defer_loading: true }))], searching: true };
 }
 // Said in the prompt, or the agent told people it could not do what a tool it never saw does.
 export const TOOL_SEARCH_RULE = 'Most of your tools are not listed up front: find them with tool_search_tool_bm25, in a few plain words, ' +
   'then use what it finds. There are tools for: saifsys, the company system (tenants, leases, units, payments, cheques, bookings, staff and HR, documents), ' +
-  'saifsys leases, buildings and their admins, inventory, building projects (deliveries, material, manpower) and project plans, to-dos and routines, ' +
+  'saifsys leases, buildings and their admins, inventory, building projects (deliveries, material, manpower) and project plans, ' +
+  'project money (contractors\' contracts, bills, payments, milestones, LPOs; never add up money yourself), to-dos and routines, ' +
   'meetings, memory history, WhatsApp messages and contacts, reminders to people on the team, responsibilities, tenant notices, Dropbox links, ' +
   'company email addresses, email actions (send, move, mark read), lessons for agents, pictures and the browser. ' +
   'A tool named anywhere in these instructions is one of them. Before you say you cannot do something, search for a tool that does it. ' +
@@ -941,13 +942,17 @@ async function runChat(req, res) {
     const { model, auto } = chatModel(user, agent);
     if (mailbox) await loadAddresses(); // the master may have added one since the last message
     // Built once for the turn: the same list every round keeps the cached prefix matching.
-    const { tools: kitTools, searching } = withToolSearch(kits.flatMap((k) => k.definitions), model);
+    // Project money in full (its tools up front and its rule) only where the chat is about it: the money
+    // page's own chat and the project's own agent. Everywhere else, e.g. the boss's email and legal chats,
+    // its tools wait behind tool search, so those chats read as they did before.
+    const money = !!kitFor('project_money') && await moneyHere(user, convId, agent.id).catch(() => false);
+    const { tools: kitTools, searching } = withToolSearch(kits.flatMap((k) => k.definitions), model, money ? ['project_money'] : []);
     const system = systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried, canPicture, auto, focus, await lessonsFor(agent), pinned, searching);
     // A chat opened beside a lease renewal knows that renewal and its lease without being told.
     const renewal = await renewalChatBrief(user, convId).catch((e) => { console.warn('[chat] renewal brief:', e.message); return null; });
     if (renewal) system[1].text += `\n\n${renewal}`;
     // Project money: a bill or a receipt in chat goes on a card, and money is never added up by the model.
-    if (kitFor('project_money')) {
+    if (money) {
       const page = await moneyChatBrief(user, convId).catch((e) => { console.warn('[chat] money brief:', e.message); return null; });
       system[1].text += `\n\n${MONEY_RULE}${page ? `\n\n${page}` : ''}`;
     }

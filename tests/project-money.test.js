@@ -5,7 +5,7 @@ import { saveProject, proposeDelivery, acceptDelivery } from '../server/projects
 import {
   canSeeMoney, moneyProjects, moneyKit, projectBook, getCard, chatMoneyCards, saveMoneyCard, cancelMoneyCard, undoMoneyCard,
   proposeContract, proposeBill, proposePayment, proposeLink, proposeMilestones, proposeProgress, proposeLpo, proposeLpoUpdate, proposeNote, proposeCorrect,
-  moneyChat, moneyChatBrief, setWatch, morningCheck, money, cleanDate,
+  moneyChat, moneyChatBrief, moneyHere, setWatch, morningCheck, money, cleanDate,
 } from '../server/projectMoney.js';
 
 test.after(() => closeDb());
@@ -255,4 +255,15 @@ test('a note needs words; LPO lines need a quantity', async () => {
   const s = await setup();
   await assert.rejects(proposeNote(s.francis, { note: ' ' }), /Say what to note/);
   await assert.rejects(proposeLpo(s.francis, { lines: [{ item: 'Sand' }] }), /quantity/);
+});
+
+test('money is in full only in money chats: the page chat and the project agent, not the boss\'s other chats', async () => {
+  const s = await setup();
+  const other = await makeAgent(s.boss.id, 'Lawyer');
+  const plain = (await db.prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?) RETURNING id').run(s.boss.id, 'email')).id;
+  assert.equal(await moneyHere(s.boss, plain, other), false); // the boss asking the Lawyer about an email
+  assert.equal(await moneyHere(s.boss, plain, s.director), true); // the project's own agent
+  const page = await moneyChat(s.boss, s.projectId);
+  assert.equal(await moneyHere(s.boss, page.conversationId, other), true); // the money page's chat
+  assert.equal(await moneyHere(s.store, plain, s.director), false); // no money for the store keeper
 });
