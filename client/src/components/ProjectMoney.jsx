@@ -137,17 +137,29 @@ function Files({ files }) {
   );
 }
 
+// The chat's cards in two lists: the ones waiting for Save (all shown, newest first), and the ones
+// done with (saved, cancelled, undone), folded away until asked for so they never look like work.
 function Cards({ cards, onChanged }) {
-  const order = { pending: 0, saved: 1, undone: 2, cancelled: 3 };
-  const sorted = [...cards].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || b.id - a.id);
-  const [all, setAll] = useState(false);
-  const waiting = sorted.filter((c) => c.status === 'pending').length;
-  const shown = all ? sorted : sorted.slice(0, Math.max(5, waiting));
+  const [showDone, setShowDone] = useState(false);
+  const newest = (a, b) => b.id - a.id;
+  const waiting = cards.filter((c) => c.status === 'pending').sort(newest);
+  const done = cards.filter((c) => c.status !== 'pending').sort(newest);
   return (
     <>
-      <div className="space-y-1.5">{shown.map((c) => <MoneyCard key={c.id} card={c} onChanged={onChanged} />)}</div>
-      {sorted.length > shown.length && <button onClick={() => setAll(true)} className="mt-1.5 text-[11px] text-p1 hover:underline">Show all {sorted.length}</button>}
-      {all && sorted.length > 5 && <button onClick={() => setAll(false)} className="mt-1.5 text-[11px] text-p1 hover:underline">Show fewer</button>}
+      {waiting.length > 0 && (
+        <Section icon={Layers} title="Waiting for you" count={waiting.length}>
+          <p className="mb-1.5 text-[11px] text-mute">Tap one to check it, then Save or Cancel.</p>
+          <div className="space-y-1.5">{waiting.map((c) => <MoneyCard key={c.id} card={c} onChanged={onChanged} />)}</div>
+        </Section>
+      )}
+      {done.length > 0 && (
+        <Section icon={Layers} title="Done" count={done.length}>
+          {showDone
+            ? <div className="space-y-1.5">{done.map((c) => <MoneyCard key={c.id} card={c} onChanged={onChanged} />)}</div>
+            : <p className="text-[11px] text-mute">Saved or cancelled already: nothing to do.</p>}
+          <button onClick={() => setShowDone(!showDone)} className="mt-1.5 text-[11px] text-p1 hover:underline">{showDone ? 'Hide' : `Show the ${done.length}`}</button>
+        </Section>
+      )}
     </>
   );
 }
@@ -162,7 +174,7 @@ function Context({ book, files, cards, onCard, onClose }) {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
         {!book ? <div className="grid place-items-center pt-10 text-mute"><Loader2 className="animate-spin" /></div> : (
           <>
-            {cards.length > 0 && <Section icon={Layers} title={cards.some((c) => c.status === 'pending') ? 'Cards — waiting for you' : 'Cards'} count={cards.length}><Cards cards={cards} onChanged={onCard} /></Section>}
+            <Cards cards={cards} onChanged={onCard} />
             <Stats book={book} />
             <Section icon={Building2} title="Facts" count={book.contracts.filter((b) => !b.contract.replaced_by).length}><Facts book={book} /></Section>
             {book.warnings.length > 0 && <Section icon={TriangleAlert} title="To check" count={book.warnings.length}><Checks list={book.warnings} /></Section>}
