@@ -54,6 +54,7 @@ import { buildingRoutes, startBuildings } from './buildings.js';
 import { inventoryRoutes } from './inventory.js';
 import { projectRoutes, startProjects } from './projects.js';
 import { projectMoneyRoutes, startProjectMoney } from './projectMoney.js';
+import { boardRoutes } from './projectBoard.js';
 import { planRoutes, startPlanWatch } from './projectPlans.js';
 import { caseRoutes } from './caseRoutes.js';
 import { startCaseFolders } from './caseWatch.js';
@@ -215,6 +216,7 @@ app.use('/api/inventory', inventoryRoutes); // the things kept in each unit and 
 // it is all done in chat and on its cards, and each route checks who is on the project itself.
 app.use('/api/projects', projectRoutes);
 // A building project's money: contracts, bills, payments, milestones, LPOs (the Project money module).
+app.use('/api/project-money/board', needsModule('project_money'), boardRoutes); // each person's layout of a project's page
 app.use('/api/project-money', needsModule('project_money'), projectMoneyRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/cases', caseShareRoutes); // a case folder emailed, or its link turned on and off (external only)

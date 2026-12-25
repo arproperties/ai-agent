@@ -304,6 +304,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
           else if (event === 'inventoryAdd') { acted = true; setStock((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'projectCard') { acted = true; setSite((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'moneyCard') { acted = true; setMoney((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
+          else if (event === 'moneyBoard') onMoneyChanged?.(d); // the project page beside it was rearranged
           else if (event === 'projectPlan') { acted = true; setPlans((ps) => [...ps.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'caseFolder') { acted = true; setCases((cs) => [...cs.filter((x) => x.id !== d.id), d]); toBottom(); }
           else if (event === 'tenantNotice') { acted = true; setNotices((ns) => [...ns.filter((x) => x.id !== d.id), d]); toBottom(); }
