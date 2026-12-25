@@ -3636,4 +3636,14 @@ await db.exec(`
     sent_on TEXT,
     told JSONB NOT NULL DEFAULT '[]'
   );
+  -- Each person's own layout of a project's page (projectBoard.js): the panels, top to bottom,
+  -- and the earlier layouts for undo. No row: the page as it was built.
+  CREATE TABLE IF NOT EXISTS project_boards (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    panels JSONB NOT NULL DEFAULT '[]',
+    history JSONB NOT NULL DEFAULT '[]',
+    updated_at BIGINT,
+    PRIMARY KEY (user_id, project_id)
+  );
 `);

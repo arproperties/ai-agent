@@ -18,6 +18,7 @@ import { buildingKit } from './buildings.js';
 import { inventoryKit } from './inventory.js';
 import { projectKit } from './projects.js';
 import { moneyKit, moneyChatBrief, moneyHere, MONEY_RULE } from './projectMoney.js';
+import { boardKit, BOARD_RULE } from './projectBoard.js';
 import { planKit } from './projectPlans.js';
 import { caseKit } from './caseKit.js';
 import { whatsappKit } from './whatsapp.js';
@@ -165,7 +166,7 @@ export function withToolSearch(tools, model = '', also = []) {
 export const TOOL_SEARCH_RULE = 'Most of your tools are not listed up front: find them with tool_search_tool_bm25, in a few plain words, ' +
   'then use what it finds. There are tools for: saifsys, the company system (tenants, leases, units, payments, cheques, bookings, staff and HR, documents), ' +
   'saifsys leases, buildings and their admins, inventory, building projects (deliveries, material, manpower) and project plans, ' +
-  'project money (contractors\' contracts, bills, payments, milestones, LPOs; never add up money yourself), to-dos and routines, ' +
+  'project money (contractors\' contracts, bills, payments, milestones, LPOs; never add up money yourself) and how a project page looks (pin a chart to it), to-dos and routines, ' +
   'meetings, memory history, WhatsApp messages and contacts, reminders to people on the team, responsibilities, tenant notices, Dropbox links, ' +
   'company email addresses, email actions (send, move, mark read), lessons for agents, pictures and the browser. ' +
   'A tool named anywhere in these instructions is one of them. Before you say you cannot do something, search for a tool that does it. ' +
@@ -872,6 +873,8 @@ async function runChat(req, res) {
       await projectKit(user, { conversationId: convId, agentId: agent.id, onCard: (p) => send('projectCard', p) }),
       // A building project's money (contracts, bills, payments, milestones, LPOs), each on a card: only with Project money.
       await moneyKit(user, { conversationId: convId, agentId: agent.id, onCard: (c) => send('moneyCard', c) }),
+      // How a project's page looks, per person, changed by talking (projectBoard.js).
+      await boardKit(user, { onBoard: (b) => send('moneyBoard', b) }),
       // The master's project plans: one file in, the full plan out, made in the background.
       planKit(user, { conversationId: convId, onCard: (p) => send('projectPlan', p) })]),
     // Their own case folders, from their own inbox: for someone from outside the company only.
@@ -946,7 +949,7 @@ async function runChat(req, res) {
     // page's own chat and the project's own agent. Everywhere else, e.g. the boss's email and legal chats,
     // its tools wait behind tool search, so those chats read as they did before.
     const money = !!kitFor('project_money') && await moneyHere(user, convId, agent.id).catch(() => false);
-    const { tools: kitTools, searching } = withToolSearch(kits.flatMap((k) => k.definitions), model, money ? ['project_money'] : []);
+    const { tools: kitTools, searching } = withToolSearch(kits.flatMap((k) => k.definitions), model, money ? ['project_money', 'project_board', 'project_board_change'] : []);
     const system = systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried, canPicture, auto, focus, await lessonsFor(agent), pinned, searching);
     // A chat opened beside a lease renewal knows that renewal and its lease without being told.
     const renewal = await renewalChatBrief(user, convId).catch((e) => { console.warn('[chat] renewal brief:', e.message); return null; });
@@ -954,7 +957,7 @@ async function runChat(req, res) {
     // Project money: a bill or a receipt in chat goes on a card, and money is never added up by the model.
     if (money) {
       const page = await moneyChatBrief(user, convId).catch((e) => { console.warn('[chat] money brief:', e.message); return null; });
-      system[1].text += `\n\n${MONEY_RULE}${page ? `\n\n${page}` : ''}`;
+      system[1].text += `\n\n${MONEY_RULE}${page ? `\n\n${page}\n\n${BOARD_RULE}` : ''}`; // the layout rule beside the page only
     }
     // A job on a website is many small steps: once the browser is used, the turn gets more rounds.
     let rounds = MAX_ROUNDS;

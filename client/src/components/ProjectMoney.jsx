@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, TriangleAlert, CircleAlert, ChevronDown, Paperclip, Bell, BellOff, RefreshCw, MessageSquare, LayoutDashboard, FileSignature, ShoppingCart, StickyNote } from 'lucide-react';
+import { Loader2, TriangleAlert, CircleAlert, ChevronDown, Paperclip, Bell, BellOff, RefreshCw, MessageSquare, LayoutDashboard, FileSignature, ShoppingCart, StickyNote, X, Undo2 } from 'lucide-react';
+import { DashboardCard } from './Dashboard';
 import { api } from '../lib/api';
 import Page from './Page';
 import Chat from './Chat';
@@ -257,33 +258,107 @@ function Notes({ list }) {
   );
 }
 
-function Picture({ book }) {
+// The totals as boxes: one of the panels of the page as built.
+function Totals({ book }) {
   const t = book.totals;
   const live = book.contracts.filter((b) => !b.contract.replaced_by);
-  if (!book.contracts.length && !book.lpos.length) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
+      <Tile label="Contracts" value={t.value} sub={`${live.length} contractor${live.length === 1 ? '' : 's'}, without VAT`} />
+      <Tile label="Billed" value={t.billed} sub="VAT in" />
+      <Tile label="Paid" value={t.paid} />
+      <Tile label={t.open >= 0 ? 'Still to pay' : 'Paid ahead'} value={Math.abs(t.open)} tone={t.open > 0 ? 'text-warn' : ''} sub="on the bills" />
+      <Tile label="Retention held" value={t.retention_held} />
+      <Tile label="Advance left" value={t.advance_left} sub="to take back" />
+    </div>
+  );
+}
+
+const DOT = { green: 'bg-ok', yellow: 'bg-warn', orange: 'bg-orange-400', red: 'bg-bad', pink: 'bg-pink-400', blue: 'bg-sky-400', purple: 'bg-p1', grey: 'bg-mute' };
+
+// A panel someone asked for in the chat: drawn like the chat's dashboards, or as a table, list or note.
+function BoardPanel({ p, onRemove }) {
+  const head = (
+    <div className="mb-2 flex items-center gap-2">
+      <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{p.title}</h2>
+      <button onClick={onRemove} aria-label={`Remove ${p.title || 'this panel'}`} title="Remove from my page"
+        className="grid size-7 shrink-0 place-items-center rounded-full text-mute opacity-60 hover:bg-white/10 hover:text-txt hover:opacity-100"><X size={14} /></button>
+    </div>
+  );
+  if (p.dashboard) {
     return (
-      <div className="glass rounded-2xl p-6 text-sm">
-        <p className="text-base font-light">Nothing recorded for {book.project.name} yet.</p>
-        <p className="mt-2 text-mute">Start in the chat: send the contract and its BOQ and say “record this contract”. Then send the bills and the bank receipts — a few at a time is fine. Reem gets each one ready on a card; tap Save and it shows here.</p>
+      <div>
+        <DashboardCard dashboard={{ ...p.dashboard, title: p.title }} />
+        <div className="-mt-2 flex justify-end">
+          <button onClick={onRemove} className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-mute hover:bg-white/10 hover:text-txt"><X size={12} /> Remove from my page</button>
+        </div>
       </div>
     );
   }
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
-        <Tile label="Contracts" value={t.value} sub={`${live.length} contractor${live.length === 1 ? '' : 's'}, without VAT`} />
-        <Tile label="Billed" value={t.billed} sub="VAT in" />
-        <Tile label="Paid" value={t.paid} />
-        <Tile label={t.open >= 0 ? 'Still to pay' : 'Paid ahead'} value={Math.abs(t.open)} tone={t.open > 0 ? 'text-warn' : ''} sub="on the bills" />
-        <Tile label="Retention held" value={t.retention_held} />
-        <Tile label="Advance left" value={t.advance_left} sub="to take back" />
+    <section className="glass my-3 rounded-2xl p-4">
+      {head}
+      {p.empty && <p className="py-3 text-center text-sm text-mute">{p.empty}</p>}
+      {p.text && <p dir="auto" className="whitespace-pre-wrap text-sm text-txt/90">{p.text}</p>}
+      {p.list && (
+        <ul className="space-y-1.5 text-sm">
+          {p.list.map((x, i) => (
+            <li key={i} className="flex items-baseline gap-2">
+              {x.color && <span className={`size-2 shrink-0 translate-y-[-1px] rounded-full ${DOT[x.color] || 'bg-mute'}`} />}
+              <span dir="auto" className="min-w-0 flex-1">{x.label}{x.note ? <span className="text-xs text-mute"> · {x.note}</span> : null}</span>
+              {x.value && <span className="shrink-0 tabular-nums text-mute">{x.value}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.table && (
+        <div className="-mx-1 overflow-x-auto">
+          <table className="w-full min-w-max text-left text-sm">
+            <thead><tr className="text-xs text-mute">{p.table.columns.map((c, i) => <th key={i} className="px-2 py-1.5 font-normal">{c}</th>)}</tr></thead>
+            <tbody>
+              {p.table.rows.map((r, i) => (
+                <tr key={i} className="border-t border-stroke">{r.map((c, j) => <td key={j} dir="auto" className={`px-2 py-1.5 ${/^AED /.test(c) ? 'tabular-nums' : ''}`}>{c}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Picture({ board, onRemove }) {
+  const { book, panels } = board;
+  if (!book.contracts.length && !book.lpos.length && !board.custom) {
+    return (
+      <div className="glass rounded-2xl p-6 text-sm">
+        <p className="text-base font-light">Nothing recorded for {book.project.name} yet.</p>
+        <p className="mt-2 text-mute">Start in the chat: send the contract and its BOQ and say “record this contract”. Then send the bills and the bank receipts — a few at a time is fine. Reem gets each one ready on a card; tap Save and it shows here.</p>
+        <p className="mt-2 text-mute">This page is yours to arrange: ask the chat to show anything another way — “milestones as a timeline”, “payments per month as a line”, “remove the LPOs”.</p>
       </div>
-      <Warnings list={book.warnings} />
-      <div className={`grid gap-4 ${book.contracts.length > 1 ? "2xl:grid-cols-2" : ""}`}>
-        {book.contracts.map((b) => <ContractBox key={b.contract.id} b={b} />)}
-      </div>
-      <Lpos list={book.lpos} />
-      <Notes list={book.notes} />
+    );
+  }
+  const builtin = (p) => {
+    if (p.source === 'totals') return <Totals book={book} />;
+    if (p.source === 'warnings') return <Warnings list={book.warnings} />;
+    if (p.source === 'contracts') {
+      return book.contracts.length ? (
+        <div className={`grid gap-4 ${book.contracts.length > 1 && p.size !== 'half' ? '2xl:grid-cols-2' : ''}`}>
+          {book.contracts.map((b) => <ContractBox key={b.contract.id} b={b} />)}
+        </div>
+      ) : null;
+    }
+    if (p.source === 'lpos') return <Lpos list={book.lpos} />;
+    if (p.source === 'notes') return <Notes list={book.notes} />;
+    return null;
+  };
+  // Half-width panels sit two to a row on a wide screen; full ones take the row.
+  return (
+    <div className="grid grid-cols-1 gap-x-4 gap-y-4 2xl:grid-cols-2">
+      {panels.map((p) => {
+        const body = p.view === 'builtin' ? builtin(p) : <BoardPanel p={p} onRemove={() => onRemove(p.id)} />;
+        return body ? <div key={p.id} className={`min-w-0 ${p.size === 'half' ? '' : '2xl:col-span-2'} [&>*:first-child]:mt-0 [&>*:last-child]:mb-0`}>{body}</div> : null;
+      })}
     </div>
   );
 }
@@ -291,7 +366,7 @@ function Picture({ book }) {
 export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) {
   const [projects, setProjects] = useState(null);
   const [id, setId] = useState(focus);
-  const [book, setBook] = useState(null);
+  const [board, setBoard] = useState(null); // { book, panels, canUndo, custom }: this person's own layout
   const [talk, setTalk] = useState(null);
   const [error, setError] = useState('');
   const [watch, setWatch] = useState(null);
@@ -306,13 +381,13 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
   const load = useCallback(async (pid = id) => {
     if (!pid) return;
     setBusy(true);
-    try { setBook(await api.get(`/project-money/projects/${pid}`)); setError(''); } catch (e) { setError(e.message); }
+    try { setBoard(await api.get(`/project-money/board/${pid}`)); setError(''); } catch (e) { setError(e.message); }
     setBusy(false);
   }, [id]);
 
   useEffect(() => {
     if (!id) return;
-    setBook(null);
+    setBoard(null);
     setTalk(null);
     load(id);
     api.post(`/project-money/projects/${id}/chat`).then((r) => setTalk(r.conversationId)).catch((e) => setError(e.message));
@@ -335,13 +410,25 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
           {watch.on ? <Bell size={15} /> : <BellOff size={15} />} <span className="hidden sm:inline">Morning check {watch.on ? 'on' : 'off'}</span>
         </button>
       )}
+      {board?.canUndo && (
+        <button onClick={() => arrange({ op: 'undo' })} title="Undo the last change to this page" className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-mute hover:bg-white/10 hover:text-txt">
+          <Undo2 size={15} /> <span className="hidden sm:inline">Undo</span>
+        </button>
+      )}
+      {board?.custom && (
+        <button onClick={() => arrange({ op: 'reset' })} title="Put this page back as it was built (Undo brings yours back)" className="hidden rounded-full px-3 py-1.5 text-sm text-mute hover:bg-white/10 hover:text-txt md:block">Start again</button>
+      )}
       <button onClick={() => load()} aria-label="Refresh" className="grid size-9 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt">
         <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
       </button>
     </div>
   );
 
-  const title = book?.project?.name || 'Projects';
+  const title = board?.project?.name || 'Projects';
+  // The ✕ on a panel, Undo and Start again: the same changes the chat makes.
+  const arrange = async (body) => {
+    try { setBoard(await api.post(`/project-money/board/${id}`, body)); } catch (e) { setError(e.message); }
+  };
   return (
     <Page title={title} onBack={onBack} action={head} fill>
       {error && <p className="mb-3 rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">{error}</p>}
@@ -355,7 +442,7 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
           </div>
           <div className="grid min-h-0 flex-1 gap-5 pb-safe lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_30rem]">
             <div className={`min-h-0 overflow-y-auto pb-6 ${view === 'chat' ? 'max-lg:hidden' : ''}`}>
-              {!book ? <div className="grid place-items-center pt-16 text-mute"><Loader2 className="animate-spin" /></div> : <Picture book={book} />}
+              {!board ? <div className="grid place-items-center pt-16 text-mute"><Loader2 className="animate-spin" /></div> : <Picture board={board} onRemove={(pid) => arrange({ op: 'remove', id: pid })} />}
             </div>
             <div className={`glass flex min-h-0 flex-col overflow-hidden rounded-2xl ${view === 'picture' ? 'max-lg:hidden' : ''} max-lg:h-full lg:mb-4`}>
               {chat && talk ? (
@@ -363,8 +450,8 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
                   onMoneyChanged={() => load()}
                   intro={{
                     title: 'Record by talking',
-                    text: 'Send the contract, a bill or a bank receipt, or just say what happened. Reem gets a card ready; tap Save and the picture updates.',
-                    prompts: ['How much is left to pay each contractor?', 'Which bills have no payment yet?', 'What does not add up?'],
+                    text: 'Send the contract, a bill or a bank receipt, or just say what happened. Reem gets a card ready; tap Save and the picture updates. Ask to see anything another way and the page changes: it is yours to arrange.',
+                    prompts: ['How much is left to pay each contractor?', 'Show the milestones as a timeline', 'Payments per month as a line'],
                   }} />
               ) : <div className="grid flex-1 place-items-center text-mute"><Loader2 className="animate-spin" /></div>}
             </div>

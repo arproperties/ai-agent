@@ -53,7 +53,7 @@ const TABLES = [
   'project_steps', 'project_step_points', 'project_step_updates', 'project_areas',
   'project_issues', 'project_inspections', 'project_plans', 'plan_alerts', 'plan_models',
   'project_contracts', 'project_milestones', 'project_bills', 'project_bill_parts', 'project_payments', 'project_payment_bills', 'project_payment_milestones',
-  'project_lpos', 'project_lpo_lines', 'project_money_notes', 'project_money_cards', 'project_money_chats', 'project_money_watch',
+  'project_lpos', 'project_lpo_lines', 'project_money_notes', 'project_money_cards', 'project_money_chats', 'project_money_watch', 'project_boards',
   'feed_days', 'feed_settings', 'feed_videos', 'yt_search_cache', 'yt_history',
   'briefing_prefs', 'inbox_items', 'inbox_senders',
   'staff_audit_mailboxes', 'staff_audits',
