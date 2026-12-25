@@ -1,10 +1,13 @@
-import { useState } from 'react';
-import { Loader2, Check, X, Undo2, FileSignature, ListTree, ReceiptText, Banknote, Link2, TrendingUp, ShoppingCart, PackageCheck, StickyNote, PencilLine, TriangleAlert, Paperclip } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Loader2, Check, X, Undo2, FileSignature, ListTree, ReceiptText, Banknote, Link2, TrendingUp, ShoppingCart, PackageCheck, StickyNote, PencilLine, TriangleAlert, Paperclip, ChevronRight } from 'lucide-react';
 import { api } from '../lib/api';
 
 // A project's contract, a contractor's bill, a payment, milestones or an LPO that Reem got
 // ready from chat (server/projectMoney.js). Nothing is saved until Save is tapped here, and
 // Undo takes it back. What does not add up on it is said on the card, before it is saved.
+// In the chat it is only a small chip, like a file: tapping it opens the card in a pop-up, so the
+// chat stays a chat.
 
 const STATE = {
   pending: { label: 'Ready — check and tap Save', tone: 'border-warn/40 bg-warn/[0.06]', dot: 'text-warn' },
@@ -163,7 +166,52 @@ function Body({ kind, d }) {
   return null;
 }
 
+// One line for the chip: what it is about and its main figure.
+function headline(kind, d) {
+  if (kind === 'contract') return [d.contractor, aed(d.value)];
+  if (kind === 'bill') return [d.number || d.contractor, aed(d.total)];
+  if (kind === 'payment' || kind === 'link') return [d.contractor, aed(d.amount)];
+  if (kind === 'lpo' || kind === 'lpo_update') return [`${d.number || ''} ${d.supplier || ''}`.trim(), d.value ? aed(d.value) : ''];
+  if (kind === 'note') return [String(d.body || '').slice(0, 60), ''];
+  return [d.contractor || '', ''];
+}
+
 export default function MoneyCard({ card: c, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const s = STATE[c.status] || STATE.pending;
+  const [kindLabel, KindIcon] = KIND[c.kind] || ['Projects', ReceiptText];
+  const [about, figure] = headline(c.kind, c.data || {});
+  useEffect(() => {
+    if (!open) return undefined;
+    const esc = (e) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [open]);
+  return (
+    <>
+      <button onClick={() => setOpen(true)} title="Open the card"
+        className={`flex w-full max-w-md items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left text-sm transition hover:bg-white/5 ${s.tone}`}>
+        <span className={`grid size-7 shrink-0 place-items-center rounded-lg bg-white/5 ${s.dot}`}><KindIcon size={16} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{kindLabel}{figure ? <span className="tabular-nums"> · {figure}</span> : null}</span>
+          <span className="block truncate text-[11px] text-mute"><span className={s.dot}>{c.status === 'pending' ? 'Tap to check and save' : s.label}</span>{about ? <span dir="auto"> · {about}</span> : null}</span>
+        </span>
+        <ChevronRight size={16} className="shrink-0 text-mute" />
+      </button>
+      {open && createPortal(
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label={kindLabel}>
+          <div className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-surface shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setOpen(false)} aria-label="Close" className="absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt"><X size={15} /></button>
+            <Full c={c} onChanged={(u) => { onChanged(u); if (u.status === 'saved' || u.status === 'cancelled') setOpen(false); }} />
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+function Full({ c, onChanged }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const s = STATE[c.status] || STATE.pending;
@@ -179,7 +227,7 @@ export default function MoneyCard({ card: c, onChanged }) {
 
   return (
     <div className={`rounded-2xl border p-3.5 text-sm ${s.tone}`}>
-      <p className={`mb-2.5 flex items-center gap-1.5 text-xs font-medium ${s.dot}`}>
+      <p className={`mb-2.5 flex items-center gap-1.5 pr-8 text-xs font-medium ${s.dot}`}>
         <KindIcon size={13} strokeWidth={2} /> {c.project.name} · {kindLabel} · {s.label}
       </p>
       <Body kind={c.kind} d={d} />
