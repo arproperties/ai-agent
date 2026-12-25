@@ -5,8 +5,11 @@
 // Like the saifsys launcher, the door is split by module (?module=ars) and each module
 // file there has a matching file here.
 
-const BASE = () => (process.env.SAIFSYS_URL || 'https://saifholdinggroup.com/sys').replace(/\/+$/, '');
-const KEY = () => process.env.SAIFSYS_API_KEY || '';
+// What the master typed on the WhatsApp Setup screen (kept in wa_settings, loaded by waInbox.js) comes first; .env is the fallback.
+let typed = { url: '', key: '', actionKey: '' };
+export const useSaifsysSettings = (t = {}) => { typed = { url: t.url || '', key: t.key || '', actionKey: t.actionKey || '' }; };
+const BASE = () => (typed.url || process.env.SAIFSYS_URL || 'https://saifholdinggroup.com/sys').replace(/\/+$/, '');
+const KEY = () => typed.key || process.env.SAIFSYS_API_KEY || '';
 export const saifsysConfigured = () => !!KEY();
 
 const TIMEOUT = 15_000;
@@ -60,7 +63,7 @@ export async function fileFromSaifsys(module, action, params = {}, range) {
 // Doing things in saifsys goes through a second door, api/jarvis/v1/act.php, with its own
 // key (SAIFSYS_ACTION_KEY here, JARVIS_ACTION_KEY there): the read key alone can never
 // change anything. Every call names who is acting by their verified company email.
-const ACTION_KEY = () => process.env.SAIFSYS_ACTION_KEY || '';
+const ACTION_KEY = () => typed.actionKey || process.env.SAIFSYS_ACTION_KEY || '';
 export const saifsysActionsConfigured = () => !!ACTION_KEY();
 const ACT_TIMEOUT = 30_000;
 

@@ -23,17 +23,22 @@ function Setup() {
   const [phoneId, setPhoneId] = useState('');
   const [appSecret, setAppSecret] = useState('');
   const [accessToken, setAccessToken] = useState('');
+  const [saifsysUrl, setSaifsysUrl] = useState('');
+  const [saifsysKey, setSaifsysKey] = useState('');
+  const [saifsysActionKey, setSaifsysActionKey] = useState('');
   const [msg, setMsg] = useState('');
   useEffect(() => {
-    api.get('/wa-inbox/settings').then((d) => { setS(d); setVerifyToken(d.verifyToken); setPhoneId(d.phoneId); }).catch((e) => setMsg(e.message));
+    api.get('/wa-inbox/settings').then((d) => { setS(d); setVerifyToken(d.verifyToken); setPhoneId(d.phoneId); setSaifsysUrl(d.saifsysUrl || ''); }).catch((e) => setMsg(e.message));
   }, []);
   const save = async (e) => {
     e.preventDefault();
     setMsg('');
     try {
-      await api.put('/wa-inbox/settings', { verifyToken, phoneId, appSecret, accessToken });
+      await api.put('/wa-inbox/settings', { verifyToken, phoneId, appSecret, accessToken, saifsysUrl, saifsysKey, saifsysActionKey });
       setAppSecret('');
       setAccessToken('');
+      setSaifsysKey('');
+      setSaifsysActionKey('');
       setS(await api.get('/wa-inbox/settings'));
       setMsg('Saved.');
     } catch (err) { setMsg(err.message); }
@@ -53,6 +58,14 @@ function Setup() {
       <input value={phoneId} onChange={(e) => setPhoneId(e.target.value)} placeholder="Phone number ID (Meta → WhatsApp → API Setup)" aria-label="Phone number ID" className={FIELD} />
       <input value={accessToken} onChange={(e) => setAccessToken(e.target.value)} type="password" autoComplete="off"
         placeholder={s.accessTokenSet ? 'Access token is set - type a new one to replace it' : 'Access token (permanent, from the Meta system user) - to reply'} aria-label="Access token" className={FIELD} />
+      <div className="pt-2 text-sm text-mute">
+        For the agents' saifsys door: the address of saifsys and the two keys from its <b>includes/config.php</b> (<b>JARVIS_API_KEY</b> reads, <b>JARVIS_ACTION_KEY</b> writes). Kept encrypted and never shown again; leave empty to keep them. The server's .env is used for any left empty.
+      </div>
+      <input value={saifsysUrl} onChange={(e) => setSaifsysUrl(e.target.value)} placeholder="saifsys address, e.g. https://sys.saifholdinggroup.com" aria-label="saifsys address" className={FIELD} />
+      <input value={saifsysKey} onChange={(e) => setSaifsysKey(e.target.value)} type="password" autoComplete="off"
+        placeholder={s.saifsysKeySet ? 'Read key is set - type a new one to replace it' : 'saifsys read key (JARVIS_API_KEY)'} aria-label="saifsys read key" className={FIELD} />
+      <input value={saifsysActionKey} onChange={(e) => setSaifsysActionKey(e.target.value)} type="password" autoComplete="off"
+        placeholder={s.saifsysActionKeySet ? 'Write key is set - type a new one to replace it' : 'saifsys write key (JARVIS_ACTION_KEY)'} aria-label="saifsys write key" className={FIELD} />
       <div className="flex items-center gap-3">
         <button disabled={!verifyToken.trim()} className="rounded-xl bg-p1/80 px-4 py-2 text-sm font-medium disabled:opacity-40">Save</button>
         {msg && <span className="text-sm text-mute">{msg}</span>}

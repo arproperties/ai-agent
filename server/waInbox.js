@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { waRentRoutes } from './waAssistant.js';
 import { agentHandle, waAgentRoutes } from './waAgents.js';
 import { isMaster } from './access.js';
+import { useSaifsysSettings } from './saifsys/client.js';
 
 // The screens that are open hear about a new message the moment it is kept (GET /stream), so nobody reloads.
 export const waEvents = new EventEmitter();
@@ -24,13 +25,20 @@ const changed = (phone) => waEvents.emit('changed', { phone: String(phone || '')
 //   access_token  WHATSAPP_ACCESS_TOKEN  the permanent token of the Meta system user (encrypted): needed only to reply from the inbox
 //   auto_reply_on / auto_reply_text      the automatic reply: one fixed text, sent when a guest writes and nobody has written to them for 12 hours
 
-const NAMES = { verify_token: 'WHATSAPP_VERIFY_TOKEN', app_secret: 'WHATSAPP_APP_SECRET', phone_id: 'WHATSAPP_PHONE_ID', access_token: 'WHATSAPP_ACCESS_TOKEN', auto_reply_on: 'WHATSAPP_AUTO_REPLY', auto_reply_text: 'WHATSAPP_AUTO_REPLY_TEXT' };
+const NAMES = { saifsys_url: 'SAIFSYS_URL', saifsys_key: 'SAIFSYS_API_KEY', saifsys_action_key: 'SAIFSYS_ACTION_KEY', verify_token: 'WHATSAPP_VERIFY_TOKEN', app_secret: 'WHATSAPP_APP_SECRET', phone_id: 'WHATSAPP_PHONE_ID', access_token: 'WHATSAPP_ACCESS_TOKEN', auto_reply_on: 'WHATSAPP_AUTO_REPLY', auto_reply_text: 'WHATSAPP_AUTO_REPLY_TEXT' };
 const fromEnv = (name) => String(process.env[NAMES[name]] || '').trim();
 
 async function setting(name) {
   const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name);
   if (!row?.value) return fromEnv(name);
-  return name === 'app_secret' || name === 'access_token' ? decrypt(row.value) : row.value;
+  return ENCRYPTED.includes(name) ? decrypt(row.value) : row.value;
+}
+const ENCRYPTED = ['app_secret', 'access_token', 'saifsys_key', 'saifsys_action_key'];
+
+/** The saifsys address and keys typed in Setup go to the saifsys client (it asks for them with no waiting). Called at start and after a save. */
+export async function loadSaifsysSettings() {
+  const get = async (name) => { const row = await db.prepare('SELECT value FROM wa_settings WHERE name = ?').get(name); return row?.value ? (ENCRYPTED.includes(name) ? decrypt(row.value) : row.value) : ''; };
+  useSaifsysSettings({ url: await get('saifsys_url'), key: await get('saifsys_key'), actionKey: await get('saifsys_action_key') });
 }
 
 const same = (a, b) => {
@@ -333,24 +341,31 @@ waInboxRoutes.get('/settings', async (req, res) => {
     phoneId: await setting('phone_id'),
     appSecretSet: !!(await setting('app_secret')),
     accessTokenSet: !!(await setting('access_token')),
+    saifsysUrl: await setting('saifsys_url'),
+    saifsysKeySet: !!(await setting('saifsys_key')),
+    saifsysActionKeySet: !!(await setting('saifsys_action_key')),
     autoReplyOn: (await setting('auto_reply_on')).toLowerCase() === 'true',
     autoReplyText: await setting('auto_reply_text'),
     webhookPath: '/api/whatsapp-webhook',
   });
 });
 waInboxRoutes.put('/settings', async (req, res) => {
-  const { verifyToken, appSecret, phoneId, accessToken, autoReplyOn, autoReplyText } = req.body || {};
+  const { verifyToken, appSecret, phoneId, accessToken, autoReplyOn, autoReplyText, saifsysUrl, saifsysKey, saifsysActionKey } = req.body || {};
   const save = (name, value) => db.prepare(
     `INSERT INTO wa_settings (name, value) VALUES (?, ?)
      ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = extract(epoch from now())`,
   ).run(name, value);
-  if (req.user && !isMaster(req.user) && [verifyToken, appSecret, phoneId, accessToken].some((v) => v !== undefined)) {
+  if (req.user && !isMaster(req.user) && [verifyToken, appSecret, phoneId, accessToken, saifsysUrl, saifsysKey, saifsysActionKey].some((v) => v !== undefined)) {
     return res.status(403).json({ error: 'Only the master can change the connection to Meta.' });
   }
   if (typeof verifyToken === 'string') await save('verify_token', verifyToken.trim());
   if (typeof phoneId === 'string') await save('phone_id', phoneId.replace(/\D/g, ''));
   if (typeof appSecret === 'string' && appSecret.trim()) await save('app_secret', encrypt(appSecret.trim())); // empty = keep the one set
   if (typeof accessToken === 'string' && accessToken.trim()) await save('access_token', encrypt(accessToken.trim())); // empty = keep the one set
+  if (typeof saifsysUrl === 'string') await save('saifsys_url', saifsysUrl.trim().replace(/\/+$/, ''));
+  if (typeof saifsysKey === 'string' && saifsysKey.trim()) await save('saifsys_key', encrypt(saifsysKey.trim())); // empty = keep the one set
+  if (typeof saifsysActionKey === 'string' && saifsysActionKey.trim()) await save('saifsys_action_key', encrypt(saifsysActionKey.trim()));
+  await loadSaifsysSettings();
   if (typeof autoReplyText === 'string') await save('auto_reply_text', autoReplyText.trim().slice(0, 1000));
   if (typeof autoReplyOn === 'boolean') await save('auto_reply_on', autoReplyOn ? 'true' : 'false');
   res.json({ ok: true });

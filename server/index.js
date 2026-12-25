@@ -25,7 +25,7 @@ import { messengerRoutes } from './messenger.js';
 import { todoRoutes } from './todos.js';
 import { whatsappRoutes } from './whatsapp.js';
 import { fromObserver, observerRoutes, observerViewRoutes } from './observer.js';
-import { waWebhookRoutes, waInboxRoutes } from './waInbox.js';
+import { waWebhookRoutes, waInboxRoutes, loadSaifsysSettings } from './waInbox.js';
 import { needsYouRoutes } from './needsYou.js';
 import { routineRoutes } from './routines.js';
 import { teamReminderRoutes, bringOldRemindersIntoTodos } from './teamReminders.js';
@@ -694,6 +694,8 @@ await seedCategories().catch((e) => console.error('[doc-categories] could not se
 await bringOldRemindersIntoTodos()
   .then((n) => n && console.log(`[team-reminders] ${n} sent reminders put on people's to-do lists`))
   .catch((e) => console.error('[team-reminders] could not bring old reminders into to-dos:', e.message));
+
+await loadSaifsysSettings().catch((e) => console.error('[saifsys settings]', e.message)); // the address and keys typed in WhatsApp Setup
 
 app.listen(PORT, '0.0.0.0', () => {
   // browser windows don't survive a restart: their jobs are marked stopped, and the cards say so

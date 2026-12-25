@@ -86,3 +86,24 @@ test('the Setup box keeps the secret encrypted and never sends it back', async (
   assert.equal(after.verifyToken, 'new');
   assert.equal(after.appSecretSet, true); // an empty secret keeps the old one
 });
+
+test('the saifsys address and keys typed in Setup are kept encrypted, never shown, and used by the saifsys client', async () => {
+  const { saifsysConfigured, saifsysActionsConfigured } = await import('../server/saifsys/client.js');
+  const { loadSaifsysSettings } = await import('../server/waInbox.js');
+  delete process.env.SAIFSYS_API_KEY; delete process.env.SAIFSYS_ACTION_KEY;
+  assert.equal(saifsysConfigured(), false);
+  await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ saifsysUrl: 'https://sys.example.test/', saifsysKey: 'read-key-1', saifsysActionKey: 'write-key-1' }) });
+  assert.equal(saifsysConfigured(), true);
+  assert.equal(saifsysActionsConfigured(), true);
+  const got = await (await fetch(`${base()}/inbox/settings`)).json();
+  assert.equal(got.saifsysUrl, 'https://sys.example.test');
+  assert.equal(got.saifsysKeySet, true);
+  assert.ok(!JSON.stringify(got).includes('read-key-1') && !JSON.stringify(got).includes('write-key-1'));
+  const row = await db.prepare("SELECT value FROM wa_settings WHERE name = 'saifsys_key'").get();
+  assert.ok(row.value && !row.value.includes('read-key-1'));
+  // empty keeps the one set; a restart (loading again from the table) still has them
+  await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ saifsysKey: '' }) });
+  await loadSaifsysSettings();
+  assert.equal(saifsysConfigured(), true);
+});
+test.after(async () => { const { useSaifsysSettings } = await import('../server/saifsys/client.js'); useSaifsysSettings({}); });
