@@ -110,7 +110,7 @@ export default function SettingsMenu({ user, expiring = 0, dueTodos = 0, tenantC
             {/* Their own proactive agents: never the chat agents or Autonomous Agents. */}
             {has('my_agents') && <Row role="menuitem" icon={<Bot size={17} strokeWidth={1.75} />} label="My agents" active={myAgentsOpen} onClick={go(onMyAgents)} />}
             {has('workflows') && <Row role="menuitem" icon={<Route size={17} strokeWidth={1.75} />} label="Workflows" active={workflowsOpen} onClick={go(onWorkflows)} />}
-            {has('project_money') && <Row role="menuitem" icon={<Landmark size={17} strokeWidth={1.75} />} label="Project money" active={moneyOpen} onClick={go(onMoney)} />}
+            {has('project_money') && <Row role="menuitem" icon={<Landmark size={17} strokeWidth={1.75} />} label="Projects" active={moneyOpen} onClick={go(onMoney)} />}
             {/* What the case timer in each case chat added up to: their own time only. */}
             {has('case_focus') && <Row role="menuitem" icon={<Timer size={17} strokeWidth={1.75} />} label="Time on cases" onClick={go(() => setTimeOpen(true))} />}
           </Group>
