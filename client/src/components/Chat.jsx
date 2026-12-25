@@ -60,7 +60,7 @@ const IconBtn = ({ icon, label, onClick, className = '' }) => (
 
 const DONE_MAIL = ['sent', 'rejected', 'failed'];
 
-export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [] }, onDueChanged, onConversation = () => {}, onMenu, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, railHidden = false, draft = '', onOpenCase, onOpenFeeds, onOpenPanel, faceOn = false, embedded = false, title = '', subtitle = '', onClose, intro = null, onMoneyChanged }) {
+export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [] }, onDueChanged, onConversation = () => {}, onMenu, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, railHidden = false, draft = '', onOpenCase, onOpenFeeds, onOpenPanel, faceOn = false, embedded = false, title = '', subtitle = '', onClose, intro = null, onMoneyChanged, moneyCards = null }) {
   // intro: what an embedded chat opens on instead of the general welcome: { title, text, prompts }.
   // embedded: the chat inside another screen's side panel (the renewal page): no menu, Feeds or
   // New chat in its header, its own title, and a close button.
@@ -90,7 +90,10 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [lessons, setLessons] = useState([]); // rules Reem offers to learn from a correction (master only)
   const [stock, setStock] = useState([]); // inventory items got ready in this chat, waiting for Add
   const [site, setSite] = useState([]); // a project's deliveries, material out and manpower got ready in this chat
-  const [money, setMoney] = useState([]); // a project's contracts, bills, payments and LPOs got ready in this chat (Project money)
+  // A project's contracts, bills, payments and LPOs got ready in this chat (Projects). On a project's
+  // page the page holds them ([list, set]) and shows them in its Context panel, not in the chat.
+  const [ownMoney, setOwnMoney] = useState([]);
+  const [money, setMoney] = moneyCards || [ownMoney, setOwnMoney];
   const [plans, setPlans] = useState([]); // project plans made from a file in this chat (master only)
   const [cases, setCases] = useState([]); // case folders got ready from the inbox, waiting for Save (external only)
   const [bookings, setBookings] = useState([]); // ARS bookings got ready in this chat, waiting for Create
@@ -706,7 +709,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             {site.map((c) => (
               <ProjectCard key={c.id} card={c} onChanged={(u) => setSite((ps) => ps.map((x) => (x.id === u.id ? u : x)))} />
             ))}
-            {money.map((c) => (
+            {!moneyCards && money.map((c) => (
               <MoneyCard key={c.id} card={c} onChanged={(u) => { setMoney((ps) => ps.map((x) => (x.id === u.id ? u : x))); onMoneyChanged?.(u); }} />
             ))}
             {plans.map((p) => (

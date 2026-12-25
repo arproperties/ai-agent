@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2, TriangleAlert, CircleAlert, Paperclip, Bell, BellOff, RefreshCw, FileText, Image as ImageIcon, StickyNote, PanelRight, X, Building2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Loader2, TriangleAlert, CircleAlert, Paperclip, Bell, BellOff, RefreshCw, FileText, Image as ImageIcon, StickyNote, PanelRight, X, Building2, Layers } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
 import Chat from './Chat';
-import { aed } from './MoneyCard';
+import MoneyCard, { aed } from './MoneyCard';
 
 // Projects (server/projectMoney.js): a project's contracts, bills, payments, milestones and LPOs.
 // The page is the chat and nothing else: no fixed layout. Say it or send the file, tap Save on the
 // card; ask to see anything and Reem draws it in the chat, the way it is asked for. A small side
 // panel, opened and closed from the top, holds the context: the totals as small cards, the facts
-// on each contract, what does not add up, the notes and the files. Nothing in it is typed into.
+// on each contract, the cards Reem got ready in the chat (waiting ones first: tap, check, Save),
+// what does not add up, the notes and the files. Nothing in it is typed into.
 
 const short = (n) => {
   const v = Number(n) || 0;
@@ -136,7 +137,22 @@ function Files({ files }) {
   );
 }
 
-function Context({ book, files, onClose }) {
+function Cards({ cards, onChanged }) {
+  const order = { pending: 0, saved: 1, undone: 2, cancelled: 3 };
+  const sorted = [...cards].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || b.id - a.id);
+  const [all, setAll] = useState(false);
+  const waiting = sorted.filter((c) => c.status === 'pending').length;
+  const shown = all ? sorted : sorted.slice(0, Math.max(5, waiting));
+  return (
+    <>
+      <div className="space-y-1.5">{shown.map((c) => <MoneyCard key={c.id} card={c} onChanged={onChanged} />)}</div>
+      {sorted.length > shown.length && <button onClick={() => setAll(true)} className="mt-1.5 text-[11px] text-p1 hover:underline">Show all {sorted.length}</button>}
+      {all && sorted.length > 5 && <button onClick={() => setAll(false)} className="mt-1.5 text-[11px] text-p1 hover:underline">Show fewer</button>}
+    </>
+  );
+}
+
+function Context({ book, files, cards, onCard, onClose }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 px-4 pb-2 pt-3">
@@ -146,6 +162,7 @@ function Context({ book, files, onClose }) {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
         {!book ? <div className="grid place-items-center pt-10 text-mute"><Loader2 className="animate-spin" /></div> : (
           <>
+            {cards.length > 0 && <Section icon={Layers} title={cards.some((c) => c.status === 'pending') ? 'Cards — waiting for you' : 'Cards'} count={cards.length}><Cards cards={cards} onChanged={onCard} /></Section>}
             <Stats book={book} />
             <Section icon={Building2} title="Facts" count={book.contracts.filter((b) => !b.contract.replaced_by).length}><Facts book={book} /></Section>
             {book.warnings.length > 0 && <Section icon={TriangleAlert} title="To check" count={book.warnings.length}><Checks list={book.warnings} /></Section>}
@@ -170,6 +187,7 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
   const [book, setBook] = useState(null);
   const [files, setFiles] = useState(null);
   const [talk, setTalk] = useState(null);
+  const [cards, setCards] = useState([]); // the chat's cards, shown in Context instead of in the chat
   const [error, setError] = useState('');
   const [watch, setWatch] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -205,9 +223,19 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
     setBook(null);
     setFiles(null);
     setTalk(null);
+    setCards([]);
     load(id);
     api.post(`/project-money/projects/${id}/chat`).then((r) => setTalk(r.conversationId)).catch((e) => setError(e.message));
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new card waiting for Save opens the panel on a wide screen; on a phone the Context button shows the count.
+  const waiting = cards.filter((c) => c.status === 'pending').length;
+  const before = useRef(0);
+  useEffect(() => {
+    if (waiting > before.current && window.matchMedia('(min-width: 1024px)').matches) setOpen(true);
+    before.current = waiting;
+  }, [waiting]);
+  const onCard = (u) => { setCards((ps) => ps.map((x) => (x.id === u.id ? u : x))); load(); };
 
   const toggleWatch = async () => {
     try { setWatch(await api.put('/project-money/watch', { on: !watch?.on })); } catch (e) { setError(e.message); }
@@ -229,9 +257,10 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
       <button onClick={() => load()} aria-label="Refresh" className="grid size-9 place-items-center rounded-full text-mute hover:bg-white/10 hover:text-txt">
         <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
       </button>
-      <button onClick={() => showContext(!open)} aria-pressed={open} title={open ? 'Hide the context' : 'Show the context: totals, facts and files'}
+      <button onClick={() => showContext(!open)} aria-pressed={open} aria-label={waiting ? `Context, ${waiting} waiting` : "Context"} title={open ? 'Hide the context' : 'Show the context: totals, facts and files'}
         className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition ${open ? 'bg-white/15 text-txt' : 'text-mute hover:bg-white/10 hover:text-txt'}`}>
         <PanelRight size={16} /> <span className="hidden sm:inline">Context</span>
+        {waiting > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-warn px-1 text-[11px] font-medium text-black">{waiting}</span>}
       </button>
     </div>
   );
@@ -247,7 +276,7 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
           <div className="glass flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl lg:mb-4">
             {chat && talk ? (
               <Chat key={talk} {...chat} conversationId={talk} embedded title={title} subtitle="Say it or send the file — ask to see anything, any way you like"
-                onMoneyChanged={() => load()}
+                onMoneyChanged={() => load()} moneyCards={[cards, setCards]}
                 intro={{
                   title: `Talk about ${title}`,
                   text: 'Send the contract, a bill or a bank receipt, or just say what happened: Reem gets a card ready and you tap Save. Ask to see anything — milestones, payments, what is left — and Reem draws it here, the way you ask. The totals and files are under Context.',
@@ -259,7 +288,7 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
             <>
               <button aria-label="Close the context" onClick={() => showContext(false)} className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm lg:hidden" />
               <aside className="fixed inset-y-0 right-0 z-[61] w-[min(22rem,88vw)] rounded-l-2xl border-l border-stroke bg-surface pt-safe shadow-2xl lg:glass lg:static lg:z-auto lg:mb-4 lg:w-80 lg:rounded-2xl lg:border-0 lg:bg-transparent lg:pt-0 lg:shadow-none xl:w-96">
-                <Context book={book} files={files} onClose={() => showContext(false)} />
+                <Context book={book} files={files} cards={cards} onCard={onCard} onClose={() => showContext(false)} />
               </aside>
             </>
           )}
