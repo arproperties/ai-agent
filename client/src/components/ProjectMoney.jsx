@@ -341,12 +341,12 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
     </div>
   );
 
-  const title = book?.project?.name ? `${book.project.name} · money` : 'Project money';
+  const title = book?.project?.name || 'Projects';
   return (
     <Page title={title} onBack={onBack} action={head} fill>
       {error && <p className="mb-3 rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">{error}</p>}
       {projects && !projects.length ? (
-        <p className="pt-12 text-center text-sm text-mute">There is no building project in Reem yet.</p>
+        <p className="pt-12 text-center text-sm text-mute">There is no project in Reem yet.</p>
       ) : (
         <>
           <div className="mb-3 grid grid-cols-2 rounded-full bg-white/5 p-1 text-sm lg:hidden">

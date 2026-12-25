@@ -167,7 +167,7 @@ export default function MoneyCard({ card: c, onChanged }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const s = STATE[c.status] || STATE.pending;
-  const [kindLabel, KindIcon] = KIND[c.kind] || ['Project money', ReceiptText];
+  const [kindLabel, KindIcon] = KIND[c.kind] || ['Projects', ReceiptText];
   const d = c.data;
 
   const act = async (what) => {
