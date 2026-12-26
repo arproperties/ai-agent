@@ -2008,6 +2008,16 @@ await db.exec(`
     checked_at BIGINT NOT NULL,
     PRIMARY KEY (lease_id, end_date)
   );
+  -- Urgent (2026-12-26): staff flag a lease so it stands out and sits under its own Urgent tab
+  -- on the renewals page. Only a mark for people: Reem sends nothing because of it. Kept by
+  -- lease and end date, so a lease can be flagged before any renewal exists; unmarking deletes it.
+  CREATE TABLE IF NOT EXISTS lease_renewal_urgent (
+    lease_id INTEGER NOT NULL,
+    end_date TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    marked_at BIGINT NOT NULL,
+    PRIMARY KEY (lease_id, end_date)
+  );
 `);
 
 // Reading a file in full (2026-10-20). The chunks are cut to overlap for search, so stitched

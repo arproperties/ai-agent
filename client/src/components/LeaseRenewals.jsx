@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink, Loader2, AlertTriangle, Send, Check, X, Mail, Inbox, FileText, ShieldCheck, ShieldAlert, Scale,
-  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil, BookOpen, ChevronDown, Bot,
+  CircleDot, Clock, ChevronLeft, Paperclip, Reply, HandCoins, Ban, Repeat, FolderDown, ArrowRight, MoreHorizontal, RefreshCw, Copy, Search, Sparkles, Trash2, Eye, EyeOff, Settings as Gear, History, BellRing, CirclePause, StickyNote, Pencil, BookOpen, ChevronDown, Bot, Flag,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { parseRuleBook, unitKey, underAmount, withVat } from '../lib/ruleBook';
@@ -163,6 +163,12 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
   const [to, setTo] = useState('');
 
   const load = useCallback(() => api.get('/lease-renewals').then(setData).catch((e) => setError(e.message)), []);
+  // The flag turns at once on screen; if saving fails the list is reloaded so it shows the truth.
+  const setUrgent = (l, on) => {
+    const same = (x) => x.lease_id === l.lease_id && x.end_date === l.end_date;
+    setData((d) => d && { ...d, leases: d.leases.map((x) => (same(x) ? { ...x, urgent: on ? { by: null, at: Date.now() / 1000 } : null } : x)) });
+    api.post('/lease-renewals/urgent', { lease_id: l.lease_id, end_date: l.end_date, on }).catch((e) => { load(); window.alert(e.message); });
+  };
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const qs = new URLSearchParams({ ...(from && { from }), ...(to && { to }) }).toString();
@@ -186,6 +192,8 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
   const tabs = [
     // A month after they left, a closed one is only under Done.
     ['all', 'All', leases.filter((l) => !leftAsAgreed(l) || l.days_left >= -30)],
+    // Flagged by staff, soonest end first; a finished one drops off (the user, 2026-12-26).
+    ['urgent', 'Urgent', leases.filter((l) => l.urgent && !finished(l))],
     ['you', 'Needs you', leases.filter(needsYou).sort(byUrgency)],
     // Offers saved as drafts and replies someone started but did not send, in one place (the user, 2026-12-23).
     ['drafts', 'Drafts', leases.filter((l) => !finished(l) && (l.renewal?.status === 'draft' || !!l.ready_reply?.mine))],
@@ -247,7 +255,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
               <button key={k} onClick={() => setTab(k)}
                 className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm transition ${tab === k ? 'bg-white/15 text-txt' : 'text-mute hover:text-txt'}`}>
                 {label}
-                <span className={`rounded-full px-1.5 text-xs ${k === 'you' && list.length ? 'bg-warn/20 text-warn' : 'bg-white/10'}`}>{list.length}</span>
+                <span className={`rounded-full px-1.5 text-xs ${k === 'urgent' && list.length ? 'bg-bad/20 text-bad' : k === 'you' && list.length ? 'bg-warn/20 text-warn' : 'bg-white/10'}`}>{list.length}</span>
               </button>
             ))}
           </div>
@@ -264,7 +272,7 @@ export default function LeaseRenewalsPage({ onBack, open: openFirst, chat = null
           {tab === 'expired' && <Problem text={expiredError} />}
           {shown.length === 0 ? <p className="pt-12 text-center text-sm text-mute">Nothing here.</p> : (
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {shown.map((l) => <LeaseCard key={`${l.lease_id}:${l.end_date}`} l={l} onHold={() => setHolding(l)} onQuick={setQuick} onOpen={() => (l.renewal ? setOpen(l.renewal.id) : l.hold ? setHolding(l) : l.expired ? setEnded(l) : inSaifsys(l) ? setHistory(l) : setStarting(l))} />)}
+              {shown.map((l) => <LeaseCard key={`${l.lease_id}:${l.end_date}`} l={l} onUrgent={l.expired ? null : (on) => setUrgent(l, on)} onHold={() => setHolding(l)} onQuick={setQuick} onOpen={() => (l.renewal ? setOpen(l.renewal.id) : l.hold ? setHolding(l) : l.expired ? setEnded(l) : inSaifsys(l) ? setHistory(l) : setStarting(l))} />)}
             </ul>
           )}
         </div>
@@ -303,7 +311,7 @@ function quickStep(l) {
   return null;
 }
 
-function LeaseCard({ l, onOpen, onHold, onQuick }) {
+function LeaseCard({ l, onOpen, onHold, onQuick, onUrgent }) {
   const r = l.renewal;
   const live = r && !DONE.includes(r.status);
   const fresh = !r && !l.expired && !l.saifsys_renewal && !l.saifsys_rejected;
@@ -315,14 +323,15 @@ function LeaseCard({ l, onOpen, onHold, onQuick }) {
   return (
     <li className="relative">
       <button onClick={onOpen}
-        className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-white/[0.04] p-4 text-left transition hover:bg-white/[0.07] disabled:cursor-default ${needsYou(l) ? 'border-warn/50' : 'border-stroke'}`}>
-        <div className="flex w-full items-start gap-2">
+        className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-white/[0.04] p-4 text-left transition hover:bg-white/[0.07] disabled:cursor-default ${l.urgent ? 'border-bad/60' : needsYou(l) ? 'border-warn/50' : 'border-stroke'}`}>
+        <div className={`flex w-full items-start gap-2 ${onUrgent ? 'pr-9' : ''}`}>
           <div className="min-w-0 flex-1">
             <p className="truncate font-medium">{l.building}</p>
             <p className="text-sm text-mute">Unit {l.unit} · {l.unit_type || (l.bedrooms ? `${l.bedrooms} bed` : 'unit')}</p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             <Chip c={chipOf(l)} />
+            {l.urgent && <span className="rounded-full bg-bad/20 px-2 py-0.5 text-[11px] font-medium text-bad">Urgent</span>}
             {l.changed && live && <span className="rounded-full bg-p1/20 px-2 py-0.5 text-[11px] text-txt">Changed</span>}
           </div>
         </div>
@@ -358,6 +367,14 @@ function LeaseCard({ l, onOpen, onHold, onQuick }) {
         )}
         {inSaifsys(l) && <p className="text-xs text-p1">Tap to see what the staff did in saifsys</p>}
       </button>
+      {/* The urgent flag sits over the card's top corner (a button cannot be inside the card's button). */}
+      {onUrgent && (
+        <button onClick={() => onUrgent(!l.urgent)} aria-pressed={!!l.urgent}
+          title={l.urgent ? `Urgent${l.urgent.by ? ` (marked by ${l.urgent.by})` : ''}: tap to take the mark off` : 'Mark as urgent'}
+          className={`absolute right-3 top-3.5 grid size-8 place-items-center rounded-full transition ${l.urgent ? 'bg-bad/15 text-bad hover:bg-bad/25' : 'text-mute hover:bg-white/10 hover:text-txt'}`}>
+          <Flag size={15} fill={l.urgent ? 'currentColor' : 'none'} />
+        </button>
+      )}
       {(canHold || quick) && (
         <div className="absolute bottom-4 right-4 flex items-center gap-2">
           {canHold && (
