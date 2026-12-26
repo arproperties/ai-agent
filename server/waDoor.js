@@ -4,11 +4,13 @@ import { askSaifsys, actSaifsys, fileFromSaifsys, saifsysConfigured, saifsysActi
 // The door between a WhatsApp agent and saifsys. The person writing is a member of the public, so what the
 // agent can reach is fixed here, not left to its prompt: free units and their photos, the sender's OWN bookings
 // (found by the number Meta reported, never one the message gives), a new booking at the unit's own price, and a
-// payment that waits for an admin's check in saifsys (ARS → WhatsApp payments). Each agent on the Setup screen is
-// Off, Look up (free units, photos, own bookings) or Look up and act (also book and send a payment for check).
+// payment that waits for an admin's check in saifsys (ARS → WhatsApp payments), and a date change. Each agent on
+// the Setup screen is Off, Look up (free units, photos, own bookings) or Look up and act (also book, send a payment
+// for check, and change dates).
 //
 // The agent acts with no saifsys user: every call goes as "Reem WhatsApp Agent" (as_agent below), with the
-// sender's number, and saifsys checks both. Date changes come next.
+// sender's number, and saifsys checks both. saifsys also holds the date-change rules (more than 24 h before
+// check-in; same nights on an unpaid booking moves at once at the same price; anything else goes to the office).
 
 export const DOOR_LEVELS = ['none', 'read', 'write'];
 const READ_ACTIONS = ['availability']; // the other ARS reads show other guests' names, bookings or money
@@ -45,6 +47,17 @@ const PAY_TOOL = {
     reference_number: { type: 'string' }, note: { type: 'string' }, receipt_message_id: { type: 'integer' } } },
 };
 
+const DATES_TOOL = {
+  name: 'change_booking_dates',
+  description: 'Move one of the person\'s own bookings to new dates. First step "check": it says what would happen and changes nothing. ' +
+    'Tell the person (same nights: moved now, same price; otherwise: sent to the office, who decide and reply) and only after they say YES call step "apply". ' +
+    'booking_number from my_bookings; check_in and check_out as YYYY-MM-DD (the day they leave). Only possible more than 24 hours before check-in. ' +
+    'A refusal comes back as { error }: tell them what it says, never pretend it worked.',
+  input_schema: { type: 'object', required: ['booking_number', 'check_in', 'check_out', 'step'], properties: {
+    booking_number: { type: 'string' }, check_in: { type: 'string' }, check_out: { type: 'string' },
+    step: { type: 'string', enum: ['check', 'apply'] }, note: { type: 'string' } } },
+};
+
 const PHOTOS_TOOL = {
   name: 'send_unit_photos',
   description: 'Send the photos of ONE ARS unit to the person you are chatting with, as WhatsApp pictures (the primary photo first). ' +
@@ -56,7 +69,7 @@ const PHOTOS_TOOL = {
 export function doorTools(level) {
   if (level === 'none' || !DOOR_LEVELS.includes(level)) return [];
   const look = [...(saifsysConfigured() ? [READ_TOOL, PHOTOS_TOOL] : []), ...(saifsysActionsConfigured() ? [MY_BOOKINGS_TOOL] : [])];
-  return level === 'write' && saifsysActionsConfigured() ? [...look, BOOK_TOOL, PAY_TOOL] : look;
+  return level === 'write' && saifsysActionsConfigured() ? [...look, BOOK_TOOL, PAY_TOOL, DATES_TOOL] : look;
 }
 
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
@@ -124,6 +137,16 @@ export async function runDoor(level, name, input = {}, ctx = {}) {
         receipt,
       }));
       if (answer.filed) ctx.done?.push({ payment_waiting: answer.filed.booking_number || String(input.booking_number || '') });
+      return JSON.stringify(answer);
+    }
+    if (name === 'change_booking_dates') {
+      const step = input.step === 'apply' ? 'apply' : 'check';
+      const [number, checkIn, checkOut] = [input.booking_number, input.check_in, input.check_out].map((v) => String(v || '').trim());
+      const answer = await actSaifsys('ars_wa', 'change_dates', agentBody(ctx, {
+        booking_number: number, check_in: checkIn, check_out: checkOut, step, note: String(input.note || ''),
+        request_id: `wa-dates-${number}-${checkIn}-${checkOut}`, // the same ask is sent to the office once
+      }));
+      if (step === 'apply' && answer.done) ctx.done?.push(answer.done.changed ? { dates_changed: number } : { dates_request: number });
       return JSON.stringify(answer);
     }
     return JSON.stringify({ error: 'This agent may not do that.' });

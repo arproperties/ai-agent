@@ -137,7 +137,7 @@ test('an agent with the saifsys door: tools by level, booking only, the sender n
   const { doorTools, runDoor } = await import('../server/waDoor.js');
   assert.deepEqual(doorTools('none'), []);
   assert.deepEqual(doorTools('read').map((t) => t.name), ['free_units', 'send_unit_photos', 'my_bookings']);
-  assert.deepEqual(doorTools('write').map((t) => t.name), ['free_units', 'send_unit_photos', 'my_bookings', 'make_booking', 'send_payment_for_check']);
+  assert.deepEqual(doorTools('write').map((t) => t.name), ['free_units', 'send_unit_photos', 'my_bookings', 'make_booking', 'send_payment_for_check', 'change_booking_dates']);
   for (const t of doorTools('write')) assert.equal(t.input_schema.properties?.act_as, undefined); // the model cannot name who acts
   // no tool takes a module, an action name of saifsys's or a phone: nothing reaches other guests or other modules
   for (const t of doorTools('write')) for (const k of ['module', 'wa_phone', 'phone', 'guest_id']) assert.equal(t.input_schema.properties?.[k], undefined);
@@ -168,7 +168,7 @@ test('an agent with the saifsys door: tools by level, booking only, the sender n
   });
   assert.equal((await incoming('Book unit 303 from 5 to 10 Jan')).size, 1);
   assert.match(seen[0].system, new RegExp(`\\+${G}`));
-  assert.deepEqual(seen[0].tools, ['free_units', 'send_unit_photos', 'my_bookings', 'make_booking', 'send_payment_for_check']);
+  assert.deepEqual(seen[0].tools, ['free_units', 'send_unit_photos', 'my_bookings', 'make_booking', 'send_payment_for_check', 'change_booking_dates']);
   assert.match(sent[0], /^Saifsys said: /);
   assert.match(sent[0], /saifsys did not answer/);
 });
@@ -302,6 +302,7 @@ test('a payment goes to saifsys to wait for a check, with the receipt from this 
       res.setHeader('content-type', 'application/json');
       const act = url.searchParams.get('action');
       res.end(JSON.stringify(act === 'submit_payment' ? { ok: true, filed: { id: 4, status: 'waiting', booking_number: 'ARS-1', amount: 500 } }
+        : act === 'change_dates' ? (JSON.parse(raw).step === 'apply' ? { ok: true, done: { changed: true, booking_number: 'ARS-1' } } : { ok: true, would: { what: 'change_now' } })
         : act === 'availability' ? { ok: true, free: [{ unit_id: 3, unit: '303' }] } : { ok: true, bookings: [] }));
     });
   }).listen(0);
@@ -336,5 +337,16 @@ test('a payment goes to saifsys to wait for a check, with the receipt from this 
     assert.match(await runDoor('write', 'send_payment_for_check', { booking_number: 'ARS-1', amount: 5, receipt_message_id: other.id }, ctx), /no file from this chat/);
     assert.match(await runDoor('write', 'send_payment_for_check', { booking_number: 'ARS-1', amount: 5, receipt_message_id: 999999 }, ctx), /no file from this chat/);
     assert.equal(got.length, before);
+
+    // date change: check changes nothing; apply goes once per ask, always as the agent for this number
+    assert.match(await runDoor('read', 'change_booking_dates', { booking_number: 'ARS-1', check_in: '2027-02-01', check_out: '2027-02-06', step: 'apply' }, ctx), /may not do that/);
+    assert.equal(got.length, before);
+    const look = JSON.parse(await runDoor('write', 'change_booking_dates', { booking_number: 'ARS-1', check_in: '2027-02-01', check_out: '2027-02-06', step: 'check' }, ctx));
+    assert.equal(look.would.what, 'change_now');
+    assert.equal(done.length, 1);
+    await runDoor('write', 'change_booking_dates', { booking_number: ' ARS-1 ', check_in: '2027-02-01', check_out: '2027-02-06', step: 'apply', wa_phone: '971500000000' }, ctx);
+    assert.deepEqual(got.at(-1), { path: 'ars_wa/change_dates', body: { booking_number: 'ARS-1', check_in: '2027-02-01', check_out: '2027-02-06', step: 'apply', note: '',
+      request_id: 'wa-dates-ARS-1-2027-02-01-2027-02-06', as_agent: 'whatsapp', wa_phone: G } });
+    assert.deepEqual(done.at(-1), { dates_changed: 'ARS-1' });
   } finally { fake.close(); }
 });
