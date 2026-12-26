@@ -33,6 +33,7 @@ async function setting(name) {
   if (!row?.value) return fromEnv(name);
   return ENCRYPTED.includes(name) ? decrypt(row.value) : row.value;
 }
+const SAIFSYS_ADDRESS = 'https://sys.saifholdinggroup.com';
 const ENCRYPTED = ['app_secret', 'access_token', 'saifsys_key', 'saifsys_action_key'];
 
 /** The saifsys address and keys typed in Setup go to the saifsys client (it asks for them with no waiting). Called at start and after a save. */
@@ -358,11 +359,14 @@ waInboxRoutes.put('/settings', async (req, res) => {
   if (req.user && !isMaster(req.user) && [verifyToken, appSecret, phoneId, accessToken, saifsysUrl, saifsysKey, saifsysActionKey].some((v) => v !== undefined)) {
     return res.status(403).json({ error: 'Only the master can change the connection to Meta.' });
   }
+  // the saifsys keys are sent to this address, so it can only be the company's own system (empty = back to the server's .env)
+  const saifsysAddress = typeof saifsysUrl === 'string' ? saifsysUrl.trim().replace(/\/+$/, '').toLowerCase() : undefined;
+  if (saifsysAddress && saifsysAddress !== SAIFSYS_ADDRESS) return res.status(400).json({ error: `The saifsys address can only be ${SAIFSYS_ADDRESS}.` });
   if (typeof verifyToken === 'string') await save('verify_token', verifyToken.trim());
   if (typeof phoneId === 'string') await save('phone_id', phoneId.replace(/\D/g, ''));
   if (typeof appSecret === 'string' && appSecret.trim()) await save('app_secret', encrypt(appSecret.trim())); // empty = keep the one set
   if (typeof accessToken === 'string' && accessToken.trim()) await save('access_token', encrypt(accessToken.trim())); // empty = keep the one set
-  if (typeof saifsysUrl === 'string') await save('saifsys_url', saifsysUrl.trim().replace(/\/+$/, ''));
+  if (saifsysAddress !== undefined) await save('saifsys_url', saifsysAddress);
   if (typeof saifsysKey === 'string' && saifsysKey.trim()) await save('saifsys_key', encrypt(saifsysKey.trim())); // empty = keep the one set
   if (typeof saifsysActionKey === 'string' && saifsysActionKey.trim()) await save('saifsys_action_key', encrypt(saifsysActionKey.trim()));
   await loadSaifsysSettings();

@@ -91,7 +91,7 @@ function SaifsysSetup() {
         <b>saifsys</b> - for the agents' saifsys door: the address of saifsys and the two keys from its <b>includes/config.php</b> (<b>JARVIS_API_KEY</b> reads,
         <b> JARVIS_ACTION_KEY</b> writes). Kept encrypted and never shown again; leave empty to keep them. The server's .env is used for any left empty.
       </div>
-      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="saifsys address, e.g. https://sys.saifholdinggroup.com" aria-label="saifsys address" className={FIELD} />
+      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="saifsys address: https://sys.saifholdinggroup.com" aria-label="saifsys address" className={FIELD} />
       <input value={key} onChange={(e) => setKey(e.target.value)} type="password" autoComplete="off"
         placeholder={s.saifsysKeySet ? 'Read key is set - type a new one to replace it' : 'saifsys read key (JARVIS_API_KEY)'} aria-label="saifsys read key" className={FIELD} />
       <input value={actionKey} onChange={(e) => setActionKey(e.target.value)} type="password" autoComplete="off"

@@ -92,15 +92,21 @@ test('the saifsys address and keys typed in Setup are kept encrypted, never show
   const { loadSaifsysSettings } = await import('../server/waInbox.js');
   delete process.env.SAIFSYS_API_KEY; delete process.env.SAIFSYS_ACTION_KEY;
   assert.equal(saifsysConfigured(), false);
-  await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ saifsysUrl: 'https://sys.example.test/', saifsysKey: 'read-key-1', saifsysActionKey: 'write-key-1' }) });
+  await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ saifsysUrl: 'https://sys.saifholdinggroup.com/', saifsysKey: 'read-key-1', saifsysActionKey: 'write-key-1' }) });
   assert.equal(saifsysConfigured(), true);
   assert.equal(saifsysActionsConfigured(), true);
   const got = await (await fetch(`${base()}/inbox/settings`)).json();
-  assert.equal(got.saifsysUrl, 'https://sys.example.test');
+  assert.equal(got.saifsysUrl, 'https://sys.saifholdinggroup.com');
   assert.equal(got.saifsysKeySet, true);
   assert.ok(!JSON.stringify(got).includes('read-key-1') && !JSON.stringify(got).includes('write-key-1'));
   const row = await db.prepare("SELECT value FROM wa_settings WHERE name = 'saifsys_key'").get();
   assert.ok(row.value && !row.value.includes('read-key-1'));
+  // any other address is refused, and nothing is saved with it
+  for (const bad of ['https://evil.example.test', 'http://sys.saifholdinggroup.com', 'https://sys.saifholdinggroup.com.evil.test', 'https://sys.saifholdinggroup.com/modules/ars']) {
+    const r = await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ saifsysUrl: bad, saifsysKey: 'sneaky-key' }) });
+    assert.equal(r.status, 400, bad);
+  }
+  assert.equal((await (await fetch(`${base()}/inbox/settings`)).json()).saifsysUrl, 'https://sys.saifholdinggroup.com');
   // empty keeps the one set; a restart (loading again from the table) still has them
   await fetch(`${base()}/inbox/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ saifsysKey: '' }) });
   await loadSaifsysSettings();
