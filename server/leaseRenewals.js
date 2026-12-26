@@ -1437,6 +1437,35 @@ export async function reraCheckOf(leaseId, endDate) {
   return c ? { pct: Number(c.pct), by: c.by || null, at: Number(c.at) } : null;
 }
 
+// ---------- urgent ----------
+//
+// Staff flag a lease as urgent so it stands out on the list and sits under the Urgent tab (the
+// user, 2026-12-26). Only a mark for people: nothing is sent or held because of it.
+
+/** Mark a lease urgent, or take the mark off. Its renewal, if there is one, says so on its timeline. */
+export async function markUrgent(user, { lease_id: leaseId, end_date: endDate, on = true }) {
+  const id = Number(leaseId);
+  const end = String(endDate || '');
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(end)) throw bad('Which lease?');
+  const r = ROW(await db.prepare('SELECT * FROM lease_renewals WHERE lease_id = ? AND end_date = ?').get(id, end));
+  if (on) {
+    const made = await db.prepare(`INSERT INTO lease_renewal_urgent (lease_id, end_date, user_id, marked_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (lease_id, end_date) DO NOTHING RETURNING lease_id`).get(id, end, user?.id || null, secs());
+    if (made && r) await step(r, 'Marked urgent', { user });
+  } else {
+    const gone = await db.prepare('DELETE FROM lease_renewal_urgent WHERE lease_id = ? AND end_date = ? RETURNING lease_id').get(id, end);
+    if (gone && r) await step(r, 'No longer urgent', { user });
+  }
+  return { urgent: await urgentOf(id, end) };
+}
+
+/** The urgent mark on a lease and end date, with who put it on, or null. */
+export async function urgentOf(leaseId, endDate) {
+  const u = await db.prepare(`SELECT x.marked_at AS at, u.name AS by FROM lease_renewal_urgent x LEFT JOIN users u ON u.id = x.user_id
+    WHERE x.lease_id = ? AND x.end_date = ?`).get(Number(leaseId) || 0, String(endDate || ''));
+  return u ? { by: u.by || null, at: Number(u.at) } : null;
+}
+
 // ---------- notice of non-renewal, from Legal ----------
 //
 // A held lease the company will not renew: Legal tells the tenant by email, from the legal@
@@ -2761,6 +2790,9 @@ leaseRenewalRoutes.get('/', wrap(async (req, res) => {
   const ready = await readyReplies(rows);
   const list = leases.map((l) => { const k = `${l.lease_id}:${l.end_date}`; const r = byLease.get(k); byLease.delete(k); return card(l, r, holds.get(k), checks.get(k), r && ready.get(r.id)); });
   for (const r of byLease.values()) { const k = `${r.lease_id}:${r.end_date}`; list.push(card(r.lease, r, holds.get(k), checks.get(k), ready.get(r.id))); } // renewed or ended since: still shown a while
+  const urgent = new Map((await db.prepare(`SELECT x.lease_id, x.end_date, x.marked_at AS at, u.name AS by
+    FROM lease_renewal_urgent x LEFT JOIN users u ON u.id = x.user_id`).all()).map((x) => [`${x.lease_id}:${x.end_date}`, { by: x.by || null, at: Number(x.at) }]));
+  for (const l of list) l.urgent = urgent.get(`${l.lease_id}:${l.end_date}`) || null;
   // A person's Renewal Officer's summary on the card, and whether it changed since this person last opened it.
   const extras = await cardExtras(req.user.id, list.filter((l) => l.renewal).map((l) => l.renewal.id));
   for (const l of list) if (l.renewal) Object.assign(l, extras.get(l.renewal.id) || {});
@@ -2853,6 +2885,7 @@ leaseRenewalRoutes.post('/notice', wrap(async (req, res) => { res.json(out(await
 leaseRenewalRoutes.post('/:id/notice/reply', wrap(async (req, res) => { res.json(out(await noticeReply(req.user, req.params.id, req.body || {}))); }));
 leaseRenewalRoutes.post('/:id/notice/bring-in', wrap(async (req, res) => { const { n, renewal } = await bringInNotice(req.user, req.params.id); res.json({ n, renewal: out(renewal) }); }));
 leaseRenewalRoutes.put('/hold', wrap(async (req, res) => { res.json(await editHold(req.user, req.body || {})); }));
+leaseRenewalRoutes.post('/urgent', wrap(async (req, res) => { res.json(await markUrgent(req.user, req.body || {})); }));
 leaseRenewalRoutes.post('/rera-check', wrap(async (req, res) => { res.json(await reraChecked(req.user, req.body || {})); }));
 leaseRenewalRoutes.post('/hold/release', wrap(async (req, res) => { res.json(await release(req.user, req.body || {})); }));
 leaseRenewalRoutes.get('/fees/:leaseId', wrap(async (req, res) => { res.json(await startFees(req.params.leaseId)); }));

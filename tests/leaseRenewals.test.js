@@ -2051,3 +2051,19 @@ test('change figures: a total saifsys does not match stops it, and a finished re
   await db.prepare(`UPDATE lease_renewals SET status = 'converted' WHERE id = ?`).run(r.id);
   await assert.rejects(R.changeFigures(boss, r.id, { rent: 59400 }), /still being talked over/);
 });
+
+test('urgent: marked and unmarked by lease, before or after a renewal starts; the timeline says so', async () => {
+  const boss = await setup();
+  stub();
+  const key = { lease_id: LEASE.lease_id, end_date: LEASE.end_date };
+  await assert.rejects(R.markUrgent(boss, { lease_id: 0, end_date: 'soon' }), /Which lease/);
+  assert.equal((await R.markUrgent(boss, key)).urgent.by, 'Boss', 'a lease not started yet can be marked');
+  assert.equal((await R.markUrgent(boss, key)).urgent.by, 'Boss', 'marking again changes nothing');
+  assert.equal((await R.markUrgent(boss, { ...key, on: false })).urgent, null);
+  const r = await autoStart(boss);
+  await R.markUrgent(boss, key);
+  await R.markUrgent(boss, { ...key, on: false });
+  const titles = (await db.prepare('SELECT title FROM lease_renewal_events WHERE renewal_id = ? ORDER BY id').all(r.id)).map((e) => e.title);
+  assert.ok(titles.includes('Marked urgent') && titles.includes('No longer urgent'));
+  assert.equal(world.sent.length, 1, 'only the offer went: the mark sends nothing');
+});
