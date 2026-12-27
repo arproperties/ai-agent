@@ -156,7 +156,8 @@ export function checkDefinition(raw) {
       const f = fieldOf(t, w.field, where);
       if (f.type !== 'date') throw bad(`${where} waits for "${f.name}" to pass, which is not a date.`);
       when.field = f.key;
-      when.days_after = Math.min(Math.max(Math.round(Number(w.days_after) || 0), 0), 365);
+      // Below 0 is a reminder before the date ("2 days before the hearing").
+      when.days_after = Math.min(Math.max(Math.round(Number(w.days_after) || 0), -365), 365);
       if (w.unless_step) when.unless_step = stepOf(t, w.unless_step, where).key;
       if (w.unless_field) when.unless_field = fieldOf(t, w.unless_field, where).key;
     }
