@@ -50,6 +50,19 @@ test('a refused definition is sent back once; refused again, nothing is saved', 
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM mini_apps').get()).n, 0);
 });
 
+test('a question Reem asks in plain words, not JSON, is shown as its reply', async () => {
+  const maker = await person('Francis');
+  const ai = model('Do you want the reminder 2 days before the hearing, or 2 days after it?\n\n<invoke name="x">\n</invoke>');
+  const out = await design(maker, null, 'A case tracker', [], { ai });
+  assert.equal(out.id, null);
+  assert.equal(out.reply, 'Do you want the reminder 2 days before the hearing, or 2 days after it?');
+});
+
+test('a reply with no words at all is still an error', async () => {
+  const maker = await person('Francis');
+  await assert.rejects(design(maker, null, 'A case tracker', [], { ai: model('<invoke name="x">\n</invoke>') }), { status: 502 });
+});
+
 test('only the maker designs', async () => {
   const { store, id } = await made();
   await assert.rejects(design(store, id, 'add a column', [], { ai: model({ reply: '', definition: materialRequest() }) }), { status: 403 });

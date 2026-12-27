@@ -158,6 +158,20 @@ test('a late delivery fires after its date, once, and the supplier only gets a d
   await assert.rejects(dropDraft(admin, id, app.drafts[0].id), { status: 409 });
 });
 
+test('a reminder before a date fires on that day, once', async () => {
+  const { maker, store, id } = await team();
+  const def = (await getApp(maker, id)).definition;
+  def.automations = [{ name: 'Due soon', when: { kind: 'date_passed', table: 'requests', field: 'delivery_date', days_after: -2, unless_step: 'received' }, do: [{ kind: 'buzz', to: 'Storekeeper', text: '{item} is due in 2 days' }] }];
+  await setDefinition(maker, id, def);
+  assert.equal((await getApp(maker, id)).definition.automations[0].when.days_after, -2, 'kept, not turned into 0');
+  await addRow(store, id, 'requests', { item: 'Blocks', delivery_date: '2027-01-10' }, fakes());
+  const f = fakes();
+  assert.equal(await tick({ now: Date.parse('2027-01-07T10:00:00Z'), ...f }), 0, 'not 3 days before');
+  assert.equal(await tick({ now: Date.parse('2027-01-08T10:00:00Z'), ...f }), 1, '2 days before');
+  assert.equal(await tick({ now: Date.parse('2027-01-09T10:00:00Z'), ...f }), 0, 'once');
+  assert.deepEqual(f.pushes.map((p) => [p.ids, p.body]), [[[store.id], 'Blocks is due in 2 days']]);
+});
+
 test('a failed send leaves the draft to be tried again', async () => {
   const { store, admin, id } = await team();
   await addRow(store, id, 'requests', { item: 'Blocks', delivery_date: '2027-01-04', supplier_email: 'sales@supplier.example' }, fakes());

@@ -131,7 +131,8 @@ export function overdue(t, when, row, today) {
   const d = row.data?.[when.field];
   if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
   const due = new Date(Date.parse(`${d}T00:00:00Z`) + when.days_after * DAY).toISOString().slice(0, 10);
-  if (today <= due) return false;
+  // 0 or more: once that day has passed. Below 0 is a reminder before the date: on that day.
+  if (when.days_after < 0 ? today < due : today <= due) return false;
   if (when.unless_step) {
     const at = t.steps.findIndex((s) => s.key === row.step);
     const goal = t.steps.findIndex((s) => s.key === when.unless_step);
