@@ -174,6 +174,26 @@ function useWords(r, rows, memory, person) {
 }
 
 /**
+ * The model now and then writes a date's year wrong ("delivery was 2026-12-25" kept as
+ * 2025-12-25). A date the person wrote out in full is what they meant: same day and month,
+ * their year. Dates written 2026-12-25, 25/12/2026 or 25-12-2026 are read.
+ */
+export function keepSaidYears(data, said) {
+  if (!data || typeof data !== 'object') return data;
+  const written = new Map();
+  for (const m of String(said || '').matchAll(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g)) written.set(`${+m[2]}-${+m[3]}`, m[1]);
+  for (const m of String(said || '').matchAll(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/g)) written.set(`${+m[2]}-${+m[1]}`, m[3]);
+  if (!written.size) return data;
+  const out = { ...data };
+  for (const [k, v] of Object.entries(out)) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? ''));
+    const year = m && written.get(`${+m[2]}-${+m[3]}`);
+    if (year && year !== m[1]) out[k] = `${year}-${m[2]}-${m[3]}`;
+  }
+  return out;
+}
+
+/**
  * One thing said in a chat of an app. chat: the person's own chat id, or 'new'.
  * Returns the app as getApp gives it, on that chat.
  */
@@ -204,12 +224,12 @@ export async function talk(user, id, text, files = [], { chat, ...opts } = {}) {
     try {
       if (r.readOnly && a.do !== 'remember') throw bad('You can look at this app, but it was not shared with you, so nothing was changed.', 403);
       if (a.do === 'add') {
-        const row = await addRow(user, r.app.id, a.table || r.def.tables[0].key, a.data, { step: a.step, ...pass });
+        const row = await addRow(user, r.app.id, a.table || r.def.tables[0].key, keepSaidYears(a.data, said), { step: a.step, ...pass });
         firstRow ??= row.id;
         const t = r.def.tables.find((x) => x.key === row.table);
         changes.push(`Added to ${t.name}: ${rowTitle(t, row)}`);
       } else if (a.do === 'change') {
-        const row = await changeRow(user, r.app.id, a.entry, a.data, pass);
+        const row = await changeRow(user, r.app.id, a.entry, keepSaidYears(a.data, said), pass);
         changes.push(`Changed ${rowTitle(r.def.tables.find((x) => x.key === row.table), row)}`);
       } else if (a.do === 'step') {
         const row = await moveRow(user, r.app.id, a.entry, a.step, pass);
