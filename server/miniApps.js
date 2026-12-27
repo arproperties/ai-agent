@@ -343,7 +343,7 @@ export async function getApp(user, id, { chat } = {}) {
   const all = await db.prepare(`SELECT * FROM mini_app_rows WHERE app_id = ? ORDER BY id DESC LIMIT ${MAX_ROWS}`).all(r.app.id);
   const rows = all.map(asRow);
   const { dashboard, lists } = dashboardOf(r.def, rows);
-  const chats = r.readOnly ? [] : await db.prepare('SELECT id, title, updated_at FROM mini_app_chats WHERE app_id = ? AND user_id = ? ORDER BY updated_at DESC, id DESC').all(r.app.id, user.id);
+  const chats = await db.prepare('SELECT id, title, updated_at FROM mini_app_chats WHERE app_id = ? AND user_id = ? ORDER BY updated_at DESC, id DESC').all(r.app.id, user.id);
   const open = chat && chat !== 'new' ? chats.find((c) => c.id === Number(chat)) : null;
   const talk = open ? await db.prepare('SELECT id, said, reply, changes, at FROM mini_app_talk WHERE chat_id = ? ORDER BY id').all(open.id) : [];
   const design = r.maker ? await db.prepare('SELECT id, said, reply, changes, at FROM mini_app_talk WHERE app_id = ? AND chat_id IS NULL ORDER BY id DESC LIMIT 30').all(r.app.id) : [];
