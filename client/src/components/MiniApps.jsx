@@ -217,7 +217,8 @@ function AppChat({ app, chatId, voiceEnabled, onApp }) {
         {!app.talk.length && !saying && (
           <div className="mx-auto max-w-xl pt-6 text-center">
             <p className="text-base font-medium">Talk to {app.name}</p>
-            <p className="mt-1.5 text-sm text-mute">Say what happened ("bought 2,000 hollow blocks today"), add a photo of the invoice or the drawing, or ask anything. Reem keeps the data and the dashboard up to date.</p>
+            {/* Plain words for any app: an example from one kind of app (blocks bought) read wrong in another (a case tracker). */}
+            <p className="mt-1.5 text-sm text-mute">Say what happened in your own words, add a photo or a document, or ask anything. Reem keeps {app.definition?.tables?.length ? (app.definition.tables.map((t) => t.name).join(', ').replace(/, ([^,]*)$/, ' and $1')) : 'the data'} and the dashboard up to date.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">{TRY.map((t) => <button key={t} onClick={() => send(t)} disabled={!!saying} className={CHIP}>{t}</button>)}</div>
           </div>
         )}
