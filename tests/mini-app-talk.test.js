@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reset, makeUser, db, closeDb } from './helpers/db.js';
 import { materialRequest } from './helpers/miniApps.js';
 import { setMembers, getApp } from '../server/miniApps.js';
-import { design, talk } from '../server/miniAppTalk.js';
+import { design, talk, keepSaidYears } from '../server/miniAppTalk.js';
 
 test.beforeEach(() => reset());
 test.after(() => closeDb());
@@ -91,4 +91,13 @@ test('the master may ask, but changes nothing', async () => {
   assert.match(ai.seen[0].messages[0].content.at(-1).text, /looking only/);
   assert.equal(app.rows.length, 1);
   assert.match(app.talk[0].reply, /nothing was changed/);
+});
+
+test('a date written out in full keeps the year the person wrote', async () => {
+  assert.deepEqual(keepSaidYears({ delivery_date: '2025-12-25', item: 'Blocks' }, 'delivery was 2026-12-25'), { delivery_date: '2026-12-25', item: 'Blocks' });
+  assert.deepEqual(keepSaidYears({ d: '2025-12-25' }, 'due 25/12/2026'), { d: '2026-12-25' });
+  assert.deepEqual(keepSaidYears({ d: '2027-01-04' }, 'next week'), { d: '2027-01-04' }, 'no date written: left as it is');
+  const { store, id } = await made();
+  const app = await talk(store, id, 'Blocks, delivery was 2026-12-25', [], { chat: 'new', ai: model({ reply: 'ok', actions: [{ do: 'add', table: 'requests', data: { item: 'Blocks', delivery_date: '2025-12-25' } }] }), ...quiet });
+  assert.equal(app.rows[0].data.delivery_date, '2026-12-25');
 });
