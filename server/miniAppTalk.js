@@ -139,7 +139,7 @@ Actions (empty when they only ask):
 
 Rules:
 - Match what they say to the entry it is about, by meaning. If two fit, or none, change nothing and ask one short question.
-- Only what they said or what a file plainly shows. Never invent an amount, a date or a name. Dates as YYYY-MM-DD; "tomorrow" etc. from today's date.
+- Only what they said or what a file plainly shows. Never invent an amount, a date or a name. Dates as YYYY-MM-DD, with the day, month and year exactly as they said them (a date already past stays past: say so in the reply, never change it); without a year, the year from today's date; "tomorrow" etc. from today's date.
 - Several things said at once (an invoice with three items) are several actions.
 - Only move a step the person may move (listed below). If they ask for one they may not, say whose turn it is, and do not send the action.
 - For a floor plan or drawing, read it and work the quantity out step by step in the reply, saying what you assumed; record it only if they ask.
