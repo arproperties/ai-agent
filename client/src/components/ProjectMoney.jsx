@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, TriangleAlert, CircleAlert, Paperclip, Bell, BellOff, RefreshCw, FileText, Image as ImageIcon, StickyNote, PanelRight, X, Building2, Layers } from 'lucide-react';
+import { Loader2, TriangleAlert, CircleAlert, Paperclip, Bell, BellOff, RefreshCw, FileText, Image as ImageIcon, StickyNote, PanelRight, X, Building2, Layers, Plus } from 'lucide-react';
 import { api } from '../lib/api';
 import Page from './Page';
 import Chat from './Chat';
@@ -193,6 +193,48 @@ function Context({ book, files, cards, onCard, onClose }) {
   );
 }
 
+// A new project: only its name. It opens on its own empty chat, and starts the same way as any other:
+// send the contract, then the bills and the receipts.
+function NewProject({ onMade, inline = false }) {
+  const [open, setOpen] = useState(inline);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const make = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try { onMade(await api.post('/project-money/projects', { name })); setName(''); if (!inline) setOpen(false); } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  const box = (
+    <form onSubmit={make} className={inline ? 'mx-auto w-full max-w-sm' : 'fixed inset-x-4 top-16 z-[70] rounded-2xl border border-stroke bg-surface p-3 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-72'}>
+      <p className="mb-2 text-sm font-medium">New project</p>
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Its name, e.g. Ayla Fit-out"
+        className="w-full rounded-xl border border-stroke bg-white/5 px-3 py-2 text-sm outline-none focus:border-p1" />
+      {error && <p className="mt-1.5 text-xs text-bad">{error}</p>}
+      <div className="mt-2 flex justify-end gap-2">
+        {!inline && <button type="button" onClick={() => setOpen(false)} className="rounded-full px-3 py-1.5 text-sm text-mute hover:text-txt">Cancel</button>}
+        <button type="submit" disabled={!name.trim() || busy} className="flex items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create
+        </button>
+      </div>
+      <p className="mt-2 text-[11px] text-mute">It opens on its own empty chat. Start by sending the contract.</p>
+    </form>
+  );
+  if (inline) return box;
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen(!open)} title="Start a new project" aria-label="New project"
+        className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-sm transition ${open ? 'bg-white/15 text-txt' : 'text-mute hover:bg-white/10 hover:text-txt'}`}>
+        <Plus size={16} /> <span className="hidden md:inline">New project</span>
+      </button>
+      {open && box}
+    </div>
+  );
+}
+
 export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) {
   const [projects, setProjects] = useState(null);
   const [id, setId] = useState(focus);
@@ -253,16 +295,19 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
     try { setWatch(await api.put('/project-money/watch', { on: !watch?.on })); } catch (e) { setError(e.message); }
   };
 
+  const made = (p) => { setProjects((ps) => [...(ps || []), p].sort((a, b) => a.name.localeCompare(b.name))); setId(p.id); };
+
   const head = (
     <div className="flex items-center gap-1.5">
+      <NewProject onMade={made} />
       {projects?.length > 1 && (
-        <select value={id || ''} onChange={(e) => setId(Number(e.target.value))} className="glass rounded-full px-3 py-1.5 text-sm outline-none">
+        <select value={id || ''} onChange={(e) => setId(Number(e.target.value))} className="glass max-w-32 truncate rounded-full px-3 py-1.5 text-sm outline-none sm:max-w-none">
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       )}
       {watch && (
         <button onClick={toggleWatch} title={watch.on ? 'Morning check is on: one buzz a morning when something new does not add up' : 'Morning check is off'}
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition ${watch.on ? 'bg-p1/20 text-txt' : 'text-mute hover:text-txt'}`}>
+          className={`hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition sm:flex ${watch.on ? 'bg-p1/20 text-txt' : 'text-mute hover:text-txt'}`}>
           {watch.on ? <Bell size={15} /> : <BellOff size={15} />} <span className="hidden sm:inline">Morning check {watch.on ? 'on' : 'off'}</span>
         </button>
       )}
@@ -282,7 +327,7 @@ export default function ProjectMoneyPage({ onBack, focus = null, chat = null }) 
     <Page title={title} onBack={onBack} action={head} fill>
       {error && <p className="mb-3 rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">{error}</p>}
       {projects && !projects.length ? (
-        <p className="pt-12 text-center text-sm text-mute">There is no project in Reem yet.</p>
+        <div className="pt-12"><NewProject inline onMade={made} /></div>
       ) : (
         <div className="relative flex min-h-0 flex-1 gap-4 pb-safe">
           <div className="glass flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl lg:mb-4">

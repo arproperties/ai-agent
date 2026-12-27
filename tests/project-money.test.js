@@ -5,7 +5,7 @@ import { saveProject, proposeDelivery, acceptDelivery } from '../server/projects
 import {
   canSeeMoney, moneyProjects, moneyKit, projectBook, getCard, chatMoneyCards, saveMoneyCard, cancelMoneyCard, undoMoneyCard,
   proposeContract, proposeBill, proposePayment, proposeLink, proposeMilestones, proposeProgress, proposeLpo, proposeLpoUpdate, proposeNote, proposeCorrect,
-  moneyChat, moneyChatBrief, moneyHere, moneyPage, projectFiles, setWatch, morningCheck, money, cleanDate,
+  moneyChat, moneyChatBrief, moneyHere, moneyPage, projectFiles, newMoneyProject, setWatch, morningCheck, money, cleanDate,
 } from '../server/projectMoney.js';
 
 test.after(() => closeDb());
@@ -254,6 +254,25 @@ test('a project\'s own chat is kept apart: it is known as the project\'s page, a
   const brief = await moneyChatBrief(s.francis, page.conversationId);
   assert.match(brief, /does not see Francis's memory or their other chats/);
   assert.match(brief, /Retention is released 5% at handover/);
+});
+
+test('a new project is started from its name, and its own chat records only for it', async () => {
+  const s = await setup();
+  const ayla = await newMoneyProject(s.tauqeer, 'Ayla Fit-out');
+  assert.equal(ayla.name, 'Ayla Fit-out');
+  assert.equal((await db.prepare('SELECT agent_id FROM projects WHERE id = ?').get(ayla.id)).agent_id, s.director); // the same agent as JVC
+  await assert.rejects(newMoneyProject(s.francis, 'ayla fit-out'), /already a project/);
+  await assert.rejects(newMoneyProject(s.francis, '  '), /Give the project a name/);
+  assert.equal(await newMoneyProject(s.store, 'Mine'), null);
+  assert.equal(await newMoneyProject(s.outsider, 'Mine'), null);
+
+  // Its chat records on it even when another project's name is passed.
+  const page = await moneyChat(s.francis, ayla.id);
+  const kit = await moneyKit(s.francis, { conversationId: page.conversationId, agentId: s.director, onCard: () => {} });
+  const out = await kit.run({ id: 't1', name: 'money_contract', input: { project: 'JVC School', contractor: 'Fitout Co', value: 500000 } });
+  assert.ok(!out.is_error, out.content);
+  const card = await db.prepare('SELECT project_id FROM project_money_cards ORDER BY id DESC LIMIT 1').get();
+  assert.equal(card.project_id, ayla.id);
 });
 
 test('the side panel lists the files behind records for all, and chat files only for who sent them', async () => {
