@@ -3657,3 +3657,116 @@ await db.exec(`
     PRIMARY KEY (user_id, project_id)
   );
 `);
+
+// ---------- Mini apps (2026-12-27) ----------
+// Apps people make by talking to Reem (server/miniApps.js, the blocks in miniAppDef.js). One
+// engine over generic rows: an app is a checked JSON definition and its data is jsonb rows, so
+// adding a column is a change to the definition and never DDL at run time.
+//   mini_apps: previous is the definition before the last change, for Undo.
+//   mini_app_members: the people the maker shared it with; role is one of the definition's roles
+//     (null: they use it but move no role's step). The maker is not in here.
+//   mini_app_rows: table_key/step are keys of the definition. A field or table taken out of the
+//     definition leaves its data in the row, so putting it back brings it back.
+//   mini_app_chats: each person's own chats inside an app; they share the rows and the memory.
+//   mini_app_talk: what was said and what came of it. chat_id null = the maker designing the app.
+//   mini_app_runs: which automation already fired for which row, claimed before it acts so a
+//     restart or two timer ticks never fire it twice.
+//   mini_app_drafts: emails to outside people, waiting for a member to tap Send.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS mini_apps (
+    id SERIAL PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    definition JSONB NOT NULL,
+    previous JSONB,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS mini_apps_owner ON mini_apps (owner_id);
+  CREATE TABLE IF NOT EXISTS mini_app_members (
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT,
+    PRIMARY KEY (app_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS mini_app_members_user ON mini_app_members (user_id);
+  CREATE TABLE IF NOT EXISTS mini_app_rows (
+    id SERIAL PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    table_key TEXT NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}',
+    step TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS mini_app_rows_app ON mini_app_rows (app_id, table_key, id DESC);
+  CREATE TABLE IF NOT EXISTS mini_app_chats (
+    id SERIAL PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    updated_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS mini_app_chats_app ON mini_app_chats (app_id, user_id, updated_at DESC);
+  CREATE TABLE IF NOT EXISTS mini_app_talk (
+    id SERIAL PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    chat_id INTEGER REFERENCES mini_app_chats(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    said TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    changes JSONB NOT NULL DEFAULT '[]',
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS mini_app_talk_chat ON mini_app_talk (app_id, chat_id, id);
+  CREATE TABLE IF NOT EXISTS mini_app_memory (
+    id SERIAL PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE TABLE IF NOT EXISTS mini_app_files (
+    id SERIAL PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    row_id INTEGER REFERENCES mini_app_rows(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS mini_app_files_app ON mini_app_files (app_id, id DESC);
+  CREATE TABLE IF NOT EXISTS mini_app_events (
+    id SERIAL PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    row_id INTEGER REFERENCES mini_app_rows(id) ON DELETE SET NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS mini_app_events_app ON mini_app_events (app_id, id DESC);
+  CREATE TABLE IF NOT EXISTS mini_app_runs (
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    automation TEXT NOT NULL,
+    row_id INTEGER NOT NULL REFERENCES mini_app_rows(id) ON DELETE CASCADE,
+    at BIGINT NOT NULL DEFAULT ${NOW},
+    PRIMARY KEY (app_id, automation, row_id)
+  );
+  CREATE TABLE IF NOT EXISTS mini_app_drafts (
+    id SERIAL PRIMARY KEY,
+    app_id INTEGER NOT NULL REFERENCES mini_apps(id) ON DELETE CASCADE,
+    row_id INTEGER REFERENCES mini_app_rows(id) ON DELETE SET NULL,
+    to_email TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'sent', 'dropped')),
+    done_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    done_at BIGINT,
+    at BIGINT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS mini_app_drafts_app ON mini_app_drafts (app_id, status);
+`);

@@ -58,6 +58,7 @@ const TABLES = [
   'briefing_prefs', 'inbox_items', 'inbox_senders',
   'staff_audit_mailboxes', 'staff_audits',
   'workflow_accounts', 'workflows', 'workflow_steps', 'workflow_files', 'workflow_events', 'workflow_chats', 'workflow_memory', 'workflow_talk', 'workflow_nudges',
+  'mini_apps', 'mini_app_members', 'mini_app_rows', 'mini_app_chats', 'mini_app_talk', 'mini_app_memory', 'mini_app_files', 'mini_app_events', 'mini_app_runs', 'mini_app_drafts',
   'my_agents', 'my_agent_rules', 'my_agent_notes', 'my_agent_runs', 'my_agent_proposals', 'my_agent_settings', 'renewal_agent_notes', 'lease_renewal_seen',
 ];
 
