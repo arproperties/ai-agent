@@ -74,6 +74,8 @@ async function pickProject(user, said, agentId) {
   const names = all.map((p) => p.name).join(', ');
   const s = line(said, 120);
   if (s) {
+    const exact = all.filter((p) => p.name.toLowerCase() === s.toLowerCase());
+    if (exact.length === 1) return exact[0]; // "JVC School" is not also "JVC School Phase 2"
     const hit = all.filter((p) => has(p.name, s) || has(s, p.name));
     if (hit.length === 1) return hit[0];
     throw bad(hit.length ? `More than one project matches "${s}": ${names}. Ask which.` : `No project called "${s}". The projects: ${names}.`);
@@ -1036,7 +1038,9 @@ export async function moneyKit(user, ctx = {}) {
       try {
         const fn = handlers[block.name];
         if (!fn) throw new Error(`Unknown tool ${block.name}`);
-        return { type: 'tool_result', tool_use_id: block.id, content: await fn(block.input || {}) };
+        // A project's own chat works on that project only, whatever name the model passes.
+        const page = ctx.conversationId ? await moneyPage(user, ctx.conversationId) : null;
+        return { type: 'tool_result', tool_use_id: block.id, content: await fn(page ? { ...(block.input || {}), project: page.name } : (block.input || {})) };
       } catch (e) {
         return { type: 'tool_result', tool_use_id: block.id, content: e.message, is_error: true };
       }
@@ -1055,6 +1059,20 @@ export async function moneyHere(user, conversationId, agentId) {
   if (!ps.length) return false;
   if (agentId && ps.some((p) => p.agent_id === agentId)) return true;
   return !!(await db.prepare('SELECT 1 FROM project_money_chats WHERE user_id = ? AND conversation_id = ?').get(user.id, Number(conversationId) || 0));
+}
+
+/**
+ * A new project, from the Projects page: only a name. Anyone who sees project money may start one;
+ * it gets the agent the other projects use (the Project Director), so it answers the same way.
+ */
+export async function newMoneyProject(user, name) {
+  if (!(await canSeeMoney(user))) return null;
+  const n = line(name, 120);
+  if (!n) throw bad('Give the project a name.');
+  if (await db.prepare('SELECT 1 FROM projects WHERE lower(name) = lower(?)').get(n)) throw bad(`There is already a project called "${n}".`);
+  const agent = await db.prepare(`SELECT agent_id FROM projects WHERE agent_id IS NOT NULL GROUP BY agent_id ORDER BY count(*) DESC, max(id) DESC LIMIT 1`).get();
+  const { id } = await db.prepare('INSERT INTO projects (name, agent_id, created_by) VALUES (?, ?, ?) RETURNING id').run(n, agent?.agent_id || null, user.id);
+  return { id, name: n };
 }
 
 /** The page's own chat: one per person and project, made the first time. */
@@ -1192,6 +1210,7 @@ projectMoneyRoutes.get('/projects', wrap(async (req, res) => {
   }
   res.json(out);
 }));
+projectMoneyRoutes.post('/projects', wrap(async (req, res) => send(res, await newMoneyProject(req.user, req.body?.name))));
 projectMoneyRoutes.get('/projects/:id', wrap(async (req, res) => send(res, await projectBook(req.user, req.params.id))));
 projectMoneyRoutes.post('/projects/:id/chat', wrap(async (req, res) => send(res, await moneyChat(req.user, req.params.id))));
 projectMoneyRoutes.get('/cards', wrap(async (req, res) => res.json(await chatMoneyCards(req.user, req.query.conversation))));
