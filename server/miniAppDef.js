@@ -202,6 +202,12 @@ function toOf(v, t, roleKeys, where) {
   throw bad(`${where} goes to "${s}", which is not a role of the app, "maker" or "everyone".`);
 }
 
+// The database keeps jsonb with its keys in its own order, so two equal blocks are compared
+// with their keys sorted.
+const same = (a, b) => stable(a) === stable(b);
+const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}` : JSON.stringify(v));
+
 /** What changed between two definitions, in short lines for the maker. */
 export function describeChanges(was, now) {
   if (!was) return [`Made the app "${now.name}"`];
@@ -211,7 +217,7 @@ export function describeChanges(was, now) {
     const bk = new Map(b.map((x) => [x.key, x]));
     for (const [k, x] of bk) if (!ak.has(k)) out.push(`Added ${what}: ${nameOf(x)}`);
     for (const [k, x] of ak) if (!bk.has(k)) out.push(`Removed ${what}: ${nameOf(x)}`);
-    for (const [k, x] of bk) if (ak.has(k) && JSON.stringify(ak.get(k)) !== JSON.stringify(x)) out.push(`Changed ${what}: ${nameOf(x)}`);
+    for (const [k, x] of bk) if (ak.has(k) && !same(ak.get(k), x)) out.push(`Changed ${what}: ${nameOf(x)}`);
   };
   if (was.name !== now.name) out.push(`Renamed to "${now.name}"`);
   diff(was.roles, now.roles, 'role');
@@ -224,7 +230,7 @@ export function describeChanges(was, now) {
   for (const t of was.tables) if (!now.tables.some((x) => x.key === t.key)) out.push(`Removed table: ${t.name} (its data is kept)`);
   diff(was.numbers, now.numbers, 'number');
   diff(was.automations, now.automations, 'automation');
-  if (JSON.stringify(was.widgets) !== JSON.stringify(now.widgets)) out.push('Changed the dashboard');
+  if (!same(was.widgets, now.widgets)) out.push('Changed the dashboard');
   if (was.about !== now.about) out.push("Changed the app's instructions");
   return out.length ? out : ['Nothing changed'];
 }

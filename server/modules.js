@@ -43,6 +43,9 @@ export const MODULES = [
   // A building project's money (server/projectMoney.js): contractors, bills, payments, milestones, LPOs.
   // Everyone who holds it sees and records all of it, so it goes only to the few who handle the money.
   { key: 'project_money', label: 'Projects', about: 'Any project with money in it (a building job, maintenance, a fit-out, a supplier): its contracts, bills, payments and what each one paid, milestones and LPOs, recorded by telling Reem or sending the file, saved with one tap, and seen on the project\'s page with what does not add up. They see every project.', company: true },
+  // Apps people make by talking to Reem (server/miniApps.js). The maker shares one with chosen people;
+  // the master sees every app's dashboard and data, read only.
+  { key: 'mini_apps', label: 'Mini apps', about: 'Make their own small apps by talking to Reem (a material request, a construction tracker, a case tracker): their data, steps by role, a live dashboard, reminders and automations. They share an app with the people who use it; only its maker changes how it works. You see every app\'s dashboard and data.', company: true },
   // What the WhatsApp observer sent in (server/observer.js): every chat it collects, read only.
   { key: 'whatsapp_inbox', label: 'WhatsApp inbox', about: 'The messages guests send to the ARS WhatsApp number: read them, reply, and set the automatic reply, the rent assistant, its apartments and its words. They see every chat.', company: true },
   { key: 'whatsapp_observer', label: 'WhatsApp observer', about: 'Read the WhatsApp chats the observer collects: every chat, its messages, photos, voice notes and files. Read only. They see all the chats, not just their own.', company: true },
