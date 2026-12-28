@@ -19,6 +19,7 @@ import { inventoryKit } from './inventory.js';
 import { projectKit } from './projects.js';
 import { moneyKit, moneyChatBrief, moneyHere, moneyPage, MONEY_RULE } from './projectMoney.js';
 import { planKit } from './projectPlans.js';
+import { drawingKit } from './drawingReadings.js';
 import { caseKit } from './caseKit.js';
 import { whatsappKit } from './whatsapp.js';
 import { dropboxKit } from './dropbox.js';
@@ -901,6 +902,8 @@ async function runChat(req, res) {
     const apart = new Set(['memory_history', 'search_chats', 'read_chat']);
     for (let i = kits.length - 1; i >= 0; i--) if (kits[i].definitions.some((d) => apart.has(d.name))) kits.splice(i, 1);
   }
+  // A project's chat can have its floor plans read closely (rooms, sizes, doors), in the background.
+  if (projectPage) kits.push(drawingKit(user, { conversationId: convId, agentId: agent.id, projectId: projectPage.id }));
   const kitFor = (name) => kits.find((k) => k.definitions.some((d) => d.name === name));
   // The case's number goes into the search too, so the case's own files come up first.
   // The company's own people get the Shelf the lean way (knowledge.js): pieces only when they
@@ -957,7 +960,7 @@ async function runChat(req, res) {
     // page's own chat and the project's own agent. Everywhere else, e.g. the boss's email and legal chats,
     // its tools wait behind tool search, so those chats read as they did before.
     const money = !!kitFor('project_money') && await moneyHere(user, convId, agent.id).catch(() => false);
-    const { tools: kitTools, searching } = withToolSearch(kits.flatMap((k) => k.definitions), model, money ? ['project_money'] : []);
+    const { tools: kitTools, searching } = withToolSearch(kits.flatMap((k) => k.definitions), model, money ? ['project_money', ...(projectPage ? ['read_drawing', 'drawing_readings'] : [])] : []);
     const system = systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried, canPicture, auto, focus, await lessonsFor(agent), pinned, searching);
     // A chat opened beside a lease renewal knows that renewal and its lease without being told.
     const renewal = await renewalChatBrief(user, convId).catch((e) => { console.warn('[chat] renewal brief:', e.message); return null; });

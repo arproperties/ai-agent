@@ -36,6 +36,7 @@ import { myAgentRoutes, startMyAgents } from './myAgents.js';
 import { workflowRoutes, startWorkflows } from './workflows.js';
 import { miniAppRoutes } from './miniAppRoutes.js';
 import { startMiniApps } from './miniAppRules.js';
+import { startDrawingReadings } from './drawingReadings.js';
 import { myAgentProposalRoutes } from './myAgentKit.js';
 import { diaryRoutes } from './diary.js';
 import { sketchRoutes } from './sketches.js';
@@ -755,6 +756,7 @@ app.listen(PORT, '0.0.0.0', () => {
   // People's own agents: they read real mailboxes and renewals and buzz real phones, so the same rule.
   if (sending) startMyAgents();
   if (sending || process.env.MINI_APPS_SEND === 'on') startMiniApps(); // mini apps' "a date passed and nothing happened" automations
+  startDrawingReadings().catch((e) => console.warn('[drawings]', e.message)); // a drawing reading cut off by a restart goes on
   if (sending) startWorkflows(); // one buzz a morning about a person's own workflows, when something is due
   if (sending) startProjectMoney(); // the morning check on project money, for those who switched it on
   if (sending) startBackupReminder(); // a buzz to the master when nobody has downloaded a backup for a week
