@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, reset, makeUser, closeDb } from './helpers/db.js';
-import { shelfKit, spellingMatch, soundKey, MAX_LIST, searchShelf } from '../server/shelf.js';
+import { shelfKit, spellingMatch, soundKey, MAX_LIST, searchShelf, shelfPointers } from '../server/shelf.js';
 import { libraryCatalog } from '../server/files.js';
 
 test.after(() => closeDb());
@@ -242,4 +242,11 @@ test('learned facts never come back from the Shelf search box', async () => {
   const { master } = await fixture();
   await doc(master.id, 'Interview scoring scale 1 to 5', { kind: 'fact', text: 'Interview scoring scale.' });
   assert.deepEqual(await searchShelf(master, 'interview scoring'), []);
+});
+
+test('a reply that sends them to the Shelf for a file gets those files put under it', () => {
+  assert.deepEqual(shelfPointers("No, I can't open a Shelf file in the chat. It's #5153, CONTRACT MEP.pdf. Tap it on the Shelf screen to open it."), [5153]);
+  assert.deepEqual(shelfPointers('It is #5153 and is saved on your Shelf. Open it from the Shelf screen. There is also #5124.'), [5153, 5124]);
+  // Naming a file without sending them off for it is left alone.
+  assert.deepEqual(shelfPointers('The contract is #5153, dated 02/03/2026; the price is AED 12,700,000.'), []);
 });
