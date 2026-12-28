@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { listDrafts, getDraft, decideDraft, editDraft, hideDraft, deleteDraft, draftOut, logAction, actionLog, sendQuota } from './drafts.js';
+import { listDrafts, getDraft, decideDraft, rescheduleDraft, unscheduleDraft, editDraft, hideDraft, deleteDraft, draftOut, logAction, actionLog, sendQuota } from './drafts.js';
 import { kick } from './outbox.js';
 import mammoth from 'mammoth';
 import { discard, fileOf } from './draftFiles.js';
@@ -11,11 +11,11 @@ import { emailFile } from './imap.js';
 // what "agents never send directly" means in code.
 
 const decide = (verb, approved) => async (req, res) => {
-  const d = await decideDraft(req.user.id, req.params.id, approved);
+  const d = await decideDraft(req.user.id, req.params.id, approved, { sendAt: approved ? req.body?.sendAt ?? null : null });
   await logAction(req.user.id, {
-    agentId: d.agent_id, action: verb, draftId: d.id, recipients: d.to_addrs, target: d.reply_to_id,
+    agentId: d.agent_id, action: d.send_at ? 'schedule' : verb, draftId: d.id, recipients: d.to_addrs, target: d.reply_to_id,
   });
-  // Approving sends now rather than up to a minute from now. Its failure is the draft's,
+  // Approving sends now rather than up to a minute from now (a booked one is skipped until its time). Its failure is the draft's,
   // recorded on the row the screen is about to reload — never this response's.
   if (approved) kick();
   else discard(d); // a rejected draft will never send: its copies of the files go with it
@@ -91,6 +91,18 @@ export const emailHandlers = {
     res.json({ draft: draftOut(d) });
   },
 
+  // Send later: moving a booked email's time, or cancelling the booking (back to waiting).
+  reschedule: async (req, res) => {
+    const d = await rescheduleDraft(req.user.id, req.params.id, req.body?.sendAt);
+    await logAction(req.user.id, { agentId: d.agent_id, action: 'schedule', draftId: d.id, recipients: d.to_addrs, target: d.reply_to_id });
+    res.json({ draft: draftOut(d) });
+  },
+  unschedule: async (req, res) => {
+    const d = await unscheduleDraft(req.user.id, req.params.id);
+    await logAction(req.user.id, { agentId: d.agent_id, action: 'unschedule', draftId: d.id, recipients: d.to_addrs, target: d.reply_to_id });
+    res.json({ draft: draftOut(d) });
+  },
+
   hide: async (req, res) => {
     res.json({ draft: draftOut(await hideDraft(req.user.id, req.params.id, req.body?.hidden !== false)) });
   },
@@ -116,6 +128,8 @@ emailRoutes.get('/attachment', wrap(emailHandlers.attachment));
 emailRoutes.patch('/drafts/:id', wrap(emailHandlers.edit));
 emailRoutes.post('/drafts/:id/approve',wrap(emailHandlers.approve));
 emailRoutes.post('/drafts/:id/reject', wrap(emailHandlers.reject));
+emailRoutes.post('/drafts/:id/reschedule', wrap(emailHandlers.reschedule));
+emailRoutes.post('/drafts/:id/unschedule', wrap(emailHandlers.unschedule));
 emailRoutes.post('/drafts/:id/hide', wrap(emailHandlers.hide));
 emailRoutes.delete('/drafts/:id', wrap(emailHandlers.remove));
 emailRoutes.get('/activity', wrap(emailHandlers.activity));

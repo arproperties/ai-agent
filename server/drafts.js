@@ -22,7 +22,7 @@ export function cleanAddresses(value, label) {
 
 export async function createDraft(userId, {
   agentId = null, conversationId = null, to, cc = [], subject = '', body = '',
-  inReplyTo = null, refs = null, replyToId = null, from = null, attachments = [],
+  inReplyTo = null, refs = null, replyToId = null, from = null, attachments = [], sendAt = null,
 }) {
   const toList = cleanAddresses(to, 'To');
   const ccList = cleanAddresses(cc, 'Cc');
@@ -31,16 +31,30 @@ export async function createDraft(userId, {
   if (toList.length + ccList.length > MAX_RECIPIENTS) throw fail(400, `Too many recipients (at most ${MAX_RECIPIENTS} across To and Cc)`);
 
   const { id } = await db.prepare(
-    `INSERT INTO email_drafts (user_id, agent_id, conversation_id, to_addrs, cc_addrs, subject, body, in_reply_to, refs, reply_to_id, from_addr, attachments)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+    `INSERT INTO email_drafts (user_id, agent_id, conversation_id, to_addrs, cc_addrs, subject, body, in_reply_to, refs, reply_to_id, from_addr, attachments, send_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
   ).run(
     userId, agentId, conversationId,
     JSON.stringify(toList), JSON.stringify(ccList),
     String(subject || '').slice(0, 200), String(body || '').slice(0, 20000),
     inReplyTo, refs, replyToId, from,
     attachments.length ? JSON.stringify(attachments) : null,
+    // Only a suggestion on a waiting draft, so one that has already passed is simply dropped.
+    sendAt && Number(sendAt) > nowSec() ? Math.floor(Number(sendAt)) : null,
   );
   return getDraft(userId, id);
+}
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+const YEAR = 366 * 86400;
+
+/** A "send later" time the person picked, as epoch seconds: in the future and within a year. */
+export function cleanSendAt(value) {
+  const t = Math.floor(Number(value));
+  if (!Number.isFinite(t) || t <= 0) throw fail(400, 'Pick a date and time to send it');
+  if (t <= nowSec() + 30) throw fail(400, 'That time has already passed. Pick a later one, or Send now.');
+  if (t > nowSec() + YEAR) throw fail(400, 'Pick a time within the next year');
+  return t;
 }
 
 export const getDraft = (userId, id) =>
@@ -82,17 +96,49 @@ export async function editDraft(userId, id, { to, cc, subject, body }) {
   return getDraft(userId, id);
 }
 
-/** The user's decision. Made once: a decided draft never goes back to pending. */
-export async function decideDraft(userId, id, approved) {
+/**
+ * The user's decision. Made once: a decided draft never goes back to pending, except a
+ * booked one the person cancels (unscheduleDraft). sendAt books it for later; without it,
+ * approving sends now, whatever Reem suggested (an older app has only a Send button).
+ */
+export async function decideDraft(userId, id, approved, { sendAt = null } = {}) {
   const d = await getDraft(userId, id);
   if (!d) throw fail(404, 'Draft not found');
   if (d.status !== 'pending') throw fail(409, `This draft is already ${d.status}`);
   // The read above is only for the message. The decision itself is this one statement:
   // two tabs tapping at once both pass the check, and only one of them changes a row.
   const { changes } = await db.prepare(
-    `UPDATE email_drafts SET status = ?, decided_at = extract(epoch from now())::bigint WHERE id = ? AND status = 'pending'`
-  ).run(approved ? 'approved' : 'rejected', d.id);
+    `UPDATE email_drafts SET status = ?, send_at = ?, decided_at = extract(epoch from now())::bigint WHERE id = ? AND status = 'pending'`
+  ).run(approved ? 'approved' : 'rejected', approved && sendAt != null ? cleanSendAt(sendAt) : null, d.id);
   if (changes !== 1) throw fail(409, 'This draft has already been decided');
+  return getDraft(userId, id);
+}
+
+// A booked email that has not gone yet: approved, with its time still ahead.
+const BOOKED = `status = 'approved' AND send_at > extract(epoch from now())::bigint`;
+
+/** Moving a booked email to another time. Only while it is still waiting for its time. */
+export async function rescheduleDraft(userId, id, sendAt) {
+  const t = cleanSendAt(sendAt);
+  const d = await getDraft(userId, id);
+  if (!d) throw fail(404, 'Draft not found');
+  const { changes } = await db.prepare(`UPDATE email_drafts SET send_at = ? WHERE id = ? AND ${BOOKED}`).run(t, d.id);
+  if (changes !== 1) throw fail(409, 'This email is no longer waiting for a time: it may already have gone');
+  return getDraft(userId, id);
+}
+
+/**
+ * Cancelling a booked send. The email is not thrown away: it goes back to waiting, so the
+ * person can change it, send it now, book another time or reject it. Guarded on the time
+ * still being ahead, so it can never pull back one the outbox has already claimed.
+ */
+export async function unscheduleDraft(userId, id) {
+  const d = await getDraft(userId, id);
+  if (!d) throw fail(404, 'Draft not found');
+  const { changes } = await db.prepare(
+    `UPDATE email_drafts SET status = 'pending', send_at = NULL, decided_at = NULL WHERE id = ? AND ${BOOKED}`
+  ).run(d.id);
+  if (changes !== 1) throw fail(409, 'This email is no longer waiting for a time: it may already have gone');
   return getDraft(userId, id);
 }
 
@@ -144,6 +190,8 @@ export const draftOut = (d) => d && {
   quotes: !!d.reply_to_id,
   createdAt: d.created_at,
   sentAt: d.sent_at,
+  // Epoch seconds. On an approved draft: when it will go. On a waiting one: Reem's suggestion.
+  sendAt: d.send_at ?? null,
   hidden: !!d.hidden,
   from: d.from_addr,
   attachments: d.attachments ? JSON.parse(d.attachments).map((a) => a.filename) : [],
