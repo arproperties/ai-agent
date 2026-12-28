@@ -3770,3 +3770,33 @@ await db.exec(`
   );
   CREATE INDEX IF NOT EXISTS mini_app_drafts_app ON mini_app_drafts (app_id, status);
 `);
+
+// Drawing readings (drawingReadings.js): a floor plan read piece by piece for its rooms, sizes,
+// doors and fittings, asked for in a project's chat or in a mini app. One row per reading; the
+// same file read before is not read again.
+await db.exec(`
+  CREATE TABLE IF NOT EXISTS drawing_readings (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    mime TEXT,
+    document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL,
+    mini_app_id INTEGER REFERENCES mini_apps(id) ON DELETE CASCADE,
+    mini_chat_id INTEGER REFERENCES mini_app_chats(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    progress TEXT,
+    floors JSONB,
+    markdown TEXT,
+    spent NUMERIC NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at BIGINT NOT NULL DEFAULT ${NOW},
+    finished_at BIGINT
+  );
+  CREATE INDEX IF NOT EXISTS drawing_readings_path ON drawing_readings (path, status);
+  CREATE INDEX IF NOT EXISTS drawing_readings_app ON drawing_readings (mini_app_id, id DESC);
+  CREATE INDEX IF NOT EXISTS drawing_readings_project ON drawing_readings (project_id, id DESC);
+`);
