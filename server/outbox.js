@@ -119,7 +119,9 @@ export async function deliver(draft, { send = sendRaw, append = imapActions.appe
  * every instance can see it, rather than in a lock this process alone would respect.
  */
 export async function drain({ deliverOne = deliver } = {}) {
-  const rows = await db.prepare(`SELECT id, user_id FROM email_drafts WHERE status = 'approved' ORDER BY id LIMIT 50`).all();
+  // An email booked for later is approved but not yet due: it stays out of the queue until its time.
+  const rows = await db.prepare(`SELECT id, user_id FROM email_drafts WHERE status = 'approved'
+    AND (send_at IS NULL OR send_at <= extract(epoch from now())::bigint) ORDER BY id LIMIT 50`).all();
   const throttled = new Set();
   let sent = 0;
   for (const { id, user_id: userId } of rows) {
@@ -128,7 +130,9 @@ export async function drain({ deliverOne = deliver } = {}) {
 
     // Whoever this returns a row to owns the send. Another drain, or a reject landing in
     // between, leaves nothing to deliver and this one moves on.
-    const claimed = await db.prepare(`UPDATE email_drafts SET status = 'sending' WHERE id = ? AND status = 'approved' RETURNING *`).get(id);
+    // Due is checked again here: a "Change time" landing in between moves it out of reach.
+    const claimed = await db.prepare(`UPDATE email_drafts SET status = 'sending' WHERE id = ? AND status = 'approved'
+      AND (send_at IS NULL OR send_at <= extract(epoch from now())::bigint) RETURNING *`).get(id);
     if (!claimed) continue;
 
     try {
@@ -147,7 +151,8 @@ export async function drain({ deliverOne = deliver } = {}) {
 
 let timer = null;
 
-/** Approving drains immediately; this is for drafts that were waiting on the rate limit. */
+/** Approving drains immediately; this is for drafts waiting on the rate limit, and for ones booked for later
+ * (checked every minute, so a booked email goes within a minute of its time). */
 export async function startOutbox() {
   if (timer) return;
 

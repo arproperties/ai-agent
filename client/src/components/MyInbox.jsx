@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Send, Sparkles, Check, BellOff, Star, RefreshCw, ChevronDown, Paperclip, AlertTriangle, CheckCircle2, PenLine } from 'lucide-react';
+import { Loader2, Send, Sparkles, Check, BellOff, Star, RefreshCw, ChevronDown, Paperclip, AlertTriangle, CheckCircle2, PenLine, Clock } from 'lucide-react';
 import { api } from '../lib/api';
 import { pastePlain } from '../lib/pastePlain.js';
 import { ago, sinceLabel } from './briefing/parts';
 import Page from './Page';
 import MailBody from './MailBody';
+import SendLater, { sendWhen } from './SendLater';
 
 // The boss's own inbox, as Reem sorted it (server/inboxSort.js), on a page of its own. Each
 // email that needs him opens with a reply already written underneath (server/inboxReply.js):
@@ -21,6 +22,7 @@ function ReplyBox({ item, onSent }) {
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState('write');
   const [error, setError] = useState('');
+  const [later, setLater] = useState(false);
 
   const write = useCallback(async (again = false) => {
     setBusy('write'); setError('');
@@ -32,13 +34,20 @@ function ReplyBox({ item, onSent }) {
   }, [item.id, notes]);
   useEffect(() => { write(false); }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = async () => {
+  // sendAt: book it for that time instead of sending now. A booked reply leaves the list
+  // like a sent one; it can be cancelled from its card under Email until it goes.
+  const send = async (sendAt = null) => {
     // ___ is where Reem did not know a figure, a date or his decision: never sent as it is.
     if (text.includes('___')) { setError('Fill in the ___ first: Reem left it where it did not know the answer.'); return; }
     setBusy('send'); setError('');
     try {
       if (text !== draft.body) await api.patch(`/email/drafts/${draft.id}`, { body: text });
-      await api.post(`/email/drafts/${draft.id}/approve`);
+      await api.post(`/email/drafts/${draft.id}/approve`, { sendAt });
+      if (sendAt) {
+        await api.post(`/briefing/inbox/${item.id}`, { action: 'done' }).catch(() => {});
+        onSent(item, false, sendAt);
+        return;
+      }
       // Approving starts the send at once; wait a little to say whether it really went.
       let status = 'approved';
       for (let i = 0; i < 15 && !['sent', 'failed'].includes(status); i++) {
@@ -74,10 +83,14 @@ function ReplyBox({ item, onSent }) {
           {busy === 'write' ? 'Reem is writing…' : 'Write again'}
         </button>
         <span className="flex-1" />
-        <button onClick={send} disabled={off || !draft || !text.trim()} className={primary}>
+        <button onClick={() => setLater(true)} disabled={off || !draft || !text.trim() || later} className={quiet}>
+          <Clock size={14} /> Send later
+        </button>
+        <button onClick={() => send()} disabled={off || !draft || !text.trim()} className={primary}>
           {busy === 'send' ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send
         </button>
       </div>
+      {later && <SendLater busy={busy === 'send'} onPick={(at) => send(at)} onCancel={() => setLater(false)} />}
     </div>
   );
 }
@@ -163,7 +176,10 @@ export default function MyInboxPage({ onBack }) {
     } catch (e) { setError(e.message); }
     setBusy(0);
   };
-  const sent = (it, done) => { drop(it); setOpen(null); setNote(done ? `Sent to ${it.from}.` : `Sending to ${it.from}…`); };
+  const sent = (it, done, at) => {
+    drop(it); setOpen(null);
+    setNote(at ? `Booked: goes to ${it.from} ${sendWhen(at)}. Cancel it under Email if you change your mind.` : done ? `Sent to ${it.from}.` : `Sending to ${it.from}…`);
+  };
 
   const list = data ? (tab === 'needs' ? data.needs || [] : data.fyi || []) : [];
   const t = data?.today;
