@@ -121,6 +121,22 @@ export function replyCc(original, myAddress, to = [], extra = [], { all = true }
   return out;
 }
 
+// "Send it tomorrow at 9": Reem only fills in the time on the card. The person still taps
+// Send later (or Send now) themselves; nothing is booked from the chat alone.
+const SEND_AT = {
+  type: 'string',
+  description: 'Only when the user asks for the email to go at a set time ("send it tomorrow at 9am"): that moment in Dubai time, ' +
+    'as "YYYY-MM-DD HH:MM" (24-hour). It is shown on the card for them to confirm; leave it out to send when they approve.',
+};
+
+/** "2026-12-30 09:00" in Dubai (UTC+4, no daylight saving) → epoch seconds, or null. */
+export function dubaiSendAt(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/.exec(String(value || '').trim());
+  if (!m) return null;
+  const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 4, +m[5]) / 1000;
+  return Number.isFinite(t) ? t : null;
+}
+
 // A changed draft is a new draft: the old one is taken back so only one is left waiting.
 const REPLACES = {
   type: 'integer',
@@ -143,6 +159,7 @@ export const EMAIL_WRITE_TOOLS = [
         in_reply_to: { ...MESSAGE_ID, description: 'Optional: an email this is a reply to, so it threads. Prefer reply_email.' },
         attachments: ATTACHMENTS,
         replaces: REPLACES,
+        send_at: SEND_AT,
       },
       required: ['to', 'body'],
     },
@@ -159,7 +176,7 @@ export const EMAIL_WRITE_TOOLS = [
         message_id: MESSAGE_ID, body: { type: 'string', description: 'Plain text. ' + TABLE_HINT },
         cc: { type: 'array', items: { type: 'string' }, description: 'Extra people to copy in, beyond those already on the email.' },
         reply_all: { type: 'boolean', description: 'Default true: keep everyone already on the email. False answers the sender alone.' },
-        attachments: ATTACHMENTS, replaces: REPLACES,
+        attachments: ATTACHMENTS, replaces: REPLACES, send_at: SEND_AT,
       },
       required: ['message_id', 'body'],
     },
@@ -224,6 +241,7 @@ function writeTools(ctx) {
   const show = (d) => { ctx.onDraft?.(draftOut(d)); return d; };
   const waiting = (d) => `Draft ${d.id} is written and is now in front of ${ctx.userName || 'the user'} with Approve and Reject buttons. ` +
     'It has NOT been sent and you cannot send it — tell them it is ready for them to approve.' +
+    (d.send_at ? ` The card is set to send it at ${new Date(d.send_at * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} Dubai time once they tap Send later; it is not booked until they do.` : '') +
     (d.attachments ? ` Attached: ${JSON.parse(d.attachments).map((a) => a.filename + (a.link ? ' (too big to attach, so it goes as a download link in the email, valid 30 days)' : '')).join(', ')}.` : '');
 
   // Marking and moving happen without anyone tapping anything, so the log is the only
@@ -291,7 +309,7 @@ function writeTools(ctx) {
   };
 
   return {
-    create_draft: async (userId, { to, cc, subject, body, in_reply_to, attachments, replaces: asked }) => {
+    create_draft: async (userId, { to, cc, subject, body, in_reply_to, attachments, replaces: asked, send_at }) => {
       const replaces = await earlier(userId, to, asked);
       // The company's list of real mailboxes is not checked for, or named to, someone external.
       if (!await externalId(userId)) await checkAddresses([...(to || []), ...(cc || [])], { canAdd: ctx.canAddAddress });
@@ -324,12 +342,13 @@ function writeTools(ctx) {
         agentId: ctx.agentId, conversationId: ctx.conversationId,
         to, cc, subject, body, from: acc?.email ?? null,
         inReplyTo: thread?.messageId ?? null, refs: thread?.refs ?? null, replyToId,
+        sendAt: dubaiSendAt(send_at),
       }));
       await drafted(userId, d);
       return waiting(d) + await replace(userId, replaces);
     },
 
-    reply_email: async (userId, { message_id, body, cc, reply_all, attachments, replaces: asked }) => {
+    reply_email: async (userId, { message_id, body, cc, reply_all, attachments, replaces: asked, send_at }) => {
       await notADraftNumber(userId, message_id);
       if (!await externalId(userId)) await checkAddresses(cc, { canAdd: ctx.canAddAddress });
       const o = await imapActions.original(userId, message_id);
@@ -345,6 +364,7 @@ function writeTools(ctx) {
         subject: replySubject(o.subject),
         body, from: acc.email,
         inReplyTo: o.messageId, refs: o.refs, replyToId: message_id,
+        sendAt: dubaiSendAt(send_at),
       }));
       await drafted(userId, d);
       return `${waiting(d)} It is threaded onto “${o.subject || '(no subject)'}”.${await replace(userId, replaces)}`;
@@ -355,7 +375,9 @@ function writeTools(ctx) {
       if (!d) throw new Error(`No draft with id ${draft_id}. Use the id create_draft or reply_email gave you.`);
       switch (d.status) {
         case 'pending': return `Draft ${d.id} is waiting for the user to tap Approve. It will go out the moment they do — there is nothing more for you to do.`;
-        case 'approved': kick(); return `Draft ${d.id} is approved and queued; it will be sent shortly.`;
+        case 'approved':
+          if (d.send_at && d.send_at > Date.now() / 1000) return `Draft ${d.id} is booked to go at the time the user picked; it sends itself then.`;
+          kick(); return `Draft ${d.id} is approved and queued; it will be sent shortly.`;
         case 'sending': return `Draft ${d.id} is approved and is going out now.`;
         case 'sent': return `Draft ${d.id} has already been sent.`;
         default: return `Draft ${d.id} was ${d.status} and cannot be sent. Write a new one if the user asks.`;

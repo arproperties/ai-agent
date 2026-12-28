@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, Check, X, Send, AlertCircle, EyeOff, Trash2, ChevronDown, Paperclip, FileText, Download, Pencil } from 'lucide-react';
+import { Loader2, Check, X, Send, AlertCircle, EyeOff, Trash2, ChevronDown, Paperclip, FileText, Download, Pencil, Clock } from 'lucide-react';
 import { api } from '../lib/api';
 import { cleanEmail } from '../lib/email';
 import { splitTables, numeric } from '../lib/emailTable';
 import { flyLoopTo } from './PaperPlane';
 import { pastePlain } from '../lib/pastePlain.js';
+import SendLater, { sendWhen } from './SendLater';
 
 // An email an agent wrote, waiting for the person whose name it would go out under.
 // The whole body is shown, not a preview: approving something you have only seen the top
@@ -37,7 +38,11 @@ const STATE = {
   sent: { label: 'Sent', tone: 'border-ok/40 bg-ok/[0.06]', dot: 'text-ok' },
   rejected: { label: 'Rejected', tone: 'border-stroke bg-white/[0.03]', dot: 'text-mute' },
   failed: { label: 'Could not be sent', tone: 'border-bad/40 bg-bad/[0.06]', dot: 'text-bad' },
+  // Approved for later: not a status of its own on the server, just approved with a time ahead.
+  booked: { label: 'Booked to send', tone: 'border-p1/40 bg-p1/[0.06]', dot: 'text-p1' },
 };
+
+const isBooked = (d) => d.status === 'approved' && d.sendAt && d.sendAt > Date.now() / 1000;
 
 const SETTLED = ['sent', 'failed', 'rejected'];
 
@@ -223,8 +228,11 @@ export default function DraftCard({ draft, from, onChanged, onRemoved }) {
   const [error, setError] = useState(null);
   const [viewing, setViewing] = useState(null); // index of the attachment being looked at
   const [editing, setEditing] = useState(false);
+  // The Send later picker. Opens by itself when Reem has suggested a time ("send it at 9").
+  const [later, setLater] = useState(draft.status === 'pending' && !!draft.sendAt);
   const watch = useRef(null);
-  const s = STATE[draft.status] || STATE.pending;
+  const booked = isBooked(draft);
+  const s = booked ? STATE.booked : STATE[draft.status] || STATE.pending;
 
   useEffect(() => () => clearTimeout(watch.current), []);
 
@@ -243,13 +251,27 @@ export default function DraftCard({ draft, from, onChanged, onRemoved }) {
     }, EVERY);
   };
 
-  const decide = async (what) => {
+  // A booked card left open until its time starts watching then, so it turns to Sent by itself.
+  // (A timer far ahead is skipped: the browser caps them, and the screen reloads long before.)
+  useEffect(() => {
+    if (!booked) return undefined;
+    const wait = draft.sendAt * 1000 - Date.now() + 5000;
+    if (wait > 86400000) return undefined;
+    const t = setTimeout(() => follow(draft.id), Math.max(0, wait));
+    return () => clearTimeout(t);
+  }, [booked, draft.id, draft.sendAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // sendAt goes with approve every time: without it the server sends now, even when Reem
+  // had suggested a time, so Approve and send always means now.
+  const decide = async (what, body) => {
     setBusy(what);
     setError(null);
     try {
-      const { draft: updated } = await api.post(`/email/drafts/${draft.id}/${what}`);
+      const { draft: updated } = await api.post(`/email/drafts/${draft.id}/${what}`, body ?? (what === 'approve' ? { sendAt: null } : undefined));
       onChanged(updated);
-      if (!SETTLED.includes(updated.status)) follow(updated.id);
+      setLater(false);
+      // A booked email is not watched: it goes when its time comes, and the card says when.
+      if (!SETTLED.includes(updated.status) && !isBooked(updated)) follow(updated.id);
     } catch (e) {
       setError(e.message);
     }
@@ -276,7 +298,8 @@ export default function DraftCard({ draft, from, onChanged, onRemoved }) {
     <>
       <Send size={13} strokeWidth={2} className="shrink-0" />
       <span className="shrink-0">{draft.isReply ? 'Reply' : 'Email'} · {s.label}
-        {draft.status === 'sent' && draft.sentAt && ` · ${sentWhen(draft.sentAt)}`}</span>
+        {draft.status === 'sent' && draft.sentAt && ` · ${sentWhen(draft.sentAt)}`}
+        {booked && ` · goes ${sendWhen(draft.sendAt)}`}</span>
     </>
   );
 
@@ -368,11 +391,36 @@ export default function DraftCard({ draft, from, onChanged, onRemoved }) {
       )}
       {error && <p className="mt-2.5 text-xs text-bad">{error}</p>}
 
-      {draft.status === 'pending' && !editing && (
+      {draft.status === 'pending' && !editing && later && (
+        <SendLater initial={draft.sendAt} busy={busy === 'approve'} label="Book it"
+          onPick={(at) => decide('approve', { sendAt: at })} onCancel={() => setLater(false)} />
+      )}
+      {booked && later && (
+        <SendLater initial={draft.sendAt} busy={busy === 'reschedule'} label="Change time"
+          onPick={(at) => decide('reschedule', { sendAt: at })} onCancel={() => setLater(false)} />
+      )}
+      {booked && !later && (
         <div className="mt-3 flex gap-2">
+          <button onClick={() => { setError(null); setLater(true); }} disabled={!!busy}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-p1/50 py-2 text-sm text-txt hover:bg-p1/10 disabled:opacity-60">
+            <Clock size={15} /> Change time
+          </button>
+          <button onClick={() => decide('unschedule')} disabled={!!busy} title="It goes back to waiting, so you can change it, send it now or reject it"
+            className="flex items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:border-bad/60 hover:text-bad disabled:opacity-60">
+            {busy === 'unschedule' ? <Loader2 size={15} className="animate-spin" /> : <X size={15} />} Cancel send
+          </button>
+        </div>
+      )}
+
+      {draft.status === 'pending' && !editing && !later && (
+        <div className="mt-3 flex flex-wrap gap-2">
           <button onClick={(e) => { flyLoopTo(e.currentTarget); decide('approve'); }} disabled={!!busy}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 py-2 text-sm font-medium text-white shadow-lg shadow-p1/25 active:scale-[0.98] disabled:opacity-60">
             {busy === 'approve' ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Approve and send
+          </button>
+          <button onClick={() => { setError(null); setLater(true); }} disabled={!!busy} title="Pick a date and time for it to go"
+            className="flex items-center justify-center gap-1.5 rounded-full border border-p1/50 px-4 py-2 text-sm text-txt hover:bg-p1/10 disabled:opacity-60">
+            <Clock size={15} /> Send later
           </button>
           <button onClick={() => decide('reject')} disabled={!!busy}
             className="flex items-center justify-center gap-1.5 rounded-full border border-stroke px-4 py-2 text-sm text-mute hover:border-bad/60 hover:text-bad disabled:opacity-60">

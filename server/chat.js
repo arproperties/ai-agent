@@ -26,7 +26,7 @@ import { dropboxKit } from './dropbox.js';
 import { routineKit } from './routines.js';
 import { meetingKit } from './meetings.js';
 import { inboxKit } from './inboxSort.js';
-import { shelfKit, splitParts } from './shelf.js';
+import { shelfKit, splitParts, shelfPointers } from './shelf.js';
 import { chatSearchKit } from './chatSearch.js';
 import { noticeKit } from './notices.js';
 import { isAudio, readAudio } from './transcripts.js';
@@ -438,7 +438,8 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
     context.push(`<file_library>\n${some ? `The newest ${library.files.length} of the user's ${library.total} saved files - search_files reaches the rest.` : "The user's saved files (newest first)."} ` +
       // Lean: a piece is only handed over when it plainly matches, so the agent is told to go and look.
       `${library.lean ? 'An excerpt appears in <knowledge> only when one plainly matches the question: when the answer may be in a saved file and is not there, look with search_files and read_file before you answer.'
-        : 'Relevant excerpts appear in <knowledge>.'} Files can be opened from the Shelf screen in the app.\n${library.files.join('\n')}\n</file_library>`);
+        : 'Relevant excerpts appear in <knowledge>.'} When they ask to see, open, get or send a file, put it under your reply with show_files so it opens from the chat with one tap. ` +
+      `Never say you cannot open or attach a file, and never send them to the Shelf screen for it.\n${library.files.join('\n')}\n</file_library>`);
   }
   // Drafts this chat wrote that are still waiting. A reply ends with only its words saved, so
   // without this the agent could not see the email it was asked to change, and wrote it again
@@ -1062,6 +1063,11 @@ async function runChat(req, res) {
   }
   finished = true;
   if (!reply && caption) emit(caption); // a picture with nothing said about it still reads as a reply
+  // "Tap it on the Shelf screen" with no file shown: the files it names go under the reply after all.
+  if (reply && !pictures.some((p) => p.docId)) {
+    const ids = shelfPointers(reply);
+    if (ids.length) await shelf.run({ id: 'net', name: 'show_files', input: { ids } }).catch(() => {});
+  }
   const readLine = whatWasRead(meta, opened);
   if (reply && readLine) emit(`\n\n${readLine}`);
 

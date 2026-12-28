@@ -505,6 +505,11 @@ await db.exec(`ALTER TABLE email_drafts ADD COLUMN IF NOT EXISTS from_addr TEXT`
 // Files that go with the email - a meeting's PDF, say - as JSON [{ filename, contentType, content (base64) }].
 await db.exec(`ALTER TABLE email_drafts ADD COLUMN IF NOT EXISTS attachments TEXT`);
 
+// "Send later": the moment (epoch seconds) an approved email may go. The outbox leaves an
+// approved draft alone until then. On a draft still waiting it is only Reem's suggestion
+// ("send it tomorrow at 9"), shown on the card; nothing is booked until the person taps.
+await db.exec(`ALTER TABLE email_drafts ADD COLUMN IF NOT EXISTS send_at BIGINT`);
+
 // Databases created before this treated agents.id as the OWNER of a document, so
 // deleting a shared agent destroyed every assigned user's files. agent_id is a shelf
 // label; the owner is user_id. Swap the two foreign keys over to SET NULL so a deleted

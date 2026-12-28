@@ -425,6 +425,17 @@ export async function showFiles(user, ids) {
   return { shown, missing };
 }
 
+// Asked to open a contract, the Lawyer answered "I can't open a Shelf file in the chat. Tap it on
+// the Shelf screen" without calling show_files. When a reply sends them to the Shelf like that,
+// the file numbers it names are what they wanted, so chat.js puts those files under it anyway.
+const SENDS_TO_SHELF = /\b(?:can(?:'|’)?t|cannot|unable to) (?:open|attach|show|send|share)\b|\b(?:on|from|in) (?:the|your) Shelf screen\b|\bopen it (?:from|on) (?:the|your) Shelf\b/i;
+
+/** The #numbers a reply names when it tells them to fetch a file from the Shelf themselves. */
+export function shelfPointers(reply) {
+  if (!SENDS_TO_SHELF.test(reply || '')) return [];
+  return [...new Set([...reply.matchAll(/#(\d{1,9})\b/g)].map((m) => Number(m[1])))].slice(0, 10);
+}
+
 export const SHELF_TOOLS = [
   {
     name: 'search_files',
