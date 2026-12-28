@@ -5,6 +5,9 @@ import { billAs } from './billing.js';
 import { sendPush } from './push.js';
 import { openDrawing, readPage, pageSummary, readingMarkdown, MAX_PAGES } from './drawingRead.js';
 
+// Raised when the reader learns something new (2: walls, for the blockwork): a file read by an older one is read again.
+const READER = 2;
+
 // Drawing readings: a floor plan read closely (drawingRead.js) for what is on it, asked for in a
 // building project's own chat (its page under Projects) or in a mini app. It takes a minute or
 // more a floor, so it runs in the background, one reading at a time: the chat says it started,
@@ -53,17 +56,17 @@ export async function startReading(user, where) {
   const ids = [user.id, name, where.path, where.mime || null, where.documentId || null, where.projectId || null, where.conversationId || null, where.agentId || null, where.miniAppId || null, where.miniChatId || null];
   const busy = await db.prepare(`SELECT id, status FROM drawing_readings WHERE path = ? AND status IN ('waiting', 'reading') ORDER BY id DESC LIMIT 1`).get(where.path);
   if (busy) return { id: busy.id, status: busy.status, reused: false };
-  const done = await db.prepare(`SELECT * FROM drawing_readings WHERE path = ? AND status = 'done' ORDER BY id DESC LIMIT 1`).get(where.path);
+  const done = await db.prepare(`SELECT * FROM drawing_readings WHERE path = ? AND status = 'done' AND reader = ? ORDER BY id DESC LIMIT 1`).get(where.path, READER);
   if (done) {
     // Read before: the same result, put in this chat too, at no cost.
     const { id } = await db.prepare(`INSERT INTO drawing_readings (user_id, name, path, mime, document_id, project_id, conversation_id, agent_id, mini_app_id, mini_chat_id,
-      status, floors, markdown, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done', ?::jsonb, ?, ${NOW}) RETURNING id`)
-      .run(...ids, JSON.stringify(done.floors), done.markdown);
+      status, floors, markdown, finished_at, reader) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done', ?::jsonb, ?, ${NOW}, ?) RETURNING id`)
+      .run(...ids, JSON.stringify(done.floors), done.markdown, READER);
     await deliver(await db.prepare('SELECT * FROM drawing_readings WHERE id = ?').get(id), { buzz: false });
     return { id, status: 'done', reused: true };
   }
-  const { id } = await db.prepare(`INSERT INTO drawing_readings (user_id, name, path, mime, document_id, project_id, conversation_id, agent_id, mini_app_id, mini_chat_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).run(...ids);
+  const { id } = await db.prepare(`INSERT INTO drawing_readings (user_id, name, path, mime, document_id, project_id, conversation_id, agent_id, mini_app_id, mini_chat_id, reader)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).run(...ids, READER);
   kick();
   return { id, status: 'waiting', reused: false };
 }
@@ -181,9 +184,16 @@ const DEFS = [
   },
   {
     name: 'drawing_readings',
-    description: 'The drawings read for this project: how far a reading is, and the results (rooms, sizes, areas, doors, fittings per floor). ' +
-      'Use it for questions about a drawing read before, and repeat its figures: never add them up again yourself.',
-    input_schema: { type: 'object', properties: { file: { type: 'string', description: 'Part of the file name, to pick one.' } } },
+    description: 'The drawings read for this project: how far a reading is, and the results (rooms, sizes, areas, doors, fittings and a rough blockwork per floor). ' +
+      'Use it for questions about a drawing read before, and repeat its figures: never add them up again yourself. ' +
+      'When they give the real wall height ("walls are 3.4 m"), pass wall_height_m: the blockwork is worked out again with it.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', description: 'Part of the file name, to pick one.' },
+        wall_height_m: { type: 'number', description: 'Only when they said the height of the block walls, in metres.' },
+      },
+    },
   },
 ];
 
@@ -199,11 +209,13 @@ export function drawingKit(user, ctx = {}) {
       return `${d.name} is being read now, in the background; the result comes into this chat by itself and their phone buzzes. Say that in one short line. Nothing is read yet: give no figures.`;
     },
     drawing_readings: async (input) => {
-      const rows = await db.prepare(`SELECT DISTINCT ON (path) name, status, progress, markdown, error FROM drawing_readings WHERE project_id = ? ORDER BY path, id DESC`).all(ctx.projectId);
+      const rows = await db.prepare(`SELECT DISTINCT ON (path) name, status, progress, markdown, error, floors FROM drawing_readings WHERE project_id = ? ORDER BY path, id DESC`).all(ctx.projectId);
+      const height = Number(input.wall_height_m);
+      const tall = height >= 1 && height <= 12 ? height : null;
       const want = line(input.file, 200).toLowerCase();
       const hit = rows.filter((r) => !want || r.name.toLowerCase().includes(want));
       if (!hit.length) return want ? `No drawing matching "${input.file}" was read for this project.` : 'No drawing was read for this project yet.';
-      return hit.slice(0, 4).map((r) => (r.status === 'done' ? r.markdown : r.status === 'failed' ? `${r.name}: could not be read (${r.error}).` : `${r.name}: ${r.progress || 'waiting to be read'}.`)).join('\n\n---\n\n').slice(0, 30_000);
+      return hit.slice(0, 4).map((r) => (r.status === 'done' ? (tall && Array.isArray(r.floors) ? readingMarkdown(r.name, r.floors, { height: tall }) : r.markdown) : r.status === 'failed' ? `${r.name}: could not be read (${r.error}).` : `${r.name}: ${r.progress || 'waiting to be read'}.`)).join('\n\n---\n\n').slice(0, 30_000);
     },
   };
   return {

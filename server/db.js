@@ -3801,6 +3801,7 @@ await db.exec(`
     created_at BIGINT NOT NULL DEFAULT ${NOW},
     finished_at BIGINT
   );
+  ALTER TABLE drawing_readings ADD COLUMN IF NOT EXISTS reader INTEGER NOT NULL DEFAULT 1; -- which version of the reader made it; an older one is read again
   CREATE INDEX IF NOT EXISTS drawing_readings_path ON drawing_readings (path, status);
   CREATE INDEX IF NOT EXISTS drawing_readings_app ON drawing_readings (mini_app_id, id DESC);
   CREATE INDEX IF NOT EXISTS drawing_readings_project ON drawing_readings (project_id, id DESC);

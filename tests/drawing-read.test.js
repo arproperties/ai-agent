@@ -103,3 +103,41 @@ test('a page is cut into overlapping pieces and each thing counted once; a sheet
   const s = await readPage(doc, m, 0, { ai: notPlan });
   assert.deepEqual([s.plan, s.title], [false, 'SECTIONS']);
 });
+
+test('the scale written on an ISO sheet gives metres per point; anything else measures nothing', async () => {
+  const { metresPerPoint } = await import('../server/drawingRead.js');
+  assert.equal(Math.round(metresPerPoint('1 : 100', 3370) * 1e5) / 1e5, 0.03528); // A0 at 1:100
+  assert.equal(Math.round(metresPerPoint('1:50', 2384) * 1e5) / 1e5, 0.01764); // A1 at 1:50
+  assert.equal(metresPerPoint('NTS', 3370), null);
+  assert.equal(metresPerPoint('1:100', 1000), null, 'not a standard sheet');
+});
+
+test('a wall crossing pieces is cut to each core, so it is measured once', async () => {
+  const { wallsFrom } = await import('../server/drawingRead.js');
+  // Box 0..200, core 50..150. A wall right across the box keeps only its 100-point middle.
+  const p = { box: [0, 0, 200, 200], core: [50, 50, 150, 150] };
+  const [w] = wallsFrom([{ x1: 0, y1: 0.5, x2: 1, y2: 0.5, t: 'thick' }], p);
+  assert.deepEqual([w.x1, w.x2, w.y1, w.thin], [50, 150, 100, false]);
+  assert.equal(wallsFrom([{ x1: 0, y1: 0.1, x2: 1, y2: 0.1 }], p).length, 0, 'in the overlap only: the neighbour has it');
+  assert.equal(wallsFrom([{ x1: 'a', y1: 0, x2: 1, y2: 1 }], p).length, 0);
+  assert.equal(wallsFrom([{ x1: 0.5, y1: 0.4, x2: 0.5, y2: 0.6, t: 'thin' }], p)[0].thin, true);
+});
+
+test('blockwork is worked out in code: length x height, less the doors, 12.5 blocks a m2, 23 AED a m2', async () => {
+  const { blockwork, pageSummary, readingMarkdown } = await import('../server/drawingRead.js');
+  const f = pageSummary({
+    page: 1, floor: 'Ground floor', scale: '1:100', notes: [], metres_per_point: 0.05,
+    items: [{ kind: 'door' }, { kind: 'door' }],
+    walls: [{ x1: 0, y1: 0, x2: 1600, y2: 0, thin: false }, { x1: 0, y1: 0, x2: 0, y2: 400, thin: true }], // 80 m thick, 20 m thin
+  });
+  assert.deepEqual(f.walls_m, { thick: 80, thin: 20 });
+  const b = blockwork(f, 3);
+  // 300 m2 of wall less 2 doors (4.4 m2) shared 80/20: 236.48 -> 236 and 59.12 -> 59
+  assert.deepEqual([b.area20, b.area10, b.area, b.blocks20, b.blocks10, b.labour, b.plaster], [236, 59, 295, 2950, 738, 295 * 23, 295 * 2 * 22]);
+  assert.equal(blockwork(f, 4).area, 395);
+  assert.equal(blockwork({ ...f, walls_m: null }), null);
+  const md = readingMarkdown('A102.pdf', [f], { height: 3 });
+  assert.match(md, /\| \*\*Total\*\* \| 100 m \| \*\*295 m²\*\* \| \*\*3,688\*\* \|/);
+  assert.match(md, /Labour at 23 AED\/m²: 6,785 AED/);
+  assert.match(md, /rough estimate/);
+});
