@@ -15,7 +15,7 @@ let reading = async (row, { spend, progress }) => {
   reads++;
   await progress('Reading page 1 of 1');
   await spend(0.3);
-  return { floors: [{ page: 1, floor: 'Ground floor', title: 'GROUND FLOOR PLAN', scale: '1:100', notes: [], rooms: [{ name: 'CLASSROOM', w: 7, l: 8, area: 56 }], room_area: 56, doors: [{ tag: 'no tag', count: 12 }], door_count: 12, windows: [], window_count: 0, counts: { wc: 4, basin: 2, urinal: 0, shower: 0, sink: 0, stair: 2, lift: 1, parking: 0 } }], skipped: ['SECTIONS'] };
+  return { floors: [{ page: 1, floor: 'Ground floor', title: 'GROUND FLOOR PLAN', scale: '1:100', notes: [], rooms: [{ name: 'CLASSROOM', w: 7, l: 8, area: 56 }], room_area: 56, doors: [{ tag: 'no tag', count: 12 }], door_count: 12, windows: [], window_count: 0, counts: { wc: 4, basin: 2, urinal: 0, shower: 0, sink: 0, stair: 2, lift: 1, parking: 0 }, walls_m: { thick: 80, thin: 20 } }], skipped: ['SECTIONS'] };
 };
 setDrawingTest({ pusher: async (ids, msg) => { pushes.push({ ids, ...msg }); }, read: (row, o) => reading(row, o) });
 
@@ -63,6 +63,21 @@ test('in a project chat a floor plan is read in the background; the result comes
   assert.equal((await messages(conversationId)).length, 2);
   const kept = await run(kit, 'drawing_readings', {});
   assert.match(kept.content, /CLASSROOM/);
+  assert.match(kept.content, /Walls taken as 3 m high/);
+  const taller = await run(kit, 'drawing_readings', { wall_height_m: 4 });
+  assert.match(taller.content, /Walls taken as 4 m high/);
+  assert.equal(reads, 1, 'a new height is worked out, not read again');
+});
+
+test('a file read by an older reader is read again', async () => {
+  const { boss, conversationId, kit } = await projectChat();
+  await doc(boss, 'old.pdf', conversationId);
+  const path = (await db.prepare(`SELECT path FROM documents WHERE name = 'old.pdf'`).get()).path;
+  await db.prepare(`INSERT INTO drawing_readings (user_id, name, path, status, floors, markdown, reader) VALUES (?, 'old.pdf', ?, 'done', '[]'::jsonb, 'old', 1)`).run(boss.id, path);
+  const r = await run(kit, 'read_drawing', { file: 'old.pdf' });
+  assert.match(r.content, /being read now/);
+  await drawingsIdle();
+  assert.equal(reads, 1);
 });
 
 test('a reading that fails, or goes past its limit, says so in the chat', async () => {
