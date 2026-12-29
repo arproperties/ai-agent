@@ -8,6 +8,7 @@ import { emailProblem, typeZip, usPhone, zipProblem } from '../lib/usFormat';
 import { MOST_UNITS, unitList } from '../../../server/unitList.js';
 import ApplicationRules from './ApplicationRules';
 import LeaseAmounts from './LeaseAmounts';
+import LeasePaper from './LeasePaper';
 import PhoneField from './PhoneField';
 import Select from './Select';
 
@@ -342,6 +343,7 @@ export function SitePage({ s, master, fresh, onChange, onBuilding, onGone }) {
           {s[tab]?.own && <p className="text-sm text-mute">{s[tab].own.length ? `Its own here: ${s[tab].own.join(', ')}. The rest are the usual ones.` : 'All of these are the usual ones. What you change here is for this property only.'}</p>}
           {tab === 'details' && <DetailsTab s={s} onChange={onChange} onGone={onGone} />}
           {tab === 'application' && <ApplicationRules v={s.application} setV={(application) => onChange({ ...s, application, open: application.open })} path={`/properties/sites/${s.id}/application`} place={s.name} />}
+          {tab === 'lease' && <LeasePaper />}
           {tab === 'lease' && <LeaseAmounts {...s.lease} path={`/properties/sites/${s.id}/lease`} place={s.name} onSaved={(lease) => onChange({ ...s, lease })} />}
           {tab === 'texts' && <TextLine s={s} onChange={onChange} />}
         </div>

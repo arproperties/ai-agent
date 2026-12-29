@@ -66,6 +66,7 @@ export const COVERED = /^\/(leasing|properties|accounts)(\/|$)/;
 const OVERRIDES = [
   [/^\/leasing\/bookings\/[^/]+\/(contract|confirm|end|end\/preview|cancel|deposit|deposit\/pass)$/, 'edit'], // the state of a lease that is there
   [/^\/leasing\/bookings\/[^/]+\/signing(\/cancel)?$/, 'edit'],
+  [/^\/leasing\/lease-form$/, 'edit'], // the paper every new lease is made on, put in place of the one before
   [/^\/leasing\/bookings\/[^/]+\/signing\/text$/, 'add'], // the signing link sent by text: a text is added
   [/^\/leasing\/sms\/(messages|bulk)\/[^/]+\/cancel$/, 'edit'], // a text not sent yet, or a whole bulk send, stopped
   [/^\/leasing\/sms\/ai\/try$/, null], // what the AI would answer: nothing is sent or kept

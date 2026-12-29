@@ -5,7 +5,8 @@ import { db } from './db.js';
 import { DATA_DIR } from './config.js';
 import { saveFile } from './properties.js';
 import { bad, bookingRef, getBooking, logEvent } from './leasing.js';
-import { contractRow, renderContract } from './leaseContract.js';
+import { contractRow, keepPaperTerms, renderContract } from './leaseContract.js';
+import { FORM, stampForm } from './leaseForm.js';
 import { region, todayHere } from './leasingRegion.js';
 import { usDate } from './usFormat.js';
 
@@ -17,15 +18,16 @@ import { usDate } from './usFormat.js';
 //      link themselves, by WhatsApp or text (no silent email).
 //   2. The tenant opens the link, reads every page, types their initials and their full name, ticks
 //      that they agree to sign electronically, and signs.
-//   3. Their initials go at the foot of every page and their signature and the date on every
+//   3. Their initials go at the foot of every page that has a line for them and their signature and the date on every
 //      signature line; the owner's signature goes on the owner's lines at the same moment, as staff
 //      asked. It is the name set on the building ("Name that signs its leases"), or the owner's legal
-//      name from the lease defaults when the building has none. A last page records who signed,
-//      when, from where, and the fingerprint of what they read. The signed copy joins the lease's
+//      name from the lease defaults when the building has none. The paper's own certificate, at the end
+//      (on the package before it, a last page), records who signed, when, from where, and the
+//      fingerprint of what they read. The signed copy joins the lease's
 //      documents as "Signed Lease Contract", and the lease's sign date is set if it had none.
 //
-// The Inventory and Condition Form's own signatures are left for the move-in walk-through; its pages
-// are initialled like the rest.
+// On the package before Lease Form V6 the Inventory and Condition Form's own signatures are left for the move-in
+// walk-through. V6's certificate counts that form among those signed, so there it is signed with the rest.
 
 const DIR = `${DATA_DIR}/leasing/signing`;
 const DOC_DIR = `${DATA_DIR}/leasing`;
@@ -66,8 +68,12 @@ const FOOT = 765;
 const TENANT_INITIALS_X = 95;
 const OWNER_INITIALS_X = 338;
 
-/** The signed copy: `unsigned` with the signatures, initials and dates on it, and the record page at the end. */
+// What they tick on the signing page (client/src/components/SignPage.jsx), as the record says it.
+const AGREED = 'I have read every page of this lease and its addenda. I agree to sign it electronically, and my typed name and initials are my signature and initials, as binding as signing on paper.';
+
+/** The signed copy: `unsigned` with the signatures, initials and dates on it, and the record at the end. */
 export async function stampContract(unsigned, s) {
+  if (s.form === FORM.key) return stampForm(unsigned, { ...s, agreed: AGREED }, { signatureFont: readFileSync(FONT), initialsOf });
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   const { default: fontkit } = await import('@pdf-lib/fontkit');
   const doc = await PDFDocument.load(unsigned);
@@ -135,7 +141,7 @@ export async function stampContract(unsigned, s) {
   line('Signed', s.signed_when);
   line('From', `IP address ${s.signed_ip || 'unknown'}`);
   line('Device', s.signed_device || 'unknown');
-  line('Agreed to', 'I have read every page of this lease and its addenda. I agree to sign it electronically, and my typed name and initials are my signature and initials, as binding as signing on paper.');
+  line('Agreed to', AGREED);
   y -= 6;
   line('Owner', `${s.owner_name}, signed by the owner's representative through JNRPro on the owner's behalf, at the same time as the resident.`);
   y -= 6;
@@ -162,17 +168,18 @@ export async function signingOf(bookingId) {
 export async function sendForSigning(bookingId, by) {
   const b = await getBooking(bookingId);
   if (b.status === 'cancelled') throw bad('A cancelled lease cannot be signed.', 409);
+  if (b.status === 'draft') await keepPaperTerms(b.id);
   const p = await contractRow(b.id);
   const owner = clean(p.signs_as || p.defaults.owner_name || p.company, 200);
   if (!owner) throw bad("Type the owner's legal name first (Applications → Settings), so the owner's signature can be made.");
-  const { bytes, pages } = await renderContract(p);
+  const { bytes, pages, form } = await renderContract(p);
   mkdirSync(DIR, { recursive: true });
   const token = randomBytes(24).toString('base64url');
   const file = `${DIR}/${Date.now()}-${randomBytes(6).toString('hex')}.pdf`;
   writeFileSync(file, bytes);
   await db.prepare("UPDATE lease_signings SET status = 'cancelled' WHERE booking_id = ? AND status = 'sent'").run(b.id);
-  await db.prepare(`INSERT INTO lease_signings (booking_id, token, tenant_name, owner_name, pages, file_path, fingerprint, expires_at, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, token, b.tenant, owner, JSON.stringify(pages), file, sha(bytes), now() + DAYS_OPEN * 86400, by ?? null);
+  await db.prepare(`INSERT INTO lease_signings (booking_id, token, tenant_name, owner_name, pages, file_path, fingerprint, expires_at, created_by, form)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, token, b.tenant, owner, JSON.stringify(pages), file, sha(bytes), now() + DAYS_OPEN * 86400, by ?? null, form);
   await logEvent(b.id, 'signing_sent', `Lease sent to ${b.tenant} to sign online`, by);
   return signingOf(b.id);
 }
@@ -247,6 +254,8 @@ export async function signLease(token, body = {}, { ip, device } = {}) {
   await db.prepare('UPDATE lease_signings SET signed_doc_id = ? WHERE id = ?').run(id, s.id);
   await db.prepare('UPDATE lease_bookings SET lease_sign_date = ? WHERE id = ? AND lease_sign_date IS NULL').run(todayHere(new Date(signedAt * 1000)), b.id);
   await logEvent(b.id, 'signed', `Lease signed online by ${name}`, null);
+  // Signed on the new paper, its late fees go as far as that paper says, whatever paper it was on before.
+  if (s.form === FORM.key) await keepPaperTerms(b.id);
   // The office's phones: the building's staff, the masters, and whoever sent the link. Never waited for, and never a reason to fail.
   import('./portal.js').then((m) => m.tellOffice(b.building_id, `Unit ${b.unit_no}: lease signed`, `${s.tenant_name} signed the lease online. The signed copy is in its documents.`, '/?leasing=bookings', 'leasing', true, [s.created_by]))
     .catch((e) => console.error('[signing] push:', e.message));

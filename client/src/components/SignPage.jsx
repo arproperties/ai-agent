@@ -147,8 +147,9 @@ export default function SignPage() {
             ) : (
               <>
                 <div className={`${CARD} mt-6 text-sm`}>
-                  <p>Hello {lease.tenant}. Please read all {lease.pages} pages of your lease below. At the end, type your initials and your name to sign. Your initials go on every page, and your signature on each signature line.</p>
+                  <p>Hello {lease.tenant}. Please read all {lease.pages} pages of your lease below. At the end, type your initials and your name to sign. Your initials and your signature go on the lines for them.</p>
                   <p className="mt-2 text-mute">You may take your time, or ask a lawyer to look at it first. <a href={pdf} target="_blank" rel="noreferrer" className="text-p1 underline">Open it as a PDF</a></p>
+                  <p className="mt-2 text-xs text-mute">Signing here is electronic. You can ask the office for a free paper copy, or say no and sign on paper instead. You need a phone or computer that opens PDF files. If your email or phone number changes, tell the office.</p>
                 </div>
 
                 <div className="mt-4"><Pages url={pdf} total={lease.pages} onRead={() => setRead(true)} /></div>

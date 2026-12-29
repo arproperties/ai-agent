@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Plus, Pencil, X } from 'lucide-react';
 import { api } from '../lib/api';
-import { currency } from '../lib/region';
+import { currency, money } from '../lib/region';
 import LeaseAmounts from './LeaseAmounts';
 import PhoneField from './PhoneField';
 
-// What the lease's contract (the staff's lease package, server/leaseContract.js) says of this lease
-// besides its rent and dates: its late fees, the admin fee, and any animal. The late fees and the
+// What the lease's contract (the staff's lease paper, server/leaseContract.js) says of this lease besides its
+// rent and dates: its late fees, the admin fee, who else is on it, and any animal. The late fees, the people and the
 // animals are kept on the lease (contract_terms); the admin fee and the animal's fee, rent and deposit
 // are its charge lines, so they are billed as the contract says. A new lease starts from the usual
 // amounts ("Lease defaults"), which staff can change for everyone here (Francis, 2026-12-12).
@@ -40,12 +40,49 @@ function putLine(fees, k, amount, from) {
   return fees.map((f, j) => (j === i ? { ...f, amount: cents(amount) } : f));
 }
 
-export default function LeaseContractTerms({ v, setV, isNew, buildingId, onError }) {
+/** Who is on the lease besides the tenant. `applied`: a new lease made from an application, which says it. */
+function People({ people, applied, setPeople }) {
+  const set = (i, patch) => setPeople(people.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="text-sm">Who else is on this lease</p>
+        <p className="text-xs text-mute">{applied ? 'The people on their application are added by themselves when the lease is saved. You can change them after that.' : 'Printed on the lease as residents or occupants, besides the tenant.'}</p>
+      </div>
+      {people.map((p, i) => (
+        <div key={i} className="grid gap-2 rounded-2xl border border-stroke p-3 sm:grid-cols-2">
+          <label className="block"><span className="mb-1 block text-xs text-txt/80">Full name</span>
+            <input value={p.name || ''} onChange={(e) => set(i, { name: e.target.value })} className={FIELD} /></label>
+          <label className="block"><span className="mb-1 block text-xs text-txt/80">On the lease as</span>
+            <select value={p.signs ? 'signs' : p.minor ? 'minor' : 'adult'} onChange={(e) => set(i, { signs: e.target.value === 'signs', minor: e.target.value === 'minor' })} className={FIELD}>
+              <option value="signs">Signs the lease too</option>
+              <option value="adult">Lives there, 18 or older</option>
+              <option value="minor">Lives there, under 18</option>
+            </select></label>
+          <label className="block"><span className="mb-1 block text-xs text-txt/80">Phone</span>
+            <PhoneField value={p.phone || ''} onChange={(e) => set(i, { phone: e.target.value })} className={FIELD} /></label>
+          <label className="block"><span className="mb-1 block text-xs text-txt/80">Email</span>
+            <input type="email" value={p.email || ''} onChange={(e) => set(i, { email: e.target.value })} className={FIELD} /></label>
+          <button type="button" onClick={() => setPeople(people.filter((_, j) => j !== i))} className={`${GHOST} w-fit sm:col-span-2`}><X size={13} /> Take off this lease</button>
+        </div>
+      ))}
+      {!applied && <button type="button" onClick={() => setPeople([...people, {}])} className={GHOST}><Plus size={13} /> Add a person</button>}
+      {people.some((p) => p.signs) && <p className="text-xs text-mute">Only the tenant can sign online. Anyone else who signs does it on the printed lease.</p>}
+    </div>
+  );
+}
+
+export default function LeaseContractTerms({ v, setV, isNew, draft, applied, buildingId, onError }) {
   const [usual, setUsual] = useState(null); // { values, fields, may, place }: the amounts a lease in this building starts from
   const defaults = usual?.values;
   const [open, setOpen] = useState(false); // the usual amounts, being edited
   const terms = v.contract_terms || {};
   const pets = terms.pets || [];
+  // How far the late fees go: as this lease's paper says, or the paper in use for one not signed yet; else 7 days and 10%.
+  const limits = terms.late_days ? terms : draft && usual?.paper?.in_use ? usual.paper : null;
+  const days = limits?.late_days || 7;
+  const printed = usual?.paper; // the form's own rules print the late fees, so another amount here would say two things
+  const other = limits && printed && !v.no_late_fees && terms.late_initial !== '' && terms.late_initial != null && (num(terms.late_initial) !== printed.late_initial || num(terms.late_daily) !== printed.late_daily);
   const setTerms = (patch) => setV((now) => ({ ...now, contract_terms: { ...(now.contract_terms || {}), ...patch } }));
   const setFees = (fn) => setV((now) => ({ ...now, fees: fn(now.fees) }));
 
@@ -100,11 +137,15 @@ export default function LeaseContractTerms({ v, setV, isNew, buildingId, onError
           <input type="number" min="0" step="any" value={terms.late_initial ?? ''} onChange={(e) => setTerms({ late_initial: e.target.value })} disabled={v.no_late_fees} className={`${FIELD} disabled:opacity-50`} />
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs text-txt/80">Daily late fee ({currency()}) · up to 7 days</span>
+          <span className="mb-1 block text-xs text-txt/80">Daily late fee ({currency()}) · up to {days} days</span>
           <input type="number" min="0" step="any" value={terms.late_daily ?? ''} onChange={(e) => setTerms({ late_daily: e.target.value })} disabled={v.no_late_fees} className={`${FIELD} disabled:opacity-50`} />
         </label>
       </div>
-      <p className="text-xs text-mute">Rent is late after the 3rd. Late fees are never more than 10% of the month’s rent in all. {v.no_late_fees ? 'This lease is ticked “Don’t charge late fees”.' : 'Empty: the company’s late fee rule applies.'}</p>
+      <p className="text-xs text-mute">{limits ? `Rent is late after the 3rd. Late fees for one month are never more than ${money(limits.late_cap)} or 10% of its rent, whichever is less.` : 'Rent is late after the 3rd. Late fees are never more than 10% of the month’s rent in all.'} {v.no_late_fees ? 'This lease is ticked “Don’t charge late fees”.' : printed && limits && draft ? `Empty: ${money(printed.late_initial)}, then ${money(printed.late_daily)} a day, as the lease form says.` : 'Empty: the company’s late fee rule applies.'}</p>
+
+      {other && <p className="text-xs text-warn">The rules in the lease form say {money(printed.late_initial)}, then {money(printed.late_daily)} a day. Use the same here, so the lease does not say two different things.</p>}
+
+      <People people={terms.people || []} applied={applied} setPeople={(people) => setTerms({ people })} />
 
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={pets.length > 0} onChange={(e) => setPets(e.target.checked ? [{}] : [])} className="size-4 accent-p1" />

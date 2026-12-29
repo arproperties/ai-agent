@@ -635,6 +635,8 @@ export async function updateBooking(id, body = {}, by, today = todayHere()) {
     const old = await getBooking(id);
     if (old.status === 'cancelled') throw bad('A cancelled lease cannot be changed.', 409);
     const row = bookingFields(body, { partial: true });
+    // How far its late fees go is by the paper the lease is on: a change of its other terms keeps that.
+    if (row.contract_terms && old.contract_terms?.late_days) row.contract_terms = cleanTerms(JSON.parse(row.contract_terms), old.contract_terms);
     // From rent by the week to another way of paying, or the other way round: the rent is a week's no more, and has no part month.
     if (row.payment_frequency && row.payment_frequency !== 'weekly' && !row.rent_period && old.rent_period === 'week') row.rent_period = 'month';
     if (row.payment_frequency === 'weekly' && old.prorate) row.prorate = null;
@@ -1291,10 +1293,13 @@ export function addWeekdays(n, k) {
  * is charged, so old arrears are not all fined at once. A fee put on because a payment was written
  * down late, when the money had come in time, comes off again.
  */
-/** A lease's own late fee from its contract terms, { initial, daily }, or null when it has none (the company's rule applies). */
+/**
+ * A lease's own late fee from its contract terms, or null when it has none (the company's rule applies): { initial, daily,
+ * days (how many days the daily fee runs: 7, or as its paper says), cap (the most for one month's rent; null: 10% of it alone) }.
+ */
 const ownLateFee = (terms) => {
   const t = termsOf({ contract_terms: terms });
-  return t.late_initial != null ? { initial: Number(t.late_initial), daily: Number(t.late_daily) || 0 } : null;
+  return t.late_initial != null ? { initial: Number(t.late_initial), daily: Number(t.late_daily) || 0, days: Number(t.late_days) || 7, cap: Number(t.late_cap) || null } : null;
 };
 
 export async function applyLateFees(today) {
@@ -1306,8 +1311,9 @@ export async function applyLateFees(today) {
   const daily = Number(rule.daily) || 0;
   const cap = Number(rule.cap) > 0 ? Number(rule.cap) : Infinity;
   const T = dayNo(today);
-  const rows = await db.prepare(`SELECT r.id, r.booking_id, to_char(r.due_date, 'YYYY-MM-DD') AS due, r.amount, b.contract_terms FROM lease_installments r JOIN lease_bookings b ON b.id = r.booking_id
-    WHERE r.kind = 'rent' AND b.status = 'confirmed' AND NOT b.no_late_fees AND r.due_date >= ?::date AND r.due_date < ?::date`).all(rule.since || today, today);
+  const rows = await db.prepare(`SELECT r.id, r.booking_id, to_char(r.due_date, 'YYYY-MM-DD') AS due, r.amount, b.contract_terms,
+      b.shown_rent, b.rent_amount, b.rent_period, b.discount_type, b.discount_value FROM lease_installments r JOIN lease_bookings b ON b.id = r.booking_id
+    WHERE r.kind = 'rent' AND b.status = 'confirmed' AND NOT b.no_late_fees AND r.due_date >= ?::date AND r.due_date < ?::date ORDER BY r.due_date, r.id`).all(rule.since || today, today);
   if (!rows.length) return;
   const pays = await db.prepare(`SELECT installment_id, to_char(received_on, 'YYYY-MM-DD') AS on_day, amount FROM lease_payments
     WHERE installment_id IN (${rows.map(() => '?').join(', ')}) ORDER BY received_on, id`).all(...rows.map((r) => r.id));
@@ -1315,12 +1321,13 @@ export async function applyLateFees(today) {
   const months = new Map();
   for (const r of rows) {
     const key = `${r.booking_id}|${r.due}`;
-    const m = months.get(key) || { booking_id: r.booking_id, due: r.due, amount: 0, ids: new Set(), own: ownLateFee(r.contract_terms) };
+    const m = months.get(key) || { booking_id: r.booking_id, due: r.due, amount: 0, ids: new Set(), own: ownLateFee(r.contract_terms), base: Number(r.shown_rent) > 0 ? Number(r.shown_rent) : monthlyRent(r) };
     m.amount += Number(r.amount);
     m.ids.add(r.id);
     months.set(key, m);
   }
   const paid = '(SELECT coalesce(sum(p.amount), 0) FROM lease_payments p WHERE p.installment_id = lease_installments.id)';
+  const inMonth = new Map(); // lease and month → its late fees so far, for a lease whose paper caps a month's in all (rent by the week falls due more than once)
   for (const r of months.values()) {
     // The day the rent was paid in full, if it has been.
     let sum = 0, full = null;
@@ -1337,10 +1344,14 @@ export async function applyLateFees(today) {
     // Each day after the fee went on, weekends too, to the month's end, while the rent was still owed.
     const monthEnd = dayNo(lastOfMonth(r.due));
     const upTo = Math.min(T, monthEnd, full != null ? full - 1 : Infinity);
-    const amount = r.own
-      // The initial fee, then the daily fee for up to 7 days; never more than 10% of that month's rent in all.
-      ? money(Math.min(r.own.initial + r.own.daily * Math.min(7, Math.max(0, upTo - feeDay)), Number(r.amount) * 0.1))
+    const [month, own] = [`${r.booking_id}|${r.due.slice(0, 7)}`, r.own];
+    // Its paper's most for one month: "$100 or 10% of one month's base rent, whichever is less", less what earlier rent of the month was charged.
+    const left = own?.cap ? Math.max(0, Math.min(own.cap, r.base * 0.1) - (inMonth.get(month) || 0)) : Infinity;
+    const amount = own
+      // The initial fee, then the daily fee for up to so many days; never more than 10% of that rent in all.
+      ? money(Math.min(own.initial + own.daily * Math.min(own.days, Math.max(0, upTo - feeDay)), Number(r.amount) * 0.1, left))
       : money(Number(rule.amount || 0) + (Number(r.amount) * Number(rule.percent || 0)) / 100 + Math.min(cap, daily * Math.max(0, upTo - feeDay)));
+    if (own?.cap) inMonth.set(month, (inMonth.get(month) || 0) + Math.max(0, amount));
     if (!(amount > 0)) continue;
     if (fee) await db.prepare(`UPDATE lease_installments SET amount = GREATEST(?, ${paid}), due_date = ? WHERE id = ?`).run(amount, iso(feeDay), fee.id);
     else await db.prepare("INSERT INTO lease_installments (booking_id, kind, label, due_date, amount) VALUES (?, 'late', ?, ?, ?) ON CONFLICT DO NOTHING").run(r.booking_id, r.due, iso(feeDay), amount);
@@ -2096,10 +2107,18 @@ leasingRoutes.delete('/services/:id', wrap(async (req, res) => res.json(await re
 // The usual amounts and the office's details every new lease's contract starts from (server/leaseTerms.js). Changing them needs Edit.
 // building_id: the ones a lease there starts from. Every property's usual ones are the master's to change; a property's own are on its page (server/sites.js).
 // place: whose they are, when there is more than one property; may: whether this person can change them.
-leasingRoutes.get('/lease-defaults', wrap(async (req, res) => res.json({ values: await getDefaults(req.query.building_id), may: req.user.role === 'master', place: await placeToSet(req.query.building_id), fields: DEFAULT_FIELDS.map(([key, name, kind]) => ({ key, name, kind })) })));
+leasingRoutes.get('/lease-defaults', wrap(async (req, res) => res.json({ values: await getDefaults(req.query.building_id), may: req.user.role === 'master', place: await placeToSet(req.query.building_id), paper: await paperState(), fields: DEFAULT_FIELDS.map(([key, name, kind]) => ({ key, name, kind })) })));
 // The properties to switch between at the top of the menu: theirs, each with its city.
 leasingRoutes.get('/places', wrap(async (req, res) => res.json(await placesToPick())));
 leasingRoutes.put('/lease-defaults', wrap(async (req, res) => res.json({ values: await saveDefaults(req.body) })));
+// The lease paper itself (server/leaseForm.js): whether it is on this server, and putting it there. The master's.
+const paperState = async () => { const { paper, FORM } = await import('./leaseForm.js'); return { in_use: !!paper(), late_initial: FORM.late_initial, late_daily: FORM.late_daily, late_days: FORM.late_days, late_cap: FORM.late_cap }; };
+leasingRoutes.get('/lease-form', wrap(async (req, res) => res.json(await paperState())));
+leasingRoutes.post('/lease-form', upload.single('file'), wrap(async (req, res) => {
+  if (!req.file) throw bad('Choose the file.');
+  (await import('./leaseForm.js')).savePaper(req.file.buffer);
+  res.json(await paperState());
+}));
 leasingRoutes.get('/sources', wrap(async (req, res) => res.json(await listSources())));
 leasingRoutes.post('/sources', wrap(async (req, res) => res.json(await addSource(req.body, req.user.id))));
 leasingRoutes.put('/sources/:id', wrap(async (req, res) => res.json(await renameSource(req.params.id, req.body))));

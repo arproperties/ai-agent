@@ -1,0 +1,205 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { reset, closeDb, db } from './helpers/db.js';
+import { DATA_DIR } from '../server/config.js';
+import { create } from '../server/properties.js';
+import { createBooking, updateBooking, bookingPayments, getBooking } from '../server/leasing.js';
+import { saveSettings } from '../server/leasingAlerts.js';
+import { contractRow, renderContract, fileContract, keepPaperTerms } from '../server/leaseContract.js';
+import { cleanTerms, saveDefaults } from '../server/leaseTerms.js';
+import { FORM, PLACES, browserOf, formPages, paper, savePaper } from '../server/leaseForm.js';
+import { householdOf, isMinor, peopleOf } from '../server/leasePeople.js';
+import { sendForSigning, signingPdf, signLease } from '../server/leaseSigning.js';
+import { formOf, SEP } from '../server/inspectionForm.js';
+import { encrypt } from '../server/secrets.js';
+import { actionFor } from '../server/actions.js';
+import { needed } from '../server/modules.js';
+
+// The staff's lease paper, Lease Form V6 (server/leaseForm.js). The paper itself is not in the repository, so these
+// tests type on 25 blank pages of its size: all that is read back is what the app wrote.
+process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
+const { PDFDocument } = await import('pdf-lib');
+const { extractText } = await import('unpdf');
+const FILE = `${DATA_DIR}/leasing/lease-form-v6.pdf`;
+const blank = await PDFDocument.create();
+for (let k = 0; k < 25; k++) blank.addPage([612, 1008]);
+const PAPER = Buffer.from(await blank.save());
+const REAL = FORM.sha256;
+const use = () => { FORM.sha256 = createHash('sha256').update(PAPER).digest('hex'); savePaper(PAPER); };
+const away = () => { rmSync(FILE, { force: true }); FORM.sha256 = REAL; };
+test.beforeEach(away);
+test.after(() => { away(); return closeDb(); });
+
+async function lease(extra = {}, { deposit = 250 } = {}) {
+  await reset();
+  const c = await create('company', { name: 'Gates Holdings LLC', address: '100 Main St', city: 'Beaumont', state: 'TX', zip: '77701' });
+  const b = await create('building', { name: 'The Gates', address: '2440 Hwy 326 S', city: 'Sour Lake', emirate: 'Texas', zip: '77659' }, c.id);
+  const u = await create('unit', { unit_no: '601' }, b.id);
+  await saveDefaults({ owner_name: 'GSL Owner LLC', office_phone: '409-555-0100', late_initial: 50, late_daily: 5 });
+  return createBooking({ unit_id: u.id, start_date: '2027-01-15', end_date: '2028-01-31', rent_amount: 1050, security_deposit: deposit, payment_frequency: 'monthly', prorate: 'second',
+    tenant: { full_name: 'Jane Example', phone: '4095550101' }, ...extra });
+}
+const textOf = async (bytes) => (await extractText(new Uint8Array(bytes), { mergePages: false })).text;
+const tokenOf = async (id) => (await db.prepare("SELECT token FROM lease_signings WHERE booking_id = ? AND status = 'sent'").get(id)).token;
+const apply = async (id, answers) => {
+  const p = await db.prepare("INSERT INTO lease_prospects (full_name, booking_id) VALUES ('Jane Example', ?) RETURNING id").run(id);
+  await db.prepare('INSERT INTO lease_applications (submit_key, full_name, answers_enc, prospect_id, agreed, signature) VALUES (?, ?, ?, ?, ?, ?)').run(`k${id}`, 'Jane Example', encrypt(JSON.stringify(answers)), p.id, '{}', 'x');
+};
+const HOUSE = { has_co: 'yes', co_applicants: [{ name: 'John Example', email: 'john@example.com' }], occupants: [{ name: 'jane  example', birth_date: '1990-01-01' }, { name: 'Lily Example', birth_date: '2015-05-01' }, { name: 'Rosa Example', birth_date: '1955-01-01' }],
+  has_job: 'yes', job_phone: '4095550140', vehicles: [{ year: '2019', make: 'Toyota', model: 'Camry', color: 'Silver', plate: 'ABC1234', state: 'TX' }],
+  emergency_name: 'Mary Sample', emergency_relationship: 'Mother', emergency_phone: '4095550120', insured: 'no', insurer: 'Old Mutual' };
+
+test('until the paper is on the server leases are made as before; only the paper the places were read from is taken', async () => {
+  const bk = await lease();
+  assert.equal(paper(), null);
+  assert.throws(() => savePaper(PAPER), (e) => e.status === 400 && /not the lease form/.test(e.message));
+  assert.throws(() => savePaper(Buffer.alloc(0)), /not the lease form/);
+  const old = await renderContract(await contractRow(bk.id));
+  assert.deepEqual([old.pages.length, old.form], [21, null]);
+  use();
+  const now = await renderContract(await contractRow(bk.id));
+  assert.deepEqual([now.pages.length, now.form, now.name], [22, FORM.key, old.name]);
+});
+
+test('its pages: no Animal Addendum without an animal, the lease alone for a renewal, the certificate only once signed', () => {
+  const p = (terms, renewed_from) => formPages({ terms, renewed_from });
+  assert.deepEqual([p({}).includes(20), p({ pets: [{ name: 'Rex' }] }).includes(20)], [false, true]);
+  assert.deepEqual(p({ pets: [{ name: 'Rex' }] }, 7), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(!p({}).includes(23) && !p({}).includes(24));
+});
+
+test('what is typed on it: the parties, the place, the rent, the late fees, the charges and the household from the application', async () => {
+  use();
+  const bk = await lease({ fees: [{ label: 'Trash', amount: 25, repeats: true }, { label: 'Water & sewer', amount: 45, repeats: true }, { label: 'Admin fee', amount: 150 }] });
+  await apply(bk.id, HOUSE);
+  const { bytes } = await renderContract(await contractRow(bk.id));
+  const t = await textOf(bytes);
+  for (const said of ['Jane Example', 'John Example', 'Lily Example', 'GSL Owner LLC', '2440 Hwy 326 S', 'Sour Lake', 'TX', '77659', '01/15/2027', '01/31/2028', '1,050.00', '575.81', '250.00', '50.00', '5.00', '10', '3rd', '25.00', 'Water & sewer', '45.00']) assert.ok(t[0].includes(said), `page 1: ${said}`);
+  assert.match(t[7], /ADMINISTRATION FEE: \$150\.00, ONE TIME\./);
+  assert.match(t[14], /409-555-0100/);
+  assert.match(t[20], /Toyota Camry/); // no Animal Addendum, so Resident Information is one page earlier
+  for (const said of ['Mary Sample', 'Mother', 'ABC1234 TX', 'Lily Example', 'Minor', 'Rosa Example', 'john@example.com']) assert.ok(t[20].includes(said), said);
+  assert.doesNotMatch(t[20], /Old Mutual/, 'an insurer they no longer have');
+});
+
+test('rent by the week is said as that, with the days it is due', async () => {
+  use();
+  const bk = await lease({ rent_amount: 495, rent_period: 'week', payment_frequency: 'weekly', prorate: null });
+  const t = await textOf((await renderContract(await contractRow(bk.id))).bytes);
+  assert.match(t[0], /495\.00 a week/);
+  assert.match(t[7], /RENT IS \$495\.00 A WEEK, DUE 01\/15\/2027 AND EVERY 7 DAYS AFTER\./);
+});
+
+test('who else is on the lease comes from the application, is kept on the lease, and staff can put it right', async () => {
+  use();
+  const bk = await lease();
+  await apply(bk.id, HOUSE);
+  await fileContract(bk.id);
+  assert.deepEqual((await getBooking(bk.id)).contract_terms.people, [{ name: 'John Example', signs: true, email: 'john@example.com' }, { name: 'Lily Example', minor: true }, { name: 'Rosa Example' }], 'the tenant is not listed twice');
+  await updateBooking(bk.id, { contract_terms: { late_initial: 50, late_daily: 5, people: [] } });
+  await fileContract(bk.id);
+  assert.deepEqual((await contractRow(bk.id)).people, [], 'nobody else: the application does not bring them back');
+  assert.deepEqual(peopleOf(null, 'Jane', '2027-01-01'), []);
+  assert.deepEqual([isMinor('2009-01-02', '2027-01-01'), isMinor('2009-01-01', '2027-01-01'), isMinor('', '2027-01-01')], [true, false, null]);
+  assert.deepEqual(householdOf(null), { work_phone: '', vehicles: [], emergency: [], insurer: '', policy_no: '' });
+});
+
+test("a lease on it is billed the late fees it says: up to 10 days, at most $100 or 10% of a month's rent; how far they go is never taken from the screen", async () => {
+  use();
+  const bk = await lease({ contract_terms: { late_initial: 50, late_daily: 5, late_days: 60, late_cap: 9999 } });
+  assert.deepEqual((await getBooking(bk.id)).contract_terms, { late_initial: 50, late_daily: 5 });
+  await fileContract(bk.id);
+  assert.deepEqual((await getBooking(bk.id)).contract_terms, { late_initial: 50, late_daily: 5, late_days: 10, late_cap: 100 });
+  await updateBooking(bk.id, { contract_terms: { late_initial: 50, late_daily: 5, pets: [{ name: 'Rex' }] } });
+  assert.equal((await getBooking(bk.id)).contract_terms.late_days, 10, 'a change of its other terms keeps it');
+  // None said anywhere: the paper's own rules print $50 and $5, so the lease has those.
+  const none = await lease({ contract_terms: {} });
+  await keepPaperTerms(none.id);
+  assert.deepEqual((await getBooking(none.id)).contract_terms, { late_initial: 50, late_daily: 5, late_days: 10, late_cap: 100 });
+  const never = await lease({ contract_terms: {}, no_late_fees: true });
+  await keepPaperTerms(never.id);
+  assert.equal((await getBooking(never.id)).contract_terms, null);
+});
+
+test('those late fees as billed: 50 then 5 a day for 10 days, and the most for one month', async () => {
+  const late = async (id, day) => (await bookingPayments(id, day)).filter((r) => r.kind === 'late').map((r) => [r.label, r.amount]);
+  const LIMITS = { late_days: 10, late_cap: 100 };
+  const billed = async (extra, days) => {
+    const bk = await lease({ start_date: '2026-09-01', end_date: '2027-08-31', prorate: null, ...extra }, { deposit: null });
+    await db.prepare("UPDATE lease_bookings SET status = 'confirmed', contract_terms = ? WHERE id = ?").run(cleanTerms({ late_initial: 50, late_daily: 5 }, days), bk.id);
+    await saveSettings({ latefee: { on: true } }, '2026-09-01');
+    return bk.id;
+  };
+  const a = await billed({}, LIMITS);
+  assert.deepEqual(await late(a, '2026-09-03'), []);
+  assert.deepEqual(await late(a, '2026-09-04'), [['2026-09-01', 50]]);
+  assert.deepEqual(await late(a, '2026-09-13'), [['2026-09-01', 95]]);
+  assert.deepEqual(await late(a, '2026-09-30'), [['2026-09-01', 100]], 'ten days of 5, no more');
+  assert.deepEqual(await late(await billed({ rent_amount: 800 }, LIMITS), '2026-09-30'), [['2026-09-01', 80]], '10% of the rent is less than $100');
+  assert.deepEqual(await late(await billed({ rent_amount: 3000 }, LIMITS), '2026-09-30'), [['2026-09-01', 100]]);
+  assert.deepEqual(await late(await billed({ rent_amount: 3000 }, null), '2026-09-30'), [['2026-09-01', 85]], 'a lease on the paper before: seven days');
+  // By the week there is rent due more than once a month: all its late fees together stay within the month's most.
+  const week = await late(await billed({ rent_amount: 495, rent_period: 'week', payment_frequency: 'weekly' }, LIMITS), '2026-09-30');
+  assert.deepEqual(week, [['2026-09-01', 49.5], ['2026-09-08', 49.5], ['2026-09-15', 1]]);
+});
+
+test('signed on it: their signature on its lines, initials where it asks for them, and its certificate filled in at the end', async () => {
+  use();
+  const bk = await lease();
+  await sendForSigning(bk.id);
+  const token = await tokenOf(bk.id);
+  await signLease(token, { name: 'Jane Example', initials: 'JE', agree: true }, { ip: '203.0.113.9', device: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' });
+  const s = await db.prepare('SELECT * FROM lease_signings WHERE booking_id = ?').get(bk.id);
+  assert.equal(s.form, FORM.key);
+  const t = await textOf(readFileSync((await signingPdf(token)).path));
+  assert.equal(t.length, 24, 'the 22 pages and the certificate');
+  const count = (page, word) => t[page].split(word).length - 1;
+  for (const page of [7, 8, 9, 11, 19]) assert.ok(count(page, 'Jane Example') >= 1 && count(page, 'GSL Owner LLC') >= 1, `page ${page + 1} is signed by both`);
+  assert.ok(!/\bJE\b/.test(t[2]) && /\bJE\b/.test(t[13]), 'initials only where the paper has a line for them');
+  assert.match(t[22], /203\.0\.113\.9/);
+  assert.match(t[22], /Chrome 143 on Windows/);
+  assert.match(t[22], /24, with this certificate/);
+  assert.match(t[23], new RegExp(s.fingerprint));
+  assert.match(t[23], /sent the documents for signing/);
+  assert.doesNotMatch(t.join(' '), new RegExp(token), 'the key of the link is not in the paper');
+});
+
+test('a renewal signed on it says which forms were not part of it', async () => {
+  use();
+  const bk = await lease();
+  await db.prepare('UPDATE lease_bookings SET renewed_from = id WHERE id = ?').run(bk.id); // stands in for a lease it renews
+  await sendForSigning(bk.id);
+  const token = await tokenOf(bk.id);
+  await signLease(token, { name: 'Jane Example', initials: 'JE', agree: true });
+  const t = await textOf(readFileSync((await signingPdf(token)).path));
+  assert.equal(t.length, 10);
+  assert.match(t[8], /Not part of this lease/);
+  assert.doesNotMatch(t[8], /Bed Bug Addendum, Mold/);
+});
+
+test('a lease sent on the paper before, and signed after the new one came, is signed in that one\'s places and keeps its late fees', async () => {
+  const bk = await lease();
+  await sendForSigning(bk.id);
+  const token = await tokenOf(bk.id);
+  use();
+  await signLease(token, { name: 'Jane Example', initials: 'JE', agree: true });
+  const t = await textOf(readFileSync((await signingPdf(token)).path));
+  assert.equal(t.length, 22);
+  assert.match(t[21], /Electronic Signature Record/);
+  assert.equal((await getBooking(bk.id)).contract_terms.late_days, undefined);
+});
+
+test('every line of an inspection has its place on the condition form', () => {
+  const lines = formOf('3BR 2BA').flatMap(({ room, lines: l }) => l.map((x) => `${room}${SEP}${x}`));
+  assert.deepEqual(lines.filter((a) => !PLACES.has(a)), []);
+  assert.equal(browserOf('Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1'), 'Safari 19 on iPhone');
+  assert.equal(browserOf(''), 'Unknown');
+});
+
+test('only a master sees or changes the paper, and putting it there counts as an edit', () => {
+  assert.equal(actionFor('POST', '/leasing/lease-form'), 'edit');
+  for (const m of ['GET', 'POST']) assert.deepEqual(needed(m, '/leasing/lease-form'), needed('PUT', '/leasing/lease-defaults'), m);
+  assert.notDeepEqual(needed('GET', '/leasing/lease-form'), needed('GET', '/leasing/lease-defaults'));
+});

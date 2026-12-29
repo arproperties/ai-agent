@@ -3,13 +3,19 @@ import { db } from './db.js';
 import { DATA_DIR } from './config.js';
 import { saveFile } from './properties.js';
 import { bad, bookingRef, dayNo, getBooking, iso, monthlyRent, netRent, money, schedule } from './leasing.js';
-import { getDefaults, termsOf, PET_FIELDS } from './leaseTerms.js';
+import { cleanTerms, getDefaults, termsOf, PET_FIELDS } from './leaseTerms.js';
 import { usDate, usPhone } from './usFormat.js';
 import { addRecord, fillForm } from './inspectionPdf.js';
+import { placeOfBuilding } from './placeStore.js';
+import { FORM, fillForm as fillPaper, formPages, onThisPaper, paper } from './leaseForm.js';
+import { applicationOf, householdOf, peopleOf } from './leasePeople.js';
 
-// The lease contract for one lease, as a PDF: the staff's own lease package (below), filled in
-// from the lease, its building and company, and the lease defaults (server/leaseTerms.js).
-// Whatever none of them knows (occupants, vehicles…) is left blank to fill in by hand.
+// The lease contract for one lease, as a PDF: the staff's own lease paper, filled in from the lease, its
+// building and company, the rental application it was made from (server/leasePeople.js), and the lease
+// defaults (server/leaseTerms.js). Whatever none of them knows is left blank to fill in by hand.
+//
+// The paper is "Lease Form V6" (server/leaseForm.js) once a master has put it on this server, and the package
+// before it (below) until then.
 //
 // A new lease gets one by itself, kept with its documents as a generated "Lease Contract",
 // and that copy is made again when the lease is changed. The signed copy is added beside it.
@@ -33,9 +39,29 @@ export async function contractRow(bookingId) {
     const late = alerts && JSON.parse(alerts.value).latefee;
     if (late?.on && Number(late.amount) > 0) Object.assign(terms, { late_initial: Number(late.amount), late_daily: Number(late.daily) || null });
   }
+  // The new paper's rules print the late fee, for every property: a lease with none said anywhere has that one.
+  if (terms.late_initial == null && !b.no_late_fees && paper()) Object.assign(terms, { late_initial: FORM.late_initial, late_daily: FORM.late_daily });
   // The office's move-in inspection fills the Inventory and Condition Form, and its pictures come after it.
   const inspection = b.renewed_from ? null : await import('./inspections.js').then((m) => m.sheetOf(b.id, 'move_in'));
-  return { ...b, ...place, terms, inspection, defaults: await getDefaults(place?.building_id) };
+  // Who else is on it: as kept on the lease, else as the application says.
+  const answers = await applicationOf(b);
+  return { ...b, ...place, terms, inspection, defaults: await getDefaults(place?.building_id), place: await placeOfBuilding(place?.building_id),
+    people: terms.people || peopleOf(answers, b.tenant, b.start_date), household: householdOf(answers) };
+}
+
+/**
+ * What a contract on the new paper says is kept on its lease, from when it is made (a draft) or signed (any lease): the late
+ * fees, with that paper's own limits, so they are the ones billed, and who else is on it, so staff can put that right.
+ * A lease signed on the paper before keeps what that one says.
+ */
+export async function keepPaperTerms(bookingId) {
+  if (!paper()) return;
+  const p = await contractRow(bookingId);
+  const own = { ...(p.contract_terms || {}) };
+  if (!p.no_late_fees && p.terms.late_initial != null) Object.assign(own, { late_initial: p.terms.late_initial, late_daily: p.terms.late_daily });
+  if (p.people.length) own.people = p.people;
+  const now = cleanTerms(own, onThisPaper(own));
+  if (now !== (p.contract_terms ? JSON.stringify(p.contract_terms) : null)) await db.prepare('UPDATE lease_bookings SET contract_terms = ? WHERE id = ?').run(now, p.id);
 }
 
 /** The rent of the part first month, when the lease bills one: [amount, 'first' | 'second'], or null. */
@@ -69,8 +95,30 @@ let template;
 /** The pages a lease's package has, 0-based. Those of the move-in inspection's notes and pictures come after them, counted on from 22 (renderContract). */
 export const packagePages = (p) => (p.renewed_from ? LEASE_PAGES : [...Array(22).keys()].filter((k) => k !== ANIMAL_PAGE || (p.terms.pets || []).length));
 
-/** The lease package for one lease, as a PDF, from contractRow(). The PDF library is loaded when the first one is made. */
+const fileName = (p) => `Lease Contract - Unit ${plain(p.unit_no).replace(/[\\/:*?"<>|]/g, '-')} - ${bookingRef(p)}.pdf`;
+/** The move-in inspection's notes and pictures, on pages of their own after the package. Gives back how many. */
+const inspectionPages = (doc, p, look) => addRecord(doc, { title: 'Move-In Inspection: Notes and Pictures', head: [`Unit ${p.unit_no}, ${p.building}`, p.tenant, bookingRef(p), `Inspected ${usDate(p.inspection.date)}${p.inspection.done_by ? ` by ${p.inspection.done_by}` : ''}`, 'Part of the Inventory and Condition Form'].join('  ·  '),
+  sheets: [['Office', p.inspection]], foot: true }, look);
+
+/** One lease on Lease Form V6 (server/leaseForm.js). */
+async function renderForm(p) {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const doc = await PDFDocument.load(paper());
+  doc.setTitle(`Lease Contract - Unit ${p.unit_no}, ${p.building}`);
+  const [font, light] = [await doc.embedFont(StandardFonts.HelveticaBold), await doc.embedFont(StandardFonts.Helvetica)];
+  const pages = doc.getPages();
+  const cash = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  fillPaper(pages, p, { font, light, ink: rgb(0.05, 0.12, 0.45), part: partMonth(p),
+    base: Number(p.shown_rent) > 0 ? Number(p.shown_rent) : monthlyRent(p), weekly: p.payment_frequency === 'weekly' ? `${cash(netRent(p))} a week` : null });
+  const keep = formPages(p);
+  for (let k = pages.length - 1; k >= 0; k--) if (!keep.includes(k)) doc.removePage(k);
+  const more = p.inspection && !p.renewed_from ? await inspectionPages(doc, p, { font: light, bold: font, rgb }) : 0;
+  return { bytes: Buffer.from(await doc.save()), pages: [...keep, ...Array.from({ length: more }, (_, k) => FORM.pages + k)], name: fileName(p), form: FORM.key };
+}
+
+/** The contract of one lease, as a PDF, from contractRow(): on the paper in use. The PDF library is loaded when the first one is made. */
 export async function renderContract(p) {
+  if (paper()) return renderForm(p);
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   template ??= readFileSync(TEMPLATE);
   const doc = await PDFDocument.load(template);
@@ -262,10 +310,9 @@ export async function renderContract(p) {
   const keep = new Set(packagePages(p));
   pages.forEach((page, k) => keep.has(k) && page.drawText(plain(`${ref}  ·  Unit ${p.unit_no}`), { x: 43, y: 772, size: 6.5, font, color: rgb(0.45, 0.45, 0.5) }));
   for (let k = pages.length - 1; k >= 0; k--) if (!keep.has(k)) doc.removePage(k);
-  const more = found ? await addRecord(doc, { title: 'Move-In Inspection: Notes and Pictures', head: [`Unit ${p.unit_no}, ${p.building}`, p.tenant, ref, `Inspected ${usDate(found.date)}${found.done_by ? ` by ${found.done_by}` : ''}`, 'Part of the Inventory and Condition Form'].join('  ·  '),
-    sheets: [['Office', found]], foot: true }, { font: light, bold: font, rgb }) : 0;
+  const more = found ? await inspectionPages(doc, p, { font: light, bold: font, rgb }) : 0;
 
-  return { bytes: Buffer.from(await doc.save()), pages: [...packagePages(p), ...Array.from({ length: more }, (_, k) => pages.length + k)], name: `Lease Contract - Unit ${plain(p.unit_no).replace(/[\\/:*?"<>|]/g, '-')} - ${ref}.pdf` };
+  return { bytes: Buffer.from(await doc.save()), pages: [...packagePages(p), ...Array.from({ length: more }, (_, k) => pages.length + k)], name: fileName(p), form: null };
 }
 
 export const contractPdf = async (bookingId) => renderContract(await contractRow(bookingId));
@@ -277,6 +324,7 @@ export const contractPdf = async (bookingId) => renderContract(await contractRow
 export async function fileContract(bookingId, by) {
   const b = await getBooking(bookingId);
   if (b.status === 'cancelled') throw bad('A cancelled lease gets no new contract.', 409);
+  if (b.status === 'draft') await keepPaperTerms(b.id);
   const { bytes, name } = await contractPdf(b.id);
   const had = await db.prepare('SELECT id, file_path FROM lease_documents WHERE booking_id = ? AND generated ORDER BY id LIMIT 1').get(b.id);
   if (had?.file_path) {

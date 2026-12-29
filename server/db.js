@@ -1498,6 +1498,7 @@ await db.exec(`
     created_at   BIGINT DEFAULT ${NOW}
   );
   CREATE INDEX IF NOT EXISTS idx_lease_signings_booking ON lease_signings(booking_id);
+  ALTER TABLE lease_signings ADD COLUMN IF NOT EXISTS form TEXT; -- the paper it was made on (server/leaseForm.js); empty: the package before it
 `);
 // Text messages (server/sms.js). sms_messages: every text, out and in, one row each. Times are
 // unix milliseconds. direction: out | in. status of one going out: scheduled (waits for send_at) →

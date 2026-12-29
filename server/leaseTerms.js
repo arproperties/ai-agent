@@ -26,7 +26,7 @@ export const DEFAULT_FIELDS = [
   ['security_deposit', 'Security deposit', 'money'],
   ['admin_fee', 'Administration fee', 'money'],
   ['late_initial', 'Initial late fee', 'money'],
-  ['late_daily', 'Daily late fee (up to 7 days)', 'money'],
+  ['late_daily', 'Daily late fee', 'money'],
   ['returned_fee', 'Returned or rejected payment fee', 'money'],
   ['reletting', 'Reletting charge', 'money'],
   ['early_fee', 'Early termination fee (empty: no option)', 'money'],
@@ -97,16 +97,19 @@ export const PET_FIELDS = [
 
 /**
  * A lease's own contract terms, from the form, as kept (JSON) or null for none:
- * { late_initial, late_daily, pets: [{ type, breed, … }], caretaker: { name, phone, address } }.
+ * { late_initial, late_daily, pets: [{ type, breed, … }], caretaker: { name, phone, address }, people: [{ name, signs, … }] }.
  * Late fees left empty are none of the lease's own: the company-wide late fee rule applies to it.
+ * `limits`: how far its late fees go, by the paper it is made on ({ late_days, late_cap }, server/leaseForm.js). That is
+ * the server's to say, so it is never taken from the form. Without it: 7 days, and 10% of the month's rent.
  */
-export function cleanTerms(t) {
+export function cleanTerms(t, limits = null) {
   if (t == null || t === '') return null;
   if (typeof t !== 'object' || Array.isArray(t)) throw bad('The contract details did not arrive.');
   const out = {};
   tidy(t.late_initial, ['late_initial', 'The initial late fee', 'money'], out);
   tidy(t.late_daily, ['late_daily', 'The daily late fee', 'money'], out);
   if ('late_daily' in out && !('late_initial' in out)) throw bad('Enter the initial late fee too.');
+  if (limits?.late_days && 'late_initial' in out) Object.assign(out, { late_days: Number(limits.late_days), late_cap: Number(limits.late_cap) });
   const pets = (Array.isArray(t.pets) ? t.pets : []).map((p) => Object.fromEntries(PET_FIELDS.map(([k]) => [k, String(p?.[k] ?? '').trim().slice(0, 120)]).filter(([, v]) => v)))
     .filter((p) => Object.keys(p).length);
   if (pets.length > 2) throw bad('At most 2 animals per apartment.');
@@ -114,6 +117,12 @@ export function cleanTerms(t) {
   const c = t.caretaker || {};
   const caretaker = Object.fromEntries(['name', 'phone', 'address'].map((k) => [k, String(c[k] ?? '').trim().slice(0, 200)]).filter(([, v]) => v));
   if (Object.keys(caretaker).length) out.caretaker = caretaker;
+  // Who else is on the lease: those who sign it too, and those who only live there. An empty list is kept: nobody else.
+  if (Array.isArray(t.people)) {
+    const word = (v, most) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, most);
+    out.people = t.people.map((p) => ({ name: word(p?.name, 150), ...(p?.signs ? { signs: true } : {}), ...(p?.minor ? { minor: true } : {}), ...(word(p?.phone, 40) ? { phone: word(p.phone, 40) } : {}), ...(word(p?.email, 200) ? { email: word(p.email, 200) } : {}) }))
+      .filter((p) => p.name).slice(0, 14);
+  }
   return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 

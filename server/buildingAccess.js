@@ -314,6 +314,7 @@ const ROUTES = [
   ['DELETE', '/leasing/portal/announcements/:id', OPEN], // checked there: one to every tenant of every property is not theirs to take down
   ['*', '/leasing/portal/accounts/:id(?:/.+)?', 'portaltenant'],
   ['*', '/leasing/portal/requests/:id(?:/[^/]+)?', 'request'],
+  ['*', '/leasing/lease-form', null], // every property's paper: a master's
   ['GET', '/leasing/lease-defaults', 'asked'], // their own building's, never the ones for all
   ['*', '/leasing/(?:tenants|bookings)/import(?:/.*)?', null], // lists of every property
   ['*', '/leasing/tenants/:id(?:/[^/]+)?', 'tenant'],
