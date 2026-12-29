@@ -37,12 +37,22 @@ export default defineConfig({
       // now a line in src/sw.js, because a hand-written worker sets up its own routes.)
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globIgnores: ['**/node_modules/**/*', '**/pdf.worker.min-*.js'], // over a megabyte, and only for signing a lease
       },
       // So notifications can be tried on localhost during development, not only once live.
       devOptions: { enabled: true, type: 'module', suppressWarnings: true },
     }),
     openDist(), // last: lets the web server read what was built
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        // The web server sends a .mjs file without saying it is a script, and a browser then refuses it: the signing
+        // page could not show the lease. Named .js, it is sent as one.
+        assetFileNames: (f) => (f.names?.[0]?.endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]'),
+      },
+    },
+  },
   server: {
     // Drawings are drawn by server/drawingCore.js, shared with the server: let the dev server read it.
     fs: { allow: ['..'] },
