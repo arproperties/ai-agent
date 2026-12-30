@@ -16,6 +16,7 @@ import { makeReadyRoutes } from '../server/makeReady.js';
 import { airbnbRoutes, turnovers } from '../server/airbnb.js';
 import { crewRoutes } from '../server/crew.js';
 import { saveSubscription } from '../server/push.js';
+import { msHere } from '../server/leasingRegion.js';
 
 // A cleaner's account (users.job): the cleanings of its property go to it, with photos before and after. Over HTTP,
 // behind the same gates as index.js. The clock of the phones is not touched: what depends on the hour is asked of
@@ -334,7 +335,7 @@ test('an Airbnb guest checks out: the cleaner has it, and is not woken at night;
   const p = await place();
   await db.prepare("INSERT INTO airbnb_units (unit_id, on_since, share_token, cleaner) VALUES (?, ?::date, 'k1', NULL), (?, ?::date, 'k2', 'Pat')").run(p.u2.id, plus(today, -60), p.u9.id, plus(today, -60));
   for (const u of [p.u2, p.u9]) await db.prepare("INSERT INTO stays (unit_id, site, start_date, end_date) VALUES (?, 'Airbnb', ?::date, ?::date)").run(u.id, plus(today, -3), today);
-  assert.equal(await turnovers(today), 2);
+  assert.equal(await turnovers(today, msHere(today, '13:00')), 2);
   const [w] = await jobOf(p.rosa);
   assert.deepEqual([w.category, w.place, w.assigned_to], ['Cleaning', 'Unit 102', 'Rosa Diaz']);
   assert.match(w.detail, /Guest out .* by 11 AM\./);
@@ -354,9 +355,38 @@ test('an Airbnb guest checks out: the cleaner has it, and is not woken at night;
   // Before the property has a cleaner's account nobody has it; the account that is made takes it over.
   await db.prepare("UPDATE users SET disabled = true WHERE id = ?").run(p.rosa);
   await db.prepare("INSERT INTO stays (unit_id, site, start_date, end_date) VALUES (?, 'Airbnb', ?::date, ?::date)").run(p.u2.id, today, plus(today, 1));
-  await turnovers(plus(today, 1));
+  await turnovers(plus(today, 1), msHere(plus(today, 1), '13:00'));
   const left = await db.prepare("SELECT id, assigned_to FROM lease_work_orders WHERE status = 'open'").all();
   assert.deepEqual(left.map((x) => x.assigned_to), [null], 'not maintenance’s');
   const lena = await p.person('Lena New', 'cleaner', p.lake);
   assert.deepEqual((await jobOf(lena)).map((x) => x.id), [left[0].id]);
+});
+
+test('the cleaner comes and the guest is still there: the job goes back, the office is told, and it comes again when they are out', async () => {
+  const p = await place();
+  await db.prepare("INSERT INTO airbnb_units (unit_id, on_since, share_token) VALUES (?, ?::date, 'k1')").run(p.u2.id, plus(today, -60));
+  await db.prepare("INSERT INTO stays (unit_id, site, start_date, end_date) VALUES (?, 'Airbnb', ?::date, ?::date)").run(p.u2.id, plus(today, -3), today);
+  await turnovers(today, msHere(today, '13:00'));
+  const [w] = await jobOf(p.rosa);
+  await as(p.pat);
+  assert.equal((await call('POST', `/work-orders/${w.id}/still`)).status, 404, 'nobody else’s to say');
+  await as(p.rosa);
+  await ok('POST', `/work-orders/${w.id}/accept`);
+  heard();
+  await ok('POST', `/work-orders/${w.id}/still`);
+  assert.deepEqual([...new Set(heard().map((x) => [x.to, x.title, x.url].join(' | ')))].sort(), ['boss', 'mia'].map((n) => `${n} | The guest is still there · Unit 102 | /?leasing=airbnb`));
+  assert.deepEqual(await jobOf(p.rosa), []);
+  await turnovers(today, msHere(today, '15:00'));
+  assert.deepEqual(await jobOf(p.rosa), [], 'not sent again by itself');
+  await as(p.manager);
+  const u = (await ok('GET', '/airbnb')).units[0];
+  assert.deepEqual([u.asks, (await ok('GET', `/work-orders/${w.id}`)).cancel_reason], [{ by: null }, 'The guest is still in it.']);
+  await ok('POST', `/airbnb/units/${p.u2.id}/dirty`);
+  assert.equal((await jobOf(p.rosa)).length, 1);
+  // One that is no Airbnb cleaning has no guest in it.
+  await as(p.manager);
+  const plain = await ok('POST', '/work-orders', { area: 'Office', building_id: p.lake.id, category: 'Cleaning', detail: 'Floor' });
+  await as(p.rosa);
+  assert.equal((await call('POST', `/work-orders/${plain.id}/still`)).status, 409);
+  assert.equal((await ok('GET', `/work-orders/${plain.id}`)).status, 'assigned');
 });

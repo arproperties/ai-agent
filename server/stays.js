@@ -28,6 +28,15 @@ export function siteOf(url) {
   return 'Other';
 }
 
+// The same guest again: a stay made longer can come as a booking of its own, that begins the day the first one ends. Told by
+// the last digits of their phone when both have them, else by their name; when neither says, they are two guests.
+const sameWord = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+export const sameGuest = (a, b) => (a.phone4 && b.phone4 ? a.phone4 === b.phone4 : !!(a.guest && b.guest) && sameWord(a.guest, b.guest));
+/** SQL: the guest of stay `s` stays on after it, by another booking. */
+export const STAYS_ON = (s) => `EXISTS (SELECT 1 FROM stays n WHERE n.unit_id = ${s}.unit_id AND n.id <> ${s}.id AND n.gone_at IS NULL AND NOT n.blocked
+  AND n.start_date > ${s}.start_date AND n.start_date <= ${s}.end_date AND n.end_date > ${s}.end_date
+  AND CASE WHEN n.phone4 IS NOT NULL AND ${s}.phone4 IS NOT NULL THEN n.phone4 = ${s}.phone4 ELSE lower(trim(n.guest)) = lower(trim(${s}.guest)) END)`;
+
 // ---------- reading a link ----------
 
 const inside = (ip) => {
@@ -125,25 +134,27 @@ export async function syncLink(id, today = todayHere()) {
   const made = [];
   const gone = [];
   await tx(async () => {
-    const had = new Map((await db.prepare(`SELECT id, uid, to_char(start_date, 'YYYY-MM-DD') AS start, to_char(end_date, 'YYYY-MM-DD') AS "end", guest, blocked, gone_at FROM stays WHERE link_id = ?`).all(l.id)).map((s) => [s.uid, s]));
+    const had = new Map((await db.prepare(`SELECT id, uid, to_char(start_date, 'YYYY-MM-DD') AS start, to_char(coalesce(site_end, end_date), 'YYYY-MM-DD') AS "end", site_end IS NOT NULL AS longer, guest, blocked, gone_at FROM stays WHERE link_id = ?`).all(l.id)).map((s) => [s.uid, s]));
     for (const e of events) {
       const was = had.get(e.uid);
       had.delete(e.uid);
       // The booking email came first: the same stay, which now has its unit.
       const mailed = !was && e.code ? await db.prepare('SELECT id FROM stays WHERE code = ? AND link_id IS NULL LIMIT 1').get(e.code) : null;
       if (mailed) {
-        await db.prepare('UPDATE stays SET link_id = ?, uid = ?, unit_id = ?, site = ?, start_date = ?, end_date = ?, phone4 = ?, gone_at = NULL WHERE id = ?').run(l.id, e.uid, l.unit_id, l.site, e.start, e.end, e.phone4, mailed.id);
+        await db.prepare('UPDATE stays SET link_id = ?, uid = ?, unit_id = ?, site = ?, start_date = ?, end_date = ?, site_end = NULL, phone4 = ?, gone_at = NULL WHERE id = ?').run(l.id, e.uid, l.unit_id, l.site, e.start, e.end, e.phone4, mailed.id);
       } else if (!was) {
         await db.prepare('INSERT INTO stays (link_id, unit_id, site, uid, code, phone4, guest, start_date, end_date, blocked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (link_id, uid) DO NOTHING')
           .run(l.id, l.unit_id, l.site, e.uid, e.code, e.phone4, e.guest, e.start, e.end, e.blocked);
         if (!e.blocked && e.end >= today) made.push(e);
       } else if (was.start !== e.start || was.end !== e.end || was.blocked !== e.blocked || was.gone_at || (e.guest && e.guest !== was.guest)) {
-        await db.prepare('UPDATE stays SET start_date = ?, end_date = ?, blocked = ?, guest = coalesce(?, guest), code = coalesce(?, code), gone_at = NULL WHERE id = ?').run(e.start, e.end, e.blocked, e.guest, e.code, was.id);
+        await db.prepare('UPDATE stays SET start_date = ?, blocked = ?, guest = coalesce(?, guest), code = coalesce(?, code), gone_at = NULL WHERE id = ?').run(e.start, e.blocked, e.guest, e.code, was.id);
+        // A day the office gave, because the site was late with it, stands until the site itself says another one.
+        if (was.end !== e.end) await db.prepare('UPDATE stays SET end_date = ?, site_end = NULL WHERE id = ?').run(e.end, was.id);
       }
     }
-    // The sites drop a stay once it is over; one still to come that is gone was cancelled.
+    // The sites drop a stay once it is over; one still to come that is gone was cancelled. Not one the office knows is still in it.
     for (const s of had.values()) {
-      if (s.gone_at || s.end <= today) continue;
+      if (s.gone_at || s.longer || s.end <= today) continue;
       await db.prepare('UPDATE stays SET gone_at = ? WHERE id = ?').run(now, s.id);
       if (!s.blocked) gone.push(s);
     }
@@ -233,7 +244,7 @@ export async function staysBetween(from, to) {
     out.push({ ...s, sites: [s.site] });
   }
   for (const s of out) {
-    const other = !s.blocked && s.unit_id && out.find((o) => o !== s && !o.blocked && o.unit_id === s.unit_id && o.start < s.end && o.end > s.start);
+    const other = !s.blocked && s.unit_id && out.find((o) => o !== s && !o.blocked && o.unit_id === s.unit_id && o.start < s.end && o.end > s.start && !sameGuest(o, s));
     s.clash = s.blocked ? null : s.lease ? `${s.lease} has a lease on this unit then` : other ? `Also booked on ${other.site} from ${usDate(other.start)}` : null;
     delete s.lease;
   }

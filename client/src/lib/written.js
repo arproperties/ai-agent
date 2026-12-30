@@ -11,5 +11,6 @@ export const WRITTEN = [
   'Raised for the vacant unit', 'Raised for {0}', 'Assigned to {0}, the property’s cleaner', 'Assigned to {0}, the property’s maintenance', 'Assigned to {0}', 'Assignee removed',
   'Scheduled for {0}', 'Schedule cleared', '{0} → {1}: {2}', '{0} → {1}', 'Reminded {0}', 'Accepted by {0}', '{0} cannot take it: {1}', '{0} cannot take it', 'On the way, about {0} minutes',
   '{0} photo before the work', '{0} photos before the work', '{0} photo after the work', '{0} photos after the work', 'Added {0}', 'Removed {0}',
+  'The guest stays longer.', 'The guest’s booking was cancelled.', 'The guest is still in it.',
   'Asked for {0}', 'Ordered: {0}', 'Ready to pick up: {0}', 'Not getting it: {0}', 'No longer needed: {0}',
 ];

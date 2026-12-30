@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, BedDouble, Check, Copy, KeyRound, Link2, Loader2, Lock, Plus, Settings2, Sparkles, Trash2, Undo2, UserCheck, Wrench } from 'lucide-react';
+import { AlertTriangle, BedDouble, CalendarPlus, Check, Copy, DoorOpen, KeyRound, Link2, Loader2, Lock, Plus, Settings2, Sparkles, Trash2, Undo2, UserCheck, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { can } from '../lib/modules';
@@ -19,6 +19,7 @@ const GO = 'flex items-center justify-center gap-1.5 whitespace-nowrap rounded-f
 const QUIET = 'flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-stroke px-3 py-2 text-sm hover:bg-white/5 disabled:opacity-50';
 const BOX = 'rounded-2xl border border-stroke p-3.5';
 const STATE = {
+  leaving: ['Did they leave?', 'bg-warn/15 text-warn', 'bg-orange-500'],
   dirty: ['Dirty', 'bg-bad/15 text-bad', 'bg-bad'], cleaning: ['Being cleaned', 'bg-warn/15 text-warn', 'bg-warn'], making: ['Being made ready', 'bg-warn/15 text-warn', 'bg-amber-500'], ready: ['Clean and empty', 'bg-ok/15 text-ok', 'bg-ok'],
   guest: ['Guest in', 'bg-p1/15 text-p1', 'bg-p1'], rented: ['Weekly or monthly', 'bg-p3/15 text-p3', 'bg-p3'], leased: ['On a lease', 'bg-p2/15 text-p2', 'bg-p2'], closed: ['Blocked', 'bg-white/10 text-mute', 'bg-slate-400'], unknown: ['Not checked yet', 'bg-white/10 text-mute', 'bg-white/30'],
 };
@@ -36,8 +37,11 @@ const ago = (ms) => {
 };
 const when = (ms) => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+const plus = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+
 /** One line saying how it is now. */
 function say(u) {
+  if (u.state === 'leaving') return u.asks.by ? 'Checkout was at 11 AM. Is the guest out?' : 'The guest was still in it. Are they out now?';
   if (u.state === 'dirty') return `${u.cleaning.why}${u.cleaning.assigned_to ? ` · ${u.cleaning.assigned_to} cleans it` : ' · nobody is on it yet'}`;
   if (u.state === 'making') return u.turn?.started ? 'They moved out · being made ready' : 'They moved out · not made ready yet';
   if (u.state === 'cleaning') return `Started ${ago(u.cleaning.started_at)}${u.cleaning.assigned_to ? ` · ${u.cleaning.assigned_to}` : ''}`;
@@ -62,7 +66,42 @@ function Reads({ u }) {
   });
 }
 
-function Card({ u, busy, onAct, onClean, onBack, onStill, onOpen }) {
+/** The guest should be out: the cleaner is not sent before that is known. */
+function Asks({ u, busy, onLeft, onLonger }) {
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={onLeft} className={`${GO} flex-1`}><Busy on={busy} icon={DoorOpen} /> They left</button>
+        <button type="button" disabled={busy} onClick={onLonger} className={`${QUIET} flex-1`}><CalendarPlus size={15} /> Staying longer</button>
+      </div>
+      <p className="mt-2 text-xs text-mute">{u.asks.by ? 'The cleaner goes when you tap “They left”. If nobody answers, at 12 PM.' : 'The cleaner goes only when you tap “They left”.'}</p>
+    </>
+  );
+}
+
+/** The guest stays on, and the office knows it before Airbnb or Vrbo say so: until which day. */
+function Longer({ u, onClose, onSaved }) {
+  const base = u.stay && u.stay.end > today() ? u.stay.end : today();
+  const [until, setUntil] = useState(plus(base, 1));
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const go = async (what, fn) => { setBusy(what); setError(''); try { await fn(); await onSaved(); onClose(); } catch (e) { setError(e.message); setBusy(''); } };
+  return (
+    <Sheet title={`${nameOf(u)}: staying longer`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); go('save', () => api.post(`/leasing/airbnb/units/${u.unit_id}/longer`, { until })); }} className="space-y-4">
+        <p className="text-sm text-mute">Nobody comes to clean before the day they leave. A cleaner who was already sent is told not to come.</p>
+        <div className="grid grid-cols-3 gap-2">{[1, 2, 3].map((n) => <button key={n} type="button" onClick={() => setUntil(plus(base, n))} aria-pressed={until === plus(base, n)} className={`rounded-xl border px-3 py-2 text-sm ${until === plus(base, n) ? 'border-p1 bg-p1/10' : 'border-stroke hover:bg-white/5'}`}>{n === 1 ? '1 more night' : `${n} more nights`}</button>)}</div>
+        <L text="The day they leave"><DateField value={until} min={plus(base, 1)} onChange={(e) => setUntil(e.target.value)} className={FIELD} wrap="mt-1 block" /></L>
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        <button disabled={!!busy || !until} className={`${GO} w-full`}><Busy on={busy === 'save'} icon={Check} /> Save</button>
+        {u.cleaning?.guest && (u.asks ? u.asks.by : true) && <button type="button" disabled={!!busy} onClick={() => go('still', () => api.post(`/leasing/airbnb/cleanings/${u.cleaning.id}/still`))} className={`${QUIET} w-full`}><Busy on={busy === 'still'} icon={UserCheck} /> Still in it, I do not know until when</button>}
+        <p className="text-xs text-mute">Make it longer on Airbnb or Vrbo too, so it is paid. When their calendar says another day, that day counts.</p>
+      </form>
+    </Sheet>
+  );
+}
+
+function Card({ u, busy, onAct, onClean, onBack, onStill, onLonger, onOpen }) {
   const tone = STATE[u.state][1];
   const wait = busy === u.unit_id;
   return (
@@ -78,10 +117,11 @@ function Card({ u, busy, onAct, onClean, onBack, onStill, onOpen }) {
         {u.nobody && <span className="mt-1.5 flex items-start gap-1.5 text-xs text-bad"><AlertTriangle size={13} className="mt-0.5 shrink-0" /> Marked taken, but no guest or lease is in it</span>}
         <Reads u={u} />
         {u.next && <span className="mt-0.5 block text-xs text-mute">Next guest {u.next.start === today() ? 'today' : fmt(u.next.start)}</span>}
-        {u.arrives_today && ['dirty', 'cleaning', 'making'].includes(u.state) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-bad"><AlertTriangle size={13} /> A guest arrives today</span>}
+        {u.arrives_today && ['leaving', 'dirty', 'cleaning', 'making'].includes(u.state) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-bad"><AlertTriangle size={13} /> A guest arrives today</span>}
         {(u.stay?.clash || u.next?.clash) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-bad"><AlertTriangle size={13} className="shrink-0" /> {u.stay?.clash || u.next.clash}</span>}
         {u.links.some((l) => !l.ok) && <span className="mt-1.5 flex items-center gap-1.5 text-xs text-warn"><Link2 size={13} /> Its calendar link is not working</span>}
       </button>
+      {canDo('add') && u.asks && <div className="px-4 pb-3.5"><Asks u={u} busy={wait} onLeft={() => onAct(u, `/units/${u.unit_id}/dirty`)} onLonger={() => onLonger(u)} /></div>}
       {canDo('add') && u.held && ['guest', 'rented'].includes(u.state) && (
         <div className="flex flex-wrap gap-2 px-4 pb-3.5">
           <button disabled={wait} onClick={() => onBack(u)} className={`${u.nobody ? GO : QUIET} flex-1`}><Busy on={wait} icon={Undo2} /> {u.nobody ? 'Clear the mark' : 'Mark back to Airbnb'}</button>
@@ -225,7 +265,7 @@ function Back({ u, onClose, onSaved }) {
   );
 }
 
-function Unit({ u, names, onClose, onSaved, onClean, onBack, onStill, onWork }) {
+function Unit({ u, names, onClose, onSaved, onClean, onBack, onStill, onLonger, onWork }) {
   const [v, setV] = useState({ name: u.name || '', cleaner: u.cleaner || '' });
   const [n, setN] = useState({ start: '', end: '', note: '' });
   const [url, setUrl] = useState('');
@@ -258,7 +298,9 @@ function Unit({ u, names, onClose, onSaved, onClean, onBack, onStill, onWork }) 
           {u.forgotten && <p className="mt-2 flex items-center gap-1.5 text-xs text-warn"><AlertTriangle size={13} /> Nobody said it was cleaned before this guest came in.</p>}
         </div>
         {error && <p className="rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-sm">{error}</p>}
-        {canDo('add') && (
+        {canDo('add') && u.asks && <div className={BOX}><Asks u={u} busy={!!busy} onLeft={() => run('left', () => api.post(`/leasing/airbnb/units/${u.unit_id}/dirty`), true)} onLonger={onLonger} /></div>}
+        {canDo('add') && !u.asks && (u.stay || u.cleaning?.guest) && <button type="button" disabled={!!busy} onClick={onLonger} className={`${QUIET} w-full`}><CalendarPlus size={15} /> {['dirty', 'cleaning'].includes(u.state) ? 'The guest is still in it' : 'The guest stays longer'}</button>}
+        {canDo('add') && !u.asks && (
           <div className="flex flex-wrap gap-2">
             {u.open_cleaning || u.waits || u.turn ? <button onClick={onClean} className={`${GO} flex-1`}><Check size={15} /> Mark it clean</button>
               : <button disabled={!!busy} onClick={() => run('dirty', () => api.post(`/leasing/airbnb/units/${u.unit_id}/dirty`), true)} className={`${QUIET} flex-1`}><Busy on={busy === 'dirty'} icon={Sparkles} /> Needs cleaning</button>}
@@ -431,7 +473,7 @@ export default function Airbnb({ onWork }) {
   const is = (u, k) => (k === 'out' ? u.leaves_today : k === 'in' ? u.arrives_today : u.state === k);
   const chips = [...Object.entries(STATE).map(([k, [l, , dot]]) => [k, l, dot]), ['out', 'Leaving today', 'bg-orange-400'], ['in', 'Arriving today', 'bg-violet-400']].map(([k, l, dot]) => [k, l, dot, units.filter((u) => is(u, k)).length]).filter(([k, , , n]) => n || ['dirty', 'ready', 'guest'].includes(k));
   const shown = only ? units.filter((u) => is(u, only)) : units;
-  const order = ['dirty', 'cleaning', 'making', 'unknown', 'ready', 'guest', 'rented', 'leased', 'closed'];
+  const order = ['leaving', 'dirty', 'cleaning', 'making', 'unknown', 'ready', 'guest', 'rented', 'leased', 'closed'];
   const groups = [...shown.reduce((m, u) => m.set(u.place || u.building, [...(m.get(u.place || u.building) || []), u]), new Map())].map(([p, list]) => [p, [...list].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state))]);
   const current = open?.unit && units.find((u) => u.unit_id === open.unit);
   const have = useMemo(() => new Set(units.map((u) => u.unit_id)), [d]);
@@ -460,7 +502,7 @@ export default function Airbnb({ onWork }) {
             <section key={p}>
               {groups.length > 1 && <h2 className="mb-2 text-sm font-medium">{p}</h2>}
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                {list.map((u) => <Card key={u.unit_id} u={u} busy={busy} onAct={act} onClean={(x) => setOpen({ clean: x })} onBack={back} onStill={still} onOpen={() => setOpen({ unit: u.unit_id })} />)}
+                {list.map((u) => <Card key={u.unit_id} u={u} busy={busy} onAct={act} onClean={(x) => setOpen({ clean: x })} onBack={back} onStill={still} onLonger={(x) => setOpen({ longer: x })} onOpen={() => setOpen({ unit: u.unit_id })} />)}
               </div>
             </section>
           ))}
@@ -477,7 +519,8 @@ export default function Airbnb({ onWork }) {
         </>
       )}
       {open === 'add' && <Add have={have} onClose={() => setOpen(null)} onSaved={load} />}
-      {current && <Unit key={current.unit_id} u={current} names={d.cleaners} onClose={() => setOpen(null)} onSaved={load} onClean={() => setOpen({ clean: current })} onBack={back} onStill={still} onWork={onWork} />}
+      {current && <Unit key={current.unit_id} u={current} names={d.cleaners} onClose={() => setOpen(null)} onSaved={load} onClean={() => setOpen({ clean: current })} onBack={back} onStill={still} onLonger={() => setOpen({ longer: current })} onWork={onWork} />}
+      {open?.longer && <Longer u={open.longer} onClose={() => setOpen(null)} onSaved={load} />}
       {open?.back && <Back u={open.back} onClose={() => setOpen(null)} onSaved={after(open.back)} />}
       {open?.clean && <Clean u={open.clean} names={d.cleaners} onClose={() => setOpen(null)} onSaved={after(open.clean)} />}
     </div>

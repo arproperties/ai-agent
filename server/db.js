@@ -1799,6 +1799,7 @@ await db.exec(`
     UNIQUE (link_id, uid)
   );
   CREATE INDEX IF NOT EXISTS stays_days ON stays (start_date, end_date);
+  ALTER TABLE stays ADD COLUMN IF NOT EXISTS site_end DATE; -- the day the site has them leave, while end_date is a later one the office gave (server/airbnb.js staysLonger)
   -- the office's Gmail (server/officeMail.js): the one for every property has no place_id
   CREATE TABLE IF NOT EXISTS office_mailboxes (
     id SERIAL PRIMARY KEY,
@@ -1859,6 +1860,11 @@ await db.exec(`
     note TEXT,
     created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
   );
+  -- waits: not given to the cleaner yet, because nobody knows that the guest is out; from sends_at (ms) it goes by itself, or
+  -- only when somebody says so (none: they were seen in it); asked_at (ms): when the office was last asked
+  ALTER TABLE airbnb_cleanings ADD COLUMN IF NOT EXISTS waits BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE airbnb_cleanings ADD COLUMN IF NOT EXISTS sends_at BIGINT;
+  ALTER TABLE airbnb_cleanings ADD COLUMN IF NOT EXISTS asked_at BIGINT;
   CREATE INDEX IF NOT EXISTS airbnb_cleanings_unit ON airbnb_cleanings (unit_id, due_on);
   CREATE INDEX IF NOT EXISTS airbnb_cleanings_order ON airbnb_cleanings (work_order_id);
   -- what a unit usually rents for a month, each property's rules for a longer lease or a credit score (JSON),

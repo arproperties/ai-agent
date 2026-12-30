@@ -5,8 +5,8 @@ import { clockHere, msHere, todayHere } from './leasingRegion.js';
 import { mustBeMine, onlyMine } from './buildingAccess.js';
 import { userModules } from './modules.js';
 import { usDate } from './usFormat.js';
-import { createWorkOrder, LIVE, setWorker, updateWorkOrder, workOrderRef } from './workOrders.js';
-import { staysBetween } from './stays.js';
+import { callOff, createWorkOrder, LIVE, setWorker, updateWorkOrder, workOrderRef } from './workOrders.js';
+import { sameGuest, staysBetween, STAYS_ON, syncLink } from './stays.js';
 
 // The units let by the night on Airbnb and the like. Each has the name it goes by there, which is how a booking
 // email says whose it is, so the listings of several properties can be on one Airbnb account and every property
@@ -16,8 +16,11 @@ import { staysBetween } from './stays.js';
 // Somebody can have one for longer, paying by the week or the month, with no day they leave: it is then off Airbnb (its
 // calendar tells the sites that every night is taken) until the office marks it back, which is also when it is cleaned.
 //
-// Cleaning: the day a guest leaves, the unit needs cleaning from OUT on, and a work order for it is there by itself.
-// It goes by itself to the property's cleaner (users.job), unless somebody else's name is typed on the unit.
+// Cleaning: the day a guest leaves, the unit needs cleaning from OUT on. Its work order is made, and the cleaner told, only
+// once the guest is out: a guest can stay longer, and the sites are late to say so. At OUT the office is asked: "They left"
+// sends the cleaner at once, "Staying longer" keeps them away until the new day. When nobody answers, it goes by itself at
+// SEND, after the unit's calendars were read once more. A stay made longer later takes the cleaning back, and says so.
+// It goes to the property's cleaner (users.job), unless somebody else's name is typed on the unit.
 // Finishing that work order, or tapping "Mark it clean" here, is the same thing: who cleaned it and when is kept.
 //
 // Not open before it is clean: after somebody moved out, every night stays taken on the sites until the unit is marked
@@ -31,6 +34,7 @@ const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(
 const plus = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
 const day = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const OUT = '11:00'; // the usual checkout time
+const SEND = '12:00'; // when the cleaner is sent though nobody said that the guest left
 const HOUR = 3600_000;
 const STOPPED = 24 * HOUR; // the sites look every few hours: not once in a day, and something is wrong
 const QUIET = 14; // days that "still taken" is believed for, when no guest or lease says so
@@ -139,6 +143,7 @@ export async function markBack(id, by, today = todayHere(), now = Date.now(), { 
   if (!r.changes) throw bad(`${called(u)} is already back on Airbnb.`, 409);
   let making = null;
   if (clean === true) ({ making } = await saidClean(u.unit_id, {}, by, today, now));
+  else if ((await openOf(u.unit_id))?.waits) await needsCleaning(u.unit_id, {}, by, today, now);
   else if (!(await openOf(u.unit_id)) && !(await turnOf(u.unit_id))) await makeCleaning(u, { due: today, dirty_at: now, why: 'They moved out' }, by, today);
   const lease = await db.prepare(`SELECT ${day('max(b.end_date)')} AS "end" FROM lease_bookings b WHERE b.unit_id = ? AND b.status = 'confirmed' AND b.start_date <= ?::date AND ${FREE_DAY('b')} > ?::date`).get(u.unit_id, today, today);
   return { ok: true, lease: lease?.end || null, ...(making ? { making } : {}) };
@@ -146,75 +151,182 @@ export async function markBack(id, by, today = todayHere(), now = Date.now(), { 
 
 // ---------- cleaning ----------
 
-const CLEANING = `SELECT c.id, c.unit_id, c.stay_id, c.booking_id, ${day('c.due_on')} AS due_on, c.dirty_at, c.why, c.started_at, c.cleaned_at, c.cleaner, c.note, c.work_order_id, u.unit_no, u.building_id, b.name AS building, a.name,
+const CLEANING = `SELECT c.id, c.unit_id, c.stay_id, c.booking_id, ${day('c.due_on')} AS due_on, c.dirty_at, c.waits, c.sends_at, c.why, c.started_at, c.cleaned_at, c.cleaner, c.note, c.work_order_id, u.unit_no, u.building_id, b.name AS building, a.name,
     w.status AS wo_status, w.assigned_to, ${day('w.reported_on')} AS wo_on, p.name AS marked_by
   FROM airbnb_cleanings c JOIN prop_units u ON u.id = c.unit_id JOIN prop_buildings b ON b.id = u.building_id LEFT JOIN airbnb_units a ON a.unit_id = c.unit_id
   LEFT JOIN lease_work_orders w ON w.id = c.work_order_id LEFT JOIN users p ON p.id = c.cleaned_by`;
-const shape = ({ wo_on, wo_status, ...c }) => ({ ...c, dirty_at: Number(c.dirty_at), started_at: c.started_at == null ? null : Number(c.started_at), cleaned_at: c.cleaned_at == null ? null : Number(c.cleaned_at),
+const shape = ({ wo_on, wo_status, ...c }) => ({ ...c, dirty_at: Number(c.dirty_at), sends_at: c.sends_at == null ? null : Number(c.sends_at), started_at: c.started_at == null ? null : Number(c.started_at), cleaned_at: c.cleaned_at == null ? null : Number(c.cleaned_at),
   work_order: c.work_order_id && wo_on ? { id: c.work_order_id, ref: workOrderRef({ id: c.work_order_id, reported_on: wo_on }), status: wo_status } : null });
 const cleaningOf = async (id) => {
   const c = await db.prepare(`${CLEANING} WHERE c.id = ?`).get(Number(id) || 0);
   if (!c) throw bad('That cleaning is not there.', 404);
   return c;
 };
-const openOf = (unitId) => db.prepare('SELECT id FROM airbnb_cleanings WHERE unit_id = ? AND cleaned_at IS NULL ORDER BY id DESC LIMIT 1').get(unitId);
+const openOf = (unitId) => db.prepare('SELECT id, waits FROM airbnb_cleanings WHERE unit_id = ? AND cleaned_at IS NULL ORDER BY id DESC LIMIT 1').get(unitId);
 
 /** The make-ready of a unit after a move-out, not finished yet (server/makeReady.js). */
 const turnOf = (unitId) => db.prepare('SELECT id FROM unit_turns WHERE unit_id = ? AND ready_at IS NULL').get(unitId);
 
-/** One more cleaning, with its work order. `due`: the day the guest leaves. */
-async function makeCleaning(u, { stay_id = null, booking_id = null, due, dirty_at, why }, by, today) {
-  const next = (await coming(u.unit_id, today)).find((g) => g.start >= due);
-  const { id } = await db.prepare('INSERT INTO airbnb_cleanings (unit_id, stay_id, booking_id, due_on, dirty_at, why) VALUES (?, ?, ?, ?, ?, ?) RETURNING id').run(u.unit_id, stay_id, booking_id, due, dirty_at, why);
-  const w = await createWorkOrder({
-    unit_id: u.unit_id, category: 'Cleaning', reported_by: 'Airbnb', scheduled_on: due > today ? due : today, assigned_to: u.cleaner || '', auto_assign: 'cleaner', // a cleaner's, never maintenance's
-    priority: next?.start === due ? 'urgent' : 'normal',
-    detail: [`Airbnb cleaning: ${called(u)}.`, `${why}.`, next ? `The next guest arrives ${next.start === due ? 'the same day' : usDate(next.start)}.` : ''].filter(Boolean).join(' '),
-  }, by ?? null, today);
-  await db.prepare('UPDATE airbnb_cleanings SET work_order_id = ? WHERE id = ?').run(w.id, id);
+/** One more cleaning, given out at once; or not before `sends_at`, when it is not known yet that they are out. `due`: the day the guest leaves. */
+async function makeCleaning(u, { stay_id = null, booking_id = null, due, dirty_at, why, sends_at = null }, by, today) {
+  const { id } = await db.prepare('INSERT INTO airbnb_cleanings (unit_id, stay_id, booking_id, due_on, dirty_at, why, waits, sends_at) VALUES (?, ?, ?, ?, ?, ?, true, ?) RETURNING id').run(u.unit_id, stay_id, booking_id, due, dirty_at, why, sends_at);
+  if (sends_at == null) await giveOut(id, by, today);
   return id;
+}
+
+/** The guest is out: the work order of a cleaning is made, and the cleaner told. Once, whoever says it first. */
+async function giveOut(id, by, today) {
+  const mine = await db.prepare('UPDATE airbnb_cleanings SET waits = false, sends_at = NULL WHERE id = ? AND waits AND cleaned_at IS NULL').run(id);
+  if (!mine.changes) return;
+  const c = await cleaningOf(id);
+  try {
+    const u = await unitOf(c.unit_id, { on: false });
+    const next = (await coming(c.unit_id, today)).find((g) => g.start >= c.due_on);
+    const w = await createWorkOrder({
+      unit_id: c.unit_id, category: 'Cleaning', reported_by: 'Airbnb', scheduled_on: c.due_on > today ? c.due_on : today, assigned_to: u.cleaner || '', auto_assign: 'cleaner', // a cleaner's, never maintenance's
+      priority: next?.start === c.due_on ? 'urgent' : 'normal',
+      detail: [`Airbnb cleaning: ${called(u)}.`, `${c.why}.`, next ? `The next guest arrives ${next.start === c.due_on ? 'the same day' : usDate(next.start)}.` : ''].filter(Boolean).join(' '),
+    }, by ?? null, today);
+    await db.prepare('UPDATE airbnb_cleanings SET work_order_id = ? WHERE id = ?').run(w.id, id);
+    // No account to ring: somebody has to tell the cleaner.
+    if (!w.assigned_user_id) await tellThem(u, `Clean now · Unit ${u.unit_no}`, `${c.why}. ${w.assigned_to || 'The cleaner'} has no account here, so call or text them.`);
+  } catch (e) {
+    await db.prepare('UPDATE airbnb_cleanings SET waits = true, sends_at = ? WHERE id = ? AND work_order_id IS NULL').run(Date.now(), id); // tried again in a few minutes
+    throw e;
+  }
+}
+/** The office, on their phones, about a unit here. */
+async function tellThem(u, title, body) {
+  const { tellOffice } = await import('./portal.js');
+  await tellOffice(u.building_id, title, body, '/?leasing=airbnb', 'airbnb');
+}
+
+/** Its work order is taken back, and whoever was told to clean it is told not to come: by us, or by the office when they have no account. */
+async function comeBackLater(c, reason, words, today) {
+  await db.prepare('UPDATE airbnb_cleanings SET work_order_id = NULL WHERE id = ?').run(c.id);
+  const w = c.work_order_id && await callOff(c.work_order_id, reason, words, null, today);
+  if (w && !w.assigned_user_id) await tellThem(w, `Do not clean yet · Unit ${w.unit_no}`, `${words} ${w.assigned_to || 'The cleaner'} has no account here: if they were told to come, call them.`);
 }
 
 /** SQL: the unit's make-ready is going on (it is cleaned in that), or was finished since `end`. */
 const MADE_READY = (unit, end) => `EXISTS (SELECT 1 FROM unit_turns t WHERE t.unit_id = ${unit} AND (t.ready_at IS NULL OR to_timestamp(t.ready_at)::date >= ${end}))`;
 
-/**
- * Every guest who has left (and every lease that ended) in an Airbnb unit has a cleaning, made the morning they leave.
- * Not one somebody has by the week or the month: that is cleaned when it is marked back.
- * A stay that was made longer, or cancelled, takes back the one nobody has begun. Run every few minutes.
- */
-export async function turnovers(today = todayHere()) {
-  const moved = await db.prepare(`SELECT c.id, c.work_order_id FROM airbnb_cleanings c JOIN stays s ON s.id = c.stay_id
-    WHERE c.cleaned_at IS NULL AND c.started_at IS NULL AND (s.gone_at IS NOT NULL OR s.end_date > c.due_on)`).all();
+/** A stay that goes on, by a later last day or by a booking that follows it, takes its cleaning back; a cancelled one the one nobody has begun. */
+async function takeBack(today) {
+  const moved = await db.prepare(`SELECT c.id, c.work_order_id, s.gone_at, ${day('CASE WHEN s.end_date > c.due_on THEN s.end_date ELSE (SELECT max(n.end_date) FROM stays n WHERE n.unit_id = s.unit_id AND n.gone_at IS NULL AND NOT n.blocked AND n.start_date = s.end_date) END')} AS until FROM airbnb_cleanings c JOIN stays s ON s.id = c.stay_id
+    WHERE c.cleaned_at IS NULL AND ((s.gone_at IS NOT NULL AND c.started_at IS NULL) OR (s.gone_at IS NULL AND (s.end_date > c.due_on OR ${STAYS_ON('s')})))`).all();
   for (const c of moved) {
+    await comeBackLater(c, c.gone_at ? 'The guest’s booking was cancelled.' : 'The guest stays longer.', c.gone_at ? 'The guest’s booking was cancelled.' : `The guest stays until ${usDate(c.until)}.`, today);
     await db.prepare('DELETE FROM airbnb_cleanings WHERE id = ?').run(c.id);
-    const w = c.work_order_id && await db.prepare('SELECT status FROM lease_work_orders WHERE id = ?').get(c.work_order_id);
-    if (w && LIVE.includes(w.status)) await updateWorkOrder(c.work_order_id, { status: 'cancelled', cancel_reason: 'The guest’s stay was changed on Airbnb.' }, null, today);
   }
+}
+
+/** The calendars of a unit, read again now. False when one could not be read: what it says is not known. */
+async function readAgain(unitId, today) {
+  let ok = true;
+  for (const l of await db.prepare('SELECT id, last_ok_at FROM stay_links WHERE unit_id = ?').all(unitId)) {
+    if (Date.now() - Number(l.last_ok_at || 0) < 2 * 60_000) continue;
+    const r = await syncLink(l.id, today).catch((e) => ({ error: e.message }));
+    if (r.error) ok = false;
+  }
+  return ok;
+}
+
+/**
+ * Checkout time has come for these: their calendars are read again, the office is asked if they left, and those nobody
+ * answered for go to the cleaner from sends_at on (two hours later at most, when a calendar cannot be read). One where the
+ * guest was seen still in it goes only when somebody says they left; that is asked again every hour of the day.
+ */
+async function askAndSend(today, now) {
+  const due = () => db.prepare(`SELECT c.id, c.unit_id, c.sends_at::float8 AS sends_at, c.asked_at::float8 AS asked_at, c.due_on >= ?::date - 1 AS fresh, u.unit_no, u.building_id FROM airbnb_cleanings c JOIN prop_units u ON u.id = c.unit_id
+    WHERE c.waits AND c.cleaned_at IS NULL AND c.dirty_at <= ? ORDER BY c.id`).all(today, now);
+  const hour = Number(clockHere(now).time.slice(0, 2));
+  const sends = (c) => c.sends_at != null && c.sends_at <= now;
+  const asks = (c) => (c.sends_at != null ? c.sends_at > now && !c.asked_at : c.fresh && hour >= 8 && hour < 21 && now - (c.asked_at || 0) >= HOUR);
+  const read = new Map();
+  for (const c of await due()) if ((sends(c) || asks(c)) && !read.has(c.unit_id)) read.set(c.unit_id, await readAgain(c.unit_id, today));
+  if (!read.size) return;
+  await takeBack(today);
+  for (const c of await due()) {
+    if (sends(c)) {
+      if (read.get(c.unit_id) || now >= c.sends_at + 2 * HOUR) await giveOut(c.id, null, today).catch((e) => console.error('[airbnb] cleaning:', e.message));
+    } else if (asks(c)) {
+      await db.prepare('UPDATE airbnb_cleanings SET asked_at = ? WHERE id = ?').run(now, c.id);
+      await tellThem(c, `Did the guest leave? · Unit ${c.unit_no}`, c.sends_at != null ? 'Checkout was at 11 AM. Tap “They left” or “Staying longer”. With no answer the cleaner is sent at 12 PM.' : 'They were still in it. Nobody is sent to clean until you tap “They left”.');
+    }
+  }
+}
+
+/**
+ * Every guest who has left (and every lease that ended) in an Airbnb unit has a cleaning, made the morning they leave and
+ * given to the cleaner once they are out (askAndSend). Not one somebody has by the week or the month: that is cleaned when
+ * it is marked back. A stay that was made longer, or cancelled, takes it back. Run every few minutes.
+ */
+export async function turnovers(today = todayHere(), now = Date.now()) {
+  await takeBack(today);
   const left = await db.prepare(`SELECT x.*, a.name, a.cleaner, u.unit_no FROM (
-      SELECT s.unit_id, s.id AS stay_id, NULL::int AS booking_id, ${day('s.end_date')} AS due FROM stays s WHERE s.gone_at IS NULL AND NOT s.blocked AND s.end_date <= ?::date
+      SELECT s.unit_id, s.id AS stay_id, NULL::int AS booking_id, ${day('s.end_date')} AS due FROM stays s WHERE s.gone_at IS NULL AND NOT s.blocked AND s.end_date <= ?::date AND NOT ${STAYS_ON('s')}
       UNION ALL SELECT b.unit_id, NULL, b.id, ${day('b.end_date')} FROM lease_bookings b WHERE b.status = 'confirmed' AND b.end_date < ?::date
         AND NOT EXISTS (SELECT 1 FROM lease_bookings n WHERE n.unit_id = b.unit_id AND n.tenant_id = b.tenant_id AND n.status = 'confirmed' AND n.start_date > b.start_date)
     ) x JOIN airbnb_units a ON a.unit_id = x.unit_id AND a.off_on IS NULL AND (a.held IS NULL OR (a.held = 'guest' AND x.stay_id IS NOT NULL)) JOIN prop_units u ON u.id = x.unit_id
-    WHERE x.due::date > a.on_since AND NOT EXISTS (SELECT 1 FROM airbnb_cleanings c WHERE c.unit_id = x.unit_id AND (c.stay_id = x.stay_id OR c.due_on >= x.due::date))
+    WHERE x.due::date > a.on_since AND NOT EXISTS (SELECT 1 FROM airbnb_cleanings c WHERE c.unit_id = x.unit_id AND c.due_on >= x.due::date)
       AND (x.booking_id IS NULL OR NOT ${MADE_READY('x.unit_id', 'x.due::date')})
     ORDER BY x.due`).all(today, today);
   let made = 0;
   for (const g of left) {
     // The same guest can be there twice (a booking and a lease, or two sites): one cleaning a day.
     if (await db.prepare('SELECT 1 FROM airbnb_cleanings WHERE unit_id = ? AND due_on >= ?::date').get(g.unit_id, g.due)) continue;
-    await makeCleaning(g, { stay_id: g.stay_id, booking_id: g.booking_id, due: g.due, dirty_at: msHere(g.due, OUT), why: `Guest out ${usDate(g.due)}${g.stay_id ? ' by 11 AM' : ''}` }, null, today);
+    await makeCleaning(g, { stay_id: g.stay_id, booking_id: g.booking_id, due: g.due, dirty_at: msHere(g.due, OUT), why: `Guest out ${usDate(g.due)}${g.stay_id ? ' by 11 AM' : ''}`, sends_at: g.stay_id ? msHere(g.due, SEND) : null }, null, today);
     made++;
   }
+  await askAndSend(today, now);
   return made;
+}
+
+/** The stay the office means: the one that ended these days and is not cleaned after yet, or else the guest who is in it now. */
+const stayNow = (unitId, today) => db.prepare(`SELECT s.id, ${day('s.start_date')} AS start, ${day('s.end_date')} AS "end", ${day('s.site_end')} AS site_end, s.guest, s.phone4
+  FROM stays s LEFT JOIN airbnb_cleanings o ON o.stay_id = s.id AND o.cleaned_at IS NULL AND o.due_on >= ?::date - 2
+  WHERE s.unit_id = ? AND s.gone_at IS NULL AND NOT s.blocked AND (o.id IS NOT NULL OR (s.start_date <= ?::date AND s.end_date >= ?::date))
+  ORDER BY o.id IS NOT NULL DESC, s.end_date DESC LIMIT 1`).get(today, unitId, today, today);
+
+/** The guest stays longer, and the office knows before the site says so: nobody comes to clean before the new day. */
+export async function staysLonger(id, { until } = {}, today = todayHere()) {
+  const u = await unitOf(id);
+  const s = await stayNow(u.unit_id, today);
+  if (!s) throw bad(`No guest is in ${called(u)} now.`, 409);
+  const to = String(until || '');
+  if (!isDate(to)) throw bad('Choose the day they leave.');
+  if (to <= s.end || to < today) throw bad(`Choose a day after ${usDate(s.end > today ? s.end : plus(today, -1))}.`);
+  const next = (await db.prepare(`SELECT ${day('start_date')} AS start, guest, phone4 FROM stays WHERE unit_id = ? AND id <> ? AND gone_at IS NULL AND NOT blocked AND start_date >= ?::date AND start_date < ?::date ORDER BY start_date`).all(u.unit_id, s.id, s.end, to)).find((n) => !sameGuest(n, s));
+  if (next) throw bad(`Another guest comes ${usDate(next.start)}. They can stay until then, not longer.`, 409);
+  await db.prepare('UPDATE stays SET site_end = coalesce(site_end, end_date), end_date = ? WHERE id = ?').run(to, s.id);
+  await takeBack(today);
+  return { ok: true };
+}
+
+/** Somebody saw that the guest is still in it (the office, or the cleaner at the door): nobody comes until it is said that they left. */
+export async function stillInside(id, today = todayHere(), now = Date.now()) {
+  const c = await cleaningOf(id);
+  if (c.cleaned_at) throw bad('It is already clean.', 409);
+  await db.prepare('UPDATE airbnb_cleanings SET waits = true, sends_at = NULL, started_at = NULL, asked_at = ? WHERE id = ?').run(now, c.id);
+  await comeBackLater(c, 'The guest is still in it.', 'The guest is still in it.', today);
+  return { ok: true };
+}
+/** The same, said by the cleaner on the work order they were given (server/workOrders.js guestStillThere), who takes it back itself. */
+export async function stillInsideOf(workOrderId, now = Date.now()) {
+  const r = await db.prepare('UPDATE airbnb_cleanings SET waits = true, sends_at = NULL, started_at = NULL, asked_at = ?, work_order_id = NULL WHERE work_order_id = ? AND cleaned_at IS NULL').run(now, Number(workOrderId) || 0);
+  if (!r.changes) throw bad('This is not the cleaning of an Airbnb unit.', 409);
 }
 
 /** Somebody saw that a unit has to be cleaned, whatever the calendar says. */
 export async function needsCleaning(id, { why } = {}, by, today = todayHere(), now = Date.now()) {
   const u = await unitOf(id);
   const open = await openOf(u.unit_id);
+  // They left before the day the office gave: it is over today.
+  await db.prepare('UPDATE stays SET end_date = greatest(site_end, ?::date), site_end = NULL WHERE unit_id = ? AND gone_at IS NULL AND site_end IS NOT NULL AND start_date < ?::date AND end_date > ?::date').run(today, u.unit_id, today, today);
   if (open) {
     await db.prepare('UPDATE airbnb_cleanings SET dirty_at = least(dirty_at, ?) WHERE id = ?').run(now, open.id); // left earlier than 11
+    if (open.waits) await giveOut(open.id, by, today);
     return { ok: true };
   }
   await makeCleaning(u, { due: today, dirty_at: now, why: text(why, 300) || 'It needs cleaning' }, by, today);
@@ -226,7 +338,7 @@ const nameOf = async (userId) => (userId ? (await db.prepare('SELECT name FROM u
 export async function startCleaning(id, by, now = Date.now()) {
   const c = await cleaningOf(id);
   if (c.cleaned_at) throw bad('It is already clean.', 409);
-  await db.prepare('UPDATE airbnb_cleanings SET started_at = coalesce(started_at, ?), dirty_at = least(dirty_at, ?) WHERE id = ?').run(now, now, c.id);
+  await db.prepare('UPDATE airbnb_cleanings SET started_at = coalesce(started_at, ?), dirty_at = least(dirty_at, ?), waits = false, sends_at = NULL WHERE id = ?').run(now, now, c.id);
   if (c.work_order_id && ['open', 'assigned'].includes(c.wo_status)) await updateWorkOrder(c.work_order_id, { status: 'in_progress', ...(c.assigned_to ? {} : { assigned_to: await nameOf(by) }) }, by);
   return { ok: true };
 }
@@ -398,8 +510,8 @@ function readsOf(unit, links, reads, now) {
 const seesNames = (have) => have.some((m) => ['calendar', 'leasing', 'tenants'].includes(m));
 
 /**
- * Every Airbnb unit that is theirs, and how it is now: guest (somebody is in it), leased (a lease has it), dirty,
- * cleaning (somebody is on it), rented (by the week or the month, until it is marked back), closed (the office or Airbnb closed the nights), ready (clean and empty), or
+ * Every Airbnb unit that is theirs, and how it is now: guest (somebody is in it), leased (a lease has it), leaving (it is
+ * past checkout, and nobody said yet that they left), dirty, cleaning (somebody is on it), rented (by the week or the month, until it is marked back), closed (the office or Airbnb closed the nights), ready (clean and empty), or
  * unknown (nobody has said yet whether it is clean). `making`: it is made ready after a move-out (server/makeReady.js).
  * `waits`: the nights that stay taken on the sites until it is marked clean, 'tonight' or 'all'. `nobody`: it is marked
  * taken, and no guest or lease is known that has it.
@@ -429,21 +541,26 @@ async function unitsNow(names, today, now) {
 
   const list = units.map(({ share_token, blocked, off_on, held, held_who, held_note, held_on, held_ok_on, reads_from, ...u }) => {
     const its = stays.filter((s) => s.unit_id === u.unit_id);
-    const guests = its.filter((s) => !s.blocked);
-    const out = leaving.find((s) => s.unit_id === u.unit_id);
+    const all = its.filter((s) => !s.blocked);
+    // The same guest with a booking that follows the one they have is one guest, who leaves at the end of it.
+    const on = (s) => all.find((x) => x.start > s.start && x.start <= s.end && x.end > s.end && sameGuest(x, s));
+    const guests = all.filter((s) => !all.some((x) => on(x) === s)).map((s) => { let last = s; for (let x = on(s); x; x = on(x)) last = x; return last === s ? s : { ...s, end: last.end }; });
+    const went = leaving.find((s) => s.unit_id === u.unit_id);
+    const same = went && on(went); // their next booking began today: nobody leaves, and nobody comes
+    const out = same ? null : went;
     const done = last.find((x) => x.unit_id === u.unit_id) || null;
-    // Somebody who leaves today is in it until checkout, unless it was cleaned already.
-    const inside = guests.find((s) => s.start <= today) || (out && now < msHere(today, OUT) && !(done && done.due_on >= today) ? out : null);
-    const next = guests.find((s) => s.start > today) || null;
+    const c = open.filter((x) => x.unit_id === u.unit_id).pop() || null;
+    // Somebody who leaves today is in it until checkout, or until it is known that they are out, unless it was cleaned already.
+    const inside = (out && c?.waits && c.due_on === today ? out : null) || guests.find((s) => s.start <= today) || (out && now < msHere(today, OUT) && !(done && done.due_on >= today) ? out : null);
+    const next = guests.find((s) => s !== inside && s.start >= today) || null;
     const lease = leases.find((l) => l.unit_id === u.unit_id && l.start <= today);
     const closed = its.find((s) => s.blocked && s.start <= today);
-    const c = open.filter((x) => x.unit_id === u.unit_id).pop() || null;
     const dirty = !!c && c.dirty_at <= now;
     // A guest who came in after it was dirtied is in it: whoever cleaned it forgot to say so.
     const forgotten = dirty && [inside, lease].some((x) => x && x.start > c.due_on && x.start < today);
     const wait = waiting.get(u.unit_id) || null;
     const turn = wait && turns.find((t) => t.unit_id === u.unit_id);
-    const state = dirty && !forgotten ? (c.started_at ? 'cleaning' : 'dirty') : held === 'guest' || (inside && !held) ? 'guest' : held ? 'rented' : lease && lease.end > today ? 'leased' : turn || (wait?.why === 'ended' && !lease) ? 'making' : lease ? 'leased' : blocked || closed ? 'closed' : done || c ? 'ready' : 'unknown';
+    const state = dirty && !forgotten ? (c.started_at ? 'cleaning' : c.waits ? 'leaving' : 'dirty') : held === 'guest' || (inside && !held) ? 'guest' : held ? 'rented' : lease && lease.end > today ? 'leased' : turn || (wait?.why === 'ended' && !lease) ? 'making' : lease ? 'leased' : blocked || closed ? 'closed' : done || c ? 'ready' : 'unknown';
     // Taken, with nobody known to have it: asked about at once when no name was written, their lease ran out or it was cleaned since; else after a while.
     const sure = held_ok_on || held_on || today;
     const left = over.find((x) => x.unit_id === u.unit_id)?.free;
@@ -453,10 +570,12 @@ async function unitsNow(names, today, now) {
       held: held ? { kind: held, says: HOLDS[held], who: names ? held_who : null, note: held_note, since: held_on } : null,
       stay: inside ? { guest: who(inside.guest, 'Guest'), start: inside.start, end: inside.end, site: inside.sites.join(' + '), clash: names ? inside.clash : null } : null,
       lease: lease ? { tenant: who(lease.tenant, 'Tenant'), end: lease.end } : null,
-      leaves_today: !!out, arrives_today: guests.some((s) => s.start === today),
+      leaves_today: !!out, arrives_today: guests.some((s) => s.start === today && s.id !== same?.id),
+      // It is not known yet that the guest is out: the office says so, or that they stay longer. `by`: when the cleaner is sent by itself (none: not before somebody says it).
+      asks: c?.waits && !forgotten ? { by: c.sends_at } : null,
       next: next ? { guest: who(next.guest, 'Guest'), start: next.start, end: next.end, clash: names ? next.clash : null } : null,
       closed: its.filter((s) => s.blocked).map((s) => ({ id: s.id, start: s.start, end: s.end, note: s.note, ours: s.by_hand, site: s.site })), off: blocked,
-      cleaning: c && !forgotten ? { id: c.id, since: c.dirty_at, due_on: c.due_on, started_at: c.started_at, why: c.why, assigned_to: c.assigned_to, work_order: c.work_order } : null, open_cleaning: c?.id ?? null,
+      cleaning: c && !forgotten ? { id: c.id, since: c.dirty_at, due_on: c.due_on, started_at: c.started_at, guest: !!c.stay_id, why: c.why, assigned_to: c.assigned_to, work_order: c.work_order } : null, open_cleaning: c?.id ?? null,
       cleaned: done ? { id: done.id, at: done.cleaned_at, cleaner: done.cleaner || done.marked_by, note: done.note } : null,
       links: links.filter((l) => l.unit_id === u.unit_id).map(({ unit_id, last_ok_at, ...l }) => ({ ...l, ok: !!last_ok_at && !l.last_error })),
       reads: names ? readsOf({ ...u, reads_from }, links, reads, now) : [],
@@ -467,7 +586,7 @@ async function unitsNow(names, today, now) {
 }
 /** How many need cleaning now, for the menu. */
 export async function dirtyCount(user) {
-  return { dirty: (await board(user)).units.filter((u) => ['dirty', 'cleaning', 'making'].includes(u.state)).length };
+  return { dirty: (await board(user)).units.filter((u) => ['leaving', 'dirty', 'cleaning', 'making'].includes(u.state)).length };
 }
 
 /**
@@ -504,7 +623,9 @@ export async function feed(key, file, today = todayHere(), now = Date.now(), rea
   const rows = all ? [{ id: `unit-${u.unit_id}`, start: today, end: plus(today, 730) }] : await db.prepare(`SELECT 'lease-' || b.id AS id, ${day('b.start_date')} AS start, ${day(`${FREE_DAY('b')}`)} AS "end" FROM lease_bookings b
       WHERE b.unit_id = ? AND (b.status = 'confirmed' OR (b.status = 'draft' AND b.reserved_on IS NOT NULL)) AND ${FREE_DAY('b')} > ?::date
     UNION ALL SELECT 'stay-' || s.id, ${day('s.start_date')}, ${day('s.end_date')} FROM stays s
-      WHERE s.unit_id = ? AND s.gone_at IS NULL AND s.end_date > ?::date AND s.site <> ? AND (s.link_id IS NULL OR NOT s.blocked) ORDER BY 2`).all(u.unit_id, today, u.unit_id, today, site);
+      WHERE s.unit_id = ? AND s.gone_at IS NULL AND s.end_date > ?::date AND s.site <> ? AND (s.link_id IS NULL OR NOT s.blocked)
+    UNION ALL SELECT 'longer-' || s.id, ${day('s.site_end')}, ${day('s.end_date')} FROM stays s -- the site does not know yet that its guest stays longer
+      WHERE s.unit_id = ? AND s.gone_at IS NULL AND s.end_date > ?::date AND s.site = ? AND s.site_end IS NOT NULL ORDER BY 2`).all(u.unit_id, today, u.unit_id, today, site, u.unit_id, today, site);
   if (!all && wait) rows.unshift({ id: `clean-${u.unit_id}`, start: today, end: plus(today, 1) }); // tonight, until it is marked clean
   const made = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`;
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//JNRPro//Unit calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -534,10 +655,12 @@ airbnbRoutes.post('/airbnb/units/:id/hold', wrap(async (req, res) => res.json(aw
 airbnbRoutes.post('/airbnb/units/:id/back', wrap(async (req, res) => res.json(await markBack(req.params.id, req.user.id, undefined, undefined, { clean: req.body?.clean === true }))));
 airbnbRoutes.post('/airbnb/units/:id/still', wrap(async (req, res) => res.json(await stillTaken(req.params.id))));
 airbnbRoutes.post('/airbnb/units/:id/dirty', wrap(async (req, res) => res.json(await needsCleaning(req.params.id, req.body, req.user.id))));
+airbnbRoutes.post('/airbnb/units/:id/longer', wrap(async (req, res) => res.json(await staysLonger(req.params.id, req.body))));
 airbnbRoutes.post('/airbnb/units/:id/clean', wrap(async (req, res) => res.json(await saidClean(req.params.id, req.body, req.user.id))));
 airbnbRoutes.post('/airbnb/units/:id/close', wrap(async (req, res) => res.json(await closeNights(req.params.id, req.body, req.user.id))));
 airbnbRoutes.post('/airbnb/nights/:id/open', wrap(async (req, res) => res.json(await openNights(req.params.id))));
 airbnbRoutes.put('/airbnb/cleanings/:id', wrap(async (req, res) => res.json(await setCleaner(req.params.id, req.body, req.user.id))));
+airbnbRoutes.post('/airbnb/cleanings/:id/still', wrap(async (req, res) => res.json(await stillInside(req.params.id))));
 airbnbRoutes.post('/airbnb/cleanings/:id/start', wrap(async (req, res) => res.json(await startCleaning(req.params.id, req.user.id))));
 airbnbRoutes.post('/airbnb/cleanings/:id/done', wrap(async (req, res) => res.json(await cleaned(req.params.id, req.body, req.user.id))));
 
@@ -545,7 +668,7 @@ let timer = null;
 export function startAirbnb() {
   if (timer) return;
   const tick = () => turnovers().catch((e) => console.error('[airbnb]', e.message));
-  timer = setInterval(tick, 10 * 60_000);
+  timer = setInterval(tick, 5 * 60_000);
   timer.unref();
   setTimeout(tick, 45_000).unref();
 }

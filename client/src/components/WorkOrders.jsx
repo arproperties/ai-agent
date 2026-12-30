@@ -1,6 +1,6 @@
 import TalkBox from './TalkBox';
 import { useEffect, useState, useRef } from 'react';
-import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Droplets, Ellipsis, Equal, Flag, Flame, Navigation, Refrigerator, Snowflake, Sparkles, Zap, Loader2, MessageSquarePlus, Package, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, UserRound, Wrench, X } from 'lucide-react';
+import { ArrowDown, Ban, BellRing, Bug, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, DoorClosed, Droplets, Ellipsis, Equal, Flag, Flame, Navigation, Refrigerator, Snowflake, Sparkles, Zap, Loader2, MessageSquarePlus, Package, Paperclip, Pencil, Play, Plus, RotateCcw, Search, Trash2, Undo2, UserRound, Wrench, X } from 'lucide-react';
 import { canDo, isCleaner, isCrew } from '../lib/actions';
 import GetStaffApp from './GetStaffApp';
 import { NotifyBanner } from './Notifications';
@@ -367,7 +367,7 @@ export function Moment({ w, files, moment, onChange, title }) {
 }
 
 /** A cleaner's steps on a job they took: photos before, clean, photos after. One step on the screen at a time. */
-function CleanerSteps({ w, put, post, load }) {
+function CleanerSteps({ w, put, post, load, onStill }) {
   const [note, setNote] = useState('');
   const going = w.status === 'in_progress';
   const at = going ? (w.after_photos ? 3 : 2) : w.before_photos ? 1 : 0;
@@ -395,6 +395,10 @@ function CleanerSteps({ w, put, post, load }) {
           {!w.before_photos && <p className="mt-2 text-xs text-mute">Take a few: each room, the kitchen and the bathroom, as you find them.</p>}
         </div>
         <button onClick={() => put({ status: 'in_progress' })} disabled={!w.before_photos} className={BIG}><Play size={18} /> Start cleaning</button>
+        {onStill && <div>
+          <button onClick={onStill} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-stroke px-4 py-3 text-base font-medium hover:bg-white/5"><DoorClosed size={18} /> The guest is still here</button>
+          <p className="mt-1.5 text-xs text-mute">Knock first. If they are still in it, tap this and do not go in: the office is told, and you get the job again when they are out.</p>
+        </div>}
       </> : <>
         <div className="rounded-2xl border border-stroke p-3.5">
           <Moment w={w} files={w.files} moment="after" onChange={load} title="2. Photos after you cleaned" />
@@ -423,7 +427,9 @@ function CrewSteps({ w, act, put, onFinish, onGone, attach, load }) {
       </div>
     );
   }
-  if (w.cleaning && isCleaner()) return <CleanerSteps w={w} put={put} post={post} load={load} />;
+  // An Airbnb guest who has not left yet: the job goes back, and comes again when they are out.
+  const still = w.cleaning && w.reported_by === 'Airbnb' && (() => { if (confirm('Is the guest still there? This job goes away, and comes back when they are out.')) act(async () => { await api.post(`/leasing/work-orders/${w.id}/still`); onGone(); }); });
+  if (w.cleaning && isCleaner()) return <CleanerSteps w={w} put={put} post={post} load={load} onStill={still || null} />;
   if (w.status !== 'in_progress') {
     return (
       <div className="mt-4 space-y-3">

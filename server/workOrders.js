@@ -535,6 +535,28 @@ export async function declineWorkOrder(id, by, why, today = todayHere(), { push 
   return { ok: true, ref: w.ref };
 }
 
+/** A job that is not to be done after all: taken back, and whoever had it is told so on their phone. Gives what it was, or null when it was over. */
+export async function callOff(id, reason, words, by, today = todayHere(), { push } = {}) {
+  const w = await getWorkOrder(id, today).catch(() => null);
+  if (!w || !LIVE.includes(w.status)) return null;
+  await updateWorkOrder(w.id, { status: 'cancelled', cancel_reason: reason }, by, today, { push });
+  if (w.assigned_user_id && w.assigned_user_id !== by) await quietly(tellPerson(w.assigned_user_id, `Do not go · ${placeOf(w)}`, `${words} ${w.ref} is cancelled. You get a new job when it is time.`, w, push, true));
+  return w;
+}
+
+/** The cleaner is at the door of an Airbnb unit, and the guest is still there: it is not theirs any more, and comes again once they are out. */
+export async function guestStillThere(id, by, today = todayHere(), { push } = {}) {
+  const w = await mineToDo(id, by, today);
+  const { stillInsideOf } = await import('./airbnb.js');
+  await tx(async () => {
+    await stillInsideOf(w.id);
+    await db.prepare("UPDATE lease_work_orders SET status = 'cancelled', cancel_reason = 'The guest is still in it.' WHERE id = ?").run(w.id);
+    await log(w.id, 'status', `${STATUS[w.status]} → ${STATUS.cancelled}: The guest is still in it.`, by);
+  });
+  await quietly(tellManagers(w, `The guest is still there · ${placeOf(w)}`, `${firstName(w.assigned_to)} came to clean and they are still in it. Tap “Staying longer” or, once they are out, “They left”.`, by, push, { module: 'airbnb', url: '/?leasing=airbnb', tag: `guest-${w.unit_id}` }));
+  return { ok: true, ref: w.ref };
+}
+
 /** On the way, there in about so many minutes: the tenant is told (by the route), and the office here. Saying it is taking it. */
 export async function comingToWorkOrder(id, by, minutes, today = todayHere(), { push } = {}) {
   const w = await mineToDo(id, by, today);
@@ -823,5 +845,6 @@ const step = (fn) => wrap(async (req, res) => {
 workOrderRoutes.post('/work-orders/:id/accept', step((req) => acceptWorkOrder(req.params.id, req.user.id)));
 workOrderRoutes.post('/work-orders/:id/coming', step((req) => comingToWorkOrder(req.params.id, req.user.id, req.body?.minutes)));
 workOrderRoutes.post('/work-orders/:id/decline', wrap(async (req, res) => res.json(await declineWorkOrder(req.params.id, req.user.id, req.body?.why))));
+workOrderRoutes.post('/work-orders/:id/still', wrap(async (req, res) => res.json(await guestStillThere(req.params.id, req.user.id))));
 workOrderRoutes.post('/work-orders/:id/notes', wrap(async (req, res) => res.json(await inWords(req, await addWorkOrderNote(req.params.id, req.body?.note, req.user.id)))));
 workOrderRoutes.post('/work-orders/:id/files', upload.array('files', MAX_FILES), wrap(async (req, res) => res.json(await addWorkOrderFiles(req.params.id, req.files, req.user.id, undefined, req.body?.moment))));
