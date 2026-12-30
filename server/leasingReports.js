@@ -3,7 +3,7 @@ import { db } from './db.js';
 import { snapshot, bookingRef, dayNo, total, todayHere, isDate, bad, dueName, isRent, monthlyRent, METHODS, AGING } from './leasing.js';
 import { region, dayOf, cash } from './leasingRegion.js';
 import { usDate, usPhone } from './usFormat.js';
-import { mustBeMine } from './buildingAccess.js';
+import { mustBeMine, myLimit } from './buildingAccess.js';
 import { userModules } from './modules.js';
 import { isMaster } from './access.js';
 import { listExpenses } from './expenses.js';
@@ -317,11 +317,12 @@ async function daily(s, { day, ...q }) {
   };
 }
 
-/** Only the buildings asked for: the company's, or the one building. Null when neither is. */
+/** Whether a record is of what was asked for, the company or the one building: (building, property when it is about a whole one) → yes or no. */
 async function buildingsOf({ company_id, building_id }) {
-  if (Number(building_id)) return new Set([Number(building_id)]);
-  if (!Number(company_id)) return null;
-  return new Set((await db.prepare('SELECT id FROM prop_buildings WHERE company_id = ?').all(Number(company_id))).map((b) => b.id));
+  if (Number(building_id)) return (b) => b === Number(building_id);
+  if (!Number(company_id)) return () => true;
+  const theirs = await db.prepare('SELECT id, place_id FROM prop_buildings WHERE company_id = ?').all(Number(company_id));
+  return (b, place) => theirs.some((x) => (b ? x.id === b : place && x.place_id === place));
 }
 
 /** Money spent between two dates (Accounts), with who it went to and for which building. */
@@ -330,7 +331,7 @@ async function expenses(s, q) {
   const from = d.any ? d.from : `${s.today.slice(0, 7)}-01`;
   const to = d.any ? d.to : s.today;
   const only = await buildingsOf(q);
-  const rows = (await listExpenses({ from, to }, { all: true })).filter((e) => !only || only.has(e.building_id)).reverse().map((e) => ({ paid_on: e.paid_on, vendor: e.vendor_name, building: e.building, unit_no: e.unit_no,
+  const rows = (await listExpenses({ from, to }, { all: true })).filter((e) => only(e.building_id, e.place_id)).reverse().map((e) => ({ paid_on: e.paid_on, vendor: e.vendor_name, building: e.building, unit_no: e.unit_no,
     account: [...new Set(e.lines.map((l) => l.account).filter(Boolean))].join(', '), memo: e.memo, pay_from: e.pay_from_name, ref_no: e.ref_no, amount: e.price_later ? null : e.total, receipt: e.has_file ? 'Yes' : 'No', by: e.added_by }));
   const groups = [...new Set(rows.map((r) => r.building || 'No building chosen'))].map((b) => fig(b, total(rows.filter((r) => (r.building || 'No building chosen') === b), (r) => r.amount || 0)));
   return {
@@ -346,7 +347,7 @@ async function expenses(s, q) {
 async function repairs(s, q) {
   const d = span(q);
   const only = await buildingsOf(q);
-  const list = (await listWorkOrders({ from: d.from, to: d.to }, s.today)).filter((w) => !only || only.has(w.building_id));
+  const list = (await listWorkOrders({ from: d.from, to: d.to }, s.today)).filter((w) => only(w.building_id));
   const means = await meanings(list.flatMap((w) => [w.detail, w.resolution])); // written in Spanish: the English after it
   const both = (t) => { const m = means.get(String(t ?? '').trim()); return m ? `${t} (${m})` : t; };
   const rows = list.map((w) => ({ ref: w.ref, reported_on: w.reported_on, building: w.building, unit_no: w.unit_no || w.area, tenant: w.tenant, category: w.category, priority: w.priority[0].toUpperCase() + w.priority.slice(1), detail: both(w.detail),
@@ -369,7 +370,7 @@ const ALSO = { expenses: 'accounts', 'work-orders': 'workorders' };
 /** Those that can be drawn as it all stood on an earlier day. */
 const AS_OF = ['rent-roll', 'delinquency', 'aging', 'former', 'vacancy'];
 
-/** One report, for one company, one building, or everything (the statement is one tenant, everywhere). */
+/** One report, for one property (?place_id=, placeScope in buildingAccess.js), one company, one building, or everything (the statement is one tenant, everywhere). */
 export async function report(name, q = {}, today = todayHere()) {
   const make = REPORTS[name];
   if (!make) throw bad('No such report', 404);
@@ -378,7 +379,8 @@ export async function report(name, q = {}, today = todayHere()) {
   const s = await snapshot(name === 'statement' ? {} : { company_id: q.company_id, building_id: q.building_id, as_of }, today);
   const out = await make(s, q);
   const scope = name === 'statement' ? out.tenant
-    : q.building_id ? s.list.map((b) => `${b.name}, ${b.company}`).join('') : q.company_id ? s.list[0]?.company || '' : 'All companies';
+    : q.building_id ? s.list.map((b) => `${b.name}, ${b.company}`).join('')
+      : [myLimit()?.place, q.company_id && s.list[0]?.company].filter(Boolean).join(', ') || (q.company_id ? '' : 'All companies');
   return { name, generated: s.today, currency: region().currency, subtitle: [scope, out.period].filter(Boolean).join(' · '), ...out };
 }
 

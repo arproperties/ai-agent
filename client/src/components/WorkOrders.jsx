@@ -5,12 +5,15 @@ import { canDo, isCleaner, isCrew } from '../lib/actions';
 import GetStaffApp from './GetStaffApp';
 import { NotifyBanner } from './Notifications';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askFor } from '../lib/picked';
 import { language, written } from '../lib/say';
 import Meaning from './Meaning';
 import { smaller } from '../lib/inspection';
 import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
 import Select from './Select';
+import PlacePick from './PlacePick';
 import DateField from './DateField';
 
 // Work orders: a repair to a unit, from the report to the fix. Raised on a unit, it links
@@ -805,7 +808,8 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState(scope ? '' : crew ? 'todo' : 'active'); // one unit's or one tenant's list is its whole record
-  const [building, setBuilding] = useState('');
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
   const [urgent, setUrgent] = useState(false);
   const [overdue, setOverdue] = useState(false);
   const [fromTenant, setFromTenant] = useState(false);
@@ -815,17 +819,16 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
   const [sent, setSent] = useState(null); // what a cleaner just reported, so they see that it went
 
   const load = () => {
-    const p = new URLSearchParams({ status, ...(scope || {}), lang: language() });
-    if (building) p.set('building_id', building);
+    const p = new URLSearchParams({ status, ...(scope || askFor(place)), lang: language() });
     if (urgent) p.set('priority', 'urgent');
     if (overdue) p.set('overdue', 'true');
     if (fromTenant) p.set('from_tenant', 'true');
     if (q.trim()) p.set('q', q.trim());
     return api.get(`/leasing/work-orders?${p}`).then(setData).catch((e) => setError(e.message));
   };
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [status, building, urgent, overdue, fromTenant, q]);
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [status, place, urgent, overdue, fromTenant, q]);
   // A maintenance person's list keeps itself fresh, so a new job shows without reloading, and chimes while one waits for them.
-  useEffect(() => { if (!crew || scope) return; const t = setInterval(load, 30_000); return () => clearInterval(t); }, [crew, status, urgent, q]);
+  useEffect(() => { if (!crew || scope) return; const t = setInterval(load, 30_000); return () => clearInterval(t); }, [crew, status, place, urgent, q]);
   const waiting = crew ? (data?.work_orders || []).filter(waitingFor).sort((a, b) => (b.priority === 'urgent') - (a.priority === 'urgent') || a.id - b.id) : []; // urgent first, then the oldest
   useEffect(() => { if (!waiting.length) return; chime(); const t = setInterval(chime, 20_000); return () => clearInterval(t); }, [waiting.length]);
 
@@ -840,7 +843,6 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
   if (open) return <WorkOrderView id={open} onBack={() => { setOpen(null); load(); }} onEdit={setForm} />;
 
   const rows = data?.work_orders;
-  const buildings = [...new Map((rows || []).map((w) => [w.building_id, w.building]))];
   return (
     <Page title={title} onBack={onBack} action={canDo('add') && <button onClick={() => { setSent(null); setForm({}); }} className={isCleaner() ? OUTLINE : PRIMARY}>{isCleaner() ? <Wrench size={15} /> : <Plus size={16} />} {isCleaner() ? 'Report something broken' : 'New work order'}</button>}>
       <div className="space-y-4">
@@ -849,10 +851,7 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
             <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search reference, unit, tenant, words" aria-label="Search work orders" className={`${FIELD} pl-10`} />
           </div>
-          {!scope && (building || buildings.length > 1) && (
-            <Select value={building} onChange={(e) => setBuilding(e.target.value)} aria-label="Building" className={FIELD} wrap="w-56"
-              options={[{ value: '', label: 'All buildings' }, ...buildings.map(([id, name]) => ({ value: id, label: name }))]} />
-          )}
+          {!scope && <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} className={FIELD} wrap="w-full sm:w-64" />}
         </div>
         {crew && <NotifyBanner jobs />}
         {crew && <GetStaffApp />}

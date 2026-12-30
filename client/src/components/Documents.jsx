@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, FileText, Loader2, Plus, Search } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { isPicked } from '../lib/picked';
 import Select from './Select';
+import PlacePick from './PlacePick';
 import DocumentSheet, { CHIP, chipText } from './DocumentSheet';
 import Renewal from './Renewal';
 
@@ -20,7 +23,8 @@ export default function Documents({ openId, openRenewal, onOpened, building }) {
   const [d, setD] = useState(null); // { documents, master }
   const [places, setPlaces] = useState(null);
   const [error, setError] = useState('');
-  const [f, setF] = useState({ company: '', building: '', status: '' });
+  const [f, setF] = useState({ company: '', place: '', status: '' });
+  const spots = useSpots();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null); // a row of the list, or 'new'
   const [renewing, setRenewing] = useState(null); // the id of the renewal that is open, in place of the list
@@ -53,9 +57,9 @@ export default function Documents({ openId, openRenewal, onOpened, building }) {
   const mine = building ? d.documents.filter((x) => x.in_building === building.id) : d.documents;
   // Every word typed must appear in the document's name, number or where it belongs.
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = mine.filter((x) => (!f.company || String(x.in_company) === String(f.company)) && (!f.building || String(x.in_building) === String(f.building))
+  const here = isPicked(f.place, spots);
+  const shown = mine.filter((x) => (!f.company || String(x.in_company) === String(f.company)) && (!f.place || here(x.in_building))
     && (!f.status || x.status === f.status) && words.every((w) => [x.title, x.number, x.where, x.company].join(' ').toLowerCase().includes(w)));
-  const buildings = places ? places.buildings.filter((b) => !f.company || String(b.company_id) === String(f.company)) : [];
   const counts = { expired: mine.filter((x) => x.status === 'expired').length, due: mine.filter((x) => x.status === 'due').length };
 
   return (
@@ -77,8 +81,8 @@ export default function Documents({ openId, openRenewal, onOpened, building }) {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, number or place" className={`${FIELD} pl-10`} />
           </label>
           {!building && places && <>
-            <Select value={f.company} onChange={(e) => setF({ ...f, company: e.target.value, building: '' })} options={[['', 'All companies'], ...places.companies.map((c) => [c.id, c.name])]} aria-label="Company" className={FIELD} />
-            <Select value={f.building} onChange={(e) => setF({ ...f, building: e.target.value })} options={[['', 'All buildings'], ...buildings.map((b) => [b.id, b.name])]} aria-label="Building" className={FIELD} />
+            <Select value={f.company} onChange={(e) => setF({ ...f, company: e.target.value, place: '' })} options={[['', 'All companies'], ...places.companies.map((c) => [c.id, c.name])]} aria-label="Company" className={FIELD} />
+            <PlacePick value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} spots={spots} company={f.company} className={FIELD} />
           </>}
           <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} options={STATUS} aria-label="Status" className={FIELD} />
         </div>

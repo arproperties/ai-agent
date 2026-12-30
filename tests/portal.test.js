@@ -264,7 +264,7 @@ test('notices reach everyone, a building, or one lease', async () => {
   await db.prepare('UPDATE portal_announcements SET building_id = ? WHERE title = ?').run(b1.id, 'Water off');
   await addAnnouncement({ title: 'Your parking', body: 'Spot 14.', booking_id: ann.id }, staff);
   await addAnnouncement({ title: 'Old', body: 'x', until: '2027-01-01' }, staff);
-  await assert.rejects(addAnnouncement({ title: 'x', body: 'y', building_id: b2.id, booking_id: ann.id }, staff), /not both/);
+  await assert.rejects(addAnnouncement({ title: 'x', body: 'y', building_id: b2.id, booking_id: ann.id }, staff), /not to more than one/);
   assert.deepEqual((await home(a, TODAY)).announcements.map((x) => x.title).sort(), ['Office closed Friday', 'Water off', 'Your parking']);
   assert.deepEqual((await home(c, TODAY)).announcements.map((x) => x.title), ['Office closed Friday']);
 });

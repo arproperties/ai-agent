@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, CalendarCheck, Check, ClipboardCheck, ClipboardList, Loader2, LogIn, LogOut, Plus, Search, Smartphone, Sparkles } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { isPicked } from '../lib/picked';
 import { can } from '../lib/modules';
 import { usDate as fmt } from '../lib/usFormat';
 import Inspections, { KIND, notInspected, runsOn } from './Inspections';
 import TakenMark from './TakenMark';
 import { mayMakeReady, SendCleaner } from './MakeReady';
 import Page from './Page';
-import Select from './Select';
+import PlacePick from './PlacePick';
 
 // Every inspection there is to do or to read, in one place: the empty units before their leases are made,
 // the tenants' own from their phones, a full one of a unit somebody lives in (on any day, nothing here is
@@ -41,7 +43,8 @@ function Row({ r, title, marks, note, children }) {
 export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve }) {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState(null);
-  const [building, setBuilding] = useState('');
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
   const [q, setQ] = useState('');
   const [unit, setUnit] = useState(null); // { unit, booking, start }: one unit's page is open
   const [clean, setClean] = useState(null); // the empty unit the cleaner is being sent to
@@ -60,9 +63,9 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
   };
   const turnOf = (id) => (data?.turns || []).find((t) => t.unit_id === id && !t.ready_at);
   const open = (r, start, booking) => setUnit({ unit: { id: r.unit_id, unit_no: r.unit_no, building: r.building }, booking, start });
-  const buildings = data ? [...new Map(Object.values(data).flatMap((l) => (Array.isArray(l) ? l : [])).map((r) => [r.building_id, r.building])).entries()].sort((a, b) => a[1].localeCompare(b[1])) : [];
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const keep = (r) => (!building || String(r.building_id) === building) && words.every((w) => [r.unit_no, r.building, r.lease?.tenant, r.tenant, r.lease?.ref, r.ref].join(' ').toLowerCase().includes(w));
+  const here = isPicked(place, spots);
+  const keep = (r) => here(r.building_id) && words.every((w) => [r.unit_no, r.building, r.lease?.tenant, r.tenant, r.lease?.ref, r.ref].join(' ').toLowerCase().includes(w));
   const list = (k) => (data?.[k] || []).filter(keep);
   // The number on a tab is what waits there for the office.
   const waits = { before: (data?.before || []).filter((r) => keep(r) && r.state !== 'ready' && r.lease).length, residents: list('residents').filter((r) => r.status === 'sent').length, living: list('living').filter((r) => r.begun).length, move_out: list('move_out').length };
@@ -137,13 +140,13 @@ export default function InspectionsBoard({ onBack, onLease, onBooking, onReserve
               <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by unit or tenant" aria-label="Search" className={`${FIELD} pl-10`} />
             </div>
-            {buildings.length > 1 && <Select value={building} onChange={(e) => setBuilding(e.target.value)} aria-label="Building" className={FIELD} wrap="sm:w-72" options={[['', 'Every building'], ...buildings.map(([id, name]) => [String(id), name])]} />}
+            <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} className={FIELD} wrap="sm:w-72" />
           </div>
           <p className="text-sm text-mute">{SAY[0]}</p>
           {note && <p className="rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">{note}</p>}
           <TakenMark key={taken?.unit_id} taken={taken} />
           {rows.length ? <ul className="divide-y divide-stroke/60 rounded-2xl border border-stroke bg-surface">{rows.map(draw)}</ul>
-            : <p className="rounded-2xl border border-dashed border-stroke px-4 py-6 text-center text-sm text-mute">{words.length || building ? 'Nothing matches.' : SAY[1]}</p>}
+            : <p className="rounded-2xl border border-dashed border-stroke px-4 py-6 text-center text-sm text-mute">{words.length || place ? 'Nothing matches.' : SAY[1]}</p>}
         </div>
       )}
     </Page>

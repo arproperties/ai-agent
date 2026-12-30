@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Ban, CalendarClock, Check, CircleAlert, Clock, Inbox, Loader2, MessageSquareText, Pencil, Plus, Search, Send, Settings2, Trash2, Users, X, Zap } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
 import { can } from '../lib/modules';
 import { usDate, usPhone } from '../lib/usFormat';
 import Select from './Select';
@@ -189,7 +190,7 @@ function NewText({ people, onSent }) {
 
 // ---------- one text to many ----------
 
-const AUDIENCES = [['all', 'All current tenants'], ['buildings', 'Buildings'], ['floors', 'Floors'], ['units', 'Units'], ['owing', 'Tenants who owe'], ['tenants', 'Chosen tenants'], ['applicants', 'Applicants'], ['prospects', 'Prospects']];
+const AUDIENCES = [['all', 'All current tenants'], ['buildings', 'Properties'], ['floors', 'Floors'], ['units', 'Units'], ['owing', 'Tenants who owe'], ['tenants', 'Chosen tenants'], ['applicants', 'Applicants'], ['prospects', 'Prospects']];
 const Ticks = ({ items, picked, onChange }) => (
   <div className="flex max-h-56 flex-wrap gap-2 overflow-y-auto">
     {items.map(([id, label]) => { const on = picked.includes(id); return (
@@ -211,6 +212,9 @@ function Bulk({ people, onSent }) {
   const [past, setPast] = useState([]);
   const loadPast = () => api.get('/leasing/sms/bulk').then(setPast).catch(() => {});
   useEffect(() => { loadPast(); }, []);
+  const spots = useSpots();
+  // A whole property is all of its buildings at once: one tap for it, and one of them can still be taken out.
+  const wholes = (spots?.places || []).filter((p) => p.buildings.length > 1).map((p) => ({ ...p, all: p.buildings.map((b) => String(b.id)) }));
   const audience = useMemo(() => ({ type, ids: ids.map(Number), building_id: Number(building) || undefined, floors }), [type, ids, building, floors]);
   useEffect(() => { setPreview(null); }, [audience]);
   const pick = (t) => { setType(t); setIds([]); setFloors([]); };
@@ -235,6 +239,13 @@ function Bulk({ people, onSent }) {
         <div className={`${CARD} space-y-3`}>
           <p className="text-sm font-medium">1. Who gets it</p>
           <div className="flex flex-wrap gap-2">{AUDIENCES.map(([k, l]) => <button type="button" key={k} onClick={() => pick(k)} className={CHIP(type === k)}>{l}</button>)}</div>
+          {type === 'buildings' && wholes.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {wholes.map((p) => { const on = p.all.every((id) => ids.includes(id)); return (
+                <button type="button" key={p.id} aria-pressed={on} onClick={() => setIds(on ? ids.filter((id) => !p.all.includes(id)) : [...new Set([...ids, ...p.all])])} className={CHIP(on)}>{on && <Check size={11} className="mr-1 inline" />}{p.name} <span className="opacity-70">· Whole property</span></button>
+              ); })}
+            </div>
+          )}
           {type === 'buildings' && <Ticks items={people.buildings.map((b) => [String(b.id), b.name])} picked={ids} onChange={setIds} />}
           {(type === 'floors' || type === 'units') && (
             <Select value={building} onChange={(e) => { setBuilding(e.target.value); setIds([]); setFloors([]); }} placeholder="Pick the building" className={FIELD} options={people.buildings.map((b) => [String(b.id), b.name])} />

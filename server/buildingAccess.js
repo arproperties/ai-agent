@@ -59,10 +59,17 @@ export const withLimit = (limit, fn) => limits.run(limit, fn);
 /** The limit of the person whose request this is; undefined or null when there is none. */
 export const myLimit = () => limits.getStore();
 
-/** Whether a record of this building is theirs to see. `by`: who added it, which counts only when it has no building. */
-export function sees(limit, buildingId, by = null) {
+/** Whose own records with no building count as theirs: nobody's when only what is at one property was asked for. */
+const ownBy = (limit) => (limit.only ? null : limit.user_id);
+
+/**
+ * Whether a record of this building is theirs to see. `by`: who added it, which counts only when it has no building. `of`:
+ * the buildings of the property it is about, when it is about a whole one (an expense, a note on the calendar).
+ */
+export function sees(limit, buildingId, by = null, of = null) {
   if (!limit) return true;
-  return buildingId == null ? limit.whole || (by != null && by === limit.user_id) : limit.ids.includes(Number(buildingId));
+  if (buildingId == null && of?.length) return of.some((b) => limit.ids.includes(Number(b)));
+  return buildingId == null ? limit.whole || (by != null && by === ownBy(limit)) : limit.ids.includes(Number(buildingId));
 }
 
 /**
@@ -70,10 +77,14 @@ export function sees(limit, buildingId, by = null) {
  * `building` is the column with the building; `by` the one with who added it, for a list
  * whose records may have no building.
  */
-export function onlyMine(building, by = null, limit = myLimit()) {
+export function onlyMine(building, by = null, limit = myLimit(), place = null) {
   if (!limit) return null;
+  if (place) {
+    return { sql: `(${building} = ANY(?::int[]) OR (${building} IS NULL AND CASE WHEN ${place} IS NULL THEN ?::boolean OR ${by} = ?::int
+      ELSE ${place} IN (SELECT pb.place_id FROM prop_buildings pb WHERE pb.id = ANY(?::int[])) END))`, args: [limit.ids, limit.whole, ownBy(limit), limit.ids] };
+  }
   if (!by) return { sql: `${building} = ANY(?::int[])`, args: [limit.ids] };
-  return { sql: `(${building} = ANY(?::int[]) OR (${building} IS NULL AND (?::boolean OR ${by} = ?::int)))`, args: [limit.ids, limit.whole, limit.user_id] };
+  return { sql: `(${building} = ANY(?::int[]) OR (${building} IS NULL AND (?::boolean OR ${by} = ?::int)))`, args: [limit.ids, limit.whole, ownBy(limit)] };
 }
 
 // Every stay of every tenant, the old Rent Manager ones too.
@@ -161,6 +172,8 @@ export async function myBatches(s, limit = myLimit()) {
 const UNIT = 'JOIN prop_units u ON u.id =';
 const LEASE = `JOIN lease_bookings b ON b.id =`;
 const ARCHIVE = `JOIN lease_archive a ON a.id = x.archive_id ${UNIT} a.unit_id`;
+/** The buildings of the property a record is about when it is about a whole one: for sees(). */
+export const OF_PLACE = (x) => `(SELECT array_agg(pb.id) FROM prop_buildings pb WHERE pb.place_id = ${x}.place_id) AS of_place`;
 const WHERE = {
   building: 'SELECT x.id AS building_id FROM prop_buildings x WHERE x.id = ?',
   unit: 'SELECT x.building_id FROM prop_units x WHERE x.id = ?',
@@ -183,12 +196,12 @@ const WHERE = {
   application: 'SELECT x.building_id FROM lease_applications x WHERE x.id = ?',
   applicationfile: 'SELECT a.building_id FROM lease_application_files x JOIN lease_applications a ON a.id = x.application_id WHERE x.id = ?',
   service: 'SELECT x.building_id, x.created_by FROM lease_services x WHERE x.id = ?',
-  calendarnote: 'SELECT x.building_id, x.created_by FROM calendar_notes x WHERE x.id = ?',
+  calendarnote: `SELECT x.building_id, x.created_by, ${OF_PLACE('x')} FROM calendar_notes x WHERE x.id = ?`,
   staylink: `SELECT u.building_id FROM stay_links x ${UNIT} x.unit_id WHERE x.id = ?`,
   stay: 'SELECT coalesce(u.building_id, 0) AS building_id FROM stays x LEFT JOIN prop_units u ON u.id = x.unit_id WHERE x.id = ?', // 0: no unit yet, so nobody's who is limited
   cleaning: `SELECT u.building_id FROM airbnb_cleanings x ${UNIT} x.unit_id WHERE x.id = ?`,
-  expense: 'SELECT x.building_id, x.created_by FROM expenses x WHERE x.id = ?',
-  repeat: 'SELECT x.building_id, x.created_by FROM expense_repeats x WHERE x.id = ?',
+  expense: `SELECT x.building_id, x.created_by, ${OF_PLACE('x')} FROM expenses x WHERE x.id = ?`,
+  repeat: `SELECT x.building_id, x.created_by, ${OF_PLACE('x')} FROM expense_repeats x WHERE x.id = ?`,
   // a company's own papers are every property's: only a building's or a unit's is anybody's in particular
   document: 'SELECT coalesce(x.building_id, u.building_id) AS building_id FROM prop_documents x LEFT JOIN prop_units u ON u.id = x.unit_id WHERE x.id = ? AND x.company_id IS NULL',
 };
@@ -230,7 +243,7 @@ export async function isMine(kind, id, limit = myLimit()) {
     return !!r && (r.building_id == null || sees(limit, r.building_id)) && isMine(owner, r.id, limit);
   }
   const r = await db.prepare(WHERE[kind]).get(n);
-  return !!r && sees(limit, r.building_id, r.created_by);
+  return !!r && sees(limit, r.building_id, r.created_by, r.of_place);
 }
 
 /** Stops with "not found" when a record is not theirs. Nothing to check (no id) is fine: whoever needs one says so. */
@@ -347,7 +360,7 @@ const ROUTES = [
   ['GET', '/activity', OPEN],
 
   ['GET', '/properties/(?:places|companies|plans|sites)', OPEN],
-  ['GET', '/leasing/places', OPEN], // the properties to switch between: theirs
+  ['GET', '/leasing/places(?:/buildings)?', OPEN], // the properties to switch between, and their buildings: theirs
   ['GET', '/properties/sites/:id', 'site'],
   ['*', '/properties/sites(?:/.*)?', null], // adding a property and its settings are the master's
   ['GET', '/properties/companies/:id(?:/photo)?', 'company'], // read only: it is every property's company
@@ -358,7 +371,7 @@ const ROUTES = [
 ].map(([method, path, kind]) => [method, at(path), kind]);
 
 // Ids sent with a request, in its address or its body: each has to be theirs as well.
-const SENT = { building_id: 'building', unit_id: 'unit', booking_id: 'booking', tenant_id: 'tenant', prospect_id: 'prospect', application_id: 'application', work_order_id: 'workorder', company_id: 'company' };
+const SENT = { building_id: 'building', unit_id: 'unit', booking_id: 'booking', tenant_id: 'tenant', prospect_id: 'prospect', application_id: 'application', work_order_id: 'workorder', company_id: 'company', place_id: 'site' };
 
 /** What a route asks for: { kind, id }, where kind null is refused, 'open' is a list of their own; null when no line matches. */
 export function routeFor(method, path) {
@@ -408,17 +421,23 @@ export function buildingGate(req, res, next) {
 
 // Somebody with several properties can pick one at the top of the menu (client lib/at.js). It is kept in a cookie, so the
 // links that open a file or a report carry it too. It only narrows what the lists show: one record is still opened by its
-// link, and what is saved is not touched.
+// link, and what is saved is not touched. A list can also be asked for one property on its own, with ?place_id=: that is how
+// a report, the overview or the calendar shows a whole property and not one building of it (client PlacePick.jsx).
 const PICKED = /(?:^|;\s*)jnr_at=(\d+)/;
 const ALWAYS = /^\/(leasing\/places|properties\/(sites|companies|docs))\/?$/i; // where the properties themselves are kept, all of them show
+const FIGURES = /^\/leasing\/(reports|overview)(\/|$)/i;
 export function placeScope(req, res, next) {
-  const id = (req.method === 'GET' || req.method === 'HEAD') && COVERED.test(req.path.toLowerCase()) && PICKED.exec(req.headers.cookie || '')?.[1];
+  if ((req.method !== 'GET' && req.method !== 'HEAD') || !COVERED.test(req.path.toLowerCase())) return next();
+  const asked = num(req.query.place_id);
+  const id = asked || PICKED.exec(req.headers.cookie || '')?.[1];
   if (!id || routeFor(req.method, req.path)?.kind !== OPEN || ALWAYS.test(req.path)) return next();
-  db.prepare('SELECT id FROM prop_buildings WHERE place_id = ?').all(num(id)).then((rows) => {
+  db.prepare('SELECT b.id, p.name FROM prop_buildings b JOIN prop_places p ON p.id = b.place_id WHERE p.id = ?').all(num(id)).then((rows) => {
     const limit = myLimit();
-    const ids = rows.map((b) => b.id).filter((b) => !limit || limit.ids.includes(b));
-    if (!ids.length) return next(); // gone, or not theirs: as if none was picked
-    withLimit({ user_id: req.user.id, ids, whole: false }, next);
+    const mine = rows.filter((b) => !limit || limit.ids.includes(b.id));
+    if (!mine.length && !asked) return next(); // gone, or not theirs: as if none was picked
+    // What else holds for them holds here too: a maintenance person still has only their own jobs of that property.
+    // `only`: a figure of one property has nothing in it that is about none, not even what they added themselves.
+    withLimit({ ...limit, user_id: req.user.id, ids: mine.map((b) => b.id), whole: false, place: mine[0]?.name || null, only: !!asked || FIGURES.test(req.path) }, next);
   }, next);
 }
 

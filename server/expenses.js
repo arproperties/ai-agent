@@ -7,7 +7,8 @@ import { saveFile, sendDoc, upload } from './properties.js';
 import { todayHere } from './leasingRegion.js';
 import { fileBlock } from './documentReader.js';
 import { syncStates } from './qbSync.js';
-import { myLimit, onlyMine, mustBeMine, sees } from './buildingAccess.js';
+import { myLimit, OF_PLACE, onlyMine, mustBeMine, sees } from './buildingAccess.js';
+import { mustPlace } from './placeStore.js';
 
 // Accounts: money going out, recorded here and sent to QuickBooks (server/qbSync.js) as the
 // bookkeeper enters it there: a check (or a credit card charge) from the account it was paid
@@ -104,17 +105,20 @@ async function fields(body = {}, today, { mayWait = false } = {}) {
   }
   // A form with a receipt is read only here, so what it names is checked here.
   await mustBeMine('building', building_id, 'Property not found.');
+  const place_id = building_id ? null : Number(body.place_id) || null; // for the whole property, not one building of it
+  await mustBeMine('site', place_id, 'Property not found.');
+  if (place_id) await mustPlace(place_id);
   await mustBeMine('workorder', body.work_order_id, 'That work order was not found.');
   return {
-    row: { paid_on, vendor_name, vendor_list_id, pay_from: from.list_id, ref_no, memo: text(body.memo, 500), building_id, unit_id, work_order_id: Number(body.work_order_id) || null, later_lines: waits ? JSON.stringify(later) : null },
+    row: { paid_on, vendor_name, vendor_list_id, pay_from: from.list_id, ref_no, memo: text(body.memo, 500), building_id, place_id, unit_id, work_order_id: Number(body.work_order_id) || null, later_lines: waits ? JSON.stringify(later) : null },
     lines: out,
   };
 }
 
-const COLS = `e.id, to_char(e.paid_on, 'YYYY-MM-DD') AS paid_on, e.vendor_name, e.vendor_list_id, e.pay_from, e.ref_no, e.memo, e.building_id, e.unit_id,
-  e.work_order_id, e.repeat_id, e.later_lines, e.file_name, (e.file_path IS NOT NULL) AS has_file, e.created_at, b.name AS building, u.unit_no,
+const COLS = `e.id, to_char(e.paid_on, 'YYYY-MM-DD') AS paid_on, e.vendor_name, e.vendor_list_id, e.pay_from, e.ref_no, e.memo, e.building_id, e.place_id, e.unit_id,
+  e.work_order_id, e.repeat_id, e.later_lines, e.file_name, (e.file_path IS NOT NULL) AS has_file, e.created_at, coalesce(b.name, pl.name) AS building, u.unit_no,
   pf.full_name AS pay_from_name, w.name AS added_by`;
-const FROM = `FROM expenses e LEFT JOIN prop_buildings b ON b.id = e.building_id LEFT JOIN prop_units u ON u.id = e.unit_id
+const FROM = `FROM expenses e LEFT JOIN prop_buildings b ON b.id = e.building_id LEFT JOIN prop_places pl ON pl.id = e.place_id LEFT JOIN prop_units u ON u.id = e.unit_id
   LEFT JOIN qb_lists pf ON pf.kind = 'Account' AND pf.list_id = e.pay_from LEFT JOIN users w ON w.id = e.created_by`;
 
 async function withLines(rows) {
@@ -134,7 +138,7 @@ export async function listExpenses({ from, to, q, building_id, order } = {}, { a
   const way = order === 'oldest' ? 'ASC' : 'DESC';
   const where = [];
   const args = [];
-  const mine = onlyMine('e.building_id', 'e.created_by');
+  const mine = onlyMine('e.building_id', 'e.created_by', undefined, 'e.place_id');
   if (mine) { where.push(mine.sql); args.push(...mine.args); }
   if (isDate(from)) { where.push('e.paid_on >= ?'); args.push(from); }
   if (isDate(to)) { where.push('e.paid_on <= ?'); args.push(to); }
@@ -287,15 +291,15 @@ async function repeatFields(body = {}, today) {
   if (!Number.isInteger(day) || day < 1 || day > 28) throw bad('Choose the day of the month it is paid, 1 to 28.');
   return {
     vendor_name: row.vendor_name, vendor_list_id: row.vendor_list_id, pay_from: row.pay_from, ref_no: row.ref_no, memo: lines[0].memo,
-    account_list_id: lines[0].account_list_id, amount: lines[0].amount, day, building_id: row.building_id,
+    account_list_id: lines[0].account_list_id, amount: lines[0].amount, day, building_id: row.building_id, place_id: row.place_id,
   };
 }
 
 export async function listRepeats() {
-  return (await db.prepare(`SELECT r.*, a.full_name AS account, pf.full_name AS pay_from_name, b.name AS building FROM expense_repeats r
+  return (await db.prepare(`SELECT r.*, a.full_name AS account, pf.full_name AS pay_from_name, coalesce(b.name, pl.name) AS building, ${OF_PLACE('r')} FROM expense_repeats r
     LEFT JOIN qb_lists a ON a.kind = 'Account' AND a.list_id = r.account_list_id LEFT JOIN qb_lists pf ON pf.kind = 'Account' AND pf.list_id = r.pay_from
-    LEFT JOIN prop_buildings b ON b.id = r.building_id ORDER BY r.active DESC, r.day, lower(r.vendor_name)`).all()).filter((r) => sees(myLimit(), r.building_id, r.created_by))
-    .map((r) => ({ ...r, amount: Number(r.amount) }));
+    LEFT JOIN prop_buildings b ON b.id = r.building_id LEFT JOIN prop_places pl ON pl.id = r.place_id ORDER BY r.active DESC, r.day, lower(r.vendor_name)`).all()).filter((r) => sees(myLimit(), r.building_id, r.created_by, r.of_place))
+    .map(({ of_place, ...r }) => ({ ...r, amount: Number(r.amount) }));
 }
 
 /** A new monthly bill. Its first one is this month if its day is still to come, else next month. */
@@ -333,9 +337,9 @@ export async function runRepeats(today = todayHere()) {
       const paid_on = `${m}-${String(r.day).padStart(2, '0')}`;
       if (paid_on > today) break;
       await tx(async () => {
-        const e = await db.prepare(`INSERT INTO expenses (paid_on, vendor_name, vendor_list_id, pay_from, ref_no, memo, building_id, repeat_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repeat_id, paid_on) DO NOTHING RETURNING id`)
-          .get(paid_on, r.vendor_name, r.vendor_list_id, r.pay_from, r.ref_no, r.memo, r.building_id, r.id);
+        const e = await db.prepare(`INSERT INTO expenses (paid_on, vendor_name, vendor_list_id, pay_from, ref_no, memo, building_id, place_id, repeat_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repeat_id, paid_on) DO NOTHING RETURNING id`)
+          .get(paid_on, r.vendor_name, r.vendor_list_id, r.pay_from, r.ref_no, r.memo, r.building_id, r.place_id, r.id);
         if (e) {
           await db.prepare('INSERT INTO expense_lines (expense_id, account_list_id, amount, memo) VALUES (?, ?, ?, ?)').run(e.id, r.account_list_id, r.amount, r.memo);
           made++;

@@ -1,8 +1,11 @@
 import { Fragment, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Banknote, Wrench, Receipt, CalendarCheck, CalendarClock, DoorOpen, Download, FileText, Hourglass, ListChecks, Loader2, Printer, Table2, UserX } from 'lucide-react';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askFor } from '../lib/picked';
 import { sortRows } from '../lib/reportSort';
 import Select from './Select';
+import PlacePick, { placeOptions } from './PlacePick';
 import DateField from './DateField';
 import DateRange from './DateRange';
 import ColumnPicker, { readColumns, keepColumns, pickColumns } from './ColumnPicker';
@@ -115,9 +118,9 @@ function toPrinter(r) {
 export default function LeasingReports({ name: asked = 'daily', onName: setName, onPay }) {
   const name = listed().some(([k]) => k === asked) ? asked : 'daily';
   const [companies, setCompanies] = useState([]);
-  const [buildings, setBuildings] = useState([]);
+  const spots = useSpots();
   const [tenants, setTenants] = useState([]);
-  const [f, setF] = useState({ company_id: '', building_id: '', days: '90', tenant_id: '', who: 'current' });
+  const [f, setF] = useState({ company_id: '', place: '', days: '90', tenant_id: '', who: 'current' });
   const [dates, setDates] = useState({}); // each report keeps its own: { from, to, as_of }
   const d = dates[name] || {};
   const setD = (patch) => setDates({ ...dates, [name]: { ...d, ...patch } });
@@ -139,21 +142,18 @@ export default function LeasingReports({ name: asked = 'daily', onName: setName,
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   useEffect(() => { api.get('/properties/companies').then(setCompanies).catch(() => {}); api.get('/leasing/tenants').then(setTenants).catch(() => {}); }, []);
-  useEffect(() => {
-    if (!f.company_id) return setBuildings([]);
-    api.get(`/properties/companies/${f.company_id}`).then((c) => setBuildings(c.list)).catch(() => setBuildings([]));
-  }, [f.company_id]);
 
   const waiting = name === 'statement' && !f.tenant_id;
   useEffect(() => {
     setError('');
     if (waiting) return setR(null);
     setBusy(true);
-    const q = new URLSearchParams(Object.entries({ ...f, ...d }).filter(([, v]) => v));
+    const { place, ...rest } = f;
+    const q = new URLSearchParams(Object.entries({ ...rest, ...(name === 'statement' ? {} : askFor(place)), ...d }).filter(([, v]) => v));
     let stale = false;
     api.get(`/leasing/reports/${name}?${q}`).then((x) => { if (!stale) setR(x); }).catch((e) => { if (!stale) { setR(null); setError(e.message); } }).finally(() => { if (!stale) setBusy(false); });
     return () => { stale = true; };
-  }, [name, f.company_id, f.building_id, d.from, d.to, d.as_of, f.days, f.tenant_id, f.who]);
+  }, [name, f.company_id, f.place, d.from, d.to, d.as_of, f.days, f.tenant_id, f.who]);
 
   const hasTotal = r && r.columns.some((c) => c.key in r.total);
   const out = r && { ...r, details: open ? r.details : undefined, total: hasTotal ? r.total : {} }; // what goes to Excel and the printer
@@ -180,13 +180,12 @@ export default function LeasingReports({ name: asked = 'daily', onName: setName,
             </Filter>
           ) : (
             <>
+              {placeOptions(spots, { company: f.company_id }).length > 0 && (
+                <Filter label="Property" wide><PlacePick value={f.place} onChange={set('place')} spots={spots} company={f.company_id} className={SELECT} /></Filter>
+              )}
               <Filter label="Company">
-                <Select value={f.company_id} onChange={(e) => setF({ ...f, company_id: e.target.value, building_id: '' })} aria-label="Company" className={SELECT}
+                <Select value={f.company_id} onChange={(e) => setF({ ...f, company_id: e.target.value, place: '' })} aria-label="Company" className={SELECT}
                   options={[['', 'All companies'], ...companies.map((c) => [c.id, c.name])]} />
-              </Filter>
-              <Filter label="Building">
-                <Select value={f.building_id} onChange={set('building_id')} aria-label="Building" className={SELECT} disabled={!f.company_id}
-                  options={[['', f.company_id ? 'All buildings' : 'Choose a company first'], ...buildings.map((b) => [b.id, b.name])]} />
               </Filter>
             </>
           )}

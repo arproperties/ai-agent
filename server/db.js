@@ -1768,6 +1768,7 @@ await db.exec(`
     created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
   );
   CREATE INDEX IF NOT EXISTS calendar_notes_on ON calendar_notes (on_date);
+  ALTER TABLE calendar_notes ADD COLUMN IF NOT EXISTS place_id INTEGER REFERENCES prop_places(id) ON DELETE SET NULL; -- about a whole property, not one of its buildings: building_id is empty then
   CREATE TABLE IF NOT EXISTS stay_links (
     id SERIAL PRIMARY KEY,
     unit_id INTEGER NOT NULL REFERENCES prop_units(id) ON DELETE CASCADE,
@@ -2334,6 +2335,9 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS idx_expense_lines ON expense_lines(expense_id);
   -- An expense saved before its price is known has no lines yet: the accounts chosen for it wait here (JSON).
   ALTER TABLE expenses ADD COLUMN IF NOT EXISTS later_lines TEXT;
+  -- Paid for a whole property, not for one of its buildings: building_id is empty then.
+  ALTER TABLE expenses ADD COLUMN IF NOT EXISTS place_id INTEGER REFERENCES prop_places(id) ON DELETE SET NULL;
+  ALTER TABLE expense_repeats ADD COLUMN IF NOT EXISTS place_id INTEGER REFERENCES prop_places(id) ON DELETE SET NULL;
 `);
 
 // Rent collected online through Zego, brought in from Zego's payments report (server/zego.js).

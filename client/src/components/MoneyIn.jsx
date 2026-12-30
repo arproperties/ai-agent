@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Loader2, Paperclip, Search } from 'lucide-react';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { isPicked } from '../lib/picked';
 import { money } from '../lib/region';
 import { sortRows } from '../lib/reportSort';
 import { usDate as fmt } from '../lib/usFormat';
 import DateOrder from './DateOrder';
 import DateRange from './DateRange';
 import Pager, { usePaged } from './Pager';
+import PlacePick from './PlacePick';
 
 // Accounts, the money coming in: Payments is every payment of every lease by its date, Deposits every security
 // deposit with where it stands. Both come from server/moneyIn.js. A line opens its lease's payments, for whoever has
@@ -16,7 +19,7 @@ const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-
 const CHIP = (on) => `rounded-full px-3 py-1.5 text-xs ${on ? 'bg-p1/20 text-p1' : 'border border-stroke/70 text-mute hover:text-txt'}`;
 const HEAD = 'text-[11px] font-medium uppercase tracking-wider text-mute';
 const NEWEST = { key: 'date', kind: 'date', dir: -1 };
-export const START = { from: '', to: '', q: '', only: 'all', by: NEWEST };
+export const START = { from: '', to: '', q: '', place: '', only: 'all', by: NEWEST };
 const cents = (n) => Math.round(n * 100) / 100;
 const sum = (rows, f) => cents(rows.reduce((t, r) => t + f(r), 0));
 const signed = (n) => (n < 0 ? `−${money(-n)}` : money(n));
@@ -35,13 +38,14 @@ const Tile = ({ label, value, tone = '', note }) => (
 );
 
 /** Search, the dates and the order, one row on a computer. */
-function Tools({ v, set, placeholder }) {
+function Tools({ v, set, spots, placeholder }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative min-w-[12rem] flex-1">
         <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
         <input value={v.q} onChange={(e) => set({ q: e.target.value })} placeholder={placeholder} aria-label="Search" className={`${FIELD} pl-10`} />
       </div>
+      <PlacePick value={v.place} onChange={(e) => set({ place: e.target.value })} spots={spots} className={`${FIELD} text-sm`} wrap="w-full sm:w-64" />
       <DateRange from={v.from} to={v.to} onChange={(from, to) => set({ from, to })} className="rounded-full border border-stroke px-3.5 py-2 text-sm" />
       <DateOrder newest={!(v.by.key === 'date' && v.by.dir === 1)} onChange={(newest) => set({ by: { ...NEWEST, dir: newest ? -1 : 1 } })} />
     </div>
@@ -80,6 +84,8 @@ const PAY_COLS = 'grid-cols-[1fr_auto] md:grid-cols-[6.5rem_1.2fr_1.4fr_1fr_8rem
 const SHOW = { all: () => true, rent: (r) => r.kind === 'payment' && r.amount > r.deposit, deposit: (r) => r.kind === 'payment' && r.deposit > 0, back: (r) => r.kind === 'back' };
 
 export function PaymentsTab({ v, set, onLease }) {
+  const spots = useSpots();
+  const here = isPicked(v.place, spots);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -91,7 +97,7 @@ export function PaymentsTab({ v, set, onLease }) {
 
   // With one kind chosen, each line counts only that part of it: the deposit in a payment that was rent as well.
   const part = (r) => (v.only === 'deposit' ? r.deposit : v.only === 'rent' ? cents(r.amount - r.deposit) : r.amount);
-  const found = (rows || []).filter((r) => finds(r, v.q, [...r.what, r.method, r.reference, r.recorded_by]));
+  const found = (rows || []).filter((r) => here(r.building_id) && finds(r, v.q, [...r.what, r.method, r.reference, r.recorded_by]));
   const shown = inOrder(found.filter(SHOW[v.only]).map((r) => ({ ...r, part: part(r), for: r.what.join(', ') })), v.by);
   const paged = usePaged(shown, JSON.stringify(v));
   const got = found.filter((r) => r.kind === 'payment');
@@ -106,7 +112,7 @@ export function PaymentsTab({ v, set, onLease }) {
         <Tile label="Deposits received" value={money(deposits)} />
         <Tile label="Deposits given back" value={money(back)} />
       </div>
-      <Tools v={v} set={set} placeholder="Search tenant, unit, reference" />
+      <Tools v={v} set={set} spots={spots} placeholder="Search tenant, unit, reference" />
       <div className="flex flex-wrap gap-1.5">
         {[['all', 'All'], ['rent', 'Rent and charges'], ['deposit', 'Deposits'], ['back', 'Deposits given back']].map(([k, l]) => (
           <button key={k} type="button" onClick={() => set({ only: k })} aria-pressed={v.only === k} className={CHIP(v.only === k)}>{l} <span className="tabular-nums opacity-70">{found.filter(SHOW[k]).length}</span></button>
@@ -161,11 +167,13 @@ const VIEW = { all: () => true, held: (r) => r.status === 'held', over, left: (r
 const DEP_COLS = 'grid-cols-[1fr_auto] md:grid-cols-[6.5rem_1.2fr_1.6fr_10rem_8rem]';
 
 export function DepositsTab({ v, set, onLease }) {
+  const spots = useSpots();
+  const here = isPicked(v.place, spots);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { let on = true; api.get('/accounts/deposits').then((r) => on && setRows(r.rows)).catch((e) => on && setError(e.message)); return () => { on = false; }; }, []);
 
-  const found = (rows || []).filter((r) => finds(r, v.q, [r.note]) && (!v.from || r.date >= v.from) && (!v.to || r.date <= v.to));
+  const found = (rows || []).filter((r) => here(r.building_id) && finds(r, v.q, [r.note]) && (!v.from || r.date >= v.from) && (!v.to || r.date <= v.to));
   // The amount on a line is what it is about: what came back, what is held, or what was asked and has not come in.
   const figure = (r) => (r.refunded != null ? r.refunded : r.held || r.amount);
   const shown = inOrder(found.filter(VIEW[v.only]).map((r) => ({ ...r, figure: figure(r), stands: over(r) ? 'over' : r.status === 'held' && r.reserved ? 'reserved' : r.status })), v.by);
@@ -180,7 +188,7 @@ export function DepositsTab({ v, set, onLease }) {
         <Tile label="Not received yet" value={money(sum(found, (r) => r.left))} tone={found.some(VIEW.left) ? 'text-bad' : ''} />
         <Tile label="Given back" value={money(sum(found, (r) => r.refunded || 0))} note={found.some((r) => r.kept > 0) && <>{money(sum(found, (r) => r.kept))} kept</>} />
       </div>
-      <Tools v={v} set={set} placeholder="Search tenant or unit" />
+      <Tools v={v} set={set} spots={spots} placeholder="Search tenant or unit" />
       <div className="flex flex-wrap gap-1.5">
         {[['all', 'All'], ['held', 'Held'], ['over', 'To give back'], ['left', 'Not received'], ['back', 'Given back or kept']].map(([k, l]) => (
           <button key={k} type="button" onClick={() => set({ only: k })} aria-pressed={v.only === k} className={CHIP(v.only === k)}>{l} <span className="tabular-nums opacity-70">{found.filter(VIEW[k]).length}</span></button>

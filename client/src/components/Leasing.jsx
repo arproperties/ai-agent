@@ -1,14 +1,17 @@
 import TalkBox from './TalkBox';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, Pencil, Trash2, Search, CalendarDays, DoorOpen, Check, X, ChevronLeft, ChevronRight, Paperclip, Banknote, RefreshCw, LayoutGrid, List, BedDouble, BedSingle, Lock, History, ClipboardCheck, ClipboardList, LogIn, Wrench, Upload, CalendarCheck } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askFor, askText, isPicked, pickedOf } from '../lib/picked';
 import { can } from '../lib/modules';
 import { money as aed, currency, region, today } from '../lib/region';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
 import { useBeforeLease } from '../lib/beforeLease';
 import Page from './Page';
 import Select from './Select';
+import PlacePick, { placeOptions } from './PlacePick';
 import DateRange from './DateRange';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
@@ -1228,8 +1231,10 @@ function Bookings({ fresh, at, onEdit, onDocs, onPay, onEnd, onInspect, onWork, 
   // (so the booking just made is at the top), or by start date as the server sends them.
   const [sort, setSort] = useState(() => { try { const k = localStorage.getItem('bookings-order'); return k === 'start' || k === 'added' ? k : 'unit'; } catch { return 'unit'; } });
   const order = (k) => { setSort(k); try { localStorage.setItem('bookings-order', k); } catch { /* private mode: it just is not remembered */ } };
-  const load = () => api.get(`/leasing/bookings?q=${encodeURIComponent(q)}`).then(setRows).catch((e) => setError(e.message));
-  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [q]);
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
+  const load = () => api.get(`/leasing/bookings?q=${encodeURIComponent(q)}${askText(place)}`).then(setRows).catch((e) => setError(e.message));
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [q, place]);
 
   // The dates keep every booking that shares a day with the range: one that began before it and
   // is still running counts. Either end can be left open.
@@ -1242,7 +1247,7 @@ function Bookings({ fresh, at, onEdit, onDocs, onPay, onEnd, onInspect, onWork, 
   const byUnit = (a, b) => (a.building || '').localeCompare(b.building || '') || String(a.unit_no).localeCompare(String(b.unit_no), undefined, { numeric: true }) || (b.start_date || '').localeCompare(a.start_date || '');
   const shown = staged && (sort === 'added' ? [...staged].sort((a, b) => b.id - a.id) : sort === 'unit' ? [...staged].sort(byUnit) : staged);
   const count = (k) => dated?.filter((b) => (k === 'unsigned' ? unsigned(b) : b.stage === k)).length || 0;
-  const paged = usePaged(shown, [q, stage, from, to, sort].join('|')); // cards or table, a page at a time
+  const paged = usePaged(shown, [q, place, stage, from, to, sort].join('|')); // cards or table, a page at a time
   return (
     <div className="space-y-4">
       <div className="flex gap-2">
@@ -1260,6 +1265,7 @@ function Bookings({ fresh, at, onEdit, onDocs, onPay, onEnd, onInspect, onWork, 
           ))}
         </div>
         <span className="ml-auto flex flex-wrap items-center gap-2">
+          <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} className="glass rounded-xl bg-surface px-3.5 py-2 text-sm outline-none" wrap="w-60" />
           <Select value={sort} onChange={(e) => order(e.target.value)} options={[['unit', 'By unit number'], ['added', 'Newest added first'], ['start', 'By start date']]} aria-label="Order" className="glass rounded-xl bg-surface px-3.5 py-2 text-sm outline-none" wrap="w-48" />
           <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} className="glass rounded-xl bg-surface px-3.5 py-2 text-sm outline-none" />
           <ViewToggle view={view} onView={see} />
@@ -1436,6 +1442,8 @@ function Vacant({ onNew, onInspect, onOpen, onReserve }) {
   const before = useBeforeLease();
   const [d, setD] = useState(null);
   const [leases, setLeases] = useState([]);
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
   const [q, setQ] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
@@ -1447,11 +1455,12 @@ function Vacant({ onNew, onInspect, onOpen, onReserve }) {
   const draftOf = new Map(leases.filter((b) => b.stage === 'draft').map((b) => [b.unit_id, b]));
   const nextOf = new Map();
   for (const b of leases.filter((x) => x.stage === 'upcoming' || x.stage === 'reserved').sort((a, b) => a.start_date.localeCompare(b.start_date))) if (!nextOf.has(b.unit_id)) nextOf.set(b.unit_id, b);
-  const all = d && d.buildings.flatMap((b) => b.floors.flat()).filter((u) => u.status === 'vacant')
+  const here = isPicked(place, spots);
+  const all = d && d.buildings.flatMap((b) => b.floors.flat()).filter((u) => u.status === 'vacant' && here(u.building_id))
     .sort((a, b) => (b.days_vacant ?? Infinity) - (a.days_vacant ?? Infinity) || a.building.localeCompare(b.building) || String(a.unit_no).localeCompare(String(b.unit_no), undefined, { numeric: true }));
   const words = q.trim().toLowerCase();
   const shown = all && (words ? all.filter((u) => [u.unit_no, u.building, u.company, u.type, u.floor].join(' ').toLowerCase().includes(words)) : all);
-  const paged = usePaged(shown, q);
+  const paged = usePaged(shown, `${q}|${place}`);
   const empty = (u) => (u.days_vacant == null ? 'Never let' : `${u.days_vacant} day${u.days_vacant === 1 ? '' : 's'}`);
   const action = (u) => {
     const next = nextOf.get(u.unit_id);
@@ -1468,10 +1477,13 @@ function Vacant({ onNew, onInspect, onOpen, onReserve }) {
 
   return (
     <div className="space-y-4">
-      <label className="relative block">
-        <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by unit, building, company or type" className={`${FIELD} pl-10`} />
-      </label>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <label className="relative block min-w-0 flex-1">
+          <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by unit, building, company or type" className={`${FIELD} pl-10`} />
+        </label>
+        <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} className={FIELD} wrap="sm:w-72" />
+      </div>
       {shown && <p className="text-xs text-mute">{shown.length} vacant unit{shown.length === 1 ? '' : 's'}{shown.some((u) => u.reserved) && ` · ${shown.filter((u) => u.reserved).length} of them reserved`}</p>}
       {error && <p className="text-sm text-bad">{error}</p>}
       {!shown ? (!error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />)
@@ -1520,33 +1532,28 @@ const UNIT_CELL = 'sticky left-0 z-10 w-28 shrink-0 border-r border-stroke/50 bg
 const isWeekend = (d) => d.getDay() === 5 || d.getDay() === 6; // Fri, Sat
 
 /**
- * One building over a month, a quarter or a year: a row per unit and a bar per booking.
+ * A whole property, or one building of it, over a month, a quarter or a year: a row per unit and a bar per booking.
  * A bar opens its booking; an empty day starts a new booking of that unit from that day.
  */
 function Calendar({ onEdit, onNew }) {
-  const [companies, setCompanies] = useState([]);
-  const [buildings, setBuildings] = useState([]);
-  const [companyId, setCompanyId] = useState('');
-  const [buildingId, setBuildingId] = useState('');
+  const spots = useSpots();
+  const [place, setPlace] = useState(''); // "p:3" a whole property, "17" one building
   const [view, setView] = useState(1); // months on screen
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [units, setUnits] = useState(null);
   const [bookings, setBookings] = useState([]);
   const scroller = useRef(null);
 
-  useEffect(() => {
-    api.get('/properties/companies').then((cs) => { setCompanies(cs); if (cs[0]) setCompanyId(String(cs[0].id)); }).catch(() => {});
-  }, []);
-  useEffect(() => {
-    if (!companyId) return;
-    api.get(`/properties/companies/${companyId}`).then((c) => { setBuildings(c.list); setBuildingId(c.list[0] ? String(c.list[0].id) : ''); }).catch(() => {});
-  }, [companyId]);
+  const homes = pickedOf(place, spots) || []; // the buildings on screen
+  useEffect(() => { if (spots && !place) setPlace(placeOptions(spots, { must: true })[0]?.value || ''); }, [spots]);
   useEffect(() => {
     setUnits(null);
-    if (!buildingId) return;
-    api.get(`/properties/buildings/${buildingId}`).then((b) => setUnits(b.list)).catch(() => setUnits([]));
-    api.get(`/leasing/bookings?building_id=${buildingId}`).then((r) => setBookings(r.filter((b) => b.status !== 'cancelled'))).catch(() => setBookings([]));
-  }, [buildingId]);
+    if (!homes.length) return undefined;
+    let on = true; // another one may be picked before these are here
+    Promise.all(homes.map((b) => api.get(`/properties/buildings/${b.id}`).then((r) => r.list.map((u) => ({ ...u, home: b }))))).then((all) => on && setUnits(all.flat())).catch(() => on && setUnits([]));
+    api.get(`/leasing/bookings?${new URLSearchParams(askFor(place))}`).then((r) => on && setBookings(r.filter((b) => b.status !== 'cancelled'))).catch(() => on && setBookings([]));
+    return () => { on = false; };
+  }, [place]);
 
   const y = month.getFullYear(), m = month.getMonth();
   const end = new Date(y, m + view, 0); // the last day on screen
@@ -1577,10 +1584,7 @@ function Calendar({ onEdit, onNew }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={companyId} onChange={(e) => setCompanyId(e.target.value)} aria-label="Company" className={SELECT} wrap="min-w-[12rem] flex-1 sm:flex-none"
-          options={companies.map((c) => [c.id, c.name])} />
-        <Select value={buildingId} onChange={(e) => setBuildingId(e.target.value)} aria-label="Building" className={SELECT} wrap="min-w-[12rem] flex-1 sm:flex-none"
-          placeholder={buildings.length === 0 ? 'No buildings' : undefined} options={buildings.map((b) => [b.id, b.name])} />
+        <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} must className={SELECT} wrap="min-w-[12rem] flex-1 sm:w-72 sm:flex-none" />
         <div className="flex rounded-full border border-stroke p-0.5 text-xs">
           {VIEWS.map(([k, l]) => (
             <button key={k} onClick={() => setView(k)} className={`rounded-full px-3 py-1.5 ${view === k ? 'bg-p1/20 text-p1' : 'text-mute hover:text-txt'}`}>{l}</button>
@@ -1602,9 +1606,9 @@ function Calendar({ onEdit, onNew }) {
         <span className="ml-auto">Tap an empty day to lease that unit from that day</span>
       </div>
 
-      {!buildingId ? <p className="py-3 text-sm text-mute">Choose a building.</p>
+      {spots && !homes.length && !place ? <p className="py-3 text-sm text-mute">No buildings</p>
         : !units ? <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
-          : units.length === 0 ? <p className="py-3 text-sm text-mute">This building has no units yet.</p> : (
+          : units.length === 0 ? <p className="py-3 text-sm text-mute">{homes.length > 1 ? 'This property has no units yet.' : 'This building has no units yet.'}</p> : (
             <div ref={scroller} className="overflow-x-auto rounded-2xl border border-stroke bg-surface">
               <div style={{ minWidth: UNIT_W + total * DAY_MIN[view] }}>
                 <div className="flex border-b border-stroke text-[11px] text-mute">
@@ -1623,8 +1627,10 @@ function Calendar({ onEdit, onNew }) {
                     )))}
                   </div>
                 </div>
-                {units.map((u) => (
-                  <div key={u.id} className="flex border-b border-stroke/50 last:border-b-0">
+                {units.map((u, n) => (
+                 <Fragment key={u.id}>
+                  {homes.length > 1 && u.home !== units[n - 1]?.home && <p className="border-b border-stroke/50 bg-white/[0.04] py-1.5 text-xs font-medium"><span className="sticky left-0 px-3">{u.home.name}</span></p>}
+                  <div className="flex border-b border-stroke/50 last:border-b-0">
                     <div className={`${UNIT_CELL} truncate py-2.5 text-sm`}>
                       {u.unit_no}<span className="ml-1.5 text-[11px] text-mute">{u.blocked ? 'Blocked' : u.airbnb ? 'Airbnb' : u.type}</span>
                     </div>
@@ -1635,7 +1641,7 @@ function Calendar({ onEdit, onNew }) {
                             // In a month-wide cell, the day is where along it the tap landed.
                             const box = e.currentTarget.getBoundingClientRect();
                             const n = Math.min(s.days - 1, Math.max(0, Math.floor(((document.documentElement.dir === 'rtl' ? box.right - e.clientX : e.clientX - box.left) / box.width) * s.days)));
-                            onNew({ company_id: companyId, building_id: buildingId, unit_id: u.id, start_date: iso(new Date(s.start.getFullYear(), s.start.getMonth(), s.start.getDate() + n)) });
+                            onNew({ company_id: String(u.home.company_id), building_id: String(u.home.id), unit_id: u.id, start_date: iso(new Date(s.start.getFullYear(), s.start.getMonth(), s.start.getDate() + n)) });
                           }}
                           title={u.blocked ? 'Blocked' : view === 1 ? `Lease unit ${u.unit_no} from ${iso(s.start)}` : `Lease unit ${u.unit_no}`}
                           className={`h-full shrink-0 border-l border-stroke/30 ${u.blocked ? 'cursor-not-allowed bg-white/[0.04]' : 'hover:bg-p1/10'} ${view === 1 && isWeekend(s.start) ? 'bg-white/[0.03]' : ''} ${view === 1 && iso(s.start) === today ? 'bg-p1/[0.07]' : ''}`} />
@@ -1654,6 +1660,7 @@ function Calendar({ onEdit, onNew }) {
                       {todayAt != null && <span aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-p1" style={{ insetInlineStart: share(todayAt + 0.5) }} />}
                     </div>
                   </div>
+                 </Fragment>
                 ))}
               </div>
             </div>

@@ -135,7 +135,7 @@ const RULES = [
   [/^\/leasing\/sources(\/|$)/, ['sources', 'leasing', 'prospects'], ['sources', 'leasing']], // a prospect picks where they came from
   [/^\/leasing\/(units\/[^/]+\/(inspections|turn)|inspections|inspection-photos|turns)(\/|$)/, ['leasing', 'properties'], ['leasing', 'properties']],
   [/^\/leasing\/(available|bookings|reservations|installments|payments|charges|slips|docs)(\/|$)/, ['leasing'], ['leasing']], // charges: taking off one added by hand; slips: Riley reading a payment slip
-  [/^\/leasing\/places\/?$/, ANYONE, MASTER], // the names of their own properties, for the switch in the menu
+  [/^\/leasing\/places(?:\/buildings)?\/?$/, ANYONE, MASTER], // the names of their own properties, for the switch in the menu, and of their buildings
   [/^\/leasing\/lease-defaults$/, ['leasing'], MASTER], // what a new lease's contract starts from; changing the usual amounts is the master's
   [/^\/leasing(\/|$)/, MASTER, MASTER], // a leasing route with no line above is the master's until it is given one
   [/^\/properties\/renewals(\/|$)/, ['documents'], ['documents']],

@@ -6,7 +6,8 @@ import { Check, ChevronDown, Plus, Search } from 'lucide-react';
 // theme and cannot be searched, so nothing in the app uses one: this draws its own list
 // from the theme's tokens, with a search box on top.
 //
-// `options` is a list of { value, label }, [value, label] pairs, or bare strings. onChange
+// `options` is a list of { value, label }, [value, label] pairs, or bare strings. One with `under` stands under
+// the one before it, and `note` is a word beside it in the list. onChange
 // gets the same `e.target.value` a <select> would give, so a form's setters fit both.
 // `className` is the look of the field; `wrap` sizes it inside its row.
 // With `onCreate`, a name typed in the search that is not in the list can be added to it:
@@ -126,7 +127,8 @@ export default function Select({ value, onChange, onCreate, options, placeholder
                 <button key={String(o.value)} type="button" role="option" aria-selected={on} data-at={i === at ? '' : undefined}
                   onClick={() => choose(o)} onMouseMove={() => setAt(i)}
                   className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left ${i === at ? 'bg-white/10' : ''} ${on ? 'text-p1' : ''}`}>
-                  <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                  <span className={`min-w-0 flex-1 truncate ${o.under ? 'pl-4' : ''} ${o.note ? 'font-medium' : ''}`}>{o.label}</span>
+                  {o.note && <span className="shrink-0 text-xs text-mute">{o.note}</span>}
                   {on && <Check size={15} className="shrink-0" />}
                 </button>
               );

@@ -130,6 +130,28 @@ export async function placesToPick() {
   return rows.map((p) => ({ ...p, city: p.city || (p.name.toLowerCase() === GIVEN.name.toLowerCase() ? GIVEN.city : null) }));
 }
 
+/**
+ * What a list can be shown for (client PlacePick.jsx): { places: [{ id, name, city, buildings }], loose }, only what is
+ * theirs. A building is { id, name, company_id }; `loose` are the ones that belong to no property.
+ */
+export async function spotsToPick() {
+  const { onlyMine } = await import('./buildingAccess.js');
+  const mine = onlyMine('b.id');
+  const rows = await db.prepare(`SELECT b.id, b.name, b.company_id, b.place_id, p.name AS place, coalesce(p.city, b.city) AS city FROM prop_buildings b LEFT JOIN prop_places p ON p.id = b.place_id
+    ${mine ? `WHERE ${mine.sql}` : ''} ORDER BY lower(p.name), b.id`).all(...(mine?.args || []));
+  const places = new Map();
+  const loose = [];
+  for (const r of rows) {
+    const b = { id: r.id, name: r.name, company_id: r.company_id };
+    if (!r.place_id) { loose.push(b); continue; }
+    if (!places.has(r.place_id)) places.set(r.place_id, { id: r.place_id, name: r.place, city: r.city, buildings: [] });
+    places.get(r.place_id).buildings.push(b);
+  }
+  const inOrder = (list) => list.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })); // 2 before 10
+  for (const p of places.values()) inOrder(p.buildings);
+  return { places: [...places.values()], loose: inOrder(loose) };
+}
+
 /** A property with no building left can be taken off the list. */
 export async function removePlace(id) {
   const p = await mustPlace(id);

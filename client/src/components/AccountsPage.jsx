@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, Clock, Download, KeyRound, Loader2, Paperclip, Pause, Pencil, Play, Plus, Power, RefreshCw, Receipt, RotateCcw, Search, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { atPlace, useSpots } from '../lib/at';
+import { askFor, pickedOf } from '../lib/picked';
 import { can } from '../lib/modules';
 import { money } from '../lib/region';
 import { usDate as fmt } from '../lib/usFormat';
 import Page from './Page';
 import Select from './Select';
+import PlacePick, { placeValue } from './PlacePick';
 import DateField from './DateField';
 import DateOrder from './DateOrder';
 import DateRange from './DateRange';
@@ -56,9 +59,14 @@ const NEW_LINE = () => ({ account_list_id: '', amount: '', memo: '' });
 const withPending = (vendors, start) => (start?.vendor_name && !start.vendor_list_id ? [...vendors, { id: `new:${start.vendor_name}`, name: `${start.vendor_name} (new)` }] : vendors);
 const pendingId = (start) => (start?.vendor_name && !start.vendor_list_id ? { vendor_list_id: `new:${start.vendor_name}` } : {});
 
-function ExpenseForm({ start, c, master, onDone, onCancel }) {
+/** What an expense was for, as the form picks it: a building, a whole property, or nothing in particular. */
+const whereOf = (x) => (x?.building_id ? String(x.building_id) : x?.place_id ? `p:${x.place_id}` : '');
+/** A new one starts with the property that is being looked at. */
+const usual = (picked, spots) => { const at = atPlace() && spots?.places[0]; return picked || (at ? placeValue(at) : ''); };
+
+function ExpenseForm({ start, at = '', spots, c, master, onDone, onCancel }) {
   const [v, setV] = useState(() => ({
-    paid_on: today(), vendor_list_id: '', vendor_name: '', pay_from: c.pay_from[0]?.id || '', ref_no: '', memo: '', building_id: '', unit_id: '',
+    paid_on: today(), vendor_list_id: '', vendor_name: '', pay_from: c.pay_from[0]?.id || '', ref_no: '', memo: '', where: start ? whereOf(start) : at, unit_id: '',
     ...start, ...pendingId(start), lines: start?.lines?.length ? start.lines.map((l) => ({ account_list_id: l.account_list_id, amount: String(l.amount), memo: l.memo || '' }))
       : start?.later_lines?.length ? start.later_lines.map((l) => ({ account_list_id: l.account_list_id, amount: '', memo: l.memo || '' })) : [NEW_LINE()],
   }));
@@ -104,7 +112,7 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
     const form = new FormData();
     const body = {
       paid_on: v.paid_on, vendor_list_id: isNew ? '' : v.vendor_list_id, vendor_name: isNew ? v.vendor_list_id.slice(4) : v.vendor_name,
-      pay_from: v.pay_from, ref_no: v.ref_no, memo: v.memo, building_id: v.building_id || '', unit_id: v.unit_id || '', price_later: waits ? 'true' : '',
+      pay_from: v.pay_from, ref_no: v.ref_no, memo: v.memo, building_id: '', place_id: '', ...askFor(v.where), unit_id: v.unit_id || '', price_later: waits ? 'true' : '',
       lines: JSON.stringify(v.lines.filter((l) => l.account_list_id || Number(l.amount)).map((l) => ({ ...l, amount: Number(l.amount) }))),
     };
     Object.entries(body).forEach(([k, x]) => form.append(k, x ?? ''));
@@ -119,7 +127,8 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
     try { await api.del(`/accounts/expenses/${start.id}`); onDone(null); } catch (err) { setError(err.message); }
   };
 
-  const units = c.units.filter((u) => String(u.building_id) === String(v.building_id));
+  const homes = new Map((pickedOf(v.where, spots) || []).map((b) => [b.id, b.name]));
+  const units = v.where ? c.units.filter((u) => homes.has(u.building_id)) : [];
   return (
     <form onSubmit={save} className="max-w-3xl space-y-5">
       <div className={CARD}>
@@ -155,14 +164,13 @@ function ExpenseForm({ start, c, master, onDone, onCancel }) {
           </div>
         </Label>
         <Label text="Memo"><input value={v.memo || ''} onChange={set('memo')} maxLength={500} placeholder="INV. # 1672, account number…" className={FIELD} /></Label>
-        <Label text="Building">
-          <Select value={v.building_id || ''} onChange={(e) => setV({ ...v, building_id: e.target.value, unit_id: '' })} aria-label="Building" className={FIELD}
-            options={[{ value: '', label: 'None' }, ...c.buildings.map((b) => ({ value: b.id, label: b.name }))]} placeholder="None" />
+        <Label text="Property">
+          <PlacePick value={v.where} onChange={(e) => setV({ ...v, where: e.target.value, unit_id: '' })} spots={spots} none="None" className={FIELD} />
         </Label>
         {units.length > 0 && (
           <Label text="Unit">
-            <Select value={v.unit_id || ''} onChange={set('unit_id')} aria-label="Unit" className={FIELD} placeholder="The whole building"
-              options={[{ value: '', label: 'The whole building' }, ...units.map((u) => ({ value: u.id, label: `Unit ${u.unit_no}` }))]} />
+            <Select value={v.unit_id || ''} onChange={set('unit_id')} aria-label="Unit" className={FIELD} placeholder={homes.size > 1 ? 'The whole property' : 'The whole building'}
+              options={[{ value: '', label: homes.size > 1 ? 'The whole property' : 'The whole building' }, ...units.map((u) => ({ value: u.id, label: homes.size > 1 ? `Unit ${u.unit_no} · ${homes.get(u.building_id)}` : `Unit ${u.unit_no}` }))]} />
           </Label>
         )}
       </div>
@@ -216,12 +224,14 @@ function ExpensesTab({ c, master }) {
   const [unpriced, setUnpriced] = useState(false); // only those whose price is still to come
   const [dates, setDates] = useState({ from: '', to: '' });
   const [newest, setNewest] = useState(true);
-  const load = () => api.get(`/accounts/expenses?${new URLSearchParams({ q: q.trim(), ...dates, order: newest ? 'newest' : 'oldest' })}`).then(setRows).catch((e) => setError(e.message));
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [q, dates, newest]);
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
+  const load = () => api.get(`/accounts/expenses?${new URLSearchParams({ q: q.trim(), ...dates, ...askFor(place), order: newest ? 'newest' : 'oldest' })}`).then(setRows).catch((e) => setError(e.message));
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [q, dates, newest, place]);
 
   if (form) {
     const back = () => { setForm(null); load(); };
-    return <ExpenseForm start={form.id ? form : null} c={c} master={master} onCancel={back} onDone={back} />;
+    return <ExpenseForm start={form.id ? form : null} at={usual(place, spots)} spots={spots} c={c} master={master} onCancel={back} onDone={back} />;
   }
   const waiting = (rows || []).filter((e) => e.price_later);
   const shown = unpriced && waiting.length ? waiting : rows;
@@ -233,6 +243,7 @@ function ExpensesTab({ c, master }) {
           <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, account, memo, check no." aria-label="Search expenses" className={`${FIELD} pl-10`} />
         </div>
+        <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} className={`${FIELD} text-sm`} wrap="w-full sm:w-64" />
         <DateRange from={dates.from} to={dates.to} onChange={(from, to) => setDates({ from, to })} className="rounded-full border border-stroke px-3.5 py-2 text-sm" />
         <DateOrder newest={newest} onChange={setNewest} />
         {canDo('add') && <button onClick={() => setForm({})} className={PRIMARY}><Plus size={16} /> New expense</button>}
@@ -242,7 +253,7 @@ function ExpensesTab({ c, master }) {
         <button onClick={() => setUnpriced(!unpriced)} aria-pressed={unpriced} className={CHIP(unpriced)}>{waiting.length} with the price to come</button>
       )}
       {!rows ? !error && <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
-        : rows.length === 0 ? <p className="py-3 text-sm text-mute">{q.trim() || dates.from || dates.to ? 'Nothing matches.' : 'No expenses yet. Add one with its receipt, and it goes to QuickBooks by itself.'}</p> : (
+        : rows.length === 0 ? <p className="py-3 text-sm text-mute">{q.trim() || dates.from || dates.to || place ? 'Nothing matches.' : 'No expenses yet. Add one with its receipt, and it goes to QuickBooks by itself.'}</p> : (
           <ul className="space-y-2">
             {shown.map((e) => (
               <li key={e.id}>
@@ -270,15 +281,16 @@ function ExpensesTab({ c, master }) {
 
 // ---------- monthly bills ----------
 
-function RepeatForm({ start, c, onDone, onCancel }) {
-  const [v, setV] = useState({ vendor_list_id: '', pay_from: c.pay_from[0]?.id || '', ref_no: 'ACH', account_list_id: '', amount: '', memo: '', day: '1', building_id: '', ...start, ...pendingId(start), ...(start && { amount: String(start.amount), day: String(start.day) }) });
+function RepeatForm({ start, at = '', spots, c, onDone, onCancel }) {
+  const [v, setV] = useState({ vendor_list_id: '', pay_from: c.pay_from[0]?.id || '', ref_no: 'ACH', account_list_id: '', amount: '', memo: '', day: '1', where: start ? whereOf(start) : at, ...start, ...pendingId(start), ...(start && { amount: String(start.amount), day: String(start.day) }) });
   const [vendors, setVendors] = useState(() => withPending(c.vendors, start));
   const [error, setError] = useState('');
   const set = (f) => (e) => setV({ ...v, [f]: e.target.value });
   const save = async (e) => {
     e.preventDefault();
     const isNew = String(v.vendor_list_id).startsWith('new:');
-    const body = { ...v, vendor_list_id: isNew ? '' : v.vendor_list_id, vendor_name: isNew ? v.vendor_list_id.slice(4) : v.vendor_name, amount: Number(v.amount), day: Number(v.day) };
+    const { where, ...rest } = v;
+    const body = { ...rest, building_id: '', place_id: '', ...askFor(where), vendor_list_id: isNew ? '' : v.vendor_list_id, vendor_name: isNew ? v.vendor_list_id.slice(4) : v.vendor_name, amount: Number(v.amount), day: Number(v.day) };
     try { await (start?.id ? api.put(`/accounts/repeats/${start.id}`, body) : api.post('/accounts/repeats', body)); onDone(); } catch (err) { setError(err.message); }
   };
   return (
@@ -297,9 +309,8 @@ function RepeatForm({ start, c, onDone, onCancel }) {
         <Label text="Paid from" need><Select value={v.pay_from} onChange={set('pay_from')} aria-label="Paid from" className={FIELD} options={c.pay_from.map((p) => ({ value: p.id, label: p.name }))} /></Label>
         <Label text="Check no., ACH or DD"><input value={v.ref_no || ''} onChange={set('ref_no')} maxLength={11} className={FIELD} /></Label>
         <Label text="Memo"><input value={v.memo || ''} onChange={set('memo')} maxLength={200} placeholder="Account number, what it covers" className={FIELD} /></Label>
-        <Label text="Building">
-          <Select value={v.building_id || ''} onChange={set('building_id')} aria-label="Building" className={FIELD} placeholder="None"
-            options={[{ value: '', label: 'None' }, ...c.buildings.map((b) => ({ value: b.id, label: b.name }))]} />
+        <Label text="Property">
+          <PlacePick value={v.where} onChange={set('where')} spots={spots} none="None" className={FIELD} />
         </Label>
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -316,10 +327,11 @@ function MonthlyTab({ c }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState(null);
+  const spots = useSpots();
   const load = () => api.get('/accounts/repeats').then(setRows).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
   const act = async (fn) => { try { await fn(); load(); } catch (e) { setError(e.message); } };
-  if (form) return <RepeatForm start={form.id ? form : null} c={c} onCancel={() => setForm(null)} onDone={() => { setForm(null); load(); }} />;
+  if (form) return <RepeatForm start={form.id ? form : null} at={usual('', spots)} spots={spots} c={c} onCancel={() => setForm(null)} onDone={() => { setForm(null); load(); }} />;
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">

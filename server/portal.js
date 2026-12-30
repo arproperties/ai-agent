@@ -378,7 +378,9 @@ async function announcementsFor(account, today) {
 export async function listAnnouncements(today = todayHere()) {
   const limit = myLimit();
   const rows = await db.prepare(`SELECT a.id, a.title, a.body, a.building_id, a.booking_id, a.building_ids, un.building_id AS lease_building,
-      (SELECT string_agg(x.name, ', ' ORDER BY lower(x.name)) FROM prop_buildings x WHERE x.id = ANY(a.building_ids)) AS places, ${day('a.until')} AS until, a.created_at, bl.name AS building, u.name AS by,
+      (SELECT string_agg(g.name, ', ' ORDER BY lower(g.name)) FROM ( -- a whole property by its own name, not every building of it
+        SELECT CASE WHEN pl.id IS NOT NULL AND count(*) = (SELECT count(*) FROM prop_buildings y WHERE y.place_id = pl.id) THEN pl.name ELSE string_agg(x.name, ', ' ORDER BY lower(x.name)) END AS name
+        FROM prop_buildings x LEFT JOIN prop_places pl ON pl.id = x.place_id WHERE x.id = ANY(a.building_ids) GROUP BY pl.id, pl.name) g) AS places, ${day('a.until')} AS until, a.created_at, bl.name AS building, u.name AS by,
       t.full_name AS tenant, un.unit_no, (a.until IS NOT NULL AND a.until < ?::date) AS past
     FROM portal_announcements a LEFT JOIN prop_buildings bl ON bl.id = a.building_id LEFT JOIN users u ON u.id = a.created_by
     LEFT JOIN lease_bookings b ON b.id = a.booking_id LEFT JOIN lease_tenants t ON t.id = b.tenant_id LEFT JOIN prop_units un ON un.id = b.unit_id
@@ -409,14 +411,17 @@ export async function addAnnouncement(body = {}, by) {
   if (!text) throw bad('Write the notice.');
   const building = Number(body.building_id) || null;
   const booking = Number(body.booking_id) || null;
-  if (building && booking) throw bad('Send it to a building or to one lease, not both.');
+  const place = Number(body.place_id) || null; // a whole property: every building of it
+  if ([building, booking, place].filter(Boolean).length > 1) throw bad('Send it to a property, to a building or to one lease, not to more than one of them.');
   if (building && !(await db.prepare('SELECT 1 FROM prop_buildings WHERE id = ?').get(building))) throw bad('That building was not found.');
   if (booking) await getBooking(booking);
   const until = clean(body.until, 10) || null;
   if (until && !isDate(until)) throw bad('The last day is not a date.');
   // "Every tenant" from somebody limited is every tenant of their own properties, as they are now.
   const limit = myLimit();
-  const several = limit && !building && !booking ? limit.ids : null;
+  const of = place && (await db.prepare('SELECT id FROM prop_buildings WHERE place_id = ? ORDER BY id').all(place)).map((b) => b.id).filter((b) => sees(limit, b));
+  if (of && !of.length) throw bad('That property was not found.', 404);
+  const several = of || (limit && !building && !booking ? limit.ids : null);
   if (several && !several.length) throw bad('You have no property to send a notice to. Ask the master.', 403);
   const { id } = await db.prepare('INSERT INTO portal_announcements (title, body, building_id, booking_id, building_ids, until, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id')
     .run(title, text, building, booking, several, until, by ?? null);

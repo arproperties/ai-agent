@@ -15,7 +15,7 @@ import { agreedNumbers } from './textConsent.js';
 import { myLimit, myTenants, mustBeMine, onlyMine, sees } from './buildingAccess.js';
 import { fixedName, lookalike } from './chargeNames.js';
 import { cleanTerms, getDefaults, saveDefaults, DEFAULT_FIELDS, termsOf } from './leaseTerms.js';
-import { placesToPick, placeToSet } from './placeStore.js';
+import { placesToPick, spotsToPick, placeToSet } from './placeStore.js';
 
 export { todayHere };
 
@@ -2110,6 +2110,7 @@ leasingRoutes.delete('/services/:id', wrap(async (req, res) => res.json(await re
 leasingRoutes.get('/lease-defaults', wrap(async (req, res) => res.json({ values: await getDefaults(req.query.building_id), may: req.user.role === 'master', place: await placeToSet(req.query.building_id), paper: await paperState(), fields: DEFAULT_FIELDS.map(([key, name, kind]) => ({ key, name, kind })) })));
 // The properties to switch between at the top of the menu: theirs, each with its city.
 leasingRoutes.get('/places', wrap(async (req, res) => res.json(await placesToPick())));
+leasingRoutes.get('/places/buildings', wrap(async (req, res) => res.json(await spotsToPick())));
 leasingRoutes.put('/lease-defaults', wrap(async (req, res) => res.json({ values: await saveDefaults(req.body) })));
 // The lease paper itself (server/leaseForm.js): whether it is on this server, and putting it there. The master's.
 const paperState = async () => { const { paper, FORM } = await import('./leaseForm.js'); return { in_use: !!paper(), late_initial: FORM.late_initial, late_daily: FORM.late_daily, late_days: FORM.late_days, late_cap: FORM.late_cap }; };

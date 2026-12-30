@@ -3,9 +3,12 @@ import { Fragment, useEffect, useState } from 'react';
 import { BadgeDollarSign, Loader2, Plus, Pencil, Trash2, Search, FileSignature, BellRing, ListOrdered, MessageSquareText, Reply, CalendarCheck } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askText } from '../lib/picked';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
 import { STATUSES } from '../lib/prospects';
 import Select from './Select';
+import PlacePick from './PlacePick';
 import DateField from './DateField';
 import PhoneField from './PhoneField';
 import Pager, { usePaged } from './Pager';
@@ -131,12 +134,14 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
   const [editing, setEditing] = useState(null); // an id, or 'new'
   const [places, setPlaces] = useState({ buildings: [], units: [] });
   const [sources, setSources] = useState([]);
   const [error, setError] = useState('');
-  const load = () => api.get(`/leasing/prospects?q=${encodeURIComponent(q)}`).then(setRows).catch((e) => setError(e.message));
-  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [q]);
+  const load = () => api.get(`/leasing/prospects?q=${encodeURIComponent(q)}${askText(place)}`).then(setRows).catch((e) => setError(e.message));
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [q, place]);
   useEffect(() => {
     api.get('/properties/places').then(setPlaces).catch(() => {});
     api.get('/leasing/sources').then(setSources).catch(() => {});
@@ -148,7 +153,7 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
 
   const count = (k) => (rows || []).filter((p) => !k || stage(p) === k).length;
   const shown = rows && rows.filter((p) => !filter || stage(p) === filter);
-  const paged = usePaged(shown, [q, filter].join('|'));
+  const paged = usePaged(shown, [q, filter, place].join('|'));
   const done = () => { setEditing(null); setJoining(null); setWriting(null); setPricing(null); load(); };
   const canWrite = (p) => canDo('add') && !p.leased && p.status !== 'lost';
   const write = (ids, one) => <div className="rounded-2xl border border-p1/40 p-4 md:col-span-2 xl:col-span-3"><p className="mb-3 font-medium">{one ? `Text or email ${one.full_name}` : 'Text or email prospects'}</p><ProspectTexts ids={ids} one={!!one} onDone={done} onCancel={() => setWriting(null)} /></div>;
@@ -171,10 +176,13 @@ export default function Prospects({ canLease, onLease, onReserve, waitlist = fal
   return (
     <div className="space-y-4">
       {tabs}
-      <label className="relative block">
-        <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search prospects by name, phone, email or notes" className={`${FIELD} pl-10`} />
-      </label>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <label className="relative block min-w-0 flex-1">
+          <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search prospects by name, phone, email or notes" className={`${FIELD} pl-10`} />
+        </label>
+        <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} className={FIELD} wrap="sm:w-64" />
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         {FILTERS.map(([k, label]) => (
           <button key={k} onClick={() => setFilter(k)}

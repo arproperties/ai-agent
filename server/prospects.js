@@ -106,10 +106,11 @@ async function fields(body = {}, was = null) {
 }
 
 /** Prospects: the ones to follow up today first, then by follow-up day, then newest. `q` matches name, phone, email, notes. */
-export async function listProspects({ q, status } = {}, today = todayHere()) {
+export async function listProspects({ q, status, building_id } = {}, today = todayHere()) {
   const where = [];
   const args = [];
   if (KEYS.includes(status)) { where.push('p.status = ?'); args.push(status); }
+  if (Number(building_id)) { where.push('p.building_id = ?'); args.push(Number(building_id)); }
   const mine = onlyMine('p.building_id', 'p.created_by');
   if (mine) { where.push(mine.sql); args.push(...mine.args); }
   const words = String(q ?? '').trim().toLowerCase();

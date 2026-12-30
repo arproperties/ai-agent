@@ -5,6 +5,7 @@ import { clockHere, msHere, todayHere } from './leasingRegion.js';
 import { LIVE } from './workOrders.js';
 import { userModules } from './modules.js';
 import { mustBeMine, onlyMine } from './buildingAccess.js';
+import { mustPlace } from './placeStore.js';
 import { getProspect, updateProspect } from './prospects.js';
 import { lookOf } from './look.js';
 import { addLink, addStay, listLinks, removeLink, removeStay, setStayUnit, staysBetween, syncAll } from './stays.js';
@@ -22,20 +23,20 @@ const text = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, 
 const day = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-const NOTE = `SELECT n.id, n.title, n.note, ${day('n.on_date')} AS date, ${day('n.until')} AS until, n.at_time AS time, n.building_id, n.unit_id, n.tenant_id, n.done_at, n.created_by, n.color, n.look, b.name AS building, u.unit_no, t.full_name AS tenant, w.name AS by
-  FROM calendar_notes n LEFT JOIN prop_buildings b ON b.id = n.building_id LEFT JOIN prop_units u ON u.id = n.unit_id LEFT JOIN lease_tenants t ON t.id = n.tenant_id LEFT JOIN users w ON w.id = n.created_by`;
+const NOTE = `SELECT n.id, n.title, n.note, ${day('n.on_date')} AS date, ${day('n.until')} AS until, n.at_time AS time, n.building_id, n.place_id AS whole_place, coalesce(b.place_id, n.place_id) AS place_id, n.unit_id, n.tenant_id, n.done_at, n.created_by, n.color, n.look, coalesce(b.name, pl.name) AS building, u.unit_no, t.full_name AS tenant, w.name AS by
+  FROM calendar_notes n LEFT JOIN prop_buildings b ON b.id = n.building_id LEFT JOIN prop_places pl ON pl.id = n.place_id LEFT JOIN prop_units u ON u.id = n.unit_id LEFT JOIN lease_tenants t ON t.id = n.tenant_id LEFT JOIN users w ON w.id = n.created_by`;
 
-/** Everything from one day to another: { items, kinds }. Each: kind, date, until (the last day), time, title, sub, unit, building, and the id of what it is. */
+/** Everything from one day to another: { items, kinds }. Each: kind, date, until (the last day), time, title, sub, unit, building, place (the id of the property), and the id of what it is. */
 export async function between(from, to, user) {
   if (!isDate(String(from)) || !isDate(String(to)) || to < from) throw bad('Choose the days to show.');
   if (Date.parse(to) - Date.parse(from) > 400 * 86400_000) throw bad('That is too many days at once.');
   const have = await userModules(user);
   const items = [];
-  const add = (kind, r, x) => items.push({ kind, key: `${kind}:${r.id}`, id: r.id, unit: r.unit_no || null, building: r.building || null, ...x });
+  const add = (kind, r, x) => items.push({ kind, key: `${kind}:${r.id}`, id: r.id, unit: r.unit_no || null, building: r.building || null, place: r.place_id ?? null, ...x });
   const rows = (sql, col, ...args) => { const mine = onlyMine(col, col === 'p.building_id' ? 'p.created_by' : null); return db.prepare(`${sql}${mine ? ` AND ${mine.sql}` : ''}`).all(...args, ...(mine?.args || [])); };
 
   if (have.includes('prospects')) {
-    const P = 'SELECT p.id, p.full_name, p.phone, p.email, p.viewing_at, p.status, p.source, p.tour_time, ' + day('p.tour_wanted') + ' AS wanted, b.name AS building, u.unit_no FROM lease_prospects p LEFT JOIN prop_buildings b ON b.id = p.building_id LEFT JOIN prop_units u ON u.id = p.unit_id';
+    const P = 'SELECT p.id, p.full_name, p.phone, p.email, p.viewing_at, p.status, p.source, p.tour_time, ' + day('p.tour_wanted') + ' AS wanted, b.name AS building, b.place_id, u.unit_no FROM lease_prospects p LEFT JOIN prop_buildings b ON b.id = p.building_id LEFT JOIN prop_units u ON u.id = p.unit_id';
     for (const p of await rows(`${P} WHERE p.viewing_at >= ? AND p.viewing_at < ? AND p.status <> 'lost'`, 'p.building_id', msHere(from, '00:00'), msHere(to, '23:59') + 60_000)) {
       const c = clockHere(p.viewing_at);
       add('tour', p, { date: c.date, time: c.time, title: p.full_name, sub: [p.phone, p.source].filter(Boolean).join(' · '), phone: p.phone, email: p.email });
@@ -47,12 +48,12 @@ export async function between(from, to, user) {
   for (const s of await staysBetween(from, to)) {
     add('stay', s, { date: s.start, until: s.end, title: s.blocked ? 'Closed nights' : s.guest || `${s.sites[0]} guest`, sub: [s.listing, s.sites.join(' + '), s.code, s.phone4 && `phone ends ${s.phone4}`].filter(Boolean).join(' · '), note: s.note, blocked: s.blocked, site: s.sites[0], clash: s.clash, by_hand: s.by_hand, no_unit: !s.unit_id });
   }
-  const notes = onlyMine('n.building_id', 'n.created_by');
+  const notes = onlyMine('n.building_id', 'n.created_by', undefined, 'n.place_id');
   for (const n of await db.prepare(`${NOTE} WHERE n.on_date <= ?::date AND coalesce(n.until, n.on_date) >= ?::date${notes ? ` AND ${notes.sql}` : ''}`).all(to, from, ...(notes?.args || []))) {
-    add('note', n, { date: n.date, until: n.until, time: n.time, title: n.title, sub: [n.tenant && `From ${n.tenant}`, n.by && `by ${n.by}`].filter(Boolean).join(' · '), note: n.note, color: n.color, look: n.look, done: !!n.done_at, mine: n.created_by === user.id, raw: { building_id: n.building_id, unit_id: n.unit_id, tenant_id: n.tenant_id } });
+    add('note', n, { date: n.date, until: n.until, time: n.time, title: n.title, sub: [n.tenant && `From ${n.tenant}`, n.by && `by ${n.by}`].filter(Boolean).join(' · '), note: n.note, color: n.color, look: n.look, done: !!n.done_at, mine: n.created_by === user.id, raw: { building_id: n.building_id, place_id: n.whole_place, unit_id: n.unit_id, tenant_id: n.tenant_id } });
   }
   if (have.includes('leasing')) {
-    const L = `SELECT b.id, b.status, b.renewed_from, ${day('b.start_date')} AS start, ${day('b.end_date')} AS "end", ${day('b.expected_move_out')} AS leaving, t.full_name AS tenant, u.unit_no, bl.name AS building,
+    const L = `SELECT b.id, b.status, b.renewed_from, ${day('b.start_date')} AS start, ${day('b.end_date')} AS "end", ${day('b.expected_move_out')} AS leaving, t.full_name AS tenant, u.unit_no, bl.name AS building, bl.place_id,
         EXISTS (SELECT 1 FROM lease_bookings n WHERE n.unit_id = b.unit_id AND n.tenant_id = b.tenant_id AND n.status = 'confirmed' AND n.start_date > b.end_date) AS stays_on
       FROM lease_bookings b JOIN lease_tenants t ON t.id = b.tenant_id JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id`;
     for (const b of await rows(`${L} WHERE (b.status = 'confirmed' OR (b.status = 'draft' AND b.reserved_on IS NOT NULL)) AND b.renewed_from IS NULL AND b.start_date BETWEEN ?::date AND ?::date`, 'bl.id', from, to)) {
@@ -63,7 +64,7 @@ export async function between(from, to, user) {
     }
   }
   if (have.includes('workorders')) {
-    for (const w of await rows(`SELECT w.id, w.detail, w.priority, w.assigned_to, ${day('w.scheduled_on')} AS date, u.unit_no, w.area, b.name AS building FROM lease_work_orders w LEFT JOIN prop_units u ON u.id = w.unit_id JOIN prop_buildings b ON b.id = coalesce(u.building_id, w.building_id)
+    for (const w of await rows(`SELECT w.id, w.detail, w.priority, w.assigned_to, ${day('w.scheduled_on')} AS date, u.unit_no, w.area, b.name AS building, b.place_id FROM lease_work_orders w LEFT JOIN prop_units u ON u.id = w.unit_id JOIN prop_buildings b ON b.id = coalesce(u.building_id, w.building_id)
       WHERE w.scheduled_on BETWEEN ?::date AND ?::date AND w.status = ANY(?::text[])`, 'b.id', from, to, LIVE)) {
       add('repair', w, { date: w.date, title: [w.area, w.detail].filter(Boolean).join(': ').slice(0, 120), sub: [w.assigned_to, w.priority === 'urgent' && 'Urgent'].filter(Boolean).join(' · ') });
     }
@@ -88,7 +89,7 @@ async function noteFields(body, was = null) {
   const start = out.on_date || was?.on_date;
   if (out.until && out.until < start) throw bad('The last day is before the first.');
   if (out.until === start) out.until = null;
-  for (const [f, kind] of [['building_id', 'building'], ['unit_id', 'unit'], ['tenant_id', 'tenant']]) {
+  for (const [f, kind] of [['building_id', 'building'], ['place_id', 'site'], ['unit_id', 'unit'], ['tenant_id', 'tenant']]) {
     if (!(f in body)) continue;
     out[f] = Number(body[f]) || null;
     if (out[f]) await mustBeMine(kind, out[f]);
@@ -98,6 +99,8 @@ async function noteFields(body, was = null) {
     if (!u) throw bad('Unit not found', 404);
     out.building_id = u.building_id;
   }
+  if (out.building_id) out.place_id = null; // one building of it, not the whole property
+  else if (out.place_id) await mustPlace(out.place_id);
   // "From the tenant": whoever lives in the unit on that day.
   if ('from_tenant' in body) {
     const unit = 'unit_id' in out ? out.unit_id : was?.unit_id;

@@ -230,7 +230,7 @@ export async function staysBetween(from, to) {
   const limit = myLimit();
   // One with no unit yet could be any property's (several can share one Airbnb account): only who sees them all sees it.
   const mine = limit && { sql: 'b.id = ANY(?::int[])', args: [limit.ids] };
-  const rows = await db.prepare(`SELECT s.id, s.unit_id, u.unit_no, b.id AS building_id, b.name AS building, au.name AS listing, s.site, s.guest, s.code, s.phone4, s.note, s.blocked, (s.link_id IS NULL) AS by_hand,
+  const rows = await db.prepare(`SELECT s.id, s.unit_id, u.unit_no, b.id AS building_id, b.place_id, b.name AS building, au.name AS listing, s.site, s.guest, s.code, s.phone4, s.note, s.blocked, (s.link_id IS NULL) AS by_hand,
       to_char(s.start_date, 'YYYY-MM-DD') AS start, to_char(s.end_date, 'YYYY-MM-DD') AS "end",
       -- a guest who books on Airbnb and signs a lease for the stay is one person: that lease begins with it
       (SELECT t.full_name FROM lease_bookings l JOIN lease_tenants t ON t.id = l.tenant_id WHERE l.unit_id = s.unit_id AND l.status = 'confirmed' AND l.start_date < s.end_date AND l.end_date > s.start_date

@@ -14,7 +14,7 @@ const isDeposit = (i) => i.kind === 'deposit' || !!i.held; // a charge held with
 const LEASE = `b.id AS booking_id, b.status AS lease_status, to_char(b.start_date, 'YYYY-MM-DD') AS start_date, to_char(b.end_date, 'YYYY-MM-DD') AS end_date,
   t.full_name AS tenant, u.unit_no, bl.id AS building_id, bl.name AS building`;
 const LEASE_FROM = `JOIN lease_tenants t ON t.id = b.tenant_id JOIN prop_units u ON u.id = b.unit_id JOIN prop_buildings bl ON bl.id = u.building_id`;
-const lease = (r) => ({ booking_id: r.booking_id, ref: bookingRef({ id: r.booking_id, start_date: r.start_date }), tenant: r.tenant, unit_no: r.unit_no, building: r.building });
+const lease = (r) => ({ booking_id: r.booking_id, ref: bookingRef({ id: r.booking_id, start_date: r.start_date }), tenant: r.tenant, unit_no: r.unit_no, building_id: r.building_id, building: r.building });
 const mine = (rows) => rows.filter((r) => sees(myLimit(), r.building_id));
 
 /**

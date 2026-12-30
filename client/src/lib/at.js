@@ -11,6 +11,13 @@ export const setAtPlace = (id) => { document.cookie = `jnr_at=${id || ''}; path=
 /** A property was added, renamed or deleted: the switch is read again. */
 export const placesChanged = () => window.dispatchEvent(new Event(CHANGED));
 
+/** What there is to pick, only what is theirs: { places: [{ id, name, city, buildings }], loose }, or null until it is read. */
+export function useSpots() {
+  const [spots, setSpots] = useState(null);
+  useEffect(() => { api.get('/leasing/places/buildings').then(setSpots).catch(() => {}); }, []);
+  return spots;
+}
+
 /** The properties this person works with: [{ id, name, city }], or [] until they are read. */
 export function useMyPlaces() {
   const [list, setList] = useState([]);

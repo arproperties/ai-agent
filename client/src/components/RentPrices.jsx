@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { BadgeDollarSign, Check, Loader2, Plus, Trash2, Wand2 } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askFor, isPicked } from '../lib/picked';
 import { money } from '../lib/region';
 import Select from './Select';
+import PlacePick from './PlacePick';
 import TalkBox from './TalkBox';
 
 // What a person pays a month (server/rentPrices.js). PriceFor: the price for one prospect, worked out from the
@@ -167,15 +170,21 @@ function Rules({ place, fixed, onSaved }) {
 export default function RentPrices() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
   const load = () => api.get('/leasing/prices').then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
   if (!data) return error ? <p className="text-sm text-bad">{error}</p> : <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />;
   const fill = async () => { try { await api.post('/leasing/prices/units/fill', {}); load(); } catch (e) { setError(e.message); } };
-  const buildings = [...new Map(data.units.map((u) => [u.building_id, u.building])).entries()];
+  const here = isPicked(place, spots);
+  const buildings = [...new Map(data.units.filter((u) => here(u.building_id)).map((u) => [u.building_id, u.building])).entries()];
+  // The rules are a property's: with one of its buildings picked, still the property's own.
+  const home = place && (askFor(place).place_id || String(spots?.places.find((p) => p.buildings.some((b) => String(b.id) === place))?.id ?? ''));
   const empty = data.units.filter((u) => u.rent === null && u.last_rent && !u.airbnb).length;
   return (
     <div className="space-y-4">
-      {data.places.map((pl) => <Rules key={pl.id} place={pl} fixed={!data.rules} />)}
+      <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} className="w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-2.5 text-sm outline-none focus:border-p1/70" wrap="sm:w-72" />
+      {data.places.filter((pl) => !home || String(pl.id) === home).map((pl) => <Rules key={pl.id} place={pl} fixed={!data.rules} />)}
       <div className="flex flex-wrap items-center gap-3">
         <p className="flex flex-1 items-center gap-2 font-medium"><BadgeDollarSign size={17} className="text-p1" /> Usual rent of each unit</p>
         {canDo('add') && empty > 0 && <button onClick={fill} className={QUIET}><Wand2 size={15} /> Fill {empty} from their last lease</button>}

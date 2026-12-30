@@ -3,9 +3,12 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Loader2, Paperclip, Pencil, Plus, Search, Trash2, Archive as ArchiveIcon } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askText, pickedOf } from '../lib/picked';
 import { money as aed } from '../lib/region';
 import { usDate as fmt } from '../lib/usFormat';
 import Select from './Select';
+import PlacePick from './PlacePick';
 import DateField from './DateField';
 import Sheet from './Sheet';
 import Pager, { usePaged } from './Pager';
@@ -316,23 +319,25 @@ export const archiveLine = (r) => `${fmt(r.start_date)} → ${fmt(r.end_date)} �
 export default function Archive() {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
-  const [building, setBuilding] = useState('');
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
   const [unit, setUnit] = useState('');
   const [open, setOpen] = useState(null); // an id, or 'new'
   const [places, setPlaces] = useState({ buildings: [], units: [] });
   const [tenants, setTenants] = useState([]);
   const [methods, setMethods] = useState([]);
   const [error, setError] = useState('');
-  const load = () => api.get(`/leasing/archive?q=${encodeURIComponent(q)}${building ? `&building_id=${building}` : ''}${unit ? `&unit_id=${unit}` : ''}`).then(setRows).catch((e) => setError(e.message));
-  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [q, building, unit]);
+  const load = () => api.get(`/leasing/archive?q=${encodeURIComponent(q)}${askText(place)}${unit ? `&unit_id=${unit}` : ''}`).then(setRows).catch((e) => setError(e.message));
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [q, place, unit]);
   useEffect(() => {
     api.get('/properties/places').then(setPlaces).catch(() => {});
     api.get('/leasing/tenants').then(setTenants).catch(() => {});
     api.get('/leasing/archive/meta').then((m) => setMethods(m.methods)).catch(() => {});
   }, []);
-  const paged = usePaged(rows, [q, building, unit].join('|'));
+  const paged = usePaged(rows, [q, place, unit].join('|'));
   const back = () => { setOpen(null); load(); };
-  const units = places.units.filter((u) => String(u.building_id) === String(building));
+  const homes = new Map((pickedOf(place, spots) || []).map((b) => [b.id, b.name]));
+  const units = places.units.filter((u) => homes.has(u.building_id));
 
   if (open && open !== 'new') return <ArchiveDetail id={open} places={places} tenants={tenants} methods={methods} onChanged={load} onDeleted={back} onBack={back} />;
   return (
@@ -342,15 +347,15 @@ export default function Archive() {
           <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by tenant, unit or year" className={`${FIELD} pl-10`} />
         </label>
-        <Select value={building} onChange={(e) => { setBuilding(e.target.value); setUnit(''); }} className={FIELD} wrap="w-44" placeholder="All buildings" options={[['', 'All buildings'], ...places.buildings.map((b) => [String(b.id), b.name])]} />
-        <Select value={unit} onChange={(e) => setUnit(e.target.value)} disabled={!building} className={FIELD} wrap="w-36" placeholder="All units" options={[['', 'All units'], ...units.map((u) => [String(u.id), `Unit ${u.unit_no}`])]} />
+        <PlacePick value={place} onChange={(e) => { setPlace(e.target.value); setUnit(''); }} spots={spots} className={FIELD} wrap="w-60" />
+        <Select value={unit} onChange={(e) => setUnit(e.target.value)} disabled={!place} className={FIELD} wrap="w-36" placeholder="All units" options={[['', 'All units'], ...units.map((u) => [String(u.id), homes.size > 1 ? `Unit ${u.unit_no} · ${homes.get(u.building_id)}` : `Unit ${u.unit_no}`])]} />
         {canDo('add') && <button onClick={() => setOpen('new')} className={PRIMARY}><Plus size={16} /> Add old lease</button>}
       </div>
       <p className="text-xs text-mute">Old leases from Rent Manager, kept as history. They bill nothing and change no balance or report.</p>
       {error && <p className="text-sm text-bad">{error}</p>}
       {open === 'new' && <LeaseForm places={places} tenants={tenants} onDone={back} onCancel={() => setOpen(null)} />}
       {!rows ? <Loader2 size={18} className="mx-auto my-6 animate-spin text-mute" />
-        : rows.length === 0 ? <p className="py-3 text-sm text-mute">{q || building ? 'No archived leases match.' : 'Nothing archived yet. Add the old Rent Manager leases here.'}</p> : (
+        : rows.length === 0 ? <p className="py-3 text-sm text-mute">{q || place ? 'No archived leases match.' : 'Nothing archived yet. Add the old Rent Manager leases here.'}</p> : (
           <>
             <div className="overflow-x-auto rounded-2xl border border-stroke">
               <table className="w-full text-left text-sm">

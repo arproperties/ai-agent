@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ArrowRight, BedDouble, CalendarDays, Check, ChevronLeft, ChevronRight, CircleHelp, DoorOpen, Footprints, KeyRound, Link2, List, Loader2, Lock, Maximize2, Minimize2, Palette, Phone, Plus, RefreshCw, StickyNote, Trash2, Wrench } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BedDouble, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CircleHelp, DoorOpen, Footprints, KeyRound, Link2, List, Loader2, Lock, Maximize2, Minimize2, Palette, Phone, Plus, RefreshCw, StickyNote, Trash2, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { atPlace, useSpots } from '../lib/at';
+import { askFor, pickedOf } from '../lib/picked';
+import { tagsOf } from '../lib/placeTags';
 import { today } from '../lib/region';
 import { usDate as fmt, usPhone } from '../lib/usFormat';
 import DateField from './DateField';
+import PlacePick, { placeValue } from './PlacePick';
 import Select from './Select';
 import Sheet from './Sheet';
 import TalkBox from './TalkBox';
@@ -48,6 +52,11 @@ const isFull = (i) => i.kind === 'stay' || !!i.look || mine.bars !== 'soft';
 /** Black or white, whichever is read on this color. */
 // Black or white writing, whichever can be read on it.
 const inkOn = (c) => { const [r, g, b] = [1, 3, 5].map((n) => { const v = parseInt(c.slice(n, n + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.25 ? '#000' : '#fff'; };
+// Which property each thing is at, in two or three letters, while more than one property is showing. The page puts them here.
+let tags = {};
+const Tag = ({ of, className = '' }) => (tags[of] ? <span translate="no" className={`shrink-0 rounded-sm px-px font-bold md:px-[3px] ${className}`} style={{ background: 'color-mix(in srgb, currentColor 24%, transparent)' }}>{tags[of]}</span> : null);
+// Its unit on a line: on a phone the # makes room for the property's letters.
+const Unit = ({ i }) => (i.unit ? <><span className={tags[i.place] ? 'max-md:hidden' : ''}>#</span>{`${i.unit} `}</> : null);
 const WORD = { tour: 'Tour', asked: 'Asked for a tour', stay: 'Online stay', note: 'Note', movein: 'Move-in', moveout: 'Lease ends', repair: 'Repair' };
 const GOES = { tour: ['prospects', 'Open Prospects'], asked: ['prospects', 'Open Prospects'], movein: ['bookings', 'Open Leasing'], moveout: ['bookings', 'Open Leasing'], repair: ['workorders', 'Open Work orders'] };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -101,7 +110,8 @@ function Block({ i, d, on: top, alone, named }) {
     <span title={[i.unit && `#${i.unit}`, i.title, i.sub].filter(Boolean).join(' · ')} style={{ background: color, color: inkOn(color), flexGrow: i.look === 'day' ? 3 : 1 }}
       className={`flex min-h-4 min-w-0 shrink-0 basis-4 items-start gap-1 overflow-hidden px-1 text-[10px] font-semibold leading-4 md:min-h-5 md:basis-5 md:text-[11px] md:leading-5 @min-[6rem]:px-2 @min-[6rem]:text-xs ${top ? '' : 'mt-px'} ${leaves(i, d) ? 'w-3/5 pr-0 @min-[6rem]:w-1/2' : 'w-full'} ${i.done ? 'line-through opacity-60' : ''}`}>
       {i.clash ? <AlertTriangle size={12} className="mt-1 hidden shrink-0 @min-[6rem]:block" /> : <Icon size={12} className="mt-1 hidden shrink-0 @min-[6rem]:block" />}
-      <span dir="auto" className={`min-w-0 ${alone && !leaves(i, d) ? 'line-clamp-3 break-words' : 'truncate max-md:[text-overflow:clip]'}`}>{words && i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{words ? i.title : ''}</span>
+      <Tag of={i.place} className="mt-[3px] text-[8px] leading-[11px] md:mt-1 md:text-[9px] md:leading-3" />
+      <span dir="auto" className={`min-w-0 ${alone && !leaves(i, d) ? 'line-clamp-3 break-words' : 'truncate max-md:[text-overflow:clip]'}`}>{words && i.time ? `${time12(i.time).replace(':00', '')} ` : ''}<Unit i={i} />{words ? i.title : ''}</span>
     </span>
   );
 }
@@ -119,7 +129,8 @@ function Bar({ i, d, start, end, full, named }) {
       style={solid ? { background: color, color: inkOn(color) } : { background: `color-mix(in srgb, ${color} 26%, transparent)`, boxShadow: begins ? `inset calc(5px * var(--way, 1)) 0 ${color}` : undefined }}
       className={`flex min-w-0 shrink-0 items-center gap-1 overflow-hidden font-semibold max-md:text-[9px] ${LINE} ${full ? 'md:text-xs' : 'md:text-[11px]'} pl-1 md:pl-1.5 ${begins ? 'rounded-l' : start ? '' : '-ml-1 md:-ml-1.5'} ${ends ? `rounded-r ${stay && !begins ? 'mr-[45%]' : ''}` : end ? '' : '-mr-1 md:-mr-1.5'} ${i.done ? `line-through ${solid ? 'opacity-60' : 'text-mute'}` : ''}`}>
       {said && (i.clash ? <AlertTriangle size={11} className={`shrink-0 max-md:size-2 ${solid ? '' : 'text-bad'}`} /> : <Icon size={11} className="shrink-0 max-md:hidden" style={solid ? undefined : { color }} />)}
-      {said && <span dir="auto" className="truncate max-md:[text-overflow:clip]">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}{i.unit ? `#${i.unit} ` : ''}{i.title}</span>}
+      {said && <Tag of={i.place} className="text-[7px] leading-[10px] md:text-[9px] md:leading-3" />}
+      {said && <span dir="auto" className="truncate max-md:[text-overflow:clip]">{i.time ? `${time12(i.time).replace(':00', '')} ` : ''}<Unit i={i} />{i.title}</span>}
     </span>
   );
 }
@@ -185,13 +196,16 @@ function Paint({ kinds, onPick, error, onClose }) {
   );
 }
 
-function Note({ note, date, places, onClose, onSaved }) {
-  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', building_id: note?.raw.building_id ? String(note.raw.building_id) : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : toneOf('note'), look: note?.look === 'day' ? 'day' : '' });
+function Note({ note, date, places, spots, at = '', onClose, onSaved }) {
+  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', where: !note ? at : note.raw.building_id ? String(note.raw.building_id) : note.raw.place_id ? `p:${note.raw.place_id}` : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : toneOf('note'), look: note?.look === 'day' ? 'day' : '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const may = note ? canDo('edit') : canDo('add');
   const run = async (fn) => { setBusy(true); setError(''); try { await fn(); onSaved(); onClose(); } catch (e) { setError(e.message); setBusy(false); } };
-  const save = (e) => { e.preventDefault(); const body = { ...v, from_tenant: v.from_tenant && !!v.unit_id }; run(() => (note ? api.put(`/leasing/calendar/notes/${note.id}`, body) : api.post('/leasing/calendar/notes', body))); };
+  // For a whole property, any unit of it can be the one it is about.
+  const homes = new Map((pickedOf(v.where, spots) || []).map((b) => [b.id, b.name]));
+  const units = v.where ? (places?.units || []).filter((u) => homes.has(u.building_id)).map((u) => [String(u.id), homes.size > 1 ? `${u.unit_no} · ${homes.get(u.building_id)}` : u.unit_no]) : [];
+  const save = (e) => { e.preventDefault(); const { where, ...rest } = v; const body = { ...rest, building_id: '', place_id: '', ...askFor(where), from_tenant: v.from_tenant && !!v.unit_id }; run(() => (note ? api.put(`/leasing/calendar/notes/${note.id}`, body) : api.post('/leasing/calendar/notes', body))); };
   return (
     <Sheet title={note ? 'Note' : 'Add a note'} onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
@@ -203,8 +217,8 @@ function Note({ note, date, places, onClose, onSaved }) {
             <L text="Day"><DateField value={v.date} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, date: to.value })); }} className={FIELD} wrap="mt-1 block" /></L>
             <L text="Time (if any)"><input type="time" value={v.time} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, time: to.value })); }} className={`mt-1 ${FIELD}`} /></L>
           </div>
-          <L text="Building"><Select value={v.building_id} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, building_id: to.value, unit_id: '', from_tenant: false })); }} options={[['', 'None'], ...(places?.buildings || []).map((b) => [String(b.id), b.name])]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>
-          {v.building_id && <L text="Unit (if it is about one)"><Select value={v.unit_id} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, unit_id: to.value, from_tenant: was.from_tenant && !!to.value })); }} options={[['', 'None'], ...(places?.units || []).filter((u) => String(u.building_id) === v.building_id).map((u) => [String(u.id), u.unit_no])]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>}
+          <L text="Property"><PlacePick value={v.where} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, where: to.value, unit_id: '', from_tenant: false })); }} spots={spots} none="None" className={FIELD} wrap="mt-1 block" /></L>
+          {v.where && <L text="Unit (if it is about one)"><Select value={v.unit_id} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, unit_id: to.value, from_tenant: was.from_tenant && !!to.value })); }} options={[['', 'None'], ...units]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>}
           {v.unit_id && <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" checked={v.from_tenant} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, from_tenant: to.checked })); }} className="size-4 accent-[var(--color-p1)]" /> The tenant of this unit told us</label>}
           <TalkBox value={v.note} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, note: to.value })); }} rows={4} placeholder="Write it, or tap the microphone and say it" className={FIELD} />
         </fieldset>
@@ -343,6 +357,22 @@ function Row({ i, d, onOpen }) {
   );
 }
 
+/** What there is on a day. With several properties showing, each has its own part, so what goes on at each is seen at once. */
+function Rows({ list, d, places, onOpen }) {
+  const row = (i) => <Row key={i.key} i={i} d={d} onOpen={onOpen} />;
+  if (places.length < 2) return <div className="divide-y divide-stroke">{list.map(row)}</div>;
+  const at = (i) => (places.some((p) => p.id === i.place) ? i.place : null);
+  const parts = [...places, { id: null, name: 'Not about one property' }].map((p) => [p, list.filter((i) => at(i) === p.id)]).filter(([, its]) => its.length);
+  return parts.map(([p, its]) => (
+    <section key={p.id} className="border-b border-stroke last:border-b-0">
+      <h3 className="flex items-center gap-2 bg-white/[0.05] px-4 py-1.5 text-xs font-medium"><Tag of={p.id} className="text-[10px] leading-4" /><span className="min-w-0 flex-1 truncate">{p.name}</span><span className="text-mute">{its.length}</span></h3>
+      <div className="divide-y divide-stroke">{its.map(row)}</div>
+    </section>
+  ));
+}
+
+const MARK = (on) => `flex max-w-full shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${on ? 'border-p1/60 bg-p1/20 font-medium text-txt' : 'border-stroke text-mute hover:text-txt'}`;
+
 export default function Agenda({ onGo }) {
   const [month, setMonth] = useState(today().slice(0, 7));
   const [picked, setPicked] = useState(today());
@@ -350,6 +380,8 @@ export default function Agenda({ onGo }) {
   const [data, setData] = useState(null);
   const [off, setOff] = useState(() => { try { const was = JSON.parse(localStorage.getItem('agenda-off')) || []; return was.includes('stay') ? [...was.filter((k) => k !== 'stay'), ...STAYS] : was; } catch { return []; } });
   const [places, setPlaces] = useState(null);
+  const spots = useSpots();
+  const [marked, setMarked] = useState(() => { try { return JSON.parse(localStorage.getItem('agenda-at')) || []; } catch { return []; } }); // the properties to show; none marked is all of them
   const [open, setOpen] = useState(null); // 'note', 'links', 'paint', or { item }
   const [look, setLook] = useState(mine);
   const [unsaved, setUnsaved] = useState('');
@@ -394,7 +426,20 @@ export default function Agenda({ onGo }) {
   };
   const move = (by) => { const m = iso(new Date(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)).slice(0, 7); setMonth(m); setPicked(m === today().slice(0, 7) ? today() : `${m}-01`); };
   const flip = (k) => { const next = off.includes(k) ? off.filter((x) => x !== k) : [...off, k]; setOff(next); try { localStorage.setItem('agenda-off', JSON.stringify(next)); } catch { /* not kept */ } };
-  const items = (data?.items || []).filter((i) => !off.includes(kindOf(i)));
+  const homes = spots?.places || [];
+  const at = spots ? marked.filter((id) => homes.length > 1 && homes.some((p) => p.id === id)) : marked;
+  const here = at.length ? homes.filter((p) => at.includes(p.id)) : homes; // the properties that are showing
+  const letters = useMemo(() => tagsOf(homes), [spots]);
+  tags = here.length > 1 ? letters : {};
+  const mark = (id) => {
+    const next = id == null ? [] : at.includes(id) ? at.filter((x) => x !== id) : [...at, id];
+    const keep = next.length === homes.length ? [] : next;
+    setMarked(keep);
+    try { localStorage.setItem('agenda-at', JSON.stringify(keep)); } catch { /* not kept */ }
+  };
+  const wanted = (data?.items || []).filter((i) => !off.includes(kindOf(i)));
+  const inMonth = wanted.filter((i) => i.date <= last && (i.until || i.date) >= first);
+  const items = at.length ? wanted.filter((i) => at.includes(i.place)) : wanted;
   // Airbnb and Vrbo can always be tapped; the other sites once somebody booked there.
   const chips = (data?.kinds || []).flatMap((k) => (k.key === 'stay' ? STAYS.filter((s) => ['Airbnb', 'Vrbo'].includes(s) || (data.items || []).some((i) => kindOf(i) === s)) : [k.key]));
   const days = []; for (let d = from; d <= to; d = plus(d, 1)) days.push(d);
@@ -407,7 +452,7 @@ export default function Agenda({ onGo }) {
   }, [full, view, !data, weeks]);
   const listed = days.filter((d) => d.startsWith(month) && (month !== today().slice(0, 7) || d >= today()) && items.some((i) => on(i, d) && (i.kind !== 'stay' || d === i.date || d === i.until)));
   const ofDay = (d) => { const its = items.filter((i) => on(i, d)); return [...its.filter((i) => kindOf(i) !== 'closed'), ...its.filter((i) => kindOf(i) === 'closed')]; };
-  const lines = useMemo(() => { const all = {}; for (let n = 0; n < days.length; n += 7) Object.assign(all, linesOf(days.slice(n, n + 7), items)); return all; }, [data, off, from]);
+  const lines = useMemo(() => { const all = {}; for (let n = 0; n < days.length; n += 7) Object.assign(all, linesOf(days.slice(n, n + 7), items)); return all; }, [data, off, from, at.join()]);
   // The lines of a day there is room for.
   const seenOn = (d) => {
     const all = mine.bars === 'blocks' ? (lines[d] || []).filter(Boolean).sort((a, b) => (b.look === 'day') - (a.look === 'day') || leaves(a, d) - leaves(b, d)) : lines[d] || [];
@@ -432,6 +477,17 @@ export default function Agenda({ onGo }) {
         <button onClick={() => setOpen('links')} className={QUIET}><Link2 size={15} /><span>Airbnb<span className="max-sm:hidden">, Vrbo</span></span></button>
         {canDo('add') && <button onClick={() => setOpen('note')} className={GO}><Plus size={16} /> Add a note</button>}
       </div>
+      {homes.length > 1 && (
+        <div role="group" aria-label="Properties to show" className={`flex shrink-0 gap-1.5 ${homes.length > 4 ? 'max-md:overflow-x-auto max-md:pb-1 md:flex-wrap' : 'flex-wrap'}`}>
+          <button onClick={() => mark(null)} aria-pressed={!at.length} className={MARK(!at.length)}><Building2 size={13} />All properties</button>
+          {homes.map((p) => (
+            <button key={p.id} onClick={() => mark(p.id)} aria-pressed={at.includes(p.id)} className={MARK(at.includes(p.id))}>
+              {at.includes(p.id) ? <Check size={13} className="shrink-0 text-p1" /> : <span translate="no" className="shrink-0 rounded bg-white/10 px-1 text-[10px] font-bold leading-4">{letters[p.id]}</span>}
+              <span className="truncate">{p.name}</span>{data && <span className="tabular-nums opacity-70">{inMonth.filter((i) => i.place === p.id).length}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex shrink-0 gap-1.5 overflow-x-auto pb-1">
         {chips.map((k) => { const { Icon, word } = TONE[k]; const c = toneOf(k); return <button key={k} onClick={() => flip(k)} aria-pressed={!off.includes(k)} className={CHIP(!off.includes(k))}><span className="-ml-1.5 grid size-5 place-items-center rounded-full" style={{ background: c, color: inkOn(c) }}><Icon size={11} /></span>{word}</button>; })}
       </div>
@@ -461,7 +517,7 @@ export default function Agenda({ onGo }) {
                     </span>
                     {blocks ? seen.map((i, k) => <Block key={i.key} i={i} d={d} on={k === 0} alone={seen.length === 1 && !more} named={n % 7 === 0 || !before.includes(i)} />) : Array.from(seen, (i, k) => (i ? <Bar key={i.key} i={i} d={d} start={n % 7 === 0} end={n % 7 === 6} full={full} named={!before.includes(i)} /> : <span key={k} className={`shrink-0 ${LINE}`} />))}
                     {more > 0 && <span className={`text-[9px] font-medium leading-3 md:text-[11px] md:leading-4 ${blocks ? 'px-1 py-0.5 @min-[6rem]:px-2' : 'text-mute'}`}>+{more}<span className="max-md:hidden"> more</span></span>}
-                    {shut.length > 0 && <span style={{ background: toneOf('closed'), color: inkOn(toneOf('closed')) }} className={`mt-auto flex w-full shrink-0 items-center gap-0.5 px-1 text-[9px] font-medium leading-4 md:gap-1 md:text-[11px] ${blocks ? '@min-[6rem]:px-2' : 'rounded md:px-1.5'}`}><Lock size={10} className="shrink-0 max-md:size-2" /><span className="truncate max-md:[text-overflow:clip]">{shut.map((i) => i.unit).filter(Boolean).join(', ')}<span className="hidden @min-[6rem]:inline"> closed</span></span></span>}
+                    {shut.length > 0 && <span style={{ background: toneOf('closed'), color: inkOn(toneOf('closed')) }} className={`mt-auto flex w-full shrink-0 items-center gap-0.5 px-1 text-[9px] font-medium leading-4 md:gap-1 md:text-[11px] ${blocks ? '@min-[6rem]:px-2' : 'rounded md:px-1.5'}`}><Lock size={10} className="shrink-0 max-md:size-2" /><span className="truncate max-md:[text-overflow:clip]">{shut.filter((i) => i.unit).map((i) => [tags[i.place], i.unit].filter(Boolean).join(' ')).join(', ')}<span className="hidden @min-[6rem]:inline"> closed</span></span></span>}
                   </button>
                 );
               })}
@@ -470,14 +526,14 @@ export default function Agenda({ onGo }) {
           <section className={`rounded-2xl border border-stroke ${full ? 'flex min-h-0 flex-col overflow-hidden' : 'h-fit'}`}>
             <header className="flex items-center gap-2 border-b border-stroke px-4 py-3"><h2 className="flex-1 text-sm font-medium">{long(picked)}</h2>
               {canDo('add') && <button onClick={() => setOpen('note')} aria-label="Add a note on this day" className="grid size-8 place-items-center rounded-full hover:bg-white/10"><Plus size={16} /></button>}</header>
-            {ofDay(picked).length ? <div className={`divide-y divide-stroke ${full ? 'min-h-0 overflow-y-auto' : 'overflow-hidden rounded-b-2xl'}`}>{ofDay(picked).map((i) => <Row key={i.key} i={i} d={picked} onOpen={show} />)}</div> : <p className="px-4 py-6 text-sm text-mute">Nothing on this day.</p>}
+            {ofDay(picked).length ? <div className={full ? 'min-h-0 overflow-y-auto' : 'overflow-hidden rounded-b-2xl'}><Rows list={ofDay(picked)} d={picked} places={here} onOpen={show} /></div> : <p className="px-4 py-6 text-sm text-mute">Nothing on this day.</p>}
           </section>
         </div>
       )}
       {data && view === 'list' && <div className={full ? 'mx-auto min-h-0 w-full max-w-4xl flex-1 space-y-4 overflow-y-auto' : 'space-y-4'}>{listed.length ? listed.map((d) => (
         <section key={d} className="overflow-hidden rounded-2xl border border-stroke">
           <h2 className="border-b border-stroke bg-white/[0.03] px-4 py-2 text-sm font-medium">{d === today() ? 'Today · ' : ''}{long(d)}</h2>
-          <div className="divide-y divide-stroke">{ofDay(d).filter((i) => i.kind !== 'stay' || d === i.date || d === i.until).map((i) => <Row key={i.key} i={i} d={d} onOpen={show} />)}</div>
+          <Rows list={ofDay(d).filter((i) => i.kind !== 'stay' || d === i.date || d === i.until)} d={d} places={here} onOpen={show} />
         </section>
       )) : <p className="py-10 text-center text-sm text-mute">Nothing {month === today().slice(0, 7) ? 'for the rest of this month' : 'in this month'} yet.</p>}</div>}
     </div>
@@ -486,8 +542,8 @@ export default function Agenda({ onGo }) {
   return (
     <>
       {full ? createPortal(<div role="region" aria-label="Calendar, full screen" className="fixed inset-0 z-40 overflow-y-auto bg-bg px-3 pb-safe pt-safe text-txt md:px-5">{page}</div>, document.body) : page}
-      {open === 'note' && <Note date={picked} places={places} onClose={() => setOpen(null)} onSaved={load} />}
-      {open?.note && <Note note={open.note} places={places} onClose={() => setOpen(null)} onSaved={load} />}
+      {open === 'note' && <Note date={picked} places={places} spots={spots} at={here.length === 1 && (homes.length > 1 || atPlace()) ? placeValue(here[0]) : ''} onClose={() => setOpen(null)} onSaved={load} />}
+      {open?.note && <Note note={open.note} places={places} spots={spots} onClose={() => setOpen(null)} onSaved={load} />}
       {open === 'paint' && <Paint kinds={chips} onPick={paint} error={unsaved} onClose={() => setOpen(null)} />}
       {open === 'links' && <Links options={options} onClose={() => setOpen(null)} onSaved={load} />}
       {open?.item && <Item i={open.item} options={options} onClose={() => setOpen(null)} onSaved={load} onGo={onGo} />}

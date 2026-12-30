@@ -3,9 +3,12 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Ban, CheckCircle2, Copy, FileText, Inbox, KeyRound, Loader2, Megaphone, MessageSquareText, Plus, RotateCcw, Search, Send, ShieldCheck, Smartphone, Trash2, Users } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askFor } from '../lib/picked';
 import { usDate, usDateOf, usPhone } from '../lib/usFormat';
 import DateField from './DateField';
 import Select from './Select';
+import PlacePick from './PlacePick';
 
 // The office's side of the tenant portal (server/portal.js): who has an account and how to invite
 // them, what tenants have written (questions, renewal requests, notices to vacate), and the notices
@@ -230,7 +233,8 @@ function Requests({ onSeen }) {
 function Notices() {
   const [rows, setRows] = useState(null);
   const [places, setPlaces] = useState({ buildings: [], leases: [] });
-  const [v, setV] = useState({ title: '', body: '', to: 'all', building_id: '', booking_id: '', until: '' });
+  const [v, setV] = useState({ title: '', body: '', to: 'all', place: '', booking_id: '', until: '' });
+  const spots = useSpots();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const load = () => api.get('/leasing/portal/announcements').then(setRows).catch((e) => setError(e.message));
@@ -241,8 +245,8 @@ function Notices() {
     setBusy(true); setError('');
     try {
       await api.post('/leasing/portal/announcements', { title: v.title, body: v.body, until: v.until || null,
-        building_id: v.to === 'building' ? v.building_id : null, booking_id: v.to === 'lease' ? v.booking_id : null });
-      setV({ title: '', body: '', to: 'all', building_id: '', booking_id: '', until: '' });
+        ...(v.to === 'building' ? askFor(v.place) : {}), booking_id: v.to === 'lease' ? v.booking_id : null });
+      setV({ title: '', body: '', to: 'all', place: '', booking_id: '', until: '' });
       await load();
     } catch (err) { setError(err.message); }
     setBusy(false);
@@ -257,8 +261,8 @@ function Notices() {
           <input value={v.title} onChange={set('title')} maxLength={150} placeholder="Title, e.g. Water off on Tuesday" className={FIELD} />
           <TalkBox value={v.body} onChange={set('body')} rows={4} maxLength={4000} placeholder="What tenants need to know" className={`${FIELD} resize-none`} />
           <div className="grid gap-2 sm:grid-cols-2">
-            <Select value={v.to} onChange={set('to')} options={[['all', places.limited ? 'Every tenant of my properties' : 'Every tenant'], ['building', 'One building'], ['lease', 'One tenant']]} aria-label="Who sees it" className={FIELD} />
-            {v.to === 'building' && <Select value={v.building_id} onChange={set('building_id')} options={places.buildings.map((b) => [String(b.id), b.name])} placeholder="Choose the building" aria-label="Building" className={FIELD} />}
+            <Select value={v.to} onChange={set('to')} options={[['all', places.limited ? 'Every tenant of my properties' : 'Every tenant'], ['building', 'One property or building'], ['lease', 'One tenant']]} aria-label="Who sees it" className={FIELD} />
+            {v.to === 'building' && <PlacePick value={v.place} onChange={set('place')} spots={spots} must placeholder="Choose the property" className={FIELD} />}
             {v.to === 'lease' && <Select value={v.booking_id} onChange={set('booking_id')} options={places.leases.map((l) => [String(l.id), l.label])} placeholder="Choose the tenant" aria-label="Tenant" className={FIELD} />}
           </div>
           <label className="block max-w-xs"><span className="mb-1 block text-xs text-txt/80">Show until (optional)</span><DateField value={v.until} onChange={set('until')} className={FIELD} /></label>

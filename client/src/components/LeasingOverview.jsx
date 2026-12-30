@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Banknote, BellRing, Building2, CalendarClock, CalendarDays, ChevronRight, DoorOpen, Paperclip } from 'lucide-react';
 import { api } from '../lib/api';
+import { useSpots } from '../lib/at';
+import { askText } from '../lib/picked';
 import { money } from '../lib/region';
 import { usDate } from '../lib/usFormat';
 import Select from './Select';
+import PlacePick from './PlacePick';
 import DateField from './DateField';
 import { ALERT_KINDS } from './LeasingAlerts';
 
@@ -218,7 +221,9 @@ function AlertBanner({ alerts, onOpen }) {
 
 export default function LeasingOverview({ onPay, onAlerts }) {
   const [company, setCompany] = useState('');
-  const [buildingId, setBuildingId] = useState('');
+  const [place, setPlace] = useState(''); // a whole property, or one building of it
+  const spots = useSpots();
+  const [companies, setCompanies] = useState([]); // all of them: with one property picked, the figures come with its own only
   const [months, setMonths] = useState(1);
   // Custom dates (Francis, 2026-12-12): asked for once both are filled in.
   const [from, setFrom] = useState('');
@@ -235,13 +240,13 @@ export default function LeasingOverview({ onPay, onAlerts }) {
   const [allBuildings, setAllBuildings] = useState(false);
   const [alerts, setAlerts] = useState(null); // left out of the page if they cannot be had
   useEffect(() => {
-    api.get(`/leasing/alerts?company_id=${company}&building_id=${buildingId}`).then((r) => setAlerts(r.alerts)).catch(() => setAlerts(null));
+    api.get(`/leasing/alerts?company_id=${company}${askText(place)}`).then((r) => setAlerts(r.alerts)).catch(() => setAlerts(null));
     const custom = months === 'custom';
     if (custom && !(from && to)) return;
     const dates = custom ? `&from=${from}&to=${to}` : `&months=${months}`;
-    api.get(`/leasing/overview?company_id=${company}&building_id=${buildingId}${dates}`)
-      .then((r) => { setD(r); setError(''); }).catch((e) => setError(e.message));
-  }, [company, buildingId, months, from, to]);
+    api.get(`/leasing/overview?company_id=${company}${askText(place)}${dates}`)
+      .then((r) => { setD(r); setError(''); if (!place) setCompanies(r.filters.companies); }).catch((e) => setError(e.message));
+  }, [company, place, months, from, to]);
 
   if (!d) return <p className="py-10 text-center text-sm text-mute">{error || 'Loading…'}</p>;
 
@@ -254,7 +259,12 @@ export default function LeasingOverview({ onPay, onAlerts }) {
   const vacantChange = t.vacant[11] - t.vacant[10];
   const agingMax = Math.max(...d.overdue.aging.map((a) => a.amount));
   // The emptiest buildings first: they are the ones to act on. The rest sit behind "Show all".
-  const ranked = [...d.buildings].sort((a, b) => b.vacant - a.vacant);
+  // Several properties are listed as such, each one line; one of them, or the only one, building by building.
+  const homes = place ? [] : (spots?.places || []).map((p) => ({ name: p.name, its: d.buildings.filter((b) => p.buildings.some((x) => x.id === b.id)) })).filter((p) => p.its.length);
+  const whole = homes.length > 1;
+  const full = (its) => { const open = its.flatMap((b) => b.floors.flat()).filter((u) => u.status !== 'blocked' && u.status !== 'airbnb'); return open.length ? open.filter((u) => u.tenant).length / open.length : 0; };
+  const lines = !whole ? d.buildings : [...homes.map((p) => ({ name: p.name, vacant: p.its.reduce((n, b) => n + b.vacant, 0), occupancy: full(p.its) })), ...d.buildings.filter((b) => !homes.some((p) => p.its.includes(b)))];
+  const ranked = [...lines].sort((a, b) => b.vacant - a.vacant);
   const listed = allBuildings ? ranked : ranked.slice(0, 5);
   const monthly = d.monthly.map((m) => ({ ...m, ...barNames(m) }));
   // Alerts waits a few days before it asks for a contract, so the tile says how many are there already.
@@ -264,10 +274,9 @@ export default function LeasingOverview({ onPay, onAlerts }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={company} onChange={(e) => { setCompany(e.target.value); setBuildingId(''); }} aria-label="Company" className={SELECT} wrap="min-w-0 flex-1 basis-[40%] sm:min-w-[12rem] sm:flex-none sm:basis-auto"
-          options={[['', 'All companies'], ...d.filters.companies.map((c) => [c.id, c.name])]} />
-        <Select value={buildingId} onChange={(e) => setBuildingId(e.target.value)} aria-label="Building" className={SELECT} wrap="min-w-0 flex-1 basis-[40%] sm:min-w-[12rem] sm:flex-none sm:basis-auto"
-          options={[['', 'All buildings'], ...d.filters.buildings.filter((b) => !company || b.company_id === Number(company)).map((b) => [b.id, b.name])]} />
+        <Select value={company} onChange={(e) => { setCompany(e.target.value); setPlace(''); }} aria-label="Company" className={SELECT} wrap="min-w-0 flex-1 basis-[40%] sm:min-w-[12rem] sm:flex-none sm:basis-auto"
+          options={[['', 'All companies'], ...companies.map((c) => [c.id, c.name])]} />
+        <PlacePick value={place} onChange={(e) => setPlace(e.target.value)} spots={spots} company={company} className={SELECT} wrap="min-w-0 flex-1 basis-[40%] sm:min-w-[16rem] sm:flex-none sm:basis-auto" />
         <div className="flex rounded-full border border-stroke p-0.5 text-xs">
           {PERIODS.map(([k, l]) => (
             <button key={k} onClick={() => { if (k === 'custom' && !from) startCustom(); setMonths(k); }} className={`rounded-full px-3 py-1.5 ${months === k ? 'bg-p1/20 text-p1' : 'text-mute hover:text-txt'}`}>{l}</button>
@@ -319,7 +328,7 @@ export default function LeasingOverview({ onPay, onAlerts }) {
             </div>
             {ranked.length > 5 && (
               <button type="button" onClick={() => setAllBuildings(!allBuildings)} className="mt-3 text-xs text-p1 hover:underline">
-                {allBuildings ? 'Show fewer' : `Show all ${ranked.length} buildings`}
+                {allBuildings ? 'Show fewer' : whole ? `Show all ${ranked.length} properties` : `Show all ${ranked.length} buildings`}
               </button>
             )}
           </div>
