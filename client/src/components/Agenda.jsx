@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ArrowRight, BedDouble, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CircleHelp, DoorOpen, Footprints, KeyRound, Link2, List, Loader2, Lock, Maximize2, Minimize2, Palette, Phone, Plus, RefreshCw, StickyNote, Trash2, Wrench } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BedDouble, Bug, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, DoorOpen, Footprints, Gavel, KeyRound, Landmark, Link2, List, Loader2, Lock, Maximize2, Minimize2, Palette, Phone, Plus, RefreshCw, ScrollText, StickyNote, Trash2, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { atPlace, useSpots } from '../lib/at';
@@ -15,8 +15,8 @@ import Sheet from './Sheet';
 import TalkBox from './TalkBox';
 
 // The office's calendar (server/calendar.js): tours, notes, stays from Airbnb, Vrbo and the like, move-ins, leases
-// ending and repairs, on one page. Nearly all of it is there by itself; a note is written here, and a listing's
-// calendar link is pasted once.
+// ending and repairs, on one page. Nearly all of it is there by itself; a note is written here, as are the days of pest
+// control, HUD inspections, courts, writs and our own inspections, and a listing's calendar link is pasted once.
 
 const FIELD = 'w-full rounded-xl border border-stroke bg-white/[0.03] px-3.5 py-2.5 text-sm outline-none focus:border-p1/70';
 const GO = 'flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50';
@@ -33,6 +33,11 @@ const TONE = {
   Other: { c: '#a21caf', Icon: BedDouble, word: 'Other stays' },
   closed: { c: '#8a8fa3', Icon: Lock, word: 'Closed nights' },
   note: { c: '#38bdf8', Icon: StickyNote, word: 'Notes' },
+  pest: { c: '#a3e635', Icon: Bug, word: 'Pest control' },
+  hud: { c: '#f9a8d4', Icon: Landmark, word: 'HUD inspections' },
+  court: { c: '#b07d52', Icon: Gavel, word: 'Court dates' },
+  writ: { c: '#7f1d1d', Icon: ScrollText, word: 'Writ dates' },
+  inspect: { c: '#fde68a', Icon: ClipboardCheck, word: 'General inspections' },
   movein: { c: '#22c55e', Icon: KeyRound, word: 'Move-ins' },
   moveout: { c: '#f97316', Icon: DoorOpen, word: 'Lease ends' },
   repair: { c: '#14b8a6', Icon: Wrench, word: 'Repairs' },
@@ -57,8 +62,9 @@ let tags = {};
 const Tag = ({ of, className = '' }) => (tags[of] ? <span translate="no" className={`shrink-0 rounded-sm px-px font-bold md:px-[3px] ${className}`} style={{ background: 'color-mix(in srgb, currentColor 24%, transparent)' }}>{tags[of]}</span> : null);
 // Its unit on a line: on a phone the # makes room for the property's letters.
 const Unit = ({ i }) => (i.unit ? <><span className={tags[i.place] ? 'max-md:hidden' : ''}>#</span>{`${i.unit} `}</> : null);
-const WORD = { tour: 'Tour', asked: 'Asked for a tour', stay: 'Online stay', note: 'Note', movein: 'Move-in', moveout: 'Lease ends', repair: 'Repair' };
-const GOES = { tour: ['prospects', 'Open Prospects'], asked: ['prospects', 'Open Prospects'], movein: ['bookings', 'Open Leasing'], moveout: ['bookings', 'Open Leasing'], repair: ['workorders', 'Open Work orders'] };
+const WORD = { tour: 'Tour', asked: 'Asked for a tour', stay: 'Online stay', note: 'Note', pest: 'Pest control', hud: 'HUD inspection', court: 'Court date', writ: 'Writ date', inspect: 'General inspection', movein: 'Move-in', moveout: 'Lease ends', repair: 'Repair' };
+const GOES = { tour: ['prospects', 'Open Prospects'], asked: ['prospects', 'Open Prospects'], movein: ['bookings', 'Open Leasing'], moveout: ['bookings', 'Open Leasing'], repair: ['workorders', 'Open Work orders'], pest: ['workorders', 'Open Work orders'], inspect: ['inspections', 'Open Inspections'] };
+const WRITTEN = ['note', 'pest', 'hud', 'court', 'writ', 'inspect']; // what is put on the calendar here, by hand
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const day = (s) => new Date(`${s}T12:00:00`);
 const plus = (s, n) => { const d = day(s); d.setDate(d.getDate() + n); return iso(d); };
@@ -197,37 +203,46 @@ function Paint({ kinds, onPick, error, onClose }) {
 }
 
 function Note({ note, date, places, spots, at = '', onClose, onSaved }) {
-  const [v, setV] = useState({ title: note?.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', where: !note ? at : note.raw.building_id ? String(note.raw.building_id) : note.raw.place_id ? `p:${note.raw.place_id}` : '', from_tenant: !!note?.raw.tenant_id, color: note ? colorOf(note) : toneOf('note'), look: note?.look === 'day' ? 'day' : '' });
+  const [v, setV] = useState({ kind: note?.kind || 'note', title: note?.raw.title || '', note: note?.note || '', date: note?.date || date || today(), time: note?.time || '', unit_id: note?.raw.unit_id ? String(note.raw.unit_id) : '', where: !note ? at : note.raw.building_id ? String(note.raw.building_id) : note.raw.place_id ? `p:${note.raw.place_id}` : '', from_tenant: !!note?.raw.tenant_id, color: note?.kind === 'note' ? colorOf(note) : toneOf('note'), look: note?.look === 'day' ? 'day' : '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const may = note ? canDo('edit') : canDo('add');
   const run = async (fn) => { setBusy(true); setError(''); try { await fn(); onSaved(); onClose(); } catch (e) { setError(e.message); setBusy(false); } };
   // For a whole property, any unit of it can be the one it is about.
-  const homes = new Map((pickedOf(v.where, spots) || []).map((b) => [b.id, b.name]));
-  const units = v.where ? (places?.units || []).filter((u) => homes.has(u.building_id)).map((u) => [String(u.id), homes.size > 1 ? `${u.unit_no} · ${homes.get(u.building_id)}` : u.unit_no]) : [];
-  const save = (e) => { e.preventDefault(); const { where, ...rest } = v; const body = { ...rest, building_id: '', place_id: '', ...askFor(where), from_tenant: v.from_tenant && !!v.unit_id }; run(() => (note ? api.put(`/leasing/calendar/notes/${note.id}`, body) : api.post('/leasing/calendar/notes', body))); };
+  const only = spots?.places.length === 1 && !spots.loose.length ? placeValue(spots.places[0]) : ''; // who has one property never picks it
+  const where = v.where || (v.kind === 'note' ? '' : only);
+  const homes = new Map((pickedOf(where, spots) || []).map((b) => [b.id, b.name]));
+  const units = where ? (places?.units || []).filter((u) => homes.has(u.building_id)).map((u) => [String(u.id), homes.size > 1 ? `${u.unit_no} · ${homes.get(u.building_id)}` : u.unit_no]) : [];
+  const save = (e) => { e.preventDefault(); const body = { ...v, where: undefined, building_id: '', place_id: '', ...askFor(where), from_tenant: v.kind === 'note' && v.from_tenant && !!v.unit_id }; run(() => (note ? api.put(`/leasing/calendar/notes/${note.id}`, body) : api.post('/leasing/calendar/notes', body))); };
   return (
-    <Sheet title={note ? 'Note' : 'Add a note'} onClose={onClose}>
+    <Sheet title={note ? WORD[note.kind] : 'Add to the calendar'} onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <fieldset disabled={!may} className="space-y-3">
-          <TalkBox as="input" autoFocus={!note} value={v.title} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, title: to.value })); }} placeholder="What is it about?" maxLength={160} className={FIELD} />
-          <Colors value={v.color} onChange={(color) => setV((was) => ({ ...was, color }))} />
-          <NoteLook color={v.color} value={v.look} onChange={(look) => setV((was) => ({ ...was, look }))} />
+          <div role="radiogroup" aria-label="What it is" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {WRITTEN.map((k) => { const { Icon } = TONE[k]; const c = toneOf(k); return (
+              <button key={k} type="button" role="radio" aria-checked={v.kind === k} onClick={() => setV((was) => ({ ...was, kind: k }))} className={`flex min-w-0 items-center gap-2 rounded-xl border px-2 py-2 text-left text-xs disabled:opacity-60 ${v.kind === k ? 'border-p1 bg-p1/10' : 'border-stroke text-mute hover:bg-white/5'}`}>
+                <span className="grid size-6 shrink-0 place-items-center rounded-lg" style={{ background: c, color: inkOn(c) }}><Icon size={13} /></span>{WORD[k]}
+              </button>
+            ); })}
+          </div>
+          <TalkBox as="input" autoFocus={!note && window.innerWidth >= 768} value={v.title} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, title: to.value })); }} placeholder={v.kind === 'note' ? 'What is it about?' : 'A few words, if you like'} aria-label="What is it about?" maxLength={160} className={FIELD} />
+          {v.kind === 'note' && <><Colors value={v.color} onChange={(color) => setV((was) => ({ ...was, color }))} />
+            <NoteLook color={v.color} value={v.look} onChange={(look) => setV((was) => ({ ...was, look }))} /></>}
           <div className="grid grid-cols-2 gap-3">
             <L text="Day"><DateField value={v.date} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, date: to.value })); }} className={FIELD} wrap="mt-1 block" /></L>
             <L text="Time (if any)"><input type="time" value={v.time} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, time: to.value })); }} className={`mt-1 ${FIELD}`} /></L>
           </div>
-          <L text="Property"><PlacePick value={v.where} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, where: to.value, unit_id: '', from_tenant: false })); }} spots={spots} none="None" className={FIELD} wrap="mt-1 block" /></L>
-          {v.where && <L text="Unit (if it is about one)"><Select value={v.unit_id} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, unit_id: to.value, from_tenant: was.from_tenant && !!to.value })); }} options={[['', 'None'], ...units]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>}
-          {v.unit_id && <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" checked={v.from_tenant} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, from_tenant: to.checked })); }} className="size-4 accent-[var(--color-p1)]" /> The tenant of this unit told us</label>}
+          <L text="Property"><PlacePick value={where} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, where: to.value, unit_id: '', from_tenant: false })); }} spots={spots} none={v.kind === 'note' ? 'None' : 'Choose the property'} className={FIELD} wrap="mt-1 block" /></L>
+          {where && <L text="Unit (if it is about one)"><Select value={v.unit_id} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, unit_id: to.value, from_tenant: was.from_tenant && !!to.value })); }} options={[['', 'None'], ...units]} placeholder="None" className={FIELD} wrap="mt-1 block" /></L>}
+          {v.unit_id && v.kind === 'note' && <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" checked={v.from_tenant} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, from_tenant: to.checked })); }} className="size-4 accent-[var(--color-p1)]" /> The tenant of this unit told us</label>}
           <TalkBox value={v.note} onChange={(e) => { const to = e.target; setV((was) => ({ ...was, note: to.value })); }} rows={4} placeholder="Write it, or tap the microphone and say it" className={FIELD} />
         </fieldset>
         {note?.sub && <p className="text-xs text-mute">{note.sub}</p>}
         {error && <p className="text-sm text-bad">{error}</p>}
         <div className="flex flex-wrap gap-2">
-          {may && <button disabled={busy || !v.title.trim() || !v.date} className={`${GO} flex-1`}>{busy && <Loader2 size={16} className="animate-spin" />}Save</button>}
+          {may && <button disabled={busy || (v.kind === 'note' ? !v.title.trim() : !where) || !v.date} className={`${GO} flex-1`}>{busy && <Loader2 size={16} className="animate-spin" />}Save</button>}
           {note && canDo('add') && <button type="button" disabled={busy} onClick={() => run(() => api.post(`/leasing/calendar/notes/${note.id}/done`, { done: !note.done }))} className={QUIET}><Check size={15} /> {note.done ? 'Not done yet' : 'Done'}</button>}
-          {note && canDo('delete') && <button type="button" disabled={busy} onClick={() => window.confirm('Delete this note?') && run(() => api.del(`/leasing/calendar/notes/${note.id}`))} aria-label="Delete the note" className={QUIET}><Trash2 size={15} /></button>}
+          {note && canDo('delete') && <button type="button" disabled={busy} onClick={() => window.confirm(note.kind === 'note' ? 'Delete this note?' : 'Take this off the calendar?') && run(() => api.del(`/leasing/calendar/notes/${note.id}`))} aria-label="Delete" className={QUIET}><Trash2 size={15} /></button>}
         </div>
       </form>
     </Sheet>
@@ -349,7 +364,7 @@ function Row({ i, d, onOpen }) {
       <Mark i={i} className="mt-0.5 size-7" />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm font-medium ${i.done ? 'text-mute line-through' : ''}`}>{i.time && <span className="text-mute">{time12(i.time)} · </span>}{part(i, d) && <span className="text-mute">{part(i, d)} · </span>}<bdi>{i.title}</bdi></span>
-        <span className="block truncate text-xs text-mute">{[kindOf(i) !== 'closed' && WORD[i.kind], i.unit && `Unit ${i.unit}`, i.building, i.sub].filter(Boolean).join(' · ')}</span>
+        <span className="block truncate text-xs text-mute">{[kindOf(i) !== 'closed' && i.title !== WORD[i.kind] && WORD[i.kind], i.unit && `Unit ${i.unit}`, i.building, i.sub].filter(Boolean).join(' · ')}</span>
         {i.clash && <span className="flex items-center gap-1 text-xs text-bad"><AlertTriangle size={12} /> {i.clash}</span>}
       </span>
       {(i.kind === 'asked' || i.no_unit) && <span className="shrink-0 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">{i.no_unit ? 'Pick the unit' : 'Pick a time'}</span>}
@@ -459,7 +474,7 @@ export default function Agenda({ onGo }) {
     const most = Math.max(1, room - (items.some((i) => kindOf(i) === 'closed' && on(i, d)) ? 1 : 0));
     return all.length > most ? all.slice(0, full ? Math.max(1, most - 1) : most) : all;
   };
-  const show = (i) => setOpen(i.kind === 'note' ? { note: i } : { item: i });
+  const show = (i) => setOpen(i.raw ? { note: i } : { item: i });
 
   const page = (
     <div className={full ? 'mx-auto flex h-full min-h-[34rem] flex-col gap-3' : 'space-y-4'}>
@@ -475,7 +490,7 @@ export default function Agenda({ onGo }) {
         <span className="flex-1" />
         <button onClick={() => setOpen('paint')} aria-label="Colors" className={QUIET}><Palette size={15} /><span className="max-sm:hidden">Colors</span></button>
         <button onClick={() => setOpen('links')} className={QUIET}><Link2 size={15} /><span>Airbnb<span className="max-sm:hidden">, Vrbo</span></span></button>
-        {canDo('add') && <button onClick={() => setOpen('note')} className={GO}><Plus size={16} /> Add a note</button>}
+        {canDo('add') && <button onClick={() => setOpen('note')} className={GO}><Plus size={16} /> Add</button>}
       </div>
       {homes.length > 1 && (
         <div role="group" aria-label="Properties to show" className={`flex shrink-0 gap-1.5 ${homes.length > 4 ? 'max-md:overflow-x-auto max-md:pb-1 md:flex-wrap' : 'flex-wrap'}`}>
@@ -488,7 +503,7 @@ export default function Agenda({ onGo }) {
           ))}
         </div>
       )}
-      <div className="flex shrink-0 gap-1.5 overflow-x-auto pb-1">
+      <div className="flex shrink-0 gap-1.5 max-md:overflow-x-auto max-md:pb-1 md:flex-wrap">
         {chips.map((k) => { const { Icon, word } = TONE[k]; const c = toneOf(k); return <button key={k} onClick={() => flip(k)} aria-pressed={!off.includes(k)} className={CHIP(!off.includes(k))}><span className="-ml-1.5 grid size-5 place-items-center rounded-full" style={{ background: c, color: inkOn(c) }}><Icon size={11} /></span>{word}</button>; })}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
@@ -525,7 +540,7 @@ export default function Agenda({ onGo }) {
           </div>
           <section className={`rounded-2xl border border-stroke ${full ? 'flex min-h-0 flex-col overflow-hidden' : 'h-fit'}`}>
             <header className="flex items-center gap-2 border-b border-stroke px-4 py-3"><h2 className="flex-1 text-sm font-medium">{long(picked)}</h2>
-              {canDo('add') && <button onClick={() => setOpen('note')} aria-label="Add a note on this day" className="grid size-8 place-items-center rounded-full hover:bg-white/10"><Plus size={16} /></button>}</header>
+              {canDo('add') && <button onClick={() => setOpen('note')} aria-label="Add on this day" className="grid size-8 place-items-center rounded-full hover:bg-white/10"><Plus size={16} /></button>}</header>
             {ofDay(picked).length ? <div className={full ? 'min-h-0 overflow-y-auto' : 'overflow-hidden rounded-b-2xl'}><Rows list={ofDay(picked)} d={picked} places={here} onOpen={show} /></div> : <p className="px-4 py-6 text-sm text-mute">Nothing on this day.</p>}
           </section>
         </div>

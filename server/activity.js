@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { db } from './db.js';
 import { cash, region } from './leasingRegion.js';
 import { myLimit, myTenants, onlyMine } from './buildingAccess.js';
+import { DATES } from './calendar.js';
 
 // The activity log, read back in words: who changed what, and when, with each changed field
 // old → new. What is written down, and how, is in server/activityCapture.js.
@@ -54,7 +55,7 @@ export const LABELS = {
   lease_archive_files: { name: 'Archived file', about: (r) => r.title || r.file_name },
   bonus_sheets: { name: 'Bonus sheet', about: (r) => [r.month, r.status].filter(Boolean).join(', '), fields: { sent_at: 'Sent at', decided_at: 'Answered at', paid_on: 'Paid on', kept: 'As approved', place_id: 'Property' } },
   bonus_lines: { name: 'Bonus line', about: (r) => r.kind, fields: { counted: 'Counted by the admin' } },
-  calendar_notes: { name: 'Calendar note', about: (r) => [r.title, r.on_date].filter(Boolean).join(', '), fields: { on_date: 'Day', at_time: 'Time', done_at: 'Done at', place_id: 'Property' } },
+  calendar_notes: { name: 'Calendar note', about: (r) => [DATES[r.kind], r.title, r.on_date].filter(Boolean).join(', '), fields: { kind: 'What it is', on_date: 'Day', at_time: 'Time', done_at: 'Done at', place_id: 'Property' } },
   airbnb_units: { name: 'Airbnb unit', about: (r) => r.name, fields: { name: 'Name on Airbnb', cleaner: 'Usual cleaner', on_since: 'Airbnb since', off_on: 'Changed to long-term', held: 'Taken until marked back', held_who: 'Who has it', held_note: 'Note', held_on: 'Taken since', share_token: 'Calendar link' } },
   airbnb_cleanings: { name: 'Airbnb cleaning', about: (r) => r.why, fields: { due_on: 'Guest leaves', dirty_at: 'To clean from', started_at: 'Started at', cleaned_at: 'Cleaned at', cleaner: 'Cleaned by' } },
   unit_rents: { name: 'Usual rent', about: (r) => r.rent, fields: { rent: 'Rent a month', updated_by: 'Set by', updated_at: 'Set at' } },

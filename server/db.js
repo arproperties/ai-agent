@@ -2518,6 +2518,7 @@ await db.exec(`
   CREATE INDEX IF NOT EXISTS idx_lease_work_order_materials ON lease_work_order_materials(work_order_id);
   -- a notice to every tenant of some buildings: what "every tenant" is for somebody limited to them
   ALTER TABLE portal_announcements ADD COLUMN IF NOT EXISTS building_ids INTEGER[];
+  ALTER TABLE calendar_notes ADD COLUMN IF NOT EXISTS kind TEXT; -- a date of its own kind: pest, hud, court, writ or inspect (DATES in calendar.js); none: a note
   ALTER TABLE calendar_notes ADD COLUMN IF NOT EXISTS color TEXT; -- as #38bdf8, the one they picked for the note; none: the usual blue
   ALTER TABLE calendar_notes ADD COLUMN IF NOT EXISTS look TEXT; -- 'full' (the whole bar in its color) or 'day' (the whole day); none: a light bar
   ALTER TABLE users ADD COLUMN IF NOT EXISTS lang TEXT; -- the language they read the app in: en, es, ur or fa (look.js); none: whatever the device says

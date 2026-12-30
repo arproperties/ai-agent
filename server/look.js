@@ -13,7 +13,7 @@ export function lookFor(look) {
   return JSON.stringify(Object.fromEntries(colors));
 }
 // The calendar: a colour for each kind of thing on it, and how they are drawn. A kind nobody recoloured keeps its usual one.
-const KINDS = ['tour', 'asked', 'Airbnb', 'Vrbo', 'Booking.com', 'Other', 'closed', 'note', 'movein', 'moveout', 'repair'];
+const KINDS = ['tour', 'asked', 'Airbnb', 'Vrbo', 'Booking.com', 'Other', 'closed', 'note', 'pest', 'hud', 'court', 'writ', 'inspect', 'movein', 'moveout', 'repair'];
 export function calendarLookFor(look) {
   if (look == null) return null;
   const colors = {};
