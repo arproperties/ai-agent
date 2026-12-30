@@ -160,14 +160,15 @@ test('pest control, HUD inspections, courts, writs and our own inspections have 
   // A pest control job with a day, and inspections that were done, are there by themselves; the planned one becomes done.
   await db.prepare("INSERT INTO lease_work_orders (unit_id, category, detail, reported_on, status, scheduled_on) VALUES (?, 'Pest control', 'Roaches', ?::date, 'open', '2026-12-26'), (?, 'AC', 'Warm', ?::date, 'open', '2026-12-26')").run(p.u1, T, p.u1, T);
   for (const [unit, kind, on] of [[p.u1, 'full', '2026-12-24'], [p.u2, 'full', '2026-12-10'], [p.u2, 'move_in', '2026-12-11']]) await db.prepare('INSERT INTO prop_inspections (unit_id, kind, inspected_on) VALUES (?, ?, ?::date)').run(unit, kind, on);
-  const { items, kinds } = await between('2026-12-01', '2026-12-31', p.master);
+  const { items, kinds, dates } = await between('2026-12-01', '2026-12-31', p.master);
   assert.deepEqual(items.map((i) => [i.kind, i.date.slice(8), i.title, !!i.done]), [['inspect', '10', 'General inspection', true], ['court', '21', 'Court date', false], ['hud', '22', 'HUD inspection', false], ['pest', '23', 'Pest control', false],
     ['inspect', '24', 'General inspection', true], ['pest', '26', 'Roaches', false], ['repair', '26', 'Warm', false], ['writ', '28', 'Writ date', false]]);
   assert.equal(new Set(items.map((i) => i.key)).size, items.length, 'no two have the same key');
   assert.match(items.find((i) => i.kind === 'writ').sub, /^Constable comes at noon · Bob/);
   assert.equal(items.find((i) => i.kind === 'hud').sub.startsWith('Ann'), true);
   assert.deepEqual([items[1].color, items[1].look], [null, null], 'its color is that of its kind');
-  assert.ok(['pest', 'hud', 'court', 'writ', 'inspect'].every((k) => kinds.some((x) => x.key === k)));
+  assert.deepEqual(dates.map((k) => k.key), ['pest', 'hud', 'court', 'writ', 'inspect']);
+  assert.deepEqual(kinds.map((k) => k.key), ['tour', 'asked', 'stay', 'note', 'movein', 'moveout', 'repair'], 'as they always were: a page open from before knows no others');
   // Moved to another day, made a note, and back.
   assert.equal((await updateNote(court.id, { date: '2026-12-29' })).kind, 'court');
   await assert.rejects(updateNote(court.id, { kind: 'note' }), /what it is about/);
@@ -197,7 +198,7 @@ test('a property’s own account sees its own buildings, and only the kinds it h
   const server = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
   const call = async (method, path, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/api/leasing/calendar${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
   const got = (await call('GET', `?from=${T}&to=${T}`)).body;
-  assert.deepEqual([got.items.map((i) => i.title), got.kinds.map((k) => k.key)], [['Oak note'], ['stay', 'note', 'pest', 'hud', 'court', 'writ', 'inspect']]);
+  assert.deepEqual([got.items.map((i) => i.title), got.kinds.map((k) => k.key)], [['Oak note'], ['stay', 'note']]);
   assert.equal((await call('POST', '/notes', { title: 'Mine', date: T, building_id: p.a.id })).status, 200);
   assert.equal((await call('POST', '/notes', { title: 'Not mine', date: T, building_id: p.b.id })).status, 404);
   assert.equal((await call('POST', '/stays', { unit_id: p.u2, start: T, end: '2026-12-20' })).status, 404);

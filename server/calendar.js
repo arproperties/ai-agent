@@ -31,7 +31,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const NOTE = `SELECT n.id, n.kind, n.title, n.note, ${day('n.on_date')} AS date, ${day('n.until')} AS until, n.at_time AS time, n.building_id, n.place_id AS whole_place, coalesce(b.place_id, n.place_id) AS place_id, n.unit_id, n.tenant_id, n.done_at, n.created_by, n.color, n.look, coalesce(b.name, pl.name) AS building, u.unit_no, t.full_name AS tenant, w.name AS by
   FROM calendar_notes n LEFT JOIN prop_buildings b ON b.id = n.building_id LEFT JOIN prop_places pl ON pl.id = n.place_id LEFT JOIN prop_units u ON u.id = n.unit_id LEFT JOIN lease_tenants t ON t.id = n.tenant_id LEFT JOIN users w ON w.id = n.created_by`;
 
-/** Everything from one day to another: { items, kinds }. Each: kind, date, until (the last day), time, title, sub, unit, building, place (the id of the property), and the id of what it is. */
+/** Everything from one day to another: { items, kinds, dates }. Each: kind, date, until (the last day), time, title, sub, unit, building, place (the id of the property), and the id of what it is. */
 export async function between(from, to, user) {
   if (!isDate(String(from)) || !isDate(String(to)) || to < from) throw bad('Choose the days to show.');
   if (Date.parse(to) - Date.parse(from) > 400 * 86400_000) throw bad('That is too many days at once.');
@@ -87,9 +87,11 @@ export async function between(from, to, user) {
   }
   const first = (i) => (DATES[i.kind] && !i.done ? 0 : 1); // a court date is never under "4 more"
   items.sort((a, b) => a.date.localeCompare(b.date) || first(a) - first(b) || (a.time || '99').localeCompare(b.time || '99') || a.kind.localeCompare(b.kind));
-  const kinds = Object.entries(KINDS).filter(([k]) => !NEEDS[k] || have.includes(NEEDS[k])).map(([key, label]) => ({ key, label }));
+  // The dates are told apart from the kinds there always were: a page still open from before they came stops at a kind it does not know.
+  const kinds = Object.entries(KINDS).filter(([k]) => !DATES[k] && (!NEEDS[k] || have.includes(NEEDS[k]))).map(([key, label]) => ({ key, label }));
+  const dates = Object.keys(DATES).map((key) => ({ key, label: KINDS[key] }));
   const mine = await db.prepare('SELECT calendar_look FROM users WHERE id = ?').get(user.id);
-  return { items, kinds, today: todayHere(), look: lookOf(mine?.calendar_look) };
+  return { items, kinds, dates, today: todayHere(), look: lookOf(mine?.calendar_look) };
 }
 
 // ---------- notes ----------

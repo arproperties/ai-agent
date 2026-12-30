@@ -42,8 +42,10 @@ const TONE = {
   moveout: { c: '#f97316', Icon: DoorOpen, word: 'Lease ends' },
   repair: { c: '#14b8a6', Icon: Wrench, word: 'Repairs' },
 };
+const ORDER = Object.keys(TONE);
 const STAYS = ['Airbnb', 'Vrbo', 'Booking.com', 'Other', 'closed'];
-const kindOf = (i) => (i.kind !== 'stay' ? i.kind : i.blocked ? 'closed' : TONE[i.site] ? i.site : 'Other');
+// A kind that came with a newer version than this page is drawn as a note.
+const kindOf = (i) => (i.kind !== 'stay' ? (TONE[i.kind] ? i.kind : 'note') : i.blocked ? 'closed' : TONE[i.site] ? i.site : 'Other');
 // A note has the color picked for it, any color at all. These are the ones a tap away; the first is a note's usual one.
 const COLORS = [['#38bdf8', 'Blue'], ['#4f6ef7', 'Dark blue'], ['#a855f7', 'Purple'], ['#f472b6', 'Pink'], ['#ef4444', 'Red'], ['#fb923c', 'Orange'], ['#facc15', 'Yellow'], ['#22c55e', 'Green'], ['#b07d52', 'Brown'], ['#94a3b8', 'Gray']];
 // What somebody picked for themselves (the Colors button): a color for a kind, and how things are drawn. The page puts
@@ -456,7 +458,7 @@ export default function Agenda({ onGo }) {
   const inMonth = wanted.filter((i) => i.date <= last && (i.until || i.date) >= first);
   const items = at.length ? wanted.filter((i) => at.includes(i.place)) : wanted;
   // Airbnb and Vrbo can always be tapped; the other sites once somebody booked there.
-  const chips = (data?.kinds || []).flatMap((k) => (k.key === 'stay' ? STAYS.filter((s) => ['Airbnb', 'Vrbo'].includes(s) || (data.items || []).some((i) => kindOf(i) === s)) : [k.key]));
+  const chips = [...(data?.kinds || []), ...(data?.dates || [])].flatMap((k) => (k.key === 'stay' ? STAYS.filter((s) => ['Airbnb', 'Vrbo'].includes(s) || (data.items || []).some((i) => kindOf(i) === s)) : [k.key])).filter((k) => TONE[k]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
   const days = []; for (let d = from; d <= to; d = plus(d, 1)) days.push(d);
   const weeks = days.length / 7;
   useEffect(() => {
