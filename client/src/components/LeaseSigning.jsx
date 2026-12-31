@@ -3,10 +3,11 @@ import { Check, Copy, Loader2, MessageCircle, MessageSquareText, PenLine, Refres
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 
-// On a lease's Documents page: send the lease to its tenant, and to everyone else who signs it, to sign on
-// their phone, and where that stands. Each has a link of their own. Staff send the link themselves: WhatsApp, copy, or Send by text (a text from the company number,
-// server/smsAuto.js). It is also texted on its own when the master has switched that automatic text on.
-// The server is server/leaseSigning.js; the tenant's page is SignPage.jsx.
+// On a lease's Documents page: send the lease to its tenant, and to everyone else who signs it, to sign
+// on their phone, and where that stands. Each has a link of their own. Staff send the links themselves:
+// WhatsApp, copy, or Send by text (a text from the company number, server/smsAuto.js). The tenant's is
+// also texted on its own when the master has switched that automatic text on.
+// The server is server/leaseSigning.js; the page they sign on is SignPage.jsx.
 
 const PILL = 'flex items-center gap-1.5 rounded-full border border-stroke px-3 py-1.5 text-xs hover:bg-white/5 disabled:opacity-60';
 const PRIMARY = 'flex items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-60';
