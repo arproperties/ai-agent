@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reset, makeUser, makeAgent, closeDb, db } from './helpers/db.js';
 import { projectRole, projectsOf } from '../server/access.js';
 import {
-  saveProject, getProject, getProposal, stockOf, manpowerOf, checksFor, projectKit, remindManpower,
+  saveProject, getProject, getProposal, stockOf, manpowerOf, checksFor, projectKit, remindManpower, savePlan, planOf,
   proposeDelivery, proposeOut, proposeManpower, proposeCount, acceptDelivery, sendToManager, decideDelivery, confirmCard, cancelCard, chatCards,
 } from '../server/projects.js';
 
@@ -207,4 +207,43 @@ test('a count of what is left puts the stock right, without touching received or
   const again = await proposeCount(francisca, { item: 'Cement OPC', counted: 6, counted_in: 'bags' });
   await confirmCard(francisca, again.id);
   assert.equal((await stockOf(id))[0].on_site, 6);
+});
+
+test('the office plan for a day: a manager sends it, it never counts as worked, and the site chat sees it', async () => {
+  const { master, francisca, tauqeer, other, id } = await setup();
+  const { dubaiDate } = await import('../server/saifsys/client.js');
+  const today = dubaiDate();
+  const rows = [{ trade: 'Carpentry and Steel Fixing', count: 2, names: ['Ahmad', 'Riyad'] }, { trade: 'helpers (third party)', count: 7 }];
+
+  await assert.rejects(savePlan(francisca, id, today, { rows }), /Only a manager/);
+  assert.equal(await savePlan(other, id, today, { rows }), null);
+  await assert.rejects(savePlan(tauqeer, id, 'tomorrow', { rows }), /YYYY-MM-DD/);
+
+  const saved = await savePlan(tauqeer, id, today, { rows });
+  assert.equal(saved.total, 9);
+  assert.deepEqual(saved.rows[1].names, []);
+  // Sending the day again replaces it.
+  await savePlan(tauqeer, id, today, { rows: [...rows, { trade: 'Mason', count: 1 }] });
+  let [day] = await planOf(master, id);
+  assert.equal(day.planned, 10);
+  assert.equal(day.recorded, null);
+  // The plan is not manpower: nothing recorded as worked.
+  assert.deepEqual(await manpowerOf(master, id), []);
+
+  // What the site confirms shows next to it.
+  const c = await proposeManpower(francisca, { project: 'JVC', rows: [{ trade: 'Helpers', count: 8 }] });
+  await confirmCard(francisca, c.id, push);
+  [day] = await planOf(tauqeer, id, { from: today, to: today });
+  assert.deepEqual([day.planned, day.recorded], [10, 8]);
+
+  // The store keeper's chat is told the plan, marked as not confirmed.
+  const kit = await projectKit(francisca, {});
+  const status = (await kit.run({ id: 't', name: 'project_status', input: {} })).content;
+  assert.match(status, /Planned for today by the office .*not confirmed by site.*2 Carpentry and Steel Fixing \(Ahmad, Riyad\)/);
+
+  // No rows clears the plan.
+  await savePlan(tauqeer, id, today, { rows: [] });
+  [day] = await planOf(master, id);
+  assert.equal(day.planned, null);
+  assert.equal(day.recorded, 8);
 });
