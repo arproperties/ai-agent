@@ -67,7 +67,8 @@ function People({ people, applied, setPeople }) {
         </div>
       ))}
       {!applied && <button type="button" onClick={() => setPeople([...people, {}])} className={GHOST}><Plus size={13} /> Add a person</button>}
-      {people.some((p) => p.signs) && <p className="text-xs text-mute">Only the tenant can sign online. Anyone else who signs does it on the printed lease.</p>}
+      {people.some((p) => p.signs) && <p className="text-xs text-mute">Each person who signs gets a link of their own when you send the lease to sign.</p>}
+      {people.some((p) => p.name && !p.signs && !p.minor) && <p className="text-xs text-warn">The lease says everyone who is 18 or older must sign it. Choose &quot;Signs the lease too&quot; for them, unless you agreed otherwise in writing.</p>}
     </div>
   );
 }

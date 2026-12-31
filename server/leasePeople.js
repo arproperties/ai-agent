@@ -28,7 +28,8 @@ export async function applicationOf(b) {
   return null;
 }
 
-/** The people of an application as a lease keeps them: those applying to sign too, then those who only live there. */
+/** The people of an application as a lease keeps them: those applying with the tenant, then those who only live there.
+ *  The lease form has everyone of 18 or older sign it (Par. 32(a)), so an adult by the birth date they gave signs too. */
 export function peopleOf(answers, tenant, day) {
   const out = [];
   const add = (p) => {
@@ -38,7 +39,7 @@ export function peopleOf(answers, tenant, day) {
     out.push(p);
   };
   if (answers?.has_co === 'yes') for (const c of list(answers.co_applicants)) add({ name: text(c.name), signs: true, ...(text(c.email) ? { email: text(c.email) } : {}) });
-  for (const o of list(answers?.occupants)) { const minor = isMinor(o.birth_date, day); add({ name: text(o.name), ...(minor ? { minor } : {}) }); }
+  for (const o of list(answers?.occupants)) { const minor = isMinor(o.birth_date, day); add({ name: text(o.name), ...(minor ? { minor } : minor === false ? { signs: true } : {}) }); }
   return out;
 }
 

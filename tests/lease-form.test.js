@@ -5,13 +5,14 @@ import { readFileSync, rmSync } from 'node:fs';
 import { reset, closeDb, db } from './helpers/db.js';
 import { DATA_DIR } from '../server/config.js';
 import { create } from '../server/properties.js';
-import { createBooking, updateBooking, bookingPayments, getBooking } from '../server/leasing.js';
+import { createBooking, updateBooking, bookingDocs, bookingPayments, getBooking, listBookings } from '../server/leasing.js';
 import { saveSettings } from '../server/leasingAlerts.js';
 import { contractRow, renderContract, fileContract, keepPaperTerms } from '../server/leaseContract.js';
 import { cleanTerms, saveDefaults } from '../server/leaseTerms.js';
 import { FORM, PLACES, browserOf, formPages, paper, savePaper } from '../server/leaseForm.js';
 import { householdOf, isMinor, peopleOf } from '../server/leasePeople.js';
-import { sendForSigning, signingPdf, signLease } from '../server/leaseSigning.js';
+import { cancelSigning, sendForSigning, signingOf, signingPage, signingPdf, signLease } from '../server/leaseSigning.js';
+import { onLeaseSigned, textSigningLink } from '../server/smsAuto.js';
 import { formOf, SEP } from '../server/inspectionForm.js';
 import { encrypt } from '../server/secrets.js';
 import { actionFor } from '../server/actions.js';
@@ -123,7 +124,8 @@ test('who else is on the lease comes from the application, is kept on the lease,
   const bk = await lease();
   await apply(bk.id, HOUSE);
   await fileContract(bk.id);
-  assert.deepEqual((await getBooking(bk.id)).contract_terms.people, [{ name: 'John Example', signs: true, email: 'john@example.com' }, { name: 'Lily Example', minor: true }, { name: 'Rosa Example' }], 'the tenant is not listed twice');
+  assert.deepEqual((await getBooking(bk.id)).contract_terms.people, [{ name: 'John Example', signs: true, email: 'john@example.com' }, { name: 'Lily Example', minor: true }, { name: 'Rosa Example', signs: true }], 'the tenant is not listed twice, and whoever is 18 or older signs');
+  assert.deepEqual(peopleOf({ occupants: [{ name: 'Ann' }, { name: 'Bo', birth_date: '2009-01-01' }] }, 'Jane', '2027-01-01'), [{ name: 'Ann' }, { name: 'Bo', signs: true }], 'an age not given is for staff to say');
   await updateBooking(bk.id, { contract_terms: { late_initial: 50, late_daily: 5, people: [] } });
   await fileContract(bk.id);
   assert.deepEqual((await contractRow(bk.id)).people, [], 'nobody else: the application does not bring them back');
@@ -190,6 +192,97 @@ test('signed on it: their signature on its lines, initials where it asks for the
   assert.match(t[25], new RegExp(s.fingerprint));
   assert.match(t[25], /sent the documents for signing/);
   assert.doesNotMatch(t.join(' '), new RegExp(token), 'the key of the link is not in the paper');
+});
+
+const PEOPLE = [{ name: 'John Example', signs: true, phone: '4095550102' }, { name: 'Lily Example', minor: true }, { name: 'Rosa Example', signs: true }];
+const tokensOf = async (id) => [await tokenOf(id), ...(await db.prepare("SELECT o.token FROM lease_signers o JOIN lease_signings s ON s.id = o.signing_id WHERE s.booking_id = ? AND s.status = 'sent' ORDER BY o.place").all(id)).map((r) => r.token)];
+const shared = async () => {
+  use();
+  const bk = await lease({ contract_terms: { late_initial: 50, late_daily: 5, people: PEOPLE } });
+  await sendForSigning(bk.id);
+  return [bk, ...(await tokensOf(bk.id))];
+};
+const yes = (name, initials) => ({ name, initials, agree: true });
+
+test('everyone who signs has a link of their own, and the lease is signed when the last of them has', async () => {
+  const [bk, jane, john, rosa] = await shared();
+  const sent = await signingOf(bk.id);
+  assert.deepEqual(sent.signers.map((w) => [w.name, w.link]), [['Jane Example', `/sign/${jane}`], ['John Example', `/sign/${john}`], ['Rosa Example', `/sign/${rosa}`]], 'not the child');
+  assert.equal(new Set([jane, john, rosa]).size, 3);
+  const page = await signingPage(john);
+  assert.deepEqual([page.tenant, page.status, page.waiting], ['John Example', 'sent', ['Jane Example', 'John Example', 'Rosa Example']]);
+  await assert.rejects(signLease(john, yes('Jane Example', 'JE')), /as it is on the lease: John Example/, 'each signs for themselves');
+
+  const first = await signLease(john, yes('John Example', 'JQ'), { ip: '203.0.113.7', device: 'Johns phone' });
+  assert.deepEqual([first.status, first.waiting], ['waiting', ['Jane Example', 'Rosa Example']]);
+  await assert.rejects(signLease(john, yes('John Example', 'JQ')), /already signed/);
+  assert.deepEqual((await listBookings())[0].signature, { ...(await listBookings())[0].signature, state: 'sent', signed: 1, of: 3 });
+  assert.equal((await bookingDocs(bk.id)).some((d) => d.title === 'Signed Lease Contract'), false, 'no signed copy yet');
+  assert.equal((await getBooking(bk.id)).lease_sign_date, null);
+  assert.equal((await signLease(jane, yes('Jane Example', 'JE'), { ip: '203.0.113.9' })).status, 'waiting');
+  assert.deepEqual((await signingOf(bk.id)).signers.map((w) => !!w.link), [false, false, true], 'only the links still wanted are shown');
+
+  assert.equal((await signLease(rosa, yes('Rosa Example', 'RE'), { ip: '203.0.113.5' })).status, 'signed');
+  for (const token of [jane, john]) assert.equal((await signingPage(token)).status, 'signed', 'their own link shows it signed');
+  const signed = (await bookingDocs(bk.id)).filter((d) => d.title === 'Signed Lease Contract');
+  assert.equal(signed.length, 1);
+  assert.match(signed[0].notes, /Signed online by Jane Example and John Example and Rosa Example/);
+  assert.ok((await getBooking(bk.id)).lease_sign_date);
+  assert.equal((await listBookings())[0].signature.state, 'signed');
+
+  const t = await textOf(readFileSync((await signingPdf(john)).path));
+  const count = (page, word) => t[page].split(word).length - 1;
+  for (const page of [8, 9, 10, 21]) for (const name of ['Jane Example', 'John Example', 'Rosa Example']) assert.ok(count(page, name) >= 1, `page ${page + 1}: ${name}`);
+  assert.match(t[14], /JE\s+JQ\s+RE/);
+  assert.match(t[24], /signed by the 3 residents and the owner/);
+  const last = flat(t[25]);
+  assert.match(last, /Resident 2 John Example, initials JQ\. Signed .* From 203\.0\.113\.7/);
+  assert.match(last, /Resident 3 Rosa Example, initials RE\./);
+  assert.doesNotMatch(t.join(' '), new RegExp([jane, john, rosa].join('|')), 'no key of a link is in the paper');
+});
+
+test('the last two signing at the same moment make one signed copy', async () => {
+  const [bk, jane, john, rosa] = await shared();
+  await signLease(rosa, yes('Rosa Example', 'RE'));
+  const both = await Promise.all([signLease(jane, yes('Jane Example', 'JE')), signLease(john, yes('John Example', 'JQ'))]);
+  assert.ok(both.some((p) => p.status === 'signed'));
+  assert.equal((await signingPage(jane)).status, 'signed');
+  assert.equal((await bookingDocs(bk.id)).filter((d) => d.title === 'Signed Lease Contract').length, 1);
+});
+
+test('when no signed copy can be made the last signature is not kept: they press again', async () => {
+  const [bk, jane, john, rosa] = await shared();
+  await signLease(jane, yes('Jane Example', 'JE'));
+  await signLease(john, yes('John Example', 'JQ'));
+  rmSync(FILE, { force: true }); // its certificate cannot be added
+  await assert.rejects(signLease(rosa, yes('Rosa Example', 'RE')));
+  assert.deepEqual((await signingOf(bk.id)).signers.map((w) => !!w.signed_at), [true, true, false]);
+  use();
+  assert.equal((await signLease(rosa, yes('Rosa Example', 'RE'))).status, 'signed');
+});
+
+test('new links or none: all of the old ones stop, and everyone signs again', async () => {
+  const [bk, jane, john] = await shared();
+  await signLease(jane, yes('Jane Example', 'JE'));
+  await sendForSigning(bk.id);
+  await assert.rejects(signingPage(john), /no longer in use/);
+  assert.deepEqual((await signingOf(bk.id)).signers.map((w) => !!w.signed_at), [false, false, false]);
+  const again = await tokensOf(bk.id);
+  await cancelSigning(bk.id);
+  for (const token of again) await assert.rejects(signLease(token, yes('Rosa Example', 'RE')), /no longer in use/);
+});
+
+test('the link by text goes to the one it is for, and nobody is told it is signed before it is', async () => {
+  const [bk, jane, john, rosa] = await shared();
+  const [, two, three] = (await signingOf(bk.id)).signers;
+  await assert.rejects(textSigningLink(bk.id, { manual: true, signer: 999999 }), /not on the lease that was sent/);
+  await assert.rejects(textSigningLink(bk.id, { manual: true, signer: three.id }), /Rosa Example: there is no phone number/);
+  const m = await textSigningLink(bk.id, { manual: true, signer: two.id }).catch((e) => e);
+  if (m instanceof Error) assert.match(m.message, /John Example has not agreed to texts/, 'their own yes is asked for, not the tenant\'s');
+  else { assert.match(m.body, new RegExp(john)); assert.doesNotMatch(m.body, new RegExp(jane)); }
+  await signLease(rosa, yes('Rosa Example', 'RE'));
+  assert.equal(await onLeaseSigned(rosa), undefined);
+  assert.equal((await db.prepare("SELECT count(*)::int AS n FROM sms_messages WHERE event = 'lease_signed'").get()).n, 0);
 });
 
 test('a renewal signed on it says which forms were not part of it', async () => {

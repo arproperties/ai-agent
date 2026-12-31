@@ -63,7 +63,7 @@ const STAGE = {
 // Whether the tenant has signed (server/leasing.js signatureOf): the word, its color, and a line under it.
 const SIGNED = {
   signed: ['Signed', 'bg-ok/15 text-ok', (s) => [s.on && fmt(s.on), s.online ? 'online' : s.copy ? 'paper copy' : ''].filter(Boolean).join(' · ')],
-  sent: ['Waiting to sign', 'bg-warn/15 text-warn', (s) => `Sent ${fmt(s.on)} · ${s.opened ? 'opened' : 'not opened yet'}`],
+  sent: ['Waiting to sign', 'bg-warn/15 text-warn', (s) => (s.of ? `${s.signed} of ${s.of} signed` : `Sent ${fmt(s.on)} · ${s.opened ? 'opened' : 'not opened yet'}`)],
   expired: ['Link ran out', 'bg-bad/15 text-bad', (s) => `Sent ${fmt(s.on)} · not signed`],
   check: ['Check the copy', 'bg-warn/15 text-warn', () => 'Lease on file, not marked signed'],
   none: ['Not signed', 'bg-bad/15 text-bad', () => 'No signed copy here'],

@@ -143,7 +143,8 @@ const BOOKING_SELECT = `SELECT b.id, b.unit_id, b.tenant_id, b.type, b.rent_amou
     to_char(b.notice_date, 'YYYY-MM-DD') AS notice_date, to_char(b.expected_move_out, 'YYYY-MM-DD') AS expected_move_out,
     to_char(b.deposit_due, 'YYYY-MM-DD') AS deposit_due, to_char(b.reserved_on, 'YYYY-MM-DD') AS reserved_on,
     CASE WHEN b.reserved_on IS NOT NULL THEN (SELECT coalesce(sum(p.amount), 0) FROM lease_payments p JOIN lease_installments i ON i.id = p.installment_id WHERE i.booking_id = b.id AND i.kind = 'deposit') END AS deposit_paid,
-    (SELECT json_build_object('status', s.status, 'sent', s.created_at, 'opened', s.viewed_at, 'until', s.expires_at, 'at', s.signed_at)
+    (SELECT json_build_object('status', s.status, 'sent', s.created_at, 'opened', s.viewed_at, 'until', s.expires_at, 'at', coalesce(s.completed_at, s.signed_at),
+        'signed', (s.signed_at IS NOT NULL)::int + (SELECT count(*) FROM lease_signers o WHERE o.signing_id = s.id AND o.signed_at IS NOT NULL), 'of', 1 + (SELECT count(*) FROM lease_signers o WHERE o.signing_id = s.id))
       FROM lease_signings s WHERE s.booking_id = b.id AND s.status <> 'cancelled' ORDER BY s.id DESC LIMIT 1) AS signing,
     (SELECT max(d.created_at) FROM lease_documents d WHERE ${LEASE_COPY} AND ${SAYS_SIGNED}) AS signed_copy_at,
     EXISTS (SELECT 1 FROM lease_documents d WHERE ${LEASE_COPY}) AS lease_copy,
@@ -171,7 +172,8 @@ export function bookingStage(b, today = todayHere()) {
 /**
  * Whether the tenant has signed this lease, for the Signed column of the list. `state`:
  *   signed   online, or on paper: a signed copy among its documents, or its sign date typed in
- *   sent     the link is with the tenant (`opened`: they have looked at it), `expired` once it ran out
+ *   sent     the link is with the tenant (`opened`: they have looked at it), `expired` once it ran out; when others sign it
+ *            too, `signed` of `of` have
  *   check    a copy of the lease is there, and nothing says it is signed
  *   none     nothing at all
  * The latest link counts. Paper settles it only when it came after the link: a lease sent to be
@@ -183,7 +185,7 @@ export function signatureOf({ signing: s, signed_copy_at, lease_copy, lease_sign
   const dated = lease_sign_date && lease_sign_date <= today && (!s || lease_sign_date > on(s.sent)) ? lease_sign_date : null;
   const copy = !!signed_copy_at && (!s || Number(signed_copy_at) > Number(s.sent));
   if (dated || copy) return { state: 'signed', on: dated, online: false, copy };
-  if (s) return { state: Number(s.until) < at ? 'expired' : 'sent', on: on(s.sent), opened: !!s.opened };
+  if (s) return { state: Number(s.until) < at ? 'expired' : 'sent', on: on(s.sent), opened: !!s.opened, ...(Number(s.of) > 1 ? { signed: Number(s.signed), of: Number(s.of) } : {}) };
   return { state: lease_copy ? 'check' : 'none' };
 }
 

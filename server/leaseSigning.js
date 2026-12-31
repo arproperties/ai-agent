@@ -17,8 +17,10 @@ import { usDate } from './usFormat.js';
 //      it is (with its SHA-256), and a private link comes back. Nobody is written to: staff send the
 //      link themselves, by WhatsApp or text (no silent email).
 //   2. The tenant opens the link, reads every page, types their initials and their full name, ticks
-//      that they agree to sign electronically, and signs.
-//   3. Their initials go at the foot of every page that has a line for them and their signature and the date on every
+//      that they agree to sign electronically, and signs. Everyone else who signs the lease (its people
+//      with "Signs the lease too") has a private link of their own to the same pages, and signs the same
+//      way; the lease is signed when the last of them has (Par. 32(a) and (c) of the lease form).
+//   3. Then their initials go at the foot of every page that has a line for them and their signature and the date on every
 //      signature line; the owner's signature goes on the owner's lines at the same moment, as staff
 //      asked. It is the name set on the building ("Name that signs its leases"), or the owner's legal
 //      name from the lease defaults when the building has none. The paper's own certificate, at the end
@@ -73,8 +75,6 @@ const AGREED = 'I have read every page of this lease and its addenda. I agree to
 
 /** The signed copy: `unsigned` with the signatures, initials and dates on it, and the record at the end. */
 export async function stampContract(unsigned, s) {
-  // Each paper has its own places for the signatures: one sent on a form that was replaced since is sent again.
-  if (s.form && s.form !== FORM.key) throw bad('The lease form has changed since this link was sent. Please ask the office for a new link.', 409);
   if (s.form) return stampForm(unsigned, { ...s, agreed: AGREED }, { signatureFont: readFileSync(FONT), initialsOf });
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   const { default: fontkit } = await import('@pdf-lib/fontkit');
@@ -160,10 +160,20 @@ const when = (secs) => (secs ? new Intl.DateTimeFormat('en-US', { timeZone: regi
 const VIEW = 'id, booking_id, token, status, tenant_name, owner_name, expires_at, viewed_at, signed_name, signed_at, signed_ip, signed_doc_id, created_at';
 const staffView = (s) => (s ? { ...s, link: s.status === 'sent' ? `/sign/${s.token}` : null, token: undefined, expired: s.status === 'sent' && s.expires_at < now() } : null);
 
-/** The lease's latest signing, for its Documents page: null when it was never sent. */
+/** Everyone who signs, the tenant first. The tenant is on the signing itself, the others in lease_signers. */
+async function signersOf(s) {
+  const others = await db.prepare('SELECT * FROM lease_signers WHERE signing_id = ? ORDER BY place').all(s.id);
+  const { token, viewed_at, signed_name, initials, signed_at, signed_ip, signed_device } = s;
+  return [{ id: null, name: s.tenant_name, token, viewed_at, signed_name, initials, signed_at, signed_ip, signed_device }, ...others];
+}
+
+/** The lease's latest signing, for its Documents page: null when it was never sent. `signers`: who signs, and each one's link while it is wanted. */
 export async function signingOf(bookingId) {
   const b = await getBooking(bookingId);
-  return staffView(await db.prepare(`SELECT ${VIEW} FROM lease_signings WHERE booking_id = ? ORDER BY id DESC LIMIT 1`).get(b.id));
+  const s = await db.prepare(`SELECT ${VIEW} FROM lease_signings WHERE booking_id = ? ORDER BY id DESC LIMIT 1`).get(b.id);
+  if (!s) return null;
+  const signers = (await signersOf(s)).map((r) => ({ id: r.id, name: r.name, phone: r.id ? r.phone : undefined, viewed_at: r.viewed_at, signed_at: r.signed_at, link: s.status === 'sent' && !r.signed_at ? `/sign/${r.token}` : null }));
+  return { ...staffView(s), signers };
 }
 
 /** Make the contract as the lease stands, keep it, and give back the link for the tenant. An open link sent before is cancelled. */
@@ -180,9 +190,12 @@ export async function sendForSigning(bookingId, by) {
   const file = `${DIR}/${Date.now()}-${randomBytes(6).toString('hex')}.pdf`;
   writeFileSync(file, bytes);
   await db.prepare("UPDATE lease_signings SET status = 'cancelled' WHERE booking_id = ? AND status = 'sent'").run(b.id);
-  await db.prepare(`INSERT INTO lease_signings (booking_id, token, tenant_name, owner_name, pages, file_path, fingerprint, expires_at, created_by, form)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, token, b.tenant, owner, JSON.stringify(pages), file, sha(bytes), now() + DAYS_OPEN * 86400, by ?? null, form);
-  await logEvent(b.id, 'signing_sent', `Lease sent to ${b.tenant} to sign online`, by);
+  const { id } = await db.prepare(`INSERT INTO lease_signings (booking_id, token, tenant_name, owner_name, pages, file_path, fingerprint, expires_at, created_by, form)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).run(b.id, token, b.tenant, owner, JSON.stringify(pages), file, sha(bytes), now() + DAYS_OPEN * 86400, by ?? null, form);
+  // The package before the lease form has a line for one resident: whoever else signs that one does it on paper.
+  const others = form ? p.people.filter((o) => o.signs) : [];
+  for (const [k, o] of others.entries()) await db.prepare('INSERT INTO lease_signers (signing_id, place, name, phone, token) VALUES (?, ?, ?, ?, ?)').run(id, k + 2, clean(o.name, 150), o.phone || null, randomBytes(24).toString('base64url'));
+  await logEvent(b.id, 'signing_sent', `Lease sent to ${[b.tenant, ...others.map((o) => o.name)].join(' and ')} to sign online`, by);
   return signingOf(b.id);
 }
 
@@ -196,25 +209,32 @@ export async function cancelSigning(bookingId, by) {
 
 // ---------- the tenant ----------
 
+/** The signing a link opens (`s`), whose link it is (`me`), and everyone who signs. */
 async function byToken(token) {
-  const s = await db.prepare('SELECT * FROM lease_signings WHERE token = ?').get(String(token ?? '').slice(0, 100));
+  const key = String(token ?? '').slice(0, 100);
+  const s = await db.prepare('SELECT * FROM lease_signings WHERE token = ? OR id = (SELECT signing_id FROM lease_signers WHERE token = ?)').get(key, key);
   if (!s || s.status === 'cancelled') throw bad('This link is no longer in use. Please ask the office for a new one.', 404);
-  return s;
+  // Each paper has its own places for the signatures: one sent on a form that was replaced since is sent again.
+  if (s.status === 'sent' && s.form && s.form !== FORM.key) throw bad('The lease form has changed since this link was sent. Please ask the office for a new link.', 409);
+  const signers = await signersOf(s);
+  return { s, signers, me: signers.find((r) => r.token === key) };
 }
 
 /** What the signing page shows. The first look is noted for the record. */
 export async function signingPage(token) {
-  const s = await byToken(token);
+  const { s, me, signers } = await byToken(token);
   const b = await getBooking(s.booking_id);
   if (s.status === 'sent' && s.expires_at < now()) throw bad('This link has expired. Please ask the office for a new one.', 410);
-  if (s.status === 'sent' && !s.viewed_at) await db.prepare('UPDATE lease_signings SET viewed_at = ? WHERE id = ? AND viewed_at IS NULL').run(now(), s.id);
-  return { status: s.status, tenant: s.tenant_name, owner: s.owner_name, ref: bookingRef(b), unit_no: b.unit_no, building: b.building,
-    start_date: b.start_date, end_date: b.end_date, pages: JSON.parse(s.pages).length, signed_at: s.signed_at };
+  if (s.status === 'sent' && !me.viewed_at) await db.prepare(`UPDATE ${me.id ? 'lease_signers' : 'lease_signings'} SET viewed_at = ? WHERE id = ? AND viewed_at IS NULL`).run(now(), me.id || s.id);
+  const waiting = s.status === 'sent' ? signers.filter((r) => !r.signed_at).map((r) => r.name) : [];
+  // `waiting`: they have signed, and the lease is signed once these have too.
+  return { status: s.status === 'sent' && me.signed_at ? 'waiting' : s.status, waiting, tenant: me.name, owner: s.owner_name, ref: bookingRef(b), unit_no: b.unit_no, building: b.building,
+    start_date: b.start_date, end_date: b.end_date, pages: JSON.parse(s.pages).length, signed_at: me.signed_at };
 }
 
 /** The PDF the tenant reads: the one kept when it was sent, or the signed copy once it is signed. */
 export async function signingPdf(token) {
-  const s = await byToken(token);
+  const { s } = await byToken(token);
   if (s.status === 'signed' && s.signed_doc_id) {
     const d = await db.prepare('SELECT file_path, file_name FROM lease_documents WHERE id = ?').get(s.signed_doc_id);
     if (d?.file_path) return { path: d.file_path, name: d.file_name };
@@ -222,47 +242,77 @@ export async function signingPdf(token) {
   return { path: s.file_path, name: `Lease ${bookingRef(await getBooking(s.booking_id))}.pdf` };
 }
 
-/** The tenant signs: their full name as it is on the lease, their initials, and the agreement ticked. */
+/** One of them signs: their full name as it is on the lease, their initials, and the agreement ticked. The last one's makes the signed copy. */
 export async function signLease(token, body = {}, { ip, device } = {}) {
-  const s = await byToken(token);
-  if (s.status === 'signed') throw bad('This lease is already signed.', 409);
+  const { s, me } = await byToken(token);
+  if (s.status === 'signed' || me.signed_at) throw bad('This lease is already signed.', 409);
   if (s.expires_at < now()) throw bad('This link has expired. Please ask the office for a new one.', 410);
   if (body.agree !== true) throw bad('Please tick that you agree to sign electronically.');
   const name = clean(body.name, 150);
   if (!name) throw bad('Please type your full name to sign.');
-  if (nameKey(name) !== nameKey(s.tenant_name)) throw bad(`Please type your name as it is on the lease: ${s.tenant_name}.`);
+  if (nameKey(name) !== nameKey(me.name)) throw bad(`Please type your name as it is on the lease: ${me.name}.`);
   const initials = clean(body.initials, 6).toUpperCase();
   if (!/^[A-Z][A-Z.\- ]{0,5}$/.test(initials)) throw bad('Please type your initials, like JE.');
+  if (sha(readFileSync(s.file_path)) !== s.fingerprint) throw bad('This lease could not be checked. Please ask the office for a new link.', 409);
 
-  const b = await getBooking(s.booking_id);
-  const unsigned = readFileSync(s.file_path);
-  if (sha(unsigned) !== s.fingerprint) throw bad('This lease could not be checked. Please ask the office for a new link.', 409);
-  const signedAt = now();
-  const bytes = await stampContract(unsigned, {
-    ...s, signed_name: name, initials, signed_ip: ip, signed_device: clean(device, 300), signed_day: todayHere(new Date(signedAt * 1000)),
-    signers: [{ name, initials, day: todayHere(new Date(signedAt * 1000)), when: when(signedAt), viewed: when(s.viewed_at), ip, device: clean(device, 300), key: s.token }], done_day: todayHere(new Date(signedAt * 1000)), done_when: when(signedAt),
-    ref: bookingRef(b), unit_no: b.unit_no, building: b.building,
-    sent_when: when(s.created_at), viewed_when: when(s.viewed_at), signed_when: when(signedAt),
-  });
-
-  // Claimed before anything is filed, so two presses sign once.
-  const { changes } = await db.prepare(`UPDATE lease_signings SET status = 'signed', signed_name = ?, initials = ?, signed_at = ?, signed_ip = ?, signed_device = ?, signed_fingerprint = ?
-    WHERE id = ? AND status = 'sent'`).run(name, initials, signedAt, ip || null, clean(device, 300) || null, sha(bytes), s.id);
+  // Written down first, so two presses sign once, and the last two to sign at the same moment both see each other's.
+  const [table, id] = me.id ? ['lease_signers', me.id] : ['lease_signings', s.id];
+  const { changes } = await db.prepare(`UPDATE ${table} SET signed_name = ?, initials = ?, signed_at = ?, signed_ip = ?, signed_device = ? WHERE id = ? AND signed_at IS NULL`)
+    .run(name, initials, now(), ip || null, clean(device, 300) || null, id);
   if (!changes) throw bad('This lease is already signed.', 409);
+  const b = await getBooking(s.booking_id);
+  try {
+    const { s: at, signers } = await byToken(token);
+    const left = signers.filter((r) => !r.signed_at);
+    if (!left.length) await finish(at, signers, b);
+    else {
+      await logEvent(b.id, 'signed_part', `${name} signed the lease online. Still to sign: ${left.map((r) => r.name).join(', ')}`, null);
+      tell(b, s, `Unit ${b.unit_no}: ${me.name} signed`, `Still to sign the lease: ${left.map((r) => r.name).join(', ')}.`);
+    }
+  } catch (e) {
+    // No signed copy came of it, so it is not signed: they can press again.
+    await db.prepare(`UPDATE ${table} SET signed_name = NULL, initials = NULL, signed_at = NULL, signed_ip = NULL, signed_device = NULL
+      WHERE id = ? AND NOT EXISTS (SELECT 1 FROM lease_signings g WHERE g.id = ? AND g.status = 'signed')`).run(id, s.id);
+    throw e;
+  }
+  return signingPage(token);
+}
+
+// The office's phones: the building's staff, the masters, and whoever sent the link. Never waited for, and never a reason to fail.
+const tell = (b, s, title, words) => {
+  import('./portal.js').then((m) => m.tellOffice(b.building_id, title, words, '/?leasing=bookings', 'leasing', true, [s.created_by]))
+    .catch((e) => console.error('[signing] push:', e.message));
+};
+
+/** Everyone has signed: the signed copy is made and filed, once. */
+async function finish(s, signers, b) {
+  const doneAt = Math.max(...signers.map((r) => Number(r.signed_at)));
+  const dayOf = (secs) => todayHere(new Date(Number(secs) * 1000));
+  const bytes = await stampContract(readFileSync(s.file_path), {
+    ...s, signed_day: dayOf(s.signed_at), done_day: dayOf(doneAt), done_when: when(doneAt),
+    signers: signers.map((r) => ({ name: r.signed_name, initials: r.initials, day: dayOf(r.signed_at), when: when(r.signed_at), viewed: when(r.viewed_at), ip: r.signed_ip, device: r.signed_device, key: r.token })),
+    ref: bookingRef(b), unit_no: b.unit_no, building: b.building,
+    sent_when: when(s.created_at), viewed_when: when(s.viewed_at), signed_when: when(s.signed_at),
+  });
+  // Claimed before anything is filed, so the last two signing together file it once.
+  const { changes } = await db.prepare("UPDATE lease_signings SET status = 'signed', completed_at = ?, signed_fingerprint = ? WHERE id = ? AND status = 'sent'").run(doneAt, sha(bytes), s.id);
+  if (!changes) {
+    const { status } = await db.prepare('SELECT status FROM lease_signings WHERE id = ?').get(s.id);
+    if (status === 'signed') return;
+    throw bad('This link is no longer in use. Please ask the office for a new one.', 404); // cancelled while they signed
+  }
+  const names = signers.map((r) => r.signed_name).join(' and ');
   const file = saveFile({ buffer: bytes, originalname: `Signed Lease Contract - Unit ${plain(b.unit_no).replace(/[\\/:*?"<>|]/g, '-')} - ${bookingRef(b)}.pdf`, mimetype: 'application/pdf' }, DOC_DIR);
   const row = { booking_id: b.id, title: 'Signed Lease Contract', category: 'lease', generated: false, tenant_visible: true, // the tenant finds it in their portal
-    notes: `Signed online by ${name} on ${usDate(todayHere(new Date(signedAt * 1000)))}; owner's signature added for ${s.owner_name}.`, ...file };
+    notes: `Signed online by ${names} on ${usDate(dayOf(doneAt))}; owner's signature added for ${s.owner_name}.`, ...file };
   const cols = Object.keys(row);
   const { id } = await db.prepare(`INSERT INTO lease_documents (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) RETURNING id`).run(...cols.map((c) => row[c]));
   await db.prepare('UPDATE lease_signings SET signed_doc_id = ? WHERE id = ?').run(id, s.id);
-  await db.prepare('UPDATE lease_bookings SET lease_sign_date = ? WHERE id = ? AND lease_sign_date IS NULL').run(todayHere(new Date(signedAt * 1000)), b.id);
-  await logEvent(b.id, 'signed', `Lease signed online by ${name}`, null);
+  await db.prepare('UPDATE lease_bookings SET lease_sign_date = ? WHERE id = ? AND lease_sign_date IS NULL').run(dayOf(doneAt), b.id);
+  await logEvent(b.id, 'signed', `Lease signed online by ${names}`, null);
   // Signed on the new paper, its late fees go as far as that paper says, whatever paper it was on before.
   if (s.form === FORM.key) await keepPaperTerms(b.id);
-  // The office's phones: the building's staff, the masters, and whoever sent the link. Never waited for, and never a reason to fail.
-  import('./portal.js').then((m) => m.tellOffice(b.building_id, `Unit ${b.unit_no}: lease signed`, `${s.tenant_name} signed the lease online. The signed copy is in its documents.`, '/?leasing=bookings', 'leasing', true, [s.created_by]))
-    .catch((e) => console.error('[signing] push:', e.message));
-  return signingPage(token);
+  tell(b, s, `Unit ${b.unit_no}: lease signed`, `${signers.map((r) => r.name).join(' and ')} signed the lease online. The signed copy is in its documents.`);
 }
 
 // ---------- routes ----------
@@ -280,7 +330,7 @@ signingRoutes.post('/bookings/:id/signing', wrap(async (req, res) => {
   res.json(s);
 }));
 // The link by text, from a person's press (whether or not the automatic one is switched on).
-signingRoutes.post('/bookings/:id/signing/text', wrap(async (req, res) => res.json(await (await smsAuto()).textSigningLink(req.params.id, { manual: true, by: req.user.id }))));
+signingRoutes.post('/bookings/:id/signing/text', wrap(async (req, res) => res.json(await (await smsAuto()).textSigningLink(req.params.id, { manual: true, by: req.user.id, signer: req.body?.signer }))));
 signingRoutes.post('/bookings/:id/signing/cancel', wrap(async (req, res) => res.json(await cancelSigning(req.params.id, req.user.id))));
 
 // The tenant, under /api/sign: no sign-in, the link's key is the only way in.

@@ -54,22 +54,28 @@ const leaseOf = (id) => db.prepare(`${LEASE} WHERE b.id = ?`).get(Number(id) || 
 
 // ---------- after something a person did ----------
 
-/** A lease sent to sign: the link, by text. `manual`: a person pressed Send by text (sent whether or not the automatic one is on). */
-export async function textSigningLink(bookingId, { manual = false, by = null } = {}) {
+/** A lease sent to sign: the link, by text. `manual`: a person pressed Send by text (sent whether or not the automatic one is on).
+ *  `signer`: another resident who signs it (lease_signers), by their own link; else the tenant. */
+export async function textSigningLink(bookingId, { manual = false, by = null, signer = null } = {}) {
   const e = manual ? (await getSmsSettings()).events.signing_link : await ON('signing_link');
   if (!e) return null;
   const s = await db.prepare("SELECT id, token FROM lease_signings WHERE booking_id = ? AND status = 'sent' ORDER BY id DESC LIMIT 1").get(Number(bookingId) || 0);
   if (!s) throw Object.assign(new Error('Send the lease for signing first.'), { status: 409 });
   const l = await leaseOf(bookingId);
-  const body = fill(e.body, { company: await companyName(l.booking_id), name: l.name, first: firstName(l.name), link: LINK(`/sign/${s.token}`), unit: l.unit_no, building: l.building });
-  return queueSms(l, body, manual ? { kind: 'manual', by } : { kind: 'auto', event: 'signing_link', event_key: `signing_link:${s.id}` });
+  const other = signer ? await db.prepare('SELECT name, phone, token FROM lease_signers WHERE id = ? AND signing_id = ?').get(Number(signer) || 0, s.id) : null;
+  if (signer && !other) throw Object.assign(new Error('This person is not on the lease that was sent. Please open the lease again.'), { status: 409 });
+  // Texted as themselves: the tenant's yes to texts is not theirs.
+  const to = other ? { name: other.name, phone: other.phone, booking_id: l.booking_id } : l;
+  const body = fill(e.body, { company: await companyName(l.booking_id), name: to.name, first: firstName(to.name), link: LINK(`/sign/${other?.token || s.token}`), unit: l.unit_no, building: l.building });
+  return queueSms(to, body, manual ? { kind: 'manual', by } : { kind: 'auto', event: 'signing_link', event_key: `signing_link:${s.id}` });
 }
 export const onSigningSent = (bookingId) => { app((m) => m.tellSigning(bookingId)); return quietly('signing link', () => textSigningLink(bookingId)); };
 
 export const onLeaseSigned = (token) => quietly('lease signed', async () => {
   const e = await ON('lease_signed');
   if (!e) return;
-  const s = await db.prepare('SELECT id, booking_id, token FROM lease_signings WHERE token = ?').get(token);
+  // Once everyone has signed, whoever was last: the news is for the tenant, with their own link.
+  const s = await db.prepare("SELECT id, booking_id, token FROM lease_signings WHERE status = 'signed' AND (token = ? OR id = (SELECT signing_id FROM lease_signers WHERE token = ?))").get(token, token);
   const l = s && await leaseOf(s.booking_id);
   if (!l) return;
   await autoText('lease_signed', e, l, { link: LINK(`/sign/${s.token}`), unit: l.unit_no, building: l.building }, `lease_signed:${s.id}`);

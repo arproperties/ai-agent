@@ -144,9 +144,16 @@ export default function SignPage() {
                 <p className="mx-auto mt-2 max-w-md text-sm text-mute">Thank you, {lease.tenant}. The leasing office has the signed copy. Please download one for yourself.</p>
                 <a href={`${pdf}?download=1`} className="mx-auto mt-5 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-5 py-2.5 text-sm font-medium text-white"><Download size={16} /> Download your signed lease</a>
               </div>
+            ) : lease.status === 'waiting' ? (
+              <div className={`${CARD} mt-6 text-center`}>
+                <CheckCircle2 size={44} className="mx-auto text-ok" />
+                <h2 className="mt-3 text-xl font-medium">You have signed</h2>
+                <p className="mx-auto mt-2 max-w-md text-sm text-mute">Thank you, {lease.tenant}. Still to sign: {lease.waiting.join(', ')}. Each person signs with their own link from the leasing office. When everyone has signed, you can download the signed lease here, at this same link.</p>
+              </div>
             ) : (
               <>
                 <div className={`${CARD} mt-6 text-sm`}>
+                  {lease.waiting.length > 1 && <p className="mb-2">{lease.waiting.length} people still have to sign this lease: {lease.waiting.join(', ')}. This link is only for {lease.tenant}.</p>}
                   <p>Hello {lease.tenant}. Please read all {lease.pages} pages of your lease below. At the end, type your initials and your name to sign. Your initials and your signature go on the lines for them.</p>
                   <p className="mt-2 text-mute">You may take your time, or ask a lawyer to look at it first. <a href={pdf} target="_blank" rel="noreferrer" className="text-p1 underline">Open it as a PDF</a></p>
                   <p className="mt-2 text-xs text-mute">Signing here is electronic. You can ask the office for a free paper copy, or say no and sign on paper instead. You need a phone or computer that opens PDF files. If your email or phone number changes, tell the office.</p>

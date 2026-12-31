@@ -1499,6 +1499,24 @@ await db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_lease_signings_booking ON lease_signings(booking_id);
   ALTER TABLE lease_signings ADD COLUMN IF NOT EXISTS form TEXT; -- the paper it was made on (server/leaseForm.js); empty: the package before it
+  ALTER TABLE lease_signings ADD COLUMN IF NOT EXISTS completed_at BIGINT; -- when the last of those who sign did; empty on those signed before the others had links
+  -- The other residents who sign the same lease (server/leaseSigning.js), each by their own link. The tenant is on
+  -- lease_signings itself, which stays "sent" until everyone has signed.
+  CREATE TABLE IF NOT EXISTS lease_signers (
+    id SERIAL PRIMARY KEY,
+    signing_id   INTEGER NOT NULL REFERENCES lease_signings(id) ON DELETE CASCADE,
+    place        INTEGER NOT NULL,
+    name         TEXT NOT NULL,
+    phone        TEXT,
+    token        TEXT NOT NULL UNIQUE,
+    viewed_at    BIGINT,
+    signed_name  TEXT,
+    initials     TEXT,
+    signed_at    BIGINT,
+    signed_ip    TEXT,
+    signed_device TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_lease_signers_signing ON lease_signers(signing_id);
 `);
 // Text messages (server/sms.js). sms_messages: every text, out and in, one row each. Times are
 // unix milliseconds. direction: out | in. status of one going out: scheduled (waits for send_at) →
@@ -1801,6 +1819,7 @@ await db.exec(`
   );
   CREATE INDEX IF NOT EXISTS stays_days ON stays (start_date, end_date);
   ALTER TABLE stays ADD COLUMN IF NOT EXISTS site_end DATE; -- the day the site has them leave, while end_date is a later one the office gave (server/airbnb.js staysLonger)
+  ALTER TABLE stays ADD COLUMN IF NOT EXISTS site_end DATE; -- the day the site has them leave, while end_date is a later one the office gave (server/airbnb.js staysLonger)
   -- the office's Gmail (server/officeMail.js): the one for every property has no place_id
   CREATE TABLE IF NOT EXISTS office_mailboxes (
     id SERIAL PRIMARY KEY,
@@ -1861,6 +1880,11 @@ await db.exec(`
     note TEXT,
     created_at BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
   );
+  -- waits: not given to the cleaner yet, because nobody knows that the guest is out; from sends_at (ms) it goes by itself, or
+  -- only when somebody says so (none: they were seen in it); asked_at (ms): when the office was last asked
+  ALTER TABLE airbnb_cleanings ADD COLUMN IF NOT EXISTS waits BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE airbnb_cleanings ADD COLUMN IF NOT EXISTS sends_at BIGINT;
+  ALTER TABLE airbnb_cleanings ADD COLUMN IF NOT EXISTS asked_at BIGINT;
   -- waits: not given to the cleaner yet, because nobody knows that the guest is out; from sends_at (ms) it goes by itself, or
   -- only when somebody says so (none: they were seen in it); asked_at (ms): when the office was last asked
   ALTER TABLE airbnb_cleanings ADD COLUMN IF NOT EXISTS waits BOOLEAN NOT NULL DEFAULT false;

@@ -327,7 +327,7 @@ const officeOf = async () => {
 async function signingFor(account, today) {
   const ids = (await leasesOf(account.tenant_id, today)).map((b) => b.id);
   const all = await db.prepare(`SELECT s.token, s.booking_id, s.expires_at FROM lease_signings s JOIN lease_bookings b ON b.id = s.booking_id
-    WHERE b.tenant_id = ? AND s.status = 'sent' AND s.expires_at > ? ORDER BY s.id DESC`).all(account.tenant_id, now());
+    WHERE b.tenant_id = ? AND s.status = 'sent' AND s.signed_at IS NULL AND s.expires_at > ? ORDER BY s.id DESC`).all(account.tenant_id, now());
   const s = all.find((x) => ids.includes(x.booking_id));
   return s ? { link: `/sign/${s.token}`, booking_id: s.booking_id } : null;
 }
