@@ -156,6 +156,55 @@ export async function manpowerOf(user, id, { from, to } = {}) {
   return [...days.values()];
 }
 
+// ---------- the office's plan (saifsys Daily Work Schedule) ----------
+
+const PLAN_DAY = (v) => {
+  const d = line(v, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`))) throw bad('Give the day as YYYY-MM-DD.');
+  return d;
+};
+
+/**
+ * The office's plan for one day: who is sent to the project, per trade. A manager of the
+ * project (or the master) sends it; sending a day again replaces it, and no rows clears it.
+ * It never touches project_manpower: what actually worked is still what the site confirms.
+ */
+export async function savePlan(user, id, day, input = {}) {
+  const p = await projectFor(user, id);
+  if (!p) return null;
+  if (!canDecide(p.role)) throw bad('Only a manager of this project can send the day\'s plan.', 403);
+  const d = PLAN_DAY(day);
+  const rows = (Array.isArray(input.rows) ? input.rows : []).map((r) => ({
+    trade: line(r?.trade, 60),
+    count: Math.round(Number(r?.count)),
+    names: (Array.isArray(r?.names) ? r.names : []).map((n) => line(n, 60)).filter(Boolean).slice(0, 40),
+  })).filter((r) => r.trade && r.count > 0 && r.count < 10_000).slice(0, MAX_ROWS);
+  if (!rows.length) {
+    await db.prepare('DELETE FROM project_manpower_plan WHERE project_id = ? AND day = ?').run(p.id, d);
+    return { day: d, rows: [], total: 0 };
+  }
+  await db.prepare(`INSERT INTO project_manpower_plan (project_id, day, rows, by_user) VALUES (?, ?, ?, ?)
+    ON CONFLICT (project_id, day) DO UPDATE SET rows = EXCLUDED.rows, by_user = EXCLUDED.by_user, at = ${NOW}`)
+    .run(p.id, d, JSON.stringify(rows), user.id);
+  return { day: d, rows, total: rows.reduce((n, r) => n + r.count, 0) };
+}
+
+/** Planned and recorded side by side, day by day (newest first): { day, planned, plan_rows, recorded }. */
+export async function planOf(user, id, { from, to } = {}) {
+  const p = await projectFor(user, id);
+  if (!p) return null;
+  const lo = line(from, 10) || '0000-00-00';
+  const hi = line(to, 10) || '9999-99-99';
+  const plans = await db.prepare('SELECT day, rows FROM project_manpower_plan WHERE project_id = ? AND day >= ? AND day <= ?').all(p.id, lo, hi);
+  const done = await db.prepare('SELECT day, sum(count)::int AS n FROM project_manpower WHERE project_id = ? AND day >= ? AND day <= ? GROUP BY day').all(p.id, lo, hi);
+  const days = new Map();
+  for (const r of plans) days.set(r.day, { day: r.day, planned: r.rows.reduce((n, x) => n + x.count, 0), plan_rows: r.rows, recorded: null });
+  for (const r of done) days.set(r.day, { ...(days.get(r.day) || { day: r.day, planned: null, plan_rows: [] }), recorded: r.n });
+  return [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
+}
+
+const planLine = (rows) => rows.map((r) => `${r.count} ${r.trade}${r.names.length ? ` (${r.names.join(', ')})` : ''}`).join(', ');
+
 // ---------- the master sets a project up ----------
 
 const ROLES = ['store', 'manager'];
@@ -457,6 +506,7 @@ async function statusForChat(user, input, agentId) {
   const lastWeek = await db.prepare(`SELECT day, sum(count)::int AS n FROM project_manpower WHERE project_id = ? AND day > ? GROUP BY day ORDER BY day DESC`)
     .all(p.id, dubaiDate(Date.now() - 7 * 86400_000));
   const today = dubaiDate();
+  const plan = await db.prepare('SELECT rows FROM project_manpower_plan WHERE project_id = ? AND day = ?').get(p.id, today);
   return [
     `Project: ${p.name} (this user is ${p.role === 'store' ? 'the store keeper' : p.role === 'manager' ? 'a manager' : 'the master'}). Floors: ${p.floors.join(', ')}. Today: ${today}.`,
     NOT_BEFORE(await since(p.id)),
@@ -470,6 +520,7 @@ async function statusForChat(user, input, agentId) {
     ...waiting.map((w) => `  - ${num(w.data.quantity)} ${w.data.counted_in} ${w.data.item}${w.data.supplier ? ` from ${w.data.supplier}` : ''}; failed: ${(w.failed || []).join(', ') || '-'}${w.note ? `; note: ${w.note}` : ''}`),
     '',
     `Manpower, last 7 days: ${lastWeek.length ? lastWeek.map((w) => `${w.day}: ${w.n}`).join(', ') : 'none sent'}${lastWeek.some((w) => w.day === today) ? '' : ' (today not sent yet)'}`,
+    ...(plan ? [`Planned for today by the office (Daily Work Schedule, not confirmed by site): ${planLine(plan.rows)}`] : []),
   ].join('\n');
 }
 
@@ -613,6 +664,8 @@ const DEFS = {
     name: 'log_manpower',
     description: 'Get a day\'s manpower on site ready on a card: how many of each trade worked, e.g. "8 masons, 15 helpers, 2 steel fixers", optionally per subcontractor. ' +
       'Counts, not names. One call covers the whole day; a second report of the same day replaces the first once confirmed. ' +
+      'If project_status shows the office\'s plan for today and the user says it went as planned (or "same as plan"), use the planned trades and counts as the rows; ' +
+      'add any changes they mention. The plan alone is never what worked: only their answer is. ' +
       'This only shows a card: nothing is recorded until they tap Confirm. Never say it was recorded.',
     input_schema: {
       type: 'object',
@@ -816,3 +869,6 @@ projectRoutes.post('/:id/issues', wrap(async (req, res) => send(res, await saveI
 projectRoutes.post('/:id/areas', wrap(async (req, res) => send(res, await saveArea(req.user, req.params.id, null, req.body || {}))));
 projectRoutes.post('/:id/steps', wrap(async (req, res) => send(res, await saveStep(req.user, req.params.id, null, req.body || {}))));
 projectRoutes.get('/:id/manpower', wrap(async (req, res) => send(res, await manpowerOf(req.user, req.params.id, req.query))));
+// The office's plan for a day (sent by the saifsys Daily Work Schedule), and plan vs recorded.
+projectRoutes.get('/:id/plan', wrap(async (req, res) => send(res, await planOf(req.user, req.params.id, req.query))));
+projectRoutes.put('/:id/plan/:day', wrap(async (req, res) => send(res, await savePlan(req.user, req.params.id, req.params.day, req.body || {}))));

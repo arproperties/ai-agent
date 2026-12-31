@@ -2851,6 +2851,16 @@ await db.exec(`
     at BIGINT DEFAULT ${NOW}
   );
   CREATE INDEX IF NOT EXISTS idx_project_manpower ON project_manpower(project_id, day);
+  -- The office's plan for a day (saifsys Daily Work Schedule): who is sent, per trade. Kept apart
+  -- from project_manpower, which is what the site confirms actually worked.
+  CREATE TABLE IF NOT EXISTS project_manpower_plan (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    rows JSONB NOT NULL,
+    by_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    at BIGINT DEFAULT ${NOW},
+    PRIMARY KEY (project_id, day)
+  );
 `);
 
 // A count of what is left on site: the store keeper counts a pile once it is small, and the
