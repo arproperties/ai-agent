@@ -330,7 +330,13 @@ export function findSpots(now = nowSec()) {
   })().finally(() => { looking = null; });
   return looking;
 }
-export const forget = (now = nowSec()) => db.prepare('DELETE FROM staff_points WHERE until < ?').run(now - KEEP_DAYS * 86400);
+/** What is too old goes: where they were, and the last place of somebody not heard since. */
+export async function forget(now = nowSec()) {
+  const old = now - KEEP_DAYS * 86400;
+  await db.prepare('DELETE FROM staff_points WHERE until < ?').run(old);
+  await db.prepare('DELETE FROM staff_locations WHERE said_at < ?').run(old);
+  await db.prepare('UPDATE staff_locations SET lat = NULL, lng = NULL, accuracy = NULL, at = NULL, moved_at = NULL WHERE at < ?').run(old); // their phone goes on saying no
+}
 export function startWhereabouts() {
   lookup = askCensus;
   const daily = () => { forget().catch((e) => console.error('[whereabouts]', e.message)); findSpots().catch((e) => console.error('[whereabouts]', e.message)); };

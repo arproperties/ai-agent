@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import { reset, closeDb, db, makeUser } from './helpers/db.js';
 import { buildingContext, buildingGate } from '../server/buildingAccess.js';
@@ -106,8 +107,22 @@ test('standing still is one row that goes on; moving, or coming back after a whi
   await hear(rosa, { state: 'off' });
   const l = await db.prepare('SELECT state, lat FROM staff_locations').get();
   assert.deepEqual([l.state, l.lat], ['off', PINE.lat], 'where they were last stays');
-  await forget(now() + KEEP_DAYS * 86400 + 10);
+  await forget();
+  assert.equal((await db.prepare('SELECT lat FROM staff_locations').get()).lat, PINE.lat, 'not old yet');
+  const later = now() + KEEP_DAYS * 86400 + 2000;
+  await hear(rosa, { state: 'off' }, later - 60); // the phone still says no: the old place goes all the same
+  await forget(later);
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM staff_points').get()).n, 0);
+  assert.deepEqual({ ...(await db.prepare('SELECT state, lat, lng, at FROM staff_locations').get()) }, { state: 'off', lat: null, lng: null, at: null });
+  await forget(later + KEEP_DAYS * 86400);
+  assert.equal((await db.prepare('SELECT count(*)::int AS n FROM staff_locations').get()).n, 0, 'nothing is left of somebody not heard since');
+});
+
+test('the policy the app stores read says what is really kept, in both languages', () => {
+  const page = readFileSync(new URL('../client/public/staff-privacy.html', import.meta.url), 'utf8');
+  for (const said of [`${KEEP_DAYS} days`, `${KEEP_DAYS} días`, 'also when the app is closed or not in use', 'también cuando la app está cerrada o no se usa']) assert.ok(page.includes(said), said);
+  const guide = readFileSync(new URL('../client/public/phone.html', import.meta.url), 'utf8');
+  assert.equal(guide.split('href="/staff-privacy.html').length, 3, 'the guide leads to it, in both');
 });
 
 test('who sees whom, and what they see', async () => {
