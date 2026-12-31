@@ -14,7 +14,7 @@ import { applicationOf, householdOf, peopleOf } from './leasePeople.js';
 // building and company, the rental application it was made from (server/leasePeople.js), and the lease
 // defaults (server/leaseTerms.js). Whatever none of them knows is left blank to fill in by hand.
 //
-// The paper is "Lease Form V6" (server/leaseForm.js) once a master has put it on this server, and the package
+// The paper is "Lease Form V13" (server/leaseForm.js) once a master has put it on this server, and the package
 // before it (below) until then.
 //
 // A new lease gets one by itself, kept with its documents as a generated "Lease Contract",
@@ -100,7 +100,7 @@ const fileName = (p) => `Lease Contract - Unit ${plain(p.unit_no).replace(/[\\/:
 const inspectionPages = (doc, p, look) => addRecord(doc, { title: 'Move-In Inspection: Notes and Pictures', head: [`Unit ${p.unit_no}, ${p.building}`, p.tenant, bookingRef(p), `Inspected ${usDate(p.inspection.date)}${p.inspection.done_by ? ` by ${p.inspection.done_by}` : ''}`, 'Part of the Inventory and Condition Form'].join('  ·  '),
   sheets: [['Office', p.inspection]], foot: true }, look);
 
-/** One lease on Lease Form V6 (server/leaseForm.js). */
+/** One lease on Lease Form V13 (server/leaseForm.js). */
 async function renderForm(p) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   const doc = await PDFDocument.load(paper());

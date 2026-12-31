@@ -26,8 +26,8 @@ import { usDate } from './usFormat.js';
 //      fingerprint of what they read. The signed copy joins the lease's
 //      documents as "Signed Lease Contract", and the lease's sign date is set if it had none.
 //
-// On the package before Lease Form V6 the Inventory and Condition Form's own signatures are left for the move-in
-// walk-through. V6's certificate counts that form among those signed, so there it is signed with the rest.
+// On the package before the lease form the Inventory and Condition Form's own signatures are left for the move-in
+// walk-through. The form's certificate counts it among those signed, so there it is signed with the rest.
 
 const DIR = `${DATA_DIR}/leasing/signing`;
 const DOC_DIR = `${DATA_DIR}/leasing`;
@@ -73,7 +73,9 @@ const AGREED = 'I have read every page of this lease and its addenda. I agree to
 
 /** The signed copy: `unsigned` with the signatures, initials and dates on it, and the record at the end. */
 export async function stampContract(unsigned, s) {
-  if (s.form === FORM.key) return stampForm(unsigned, { ...s, agreed: AGREED }, { signatureFont: readFileSync(FONT), initialsOf });
+  // Each paper has its own places for the signatures: one sent on a form that was replaced since is sent again.
+  if (s.form && s.form !== FORM.key) throw bad('The lease form has changed since this link was sent. Please ask the office for a new link.', 409);
+  if (s.form) return stampForm(unsigned, { ...s, agreed: AGREED }, { signatureFont: readFileSync(FONT), initialsOf });
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   const { default: fontkit } = await import('@pdf-lib/fontkit');
   const doc = await PDFDocument.load(unsigned);
@@ -238,6 +240,7 @@ export async function signLease(token, body = {}, { ip, device } = {}) {
   const signedAt = now();
   const bytes = await stampContract(unsigned, {
     ...s, signed_name: name, initials, signed_ip: ip, signed_device: clean(device, 300), signed_day: todayHere(new Date(signedAt * 1000)),
+    signers: [{ name, initials, day: todayHere(new Date(signedAt * 1000)), when: when(signedAt), viewed: when(s.viewed_at), ip, device: clean(device, 300), key: s.token }], done_day: todayHere(new Date(signedAt * 1000)), done_when: when(signedAt),
     ref: bookingRef(b), unit_no: b.unit_no, building: b.building,
     sent_when: when(s.created_at), viewed_when: when(s.viewed_at), signed_when: when(signedAt),
   });

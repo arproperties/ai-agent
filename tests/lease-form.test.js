@@ -17,14 +17,14 @@ import { encrypt } from '../server/secrets.js';
 import { actionFor } from '../server/actions.js';
 import { needed } from '../server/modules.js';
 
-// The staff's lease paper, Lease Form V6 (server/leaseForm.js). The paper itself is not in the repository, so these
-// tests type on 25 blank pages of its size: all that is read back is what the app wrote.
+// The staff's lease paper, Lease Form V13 (server/leaseForm.js). The paper itself is not in the repository, so these
+// tests type on 27 blank pages of its size: all that is read back is what the app wrote.
 process.env.EMAIL_KEY ||= Buffer.alloc(32, 7).toString('base64');
 const { PDFDocument } = await import('pdf-lib');
 const { extractText } = await import('unpdf');
-const FILE = `${DATA_DIR}/leasing/lease-form-v6.pdf`;
+const FILE = `${DATA_DIR}/leasing/lease-form-v13.pdf`;
 const blank = await PDFDocument.create();
-for (let k = 0; k < 25; k++) blank.addPage([612, 1008]);
+for (let k = 0; k < 27; k++) blank.addPage([612, 1008]);
 const PAPER = Buffer.from(await blank.save());
 const REAL = FORM.sha256;
 const use = () => { FORM.sha256 = createHash('sha256').update(PAPER).digest('hex'); savePaper(PAPER); };
@@ -42,6 +42,7 @@ async function lease(extra = {}, { deposit = 250 } = {}) {
     tenant: { full_name: 'Jane Example', phone: '4095550101' }, ...extra });
 }
 const textOf = async (bytes) => (await extractText(new Uint8Array(bytes), { mergePages: false })).text;
+const flat = (s) => s.replace(/\s+/g, ' '); // the words, however they fell on the lines
 const tokenOf = async (id) => (await db.prepare("SELECT token FROM lease_signings WHERE booking_id = ? AND status = 'sent'").get(id)).token;
 const apply = async (id, answers) => {
   const p = await db.prepare("INSERT INTO lease_prospects (full_name, booking_id) VALUES ('Jane Example', ?) RETURNING id").run(id);
@@ -60,14 +61,14 @@ test('until the paper is on the server leases are made as before; only the paper
   assert.deepEqual([old.pages.length, old.form], [21, null]);
   use();
   const now = await renderContract(await contractRow(bk.id));
-  assert.deepEqual([now.pages.length, now.form, now.name], [22, FORM.key, old.name]);
+  assert.deepEqual([now.pages.length, now.form, now.name], [24, FORM.key, old.name]);
 });
 
 test('its pages: no Animal Addendum without an animal, the lease alone for a renewal, the certificate only once signed', () => {
   const p = (terms, renewed_from) => formPages({ terms, renewed_from });
-  assert.deepEqual([p({}).includes(20), p({ pets: [{ name: 'Rex' }] }).includes(20)], [false, true]);
-  assert.deepEqual(p({ pets: [{ name: 'Rex' }] }, 7), [0, 1, 2, 3, 4, 5, 6, 7]);
-  assert.ok(!p({}).includes(23) && !p({}).includes(24));
+  assert.deepEqual([p({}).includes(22), p({ pets: [{ name: 'Rex' }] }).includes(22)], [false, true]);
+  assert.deepEqual(p({ pets: [{ name: 'Rex' }] }, 7), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(!p({}).includes(25) && !p({}).includes(26));
 });
 
 test('what is typed on it: the parties, the place, the rent, the late fees, the charges and the household from the application', async () => {
@@ -77,11 +78,36 @@ test('what is typed on it: the parties, the place, the rent, the late fees, the 
   const { bytes } = await renderContract(await contractRow(bk.id));
   const t = await textOf(bytes);
   for (const said of ['Jane Example', 'John Example', 'Lily Example', 'GSL Owner LLC', '2440 Hwy 326 S', 'Sour Lake', 'TX', '77659', '01/15/2027', '01/31/2028', '1,050.00', '575.81', '250.00', '50.00', '5.00', '10', '3rd', '25.00', 'Water & sewer', '45.00']) assert.ok(t[0].includes(said), `page 1: ${said}`);
-  assert.match(t[7], /ADMINISTRATION FEE: \$150\.00, ONE TIME\./);
-  assert.match(t[14], /409-555-0100/);
-  assert.match(t[20], /Toyota Camry/); // no Animal Addendum, so Resident Information is one page earlier
-  for (const said of ['Mary Sample', 'Mother', 'ABC1234 TX', 'Lily Example', 'Minor', 'Rosa Example', 'john@example.com']) assert.ok(t[20].includes(said), said);
-  assert.doesNotMatch(t[20], /Old Mutual/, 'an insurer they no longer have');
+  assert.match(t[7], /ONE-TIME CHARGE: ADMIN FEE \$150\.00\./);
+  assert.match(flat(t[7]), /GSL Owner LLC, doing business as The Gates\. Managed by our on-site office, 2440 Hwy 326 S, Sour Lake, TX 77659,/);
+  assert.match(t[15], /409-555-0100/);
+  assert.match(t[22], /Toyota Camry/); // no Animal Addendum, so Resident Information is one page earlier
+  for (const said of ['Mary Sample', 'Mother', 'ABC1234 TX', 'Lily Example', 'Minor', 'Rosa Example', 'john@example.com']) assert.ok(t[22].includes(said), said);
+  assert.doesNotMatch(t[22], /Old Mutual/, 'an insurer they no longer have');
+});
+
+test("the staff's own amounts are on it when the property's settings say nothing, and the settings win when they do", async () => {
+  use();
+  const bk = await lease({ prorate: null });
+  const first = async () => (await textOf((await renderContract(await contractRow(bk.id))).bytes));
+  const own = await first();
+  for (const said of ['30.00', '100.00', '10.00', '100,000.00']) assert.ok(own[0].includes(said), said);
+  assert.equal(own[0].split('50.00').length - 1 >= 4, true, 'the late fee, the insurance charge, the utility fee and the deposit of 250.00');
+  await saveDefaults({ owner_name: 'The Gates', notice_address: '9 Office Rd, Sour Lake, TX 77659', returned_fee: 25, insurance_charge: 41, electric_charge: 42 });
+  const set = await first();
+  for (const said of ['25.00', '41.00', '42.00']) assert.ok(set[0].includes(said), said);
+  assert.doesNotMatch(set[0], /30\.00/);
+  assert.match(flat(set[7]), /The Gates\. Managed by our on-site office, 9 Office Rd, Sour Lake, TX 77659,/, 'an owner of the same name does business as nothing else');
+});
+
+test('the special provisions have two lines left: one that is too long goes on to the second', async () => {
+  use();
+  const fees = [{ label: 'Key copy', amount: 10 }, { label: 'Administration Fee', amount: 150 }, { label: 'Mailbox lock', amount: 20 }];
+  const bk = await lease({ fees });
+  const said = async (id) => flat((await textOf((await renderContract(await contractRow(id))).bytes))[7]);
+  assert.match(await said(bk.id), /ONE-TIME CHARGES: ADMINISTRATION FEE \$150\.00, KEY COPY \$10\.00, MAILBOX LOCK \$20\.00\./);
+  const week = await lease({ fees, rent_amount: 495, rent_period: 'week', payment_frequency: 'weekly', prorate: null });
+  assert.match(await said(week.id), /RENT IS \$495\.00 A WEEK, .* ONE-TIME CHARGES: ADMINISTRATION FEE \$150\.00/);
 });
 
 test('rent by the week is said as that, with the days it is due', async () => {
@@ -89,7 +115,7 @@ test('rent by the week is said as that, with the days it is due', async () => {
   const bk = await lease({ rent_amount: 495, rent_period: 'week', payment_frequency: 'weekly', prorate: null });
   const t = await textOf((await renderContract(await contractRow(bk.id))).bytes);
   assert.match(t[0], /495\.00 a week/);
-  assert.match(t[7], /RENT IS \$495\.00 A WEEK, DUE 01\/15\/2027 AND EVERY 7 DAYS AFTER\./);
+  assert.match(flat(t[7]), /RENT IS \$495\.00 A WEEK, DUE 01\/15\/2027 AND EVERY 7 DAYS AFTER\./);
 });
 
 test('who else is on the lease comes from the application, is kept on the lease, and staff can put it right', async () => {
@@ -154,15 +180,15 @@ test('signed on it: their signature on its lines, initials where it asks for the
   const s = await db.prepare('SELECT * FROM lease_signings WHERE booking_id = ?').get(bk.id);
   assert.equal(s.form, FORM.key);
   const t = await textOf(readFileSync((await signingPdf(token)).path));
-  assert.equal(t.length, 24, 'the 22 pages and the certificate');
+  assert.equal(t.length, 26, 'the 24 pages and the certificate');
   const count = (page, word) => t[page].split(word).length - 1;
-  for (const page of [7, 8, 9, 11, 19]) assert.ok(count(page, 'Jane Example') >= 1 && count(page, 'GSL Owner LLC') >= 1, `page ${page + 1} is signed by both`);
-  assert.ok(!/\bJE\b/.test(t[2]) && /\bJE\b/.test(t[13]), 'initials only where the paper has a line for them');
-  assert.match(t[22], /203\.0\.113\.9/);
-  assert.match(t[22], /Chrome 143 on Windows/);
-  assert.match(t[22], /24, with this certificate/);
-  assert.match(t[23], new RegExp(s.fingerprint));
-  assert.match(t[23], /sent the documents for signing/);
+  for (const page of [8, 9, 10, 12, 21, 22, 23]) assert.ok(count(page, 'Jane Example') >= 1 && count(page, 'GSL Owner LLC') >= 1, `page ${page + 1} is signed by both`);
+  assert.ok(!/\bJE\b/.test(t[2]) && /\bJE\b/.test(t[14]), 'initials only where the paper has a line for them');
+  assert.match(t[24], /203\.0\.113\.9/);
+  assert.match(t[24], /Chrome 143 on Windows/);
+  assert.match(t[24], /26, with this certificate/);
+  assert.match(t[25], new RegExp(s.fingerprint));
+  assert.match(t[25], /sent the documents for signing/);
   assert.doesNotMatch(t.join(' '), new RegExp(token), 'the key of the link is not in the paper');
 });
 
@@ -174,9 +200,9 @@ test('a renewal signed on it says which forms were not part of it', async () => 
   const token = await tokenOf(bk.id);
   await signLease(token, { name: 'Jane Example', initials: 'JE', agree: true });
   const t = await textOf(readFileSync((await signingPdf(token)).path));
-  assert.equal(t.length, 10);
-  assert.match(t[8], /Not part of this lease/);
-  assert.doesNotMatch(t[8], /Bed Bug Addendum, Mold/);
+  assert.equal(t.length, 11);
+  assert.match(t[9], /Not part of this lease/);
+  assert.doesNotMatch(t[9], /Bed Bug Addendum, Mold/);
 });
 
 test('a lease sent on the paper before, and signed after the new one came, is signed in that one\'s places and keeps its late fees', async () => {
@@ -189,6 +215,16 @@ test('a lease sent on the paper before, and signed after the new one came, is si
   assert.equal(t.length, 22);
   assert.match(t[21], /Electronic Signature Record/);
   assert.equal((await getBooking(bk.id)).contract_terms.late_days, undefined);
+});
+
+test('a lease sent on a form that was replaced since is not signed in the wrong places: they are asked to get a new link', async () => {
+  use();
+  const bk = await lease();
+  await sendForSigning(bk.id);
+  const token = await tokenOf(bk.id);
+  await db.prepare("UPDATE lease_signings SET form = 'lease-form-v6' WHERE booking_id = ?").run(bk.id);
+  await assert.rejects(signLease(token, { name: 'Jane Example', initials: 'JE', agree: true }), (e) => e.status === 409 && /ask the office for a new link/.test(e.message));
+  assert.equal((await db.prepare('SELECT status FROM lease_signings WHERE booking_id = ?').get(bk.id)).status, 'sent');
 });
 
 test('every line of an inspection has its place on the condition form', () => {

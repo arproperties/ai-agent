@@ -22,7 +22,7 @@ export default function LeasePaper() {
       <FileText size={18} className="shrink-0 text-mute" />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">Lease paper</p>
-        <p className="text-xs text-mute">{!paper ? '…' : paper.in_use ? 'New leases at every property are made on Lease Form V6.' : 'New leases are made on the package before Lease Form V6. Upload the form to start using it.'}</p>
+        <p className="text-xs text-mute">{!paper ? '…' : paper.in_use ? 'New leases at every property are made on Lease Form V13.' : 'New leases are made on the package before Lease Form V13. Upload the form to start using it.'}</p>
         {error && <p role="alert" className="mt-1 text-sm text-bad">{error}</p>}
       </div>
       <label className="cursor-pointer rounded-full border border-stroke px-4 py-2 text-sm hover:bg-white/5">
