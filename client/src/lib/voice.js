@@ -1,4 +1,5 @@
 import { api } from './api';
+import { splitForSpeech } from './pieces';
 
 // One shared <audio>, unlocked on a user tap, so iOS lets us play replies that arrive later.
 const audio = typeof Audio !== 'undefined' ? new Audio() : null;
@@ -41,30 +42,6 @@ export function togglePause() {
   if (!audio || !current) return;
   if (audio.paused) audio.play().then(() => tell(current, 'speaking')).catch(() => {});
   else { audio.pause(); tell(current, 'paused'); }
-}
-
-// One request can only carry so much text, so a long reply is read in pieces.
-// The limit is deliberately close to the server's own cap: most replies stay a
-// single piece and play without a seam, and only a very long one is split — at a
-// sentence end, where a short pause sounds natural anyway.
-const CHUNK = 3500;
-
-export function splitForSpeech(text) {
-  const out = [];
-  let rest = text.trim();
-  while (rest.length > CHUNK) {
-    const window = rest.slice(0, CHUNK);
-    const sentence = Math.max(window.lastIndexOf('. '), window.lastIndexOf('! '), window.lastIndexOf('? '), window.lastIndexOf('\n'));
-    const space = window.lastIndexOf(' ');
-    // A sentence end reads best, a word break will do — and failing both, cut at
-    // the limit: text with no spaces at all (a long URL, or a language that does
-    // not space its words) must still be split rather than silently truncated.
-    const at = sentence > CHUNK / 2 ? sentence + 1 : space > CHUNK / 2 ? space : CHUNK;
-    out.push(rest.slice(0, at).trim());
-    rest = rest.slice(at).trim();
-  }
-  if (rest) out.push(rest);
-  return out;
 }
 
 // Registering a piece returns the key its audio is served under. Doing this

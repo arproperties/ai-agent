@@ -5,7 +5,7 @@ import { DATA_DIR, FAST_MODEL } from './config.js';
 // Claude: chat, reading attachments, learning memories
 export const claude = new Anthropic({ apiKey: process.env.CLAUDE_API_KEY || process.env.ANTHROPIC_API_KEY });
 
-// OpenAI: voice only (speech-to-text and text-to-speech)
+// OpenAI: voice only. Speech to text is here; reading aloud is in readAloud.js, the live call in call.js.
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
 
 /** Speech as words. Dictation asks for the larger model and tells it what the talk is about (dictation.js). */
@@ -47,20 +47,6 @@ export async function transcribeSpeakers(buffer, mimetype, speakers = []) {
       .filter((s) => s.text?.trim())
       .map((s) => ({ start: s.start, end: s.end, speaker: names.has(s.speaker) ? s.speaker : null, text: s.text.trim() })),
   };
-}
-
-// Text to speech. Returns the raw response so the caller can pipe the audio out
-// as it is generated — playback starts on the first chunk instead of the last.
-export async function speakStream(text, voice, tone, signal) {
-  if (!openai) throw new Error('Voice is not configured (OPENAI_API_KEY missing)');
-  return openai.audio.speech.create({
-    model: 'gpt-4o-mini-tts',
-    voice,
-    input: text.slice(0, 4000),
-    instructions: tone ? `Speak naturally, in a tone that fits this character: ${tone.slice(0, 300)}` : undefined,
-    response_format: 'mp3',
-    stream_format: 'audio',
-  }, { signal }); // stops generating (and billing) the moment the listener gives up
 }
 
 // Quick one-shot Claude call returning plain text

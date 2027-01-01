@@ -1,22 +1,21 @@
-// Spoken replies: register a snippet, then stream its audio (and keep it on disk).
+// Spoken replies: register a snippet, then fetch its audio (and keep it on disk).
 //
 // Two steps, because <audio> can only load a GET URL and the reply text is too
-// long to put in one. The browser then streams the mp3 natively: it starts
-// playing on the first chunk and can pause, resume and seek. Finished audio is
-// cached by content, so reading the same reply again is instant and free.
+// long to put in one. The app asks for a reply in short pieces (lib/voice.js), so
+// the first is there soon and each next one is made while the one before plays.
+// Finished audio is kept by content: reading the same reply again is instant and free.
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
-import { Readable } from 'node:stream';
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { DATA_DIR } from './config.js';
-import { speakStream } from './ai.js';
+import { readAloud } from './readAloud.js';
 
 const DIR = `${DATA_DIR}/tts`;
-const MAX_FILES = 400;          // ~a few hundred replies; oldest are dropped
+const MAX_BYTES = 200 * 1024 * 1024; // over an hour of speech; the oldest are dropped
 const PENDING_TTL = 10 * 60000; // a registered snippet is playable for 10 minutes
 
 mkdirSync(DIR, { recursive: true });
 
-const file = (key) => `${DIR}/${key}.mp3`;
+const file = (key) => `${DIR}/${key}.wav`;
 const pending = new Map(); // key -> { userId, text, voice, tone, at }
 
 // Markdown reads badly out loud: drop code blocks, bullets, emphasis and link URLs.
@@ -43,54 +42,40 @@ export const claim = (key, userId) => {
   return job && job.userId === userId ? job : null;
 };
 
-// Generate and pipe to the client and to the cache at the same time. The cache
-// file is only kept if the whole thing arrived.
-export async function streamTo(key, job, res) {
-  // Tied to the listener: hanging up cancels the generation, whether it has
-  // started sending audio yet or not.
-  const ctrl = new AbortController();
-  res.on('close', () => ctrl.abort());
+const making = new Map(); // key -> { done, ctrl, listeners }: two who ask for the same piece wait for one
 
-  let upstream;
+/** Makes a piece and sends it. Hanging up stops it, unless somebody else waits for the same one. */
+export async function streamTo(key, job, res, make = readAloud) {
+  let m = making.get(key);
+  if (!m) {
+    const ctrl = new AbortController();
+    m = { ctrl, listeners: 0, done: make(job.text, job.voice, job.tone, ctrl.signal).then((sound) => keep(key, sound)).finally(() => making.delete(key)) };
+    making.set(key, m);
+  }
+  m.listeners++;
+  let gone = false;
+  res.on('close', () => { gone = true; if (--m.listeners === 0) m.ctrl.abort(); });
   try {
-    upstream = await speakStream(job.text, job.voice, job.tone, ctrl.signal);
+    await m.done;
   } catch (e) {
-    if (ctrl.signal.aborted) return; // gave up before the first note
+    if (gone) return; // gave up before the first note
     throw e;
   }
-  if (ctrl.signal.aborted) return;
+  if (!gone) res.sendFile(file(key));
+}
 
-  const source = Readable.fromWeb(upstream.body);
+// Written beside its place and then moved there, so half a file is never played.
+function keep(key, sound) {
   const tmp = `${file(key)}.${randomUUID()}.part`;
-  const disk = createWriteStream(tmp);
-  let settled = false;
-
-  // Only keep the cached file if the whole thing arrived — a half-generated
-  // reply must never be replayed as if it were complete.
-  const settle = (whole) => {
-    if (settled) return;
-    settled = true;
-    disk.end(() => {
-      try { whole ? renameSync(tmp, file(key)) : unlinkSync(tmp); } catch { /* already gone */ }
-      if (whole) prune();
-    });
-  };
-
-  source.on('end', () => settle(true));
-  source.on('error', () => { settle(false); res.destroy(); }); // includes the abort above
-
-  res.type('audio/mpeg');
-  source.pipe(disk, { end: false }); // settle() closes it, so cancels clean up too
-  source.pipe(res);
+  writeFileSync(tmp, sound);
+  renameSync(tmp, file(key));
+  prune();
 }
 
 function prune() {
-  const all = readdirSync(DIR);
-  for (const f of all.filter((f) => f.endsWith('.part'))) { // abandoned by an earlier crash
-    try { if (Date.now() - statSync(`${DIR}/${f}`).mtimeMs > 3600_000) unlinkSync(`${DIR}/${f}`); } catch { /* raced */ }
-  }
-  const files = all.filter((f) => f.endsWith('.mp3'))
-    .map((f) => ({ f, at: statSync(`${DIR}/${f}`).mtimeMs }))
-    .sort((a, b) => b.at - a.at);
-  for (const { f } of files.slice(MAX_FILES)) try { unlinkSync(`${DIR}/${f}`); } catch { /* raced */ }
+  const all = readdirSync(DIR).map((f) => { try { const s = statSync(`${DIR}/${f}`); return { f, at: s.mtimeMs, size: s.size }; } catch { return null; } }).filter(Boolean);
+  const drop = (f) => { try { unlinkSync(`${DIR}/${f}`); } catch { /* raced */ } };
+  for (const x of all) if (x.f.endsWith('.mp3') || (x.f.endsWith('.part') && Date.now() - x.at > 3600_000)) drop(x.f); // from the voice before, or left by a crash
+  let size = 0;
+  for (const x of all.filter((y) => y.f.endsWith('.wav')).sort((a, c) => c.at - a.at)) if ((size += x.size) > MAX_BYTES) drop(x.f);
 }
