@@ -102,8 +102,10 @@ still
 n=$(count 'WHERE trial-key'); ends; moves 11
 more 'WHERE trial-key' $((n + 1)) 170 && ok "ended by Android, allowed all the time: it comes back by itself ($(( $(count 'WHERE trial-key') - n )) places)" || no "ended by Android: it does not come back"
 still
-# Stopped for good, as by a phone that was off; then what Android says to every app once it is on.
+# Stopped for good, as by a phone that was off; then what Android says to every app once it is on. With that word a phone also
+# gives the app ten seconds in which it may start its location; sent from here the word comes without them, so they are given by hand.
 adb shell am force-stop $APP; sleep 3; n=$(count 'WHERE trial-key')
+adb shell cmd deviceidle tempwhitelist -d 10000 $APP >/dev/null
 adb shell am broadcast -a android.intent.action.BOOT_COMPLETED --include-stopped-packages -p $APP >/dev/null; moves 12
 more 'WHERE trial-key' "$n" 120 && ok "the phone was off and on: it starts by itself" || no "the phone was off and on: it does not start"
 still
@@ -126,8 +128,9 @@ more 'PAGE following' "$n" 30 && ok "back from there, it goes on" || no "back fr
 curl -s -X POST localhost:8080/end >/dev/null
 noted "Sign in" 45 && ok "the sign-in ended: it says so" || no "the sign-in ended, and it says nothing"
 sleep 3; n=$(count 'ASKED'); sleep 25; [ "$(count 'ASKED')" -eq "$n" ] && ok "and asks no more" || no "it goes on asking"
-adb logcat -d > $OUT/logcat.txt; grep -E "FATAL EXCEPTION|AndroidRuntime.*$APP" $OUT/logcat.txt | head -5 >> $T
-grep -q "FATAL EXCEPTION" $OUT/logcat.txt && no "it crashed" || ok "it never crashed"
+adb logcat -d > $OUT/logcat.txt; grep -A12 "Process: $APP" $OUT/logcat.txt | head -12 >> $T
+# Only this app counts: the tool that reads the screen for the trial falls over by itself at times.
+grep -q "AndroidRuntime.*Process: $APP" $OUT/logcat.txt && no "it crashed" || ok "it never crashed"
 adb uninstall $APP >/dev/null
 
 # The real one, as staff get it: it opens jnrpro.co at its sign-in.
