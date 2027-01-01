@@ -92,6 +92,7 @@ export const LABELS = {
   todos: { name: 'To-do', about: (r) => r.text },
   routines: { name: 'Routine', about: (r) => r.title || r.text },
   conversations: { name: 'Chat', about: (r) => r.title },
+  reply_reports: { name: 'Reported answer', about: (r) => r.note || r.reply, fields: { note: 'What is wrong', reply: 'The answer' } },
   messages: { name: 'Chat message', about: (r) => r.content, fields: { content: 'Text' } },
   dm_messages: { name: 'Staff message', about: (r) => r.body, fields: { body: 'Text' } },
   email_drafts: { name: 'Email draft', about: (r) => r.subject },

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './lib/api';
+import { api, whoAmI } from './lib/api';
 import Auth from './components/Auth';
 import Sidebar from './components/Sidebar';
 import Icon from './components/Icon';
@@ -28,7 +28,7 @@ import { setModules, can, moduleOf } from './lib/modules';
 import { CREW, setActions, setCrew } from './lib/actions';
 import { NotifyPrompt } from './components/Notifications';
 import LocationGate from './components/LocationGate';
-import { unfollow } from './lib/phoneApp';
+import { keepSignIn, unfollow } from './lib/phoneApp';
 import MessageToast from './components/MessageToast';
 import Orb from './components/Orb';
 import { dictateTo } from './lib/dictate';
@@ -56,8 +56,9 @@ const notifiedTodos = params.get('todos') === '1';
 const notifiedDuties = params.get('responsibilities') === '1'; // the master gave them a new responsibility
 const NOTIFIED = ['alerts', 'workorders', 'crew', 'inspections', 'sms', 'portal', 'bookings', 'prospects', 'agenda', 'airbnb', 'bonuses']; // the Leasing screens a notice can open
 const notifiedLeasing = NOTIFIED.includes(params.get('leasing')) ? params.get('leasing') : null; // a leasing alert (rent due, overdue, a lease ending), an urgent work order, or a lease just signed
+const notifiedLog = params.get('log') === '1'; // somebody reported an answer: it is in the Activity log
 const notifiedReminders = params.get('reminders') === '1'; // a reminder from someone else: it waits on the first screen of a new chat
-if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing) window.history.replaceState(null, '', '/');
+if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing || notifiedLog) window.history.replaceState(null, '', '/');
 
 const wearLang = (u) => accountLang(u.lang, (lang) => api.put('/auth/lang', { lang }).catch(() => {}));
 const START = ['crew', 'workorders', 'bookings', 'agenda', 'tenants', 'applications', 'sms', 'portal'];
@@ -73,7 +74,7 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [history, setHistory] = useState(false); // on a phone: the list of chats is showing in place of the chat
   const [editing, setEditing] = useState(null); // agent being edited, or {} for a new one
-  const [panel, setPanel] = useState(outlookReturn ? 'email' : notifiedChat ? 'messages' : notifiedTodos ? 'todos' : notifiedDuties ? 'duties' : notifiedReminders ? null : 'leasing'); // home is Leasing's Overview; null is the chat. 'files' | 'memory' | 'email' | 'people' | 'messages' | 'todos' | 'meetings' | 'transcribe' | 'duties' | 'checklists' | 'chat' (the chat, in a window over the Tour)
+  const [panel, setPanel] = useState(outlookReturn ? 'email' : notifiedChat ? 'messages' : notifiedTodos ? 'todos' : notifiedDuties ? 'duties' : notifiedLog ? 'activitylog' : notifiedReminders ? null : 'leasing'); // home is Leasing's Overview; null is the chat. 'files' | 'memory' | 'email' | 'people' | 'messages' | 'todos' | 'meetings' | 'transcribe' | 'duties' | 'checklists' | 'chat' (the chat, in a window over the Tour)
   const [tour, setTour] = useState(false); // the Tour is open: it stays, and whatever else is opened is a window over it
   const [ask, setAsk] = useState(null); // a stop the sidebar asked for while the Tour is open, for the Tour to fly to: { stop, sub, n }
   const [leasingTab, setLeasingTab] = useState(notifiedLeasing || 'overview'); // which section of Leasing is open; the sidebar shortcuts set it too
@@ -93,14 +94,14 @@ export default function App() {
   useEffect(() => {
     // Staff start on the chat, the one screen everyone has; the master on the Overview; a notification's screen is
     // kept (the guard below still closes one they do not hold). Set with the person, so nothing is drawn in between.
-    api.get('/auth/me').then((r) => { if (r.user) { accountLook(r.user.look); wearLang(r.user); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') { setPanel((p) => (p === 'leasing' && !notifiedLeasing ? homeOf(r.user) : p)); landOnJobs(r.user); } }).catch(() => setMe(null));
+    whoAmI().then((r) => { if (r.user) { accountLook(r.user.look); wearLang(r.user); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') { setPanel((p) => (p === 'leasing' && !notifiedLeasing ? homeOf(r.user) : p)); landOnJobs(r.user); } }).catch(() => setMe(null));
     const out = () => setMe(null);
     window.addEventListener('jarvis:signedout', out);
     return () => window.removeEventListener('jarvis:signedout', out);
   }, []);
 
   // This device's notifications follow whoever is signed in (see claimPush).
-  useEffect(() => { if (me?.id) claimPush(); }, [me?.id]);
+  useEffect(() => { if (me?.id) { claimPush(); keepSignIn(); } }, [me?.id]);
   // The business's currency and time zone: read once signed in, and the screens are drawn again whenever it changes.
   const [, setRegionSeen] = useState(0);
   useEffect(() => { if (me?.id) loadRegion(); return onRegion(() => setRegionSeen((n) => n + 1)); }, [me?.id]);

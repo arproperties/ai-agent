@@ -13,6 +13,7 @@ import { myLocationRoutes, startWhereabouts, whereRoutes } from './whereabouts.j
 import { agentOut, agentIn, agentLinks } from './agents.js';
 import { chatAgents, canUseAgent, isMaster } from './access.js';
 import { deleteMessage, chat } from './chat.js';
+import { reportReply } from './replyReports.js';
 import { addMemory } from './knowledge.js';
 import { saveUpload, saveNote, processDocument, deleteDocument, inlineType, docxPreview, setShared, setSharedMany, pickCompany, userCompanies, expiringDocuments } from './files.js';
 import { outlookRoutes, outlookCallback } from './outlook.js';
@@ -280,6 +281,7 @@ app.delete('/api/messages/:id', wrap(async (req, res) => {
   if (!await deleteMessage(req.user.id, req.params.id)) return notFound(res);
   res.json({ ok: true });
 }));
+app.post('/api/messages/:id/report', wrap(async (req, res) => res.json(await reportReply(req.user, req.params.id, req.body?.note)))); // a wrong or offensive answer
 
 // ---------- files: ?agent=<id> for one agent's shelf, otherwise everything this user owns ----------
 const docOut = ({ path, hash, user_id, ...d }) => ({ ...d, tags: JSON.parse(d.tags || '[]') });

@@ -78,6 +78,32 @@ const VOICE = {
   paused: { icon: 'play', label: 'Paused', hint: 'Resume' },
 };
 
+// A wrong or offensive answer, told to the admins without leaving the chat (server/replyReports.js).
+function Report({ onSend, onDone, onCancel }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const send = async (e) => {
+    e.preventDefault(); setBusy(true); setError('');
+    try { await onSend(note); onDone(); } catch (x) { setError(x.message); setBusy(false); }
+  };
+  return (
+    <form onSubmit={send} className="mt-2 max-w-md rounded-2xl border border-stroke bg-surface p-4">
+      <p className="text-sm font-medium">Report this answer</p>
+      <label className="mt-2 block text-sm text-mute">What is wrong with it? (optional)
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} autoFocus
+          className="mt-1 w-full rounded-xl border border-stroke bg-transparent px-3 py-2 text-base text-txt outline-none focus:border-p1" />
+      </label>
+      <p className="mt-1 text-xs text-mute">The admins will see this answer and your note.</p>
+      {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button disabled={busy} className="rounded-full border border-bad bg-bad px-4 py-2 text-sm font-medium text-white disabled:opacity-60">Send report</button>
+        <button type="button" onClick={onCancel} className="rounded-full border border-stroke px-4 py-2 text-sm">Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 // A reply as it reads: its words, with any drawing shown as a picture where it was written.
 function Reply({ content, savedId }) {
   const parts = splitDrawings(content);
@@ -88,8 +114,9 @@ function Reply({ content, savedId }) {
 
 // savedId: the reply's row, which the PDF and AutoCAD files are made from. drawingFrom: the
 // latest drawing up to this reply, for a reply that hands it over as a file.
-export default function Message({ msg, agent, voice = 'idle', onSpeak, onStopSpeak, voiceEnabled, onOpenFile, onShare, onPdf, onDelete, savedId, drawingFrom }) {
+export default function Message({ msg, agent, voice = 'idle', onSpeak, onStopSpeak, voiceEnabled, onOpenFile, onShare, onPdf, onDelete, onReport, savedId, drawingFrom }) {
   const [copied, setCopied] = useState(false);
+  const [report, setReport] = useState(''); // '', 'open' or 'sent'
 
   if (msg.role === 'user') {
     return (
@@ -215,9 +242,17 @@ export default function Message({ msg, agent, voice = 'idle', onSpeak, onStopSpe
               <Icon name="trash" size={16} />
             </button>
           )}
+          {onReport && (
+            <button onClick={() => setReport(report === 'open' ? '' : 'open')} aria-label="Report this answer" title="Report this answer"
+              className="grid size-8 place-items-center rounded-full hover:bg-white/10 hover:text-bad">
+              <Icon name="flag" size={16} />
+            </button>
+          )}
           <Time ts={msg.created_at} />
         </div>
       )}
+      {onReport && report === 'open' && <Report onSend={onReport} onDone={() => setReport('sent')} onCancel={() => setReport('')} />}
+      {report === 'sent' && <p role="status" className="mt-1 text-sm text-mute">Reported. The admins will look at it.</p>}
     </div>
   );
 }

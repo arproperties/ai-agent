@@ -2573,6 +2573,16 @@ await db.exec(`
   );
   CREATE UNIQUE INDEX IF NOT EXISTS unit_turns_open ON unit_turns (unit_id) WHERE ready_at IS NULL;
   ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS turn_id INTEGER REFERENCES unit_turns(id) ON DELETE SET NULL;
+  -- an agent's answer somebody reported (server/replyReports.js), kept with its words
+  CREATE TABLE IF NOT EXISTS reply_reports (
+    id SERIAL PRIMARY KEY,
+    message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL,
+    note TEXT,
+    reply TEXT NOT NULL,
+    created_at BIGINT NOT NULL DEFAULT ${NOW}
+  );
   ALTER TABLE lease_work_orders ADD COLUMN IF NOT EXISTS turn_step TEXT; -- 'pre', 'repair' or 'final'
   CREATE INDEX IF NOT EXISTS idx_lease_work_orders_turn ON lease_work_orders (turn_id) WHERE turn_id IS NOT NULL;
 `);

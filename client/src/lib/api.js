@@ -21,6 +21,17 @@ export const api = {
   uploadPut: (p, form) => request(p, { method: 'PUT', body: form }).then((r) => r.json()),
 };
 
+/**
+ * Who is signed in. A phone that just woke up, or opened the app again, often has no signal for a moment: that is no reason to
+ * show somebody the sign-in, so it is asked a few times before it counts as nobody.
+ */
+export async function whoAmI(waits = [500, 1000, 2000, 4000]) {
+  for (const ms of waits) {
+    try { return await api.get('/auth/me'); } catch { await new Promise((r) => { setTimeout(r, ms); }); }
+  }
+  return api.get('/auth/me');
+}
+
 // POST /api/chat and read the server-sent events as they arrive
 export async function streamChat(form, { signal, onEvent }) {
   const res = await request('/chat', { method: 'POST', body: form, signal });

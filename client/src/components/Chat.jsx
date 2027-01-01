@@ -396,6 +396,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 onSpeak={() => say(m.content, m.id, m.agent_id)}
                 onShare={dm && shareIdOf(m) ? () => setSharing(shareIdOf(m)) : undefined}
                 onDelete={savedIdOf(m) && !m.streaming ? () => removeMessage(m) : undefined}
+                onReport={shareIdOf(m) && !m.streaming ? (note) => api.post(`/messages/${shareIdOf(m)}/report`, { note }) : undefined}
                 onPdf={savedIdOf(m) && m.content && !(m.role === 'assistant' && lastDrawing(m.content)) ? () => setPdfOf({ id: savedIdOf(m), content: m.content, own: m.role === 'user' }) : undefined} />
             ))}
             {drafts.map((d) => (
