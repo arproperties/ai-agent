@@ -1,0 +1,6 @@
+PASS  installs
+      Chrome     versionName=124.0.6367.219
+    topResumedActivity=ActivityRecord{9c4533f u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t8}
+  ResumedActivity: ActivityRecord{9c4533f u0 com.android.chrome/org.chromium.chrome.browser.customtabs.TranslucentCustomTabActivity t8}
+PASS  shows the portal
+PASS  never stops by itself
