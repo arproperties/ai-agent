@@ -231,6 +231,12 @@ export default function StaffMap({ people, spots, chosen = null, day = null, par
     const at = m.project([me.lng, me.lat]); const { clientWidth: w, clientHeight: h } = m.getContainer();
     if (at.x < w * 0.25 || at.x > w * 0.75 || at.y < h * 0.3 || at.y > h * 0.75) m.easeTo({ center: [me.lng, me.lat], duration: GLIDE, easing: (t) => t });
   }, [ready, me?.lat, me?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+  // With nobody picked everybody stays in the picture: one who drives out of it makes it wider, until somebody moves the map.
+  useEffect(() => {
+    const m = ground.current; if (!ready || !m || chosen || picking || held.current || !framed.current || m.isMoving()) return;
+    const { clientWidth: w, clientHeight: h } = m.getContainer();
+    if (people.some((p) => { if (!p.live || !p.lat) return false; const at = m.project([p.lng, p.lat]); return at.x < 24 || at.x > w - 24 || at.y < 56 || at.y > h - 24; })) all();
+  }, [ready, people]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const m = ground.current; if (!ready || !m) return;
