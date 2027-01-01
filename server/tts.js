@@ -27,9 +27,9 @@ export const spoken = (raw) => String(raw || '')
   .replace(/[*_#>`|]/g, '')
   .trim();
 
-// Same text in the same voice = same key, so a replay hits the cache.
+// Same text in the same voice = same key, so a replay hits the cache. The 2: how it is read has changed since.
 export function prepare({ userId, text, voice, tone }) {
-  const key = createHash('sha256').update(`${voice}|${tone || ''}|${text}`).digest('hex').slice(0, 32);
+  const key = createHash('sha256').update(`2|${voice}|${tone || ''}|${text}`).digest('hex').slice(0, 32);
   pending.set(key, { userId, text, voice, tone, at: Date.now() });
   for (const [k, v] of pending) if (Date.now() - v.at > PENDING_TTL) pending.delete(k);
   return { key, cached: existsSync(file(key)) };

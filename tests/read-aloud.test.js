@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { inParts, read, readAloud, wav } from '../server/readAloud.js';
+import { inWords, tongue } from '../server/numberWords.js';
 import { cachedPath, claim, prepare, streamTo } from '../server/tts.js';
 import { splitForSpeech } from '../client/src/lib/pieces.js';
 
@@ -29,7 +30,7 @@ test('it is asked to read, not to answer, in the voice and tone of the agent, an
   const file = await readAloud(text, 'sage', 'a calm manager', null, v.opts);
   const [call] = v.calls;
   assert.deepEqual([call.url, call.auth, call.closed], ['wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini', 'Bearer k', true]);
-  assert.equal(call.asked.input[0].content[0].text, text);
+  assert.equal(call.asked.input[0].content[0].text, 'The rent for unit two hundred ten is eight hundred fifty dollars. Is that late?', 'never a number as figures: it swaps them');
   assert.match(call.asked.instructions, /never answer it[\s\S]*a calm manager/);
   assert.equal(call.asked.audio.output.voice, 'sage');
   assert.deepEqual([file.toString('latin1', 0, 4), file.readUInt32LE(4), file.readUInt32LE(24), file.readUInt32LE(40), file.toString('latin1', 44)], ['RIFF', 42, 24000, 6, 'abcdef']);
@@ -103,4 +104,21 @@ test('two who ask for the same piece wait for one, it is kept, and it stops when
   c.emit('close'); await gone;
   assert.deepEqual([stopped, c.sent, existsSync(cachedPath(key) || 'none')], [true, null, false]);
   await assert.rejects(streamTo(key, claim(key, 1), res(), async () => { throw new Error('no credit'); }), /no credit/);
+});
+
+test('amounts, units, dates, times and phone numbers are written out the way people say them, in all four languages', () => {
+  const says = {
+    'Unit 905 owes $905, due 2027-01-05 at 5:00 PM.': 'Unit nine hundred five owes nine hundred five dollars, due January fifth, twenty twenty-seven at five PM.',
+    'The deposit is $1,120.50, the late fee $1.': 'The deposit is one thousand one hundred twenty dollars and fifty cents, the late fee one dollar.',
+    'Call 409-555-0100 or (409) 555-0123.': 'Call four zero nine, five five five, zero one zero zero or four zero nine, five five five, zero one two three.',
+    'On January 21st at 7:05 it was 12.5% of 2026.': 'On January twenty-first at seven oh five it was twelve point five percent of twenty twenty-six.',
+    'Balance: -$45.00. Paid $0.75 on 1/3/2027.': 'Balance: minus forty-five dollars. Paid seventy-five cents on January third, twenty twenty-seven.',
+    '1. Unit 12B has 2 bedrooms.\n2. 1,250 square feet': 'one. Unit twelve B has two bedrooms.\ntwo. one thousand two hundred fifty square feet',
+    'La renta de la unidad 105 es de $901.50 y vence el 2027-02-01.': 'La renta de la unidad ciento cinco es de novecientos un dólares con cincuenta centavos y vence el primero de febrero de dos mil veintisiete.',
+    'واحد ۲۱۰ آماده است. اجاره ۸۵۰ دلار است.': 'واحد دویست و ده آماده است. اجاره هشتصد و پنجاه دلار است.',
+    'یونٹ 210 کا کرایہ $850 ہے۔': 'یونٹ دو سو دس کا کرایہ آٹھ سو پچاس ڈالر ہے۔',
+  };
+  for (const [text, want] of Object.entries(says)) assert.equal(inWords(text), want);
+  assert.deepEqual(['The rent is late', 'La renta está atrasada', 'اجاره دیر شده است', 'کرایہ ابھی تک نہیں ملا', 'Ok', ''].map(tongue), ['en', 'es', 'fa', 'ur', 'en', 'en']);
+  for (const odd of ['$', '$1.5 million', '99:99', '2027-13-45', '0071', '1234567890123', '3/4', '10-12', 'A210', 'v2.0.1', '$12,34', '…']) assert.doesNotMatch(inWords(odd), /\d|undefined|NaN/, `${odd}: ${inWords(odd)}`);
 });

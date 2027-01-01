@@ -1,6 +1,8 @@
 // A text as speech. The voice service stopped its plain "text in, mp3 out" on 2027-01-06; what is left is its live voice,
 // asked to read one text and hang up. That voice can think, so it is told to read and not to answer, and what it said is
 // held against the text: a rent or a date must not come out as something else.
+import { inWords, tongue } from './numberWords.js';
+
 const MODEL = process.env.READ_VOICE_MODEL || 'gpt-realtime-2.1-mini';
 const LINE = 'wss://api.openai.com/v1/realtime?model=';
 const RATE = 24000;
@@ -80,9 +82,11 @@ export async function readAloud(text, voice, tone, signal, { key = process.env.O
   if (!key) throw new Error('Voice is not configured (OPENAI_API_KEY missing)');
   const how = { key, signal, Socket, line, wait };
   const all = [];
+  const lang = tongue(text);
   for (const part of inParts(String(text).slice(0, 4000))) {
-    let got = await once(part, voice, tone, how);
-    if (got.said !== null && read(part, got.said) < 0.6) got = await once(part, voice, tone, how); // it answered instead of reading: once more
+    const words = inWords(part, lang); // a number as figures is sometimes read wrong
+    let got = await once(words, voice, tone, how);
+    if (got.said !== null && read(part, got.said) < 0.6) got = await once(words, voice, tone, how); // it answered instead of reading: once more
     if (got.said !== null && read(part, got.said) < 0.6) throw new Error('The voice could not read this (it said something else)');
     all.push(got.pcm);
   }
