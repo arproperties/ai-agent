@@ -114,17 +114,6 @@ adb shell am start -W -n $APP/.MainActivity --es path /work >/dev/null
 more 'PAGE path /work' 0 40 && ok "a tapped notice opens its page" || no "the notice did not open its page"
 more 'PAGE following' "$n" 40 && ok "opened again, it goes on" || no "opened again, it did not start"
 
-# It asks for "all the time" once, saying why; the phone's own settings come next.
-adb shell pm revoke $APP android.permission.ACCESS_BACKGROUND_LOCATION; sleep 2
-adb shell am start -W -n $APP/.MainActivity --es path /ask >/dev/null
-reads "Pick the first one" && ok "it says what to pick" || no "it does not say what to pick"
-shot 4-ask
-XY=$(tr '>' '\n' < $OUT/ui.xml | grep -i 'text="ok"' | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
-adb shell input tap $XY; sleep 5; shot 5-allow
-adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -qi "permission" && ok "and the phone's own settings open" || no "the phone's own settings do not open"
-n=$(count 'PAGE following'); adb shell input keyevent KEYCODE_BACK
-more 'PAGE following' "$n" 30 && ok "back from there, it goes on" || no "back from there, it does not go on"
-
 curl -s -X POST localhost:8080/end >/dev/null
 noted "Sign in" 45 && ok "the sign-in ended: it says so" || no "the sign-in ended, and it says nothing"
 sleep 3; n=$(count 'ASKED'); sleep 25; [ "$(count 'ASKED')" -eq "$n" ] && ok "and asks no more" || no "it goes on asking"
@@ -132,6 +121,11 @@ adb logcat -d > $OUT/logcat.txt; grep -A12 "Process: $APP" $OUT/logcat.txt | hea
 # Only this app counts: the tool that reads the screen for the trial falls over by itself at times.
 grep -q "AndroidRuntime.*Process: $APP" $OUT/logcat.txt && no "it crashed" || ok "it never crashed"
 adb uninstall $APP >/dev/null
+
+# The first minutes with it, as a new worker has them: the sign-in, and the phone's own questions.
+curl -s -X POST localhost:8080/gate-on >/dev/null
+. trial/gate.sh "$1"
+curl -s -X POST localhost:8080/gate-off >/dev/null
 
 # The real one, as staff get it: it opens jnrpro.co at its sign-in.
 adb install -r "$2" >/dev/null 2>&1
