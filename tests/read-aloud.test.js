@@ -119,6 +119,7 @@ test('amounts, units, dates, times and phone numbers are written out the way peo
     'یونٹ 210 کا کرایہ $850 ہے۔': 'یونٹ دو سو دس کا کرایہ آٹھ سو پچاس ڈالر ہے۔',
   };
   for (const [text, want] of Object.entries(says)) assert.equal(inWords(text), want);
+  assert.match(inWords('کرایہ 54 ڈالر ہے'), /چوّن/);
   assert.deepEqual(['The rent is late', 'La renta está atrasada', 'اجاره دیر شده است', 'کرایہ ابھی تک نہیں ملا', 'Ok', ''].map(tongue), ['en', 'es', 'fa', 'ur', 'en', 'en']);
   for (const odd of ['$', '$1.5 million', '99:99', '2027-13-45', '0071', '1234567890123', '3/4', '10-12', 'A210', 'v2.0.1', '$12,34', '…']) assert.doesNotMatch(inWords(odd), /\d|undefined|NaN/, `${odd}: ${inWords(odd)}`);
 });
