@@ -252,6 +252,23 @@ test('who sees whom, and what they see', async () => {
   assert.equal((await call('GET', `/leasing/crew/where/${olga}`)).status, 403);
 });
 
+test('the closed app does not read whether the phone moves, and then nothing is said about it; the first place after a silence is not on the way', async () => {
+  const { rosa, boss } = await place(); await as(boss);
+  const look = async () => (await ok('GET', '/leasing/crew/where')).people.find((p) => p.id === rosa);
+  const t = now() - 2 * 3600;
+  for (let s = 0; s <= 300; s += 60) await hear(rosa, { ...PINE, accuracy: 10, moved: 0, felt: 60 }, t + s);
+  const away = { lat: PINE.lat + 0.02, lng: PINE.lng };
+  for (const s of [150, 120, 90, 70]) await hear(rosa, { ...away, accuracy: 10 }, now() - s);
+  let r = await look();
+  assert.deepEqual([r.live, r.moved_at, r.here.moving], [true, null, false], 'two hours without a word: there for a minute and a half, as far as anybody knows');
+  await hear(rosa, { ...away, accuracy: 10, moved: 0, felt: 5 }, now() - 65);
+  r = await look();
+  assert.ok(now() - r.moved_at < 90, 'the page is open again: still counts from now, not from two hours ago');
+  const on = { lat: PINE.lat + 0.022, lng: PINE.lng }; // 220 meters in a minute
+  await hear(rosa, { ...on, accuracy: 10, speed: 2 }, now() - 5); await hear(rosa, { ...on, accuracy: 10, speed: 0 }, now());
+  assert.equal((await look()).here.moving, true, 'seen coming: on the way');
+});
+
 test('a property is looked up from its address once, and what was set by hand stays', async () => {
   const { pine, oak } = await place();
   const asked = [];

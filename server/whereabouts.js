@@ -51,6 +51,7 @@ await db.exec(`
   ALTER TABLE staff_points ADD COLUMN IF NOT EXISTS moved INTEGER NOT NULL DEFAULT 0; -- seconds the phone was moving
   ALTER TABLE staff_points ADD COLUMN IF NOT EXISTS felt INTEGER NOT NULL DEFAULT 0; -- seconds its motion was read at all
   ALTER TABLE staff_locations ADD COLUMN IF NOT EXISTS moved_at BIGINT; -- when it last moved; empty: it does not say
+  ALTER TABLE staff_locations ADD COLUMN IF NOT EXISTS felt_at BIGINT; -- when its motion was last read: the closed app does not read it
   ALTER TABLE staff_locations ADD COLUMN IF NOT EXISTS speed REAL; -- meters a second, now; only the last one is kept
   ALTER TABLE staff_locations ADD COLUMN IF NOT EXISTS heading REAL; -- degrees from north
 `);
@@ -58,6 +59,7 @@ await db.exec(`
 const nowSec = () => Math.floor(Date.now() / 1000);
 export const KEEP_DAYS = 30;
 export const GAP = 5 * 60; // longer than this without a word: the app was closed
+const FEELS = 3 * 60; // no motion read for this long: nobody knows whether the phone moved
 const NEAR = 80; // meters: still the same place
 const STAY = 3 * 60; // shorter than this somewhere is passing by
 const ROUGH = 300; // meters: too rough to say where somebody was
@@ -166,9 +168,9 @@ export async function hear(userId, body = {}, now = nowSec()) {
       if (says !== 'same' || !(speed > DRIVES)) speed = 0;
       Object.assign(p, says === 'same' ? together(last, p, gone) : { lat: last.lat, lng: last.lng, accuracy: last.accuracy });
     }
-    await db.prepare(`INSERT INTO staff_locations (user_id, state, lat, lng, accuracy, at, said_at, moved_at, speed, heading) VALUES (?, 'on', ?, ?, ?, ?, ?, ?::bigint, ?::real, ?::real)
-      ON CONFLICT (user_id) DO UPDATE SET state = 'on', lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy = EXCLUDED.accuracy, at = EXCLUDED.at, said_at = EXCLUDED.said_at, speed = EXCLUDED.speed, heading = EXCLUDED.heading,
-        moved_at = CASE WHEN ?::boolean THEN EXCLUDED.at ELSE coalesce(staff_locations.moved_at, EXCLUDED.moved_at) END`).run(userId, p.lat, p.lng, p.accuracy, now, now, felt ? now : null, speed > 1 ? speed : 0, speed > 1 ? heading : null, moved >= 3);
+    await db.prepare(`INSERT INTO staff_locations (user_id, state, lat, lng, accuracy, at, said_at, moved_at, felt_at, speed, heading) VALUES (?, 'on', ?, ?, ?, ?, ?, ?::bigint, ?::bigint, ?::real, ?::real)
+      ON CONFLICT (user_id) DO UPDATE SET state = 'on', lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy = EXCLUDED.accuracy, at = EXCLUDED.at, said_at = EXCLUDED.said_at, speed = EXCLUDED.speed, heading = EXCLUDED.heading, felt_at = coalesce(EXCLUDED.felt_at, staff_locations.felt_at),
+        moved_at = CASE WHEN ?::boolean OR (EXCLUDED.felt_at IS NOT NULL AND coalesce(staff_locations.felt_at, 0) < EXCLUDED.at - ${FEELS}) THEN EXCLUDED.at ELSE coalesce(staff_locations.moved_at, EXCLUDED.moved_at) END`).run(userId, p.lat, p.lng, p.accuracy, now, now, felt ? now : null, felt ? now : null, speed > 1 ? speed : 0, speed > 1 ? heading : null, moving || moved >= 3);
     // Too vague, or impossible: it is not written down, so that when it turns out to be so after all the next one is believed.
     if (p.accuracy > ROUGH || says === 'rough' || says === 'wrong') return;
     // Still there: the same row goes on.
@@ -254,7 +256,7 @@ export function wasThere(job, points, spots) {
 const office = () => { if (myLimit()?.crew) throw bad('Not allowed', 403); };
 async function watched(viewer) {
   const mine = myLimit();
-  const rows = await db.prepare(`SELECT u.id, u.name, u.role, u.job, l.building_ids, u.last_seen_at::float8 AS seen_at, s.state, s.lat, s.lng, s.accuracy, s.at::float8 AS at, s.said_at::float8 AS said_at, s.moved_at::float8 AS moved_at, s.speed, s.heading,
+  const rows = await db.prepare(`SELECT u.id, u.name, u.role, u.job, l.building_ids, u.last_seen_at::float8 AS seen_at, s.state, s.lat, s.lng, s.accuracy, s.at::float8 AS at, s.said_at::float8 AS said_at, CASE WHEN s.felt_at >= s.at - ${FEELS} THEN s.moved_at END::float8 AS moved_at, s.speed, s.heading,
       (SELECT json_build_object('kind', f.kind, 'at', f.last_at) FROM staff_phones f WHERE f.user_id = u.id AND f.last_at > extract(epoch from now()) - 7 * 86400 ORDER BY f.last_at DESC LIMIT 1) AS app,
       (SELECT array_agg(DISTINCT coalesce(pl.name, b.name)) FROM prop_buildings b LEFT JOIN prop_places pl ON pl.id = b.place_id WHERE b.id = ANY(l.building_ids)) AS properties
     FROM users u LEFT JOIN building_limits l ON l.user_id = u.id LEFT JOIN staff_locations s ON s.user_id = u.id
@@ -323,7 +325,10 @@ export async function whereBoard(viewer, now = nowSec()) {
       const last = story(mine, spots).at(-1);
       const did = jobs.filter((j) => j.user_id === p.id).map((j) => wasThere(j, mine, spots));
       const live = isLive(p, now);
-      const here = last && last.kind === 'stay' ? { ...tell(last), moving: live && (p.speed > DRIVES || (last.to - last.from < STAY && today.length > 1)) } : null;
+      // Somewhere for a minute is on the way only when they were seen coming: after a silence nobody knows how long they have been there.
+      const before = last && mine.filter((x) => x.at < last.from).at(-1);
+      const came = !!before && last.from - before.until <= GAP;
+      const here = last && last.kind === 'stay' ? { ...tell(last), moving: live && (p.speed > DRIVES || (last.to - last.from < STAY && came)) } : null;
       if (here && !here.at_property) Object.assign(here, await called(here, 1500));
       return { ...p, properties: p.properties || [], live, speed: live ? p.speed || 0 : 0, here,
         today: { from: a, at_property: atProperty(today), seen: mine.filter((x) => x.until >= a).reduce((t, x) => t + (x.until - Math.max(x.at, a)), 0), places: today.filter((x) => x.kind === 'stay').length,
