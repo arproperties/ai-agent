@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The tenants' app: jnrpro.co/portal, shown by the phone's own Chrome without its address bar. There is no code of ours in
-     here and no permission but to show a notice. That it is ours Chrome sees at jnrpro.co/.well-known/assetlinks.json
+     here, and no permission that asks for anything but to show a notice. That it is ours Chrome sees at jnrpro.co/.well-known/assetlinks.json
      (server/appLinks.js); while it cannot see that, it shows the address on top. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
 
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
+        android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Translucent.NoTitleBar">
 
@@ -44,7 +46,19 @@
             </intent-filter>
         </activity>
 
-        <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+        <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" android:exported="true" />
+        <!-- What the app keeps is kept by Chrome: this opens Chrome's own page for it. The launcher turns it on by name at
+             every start, and the app stops if it is not here. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:excludeFromRecents="true"
+            android:exported="false">
+            <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="https://jnrpro.co/portal" />
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
 
         <!-- The portal's notices come under this app's own name and sign. -->
