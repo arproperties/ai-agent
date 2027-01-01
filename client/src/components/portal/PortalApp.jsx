@@ -3,11 +3,13 @@ import { CreditCard, FileText, Home, Loader2, LogOut, MessageSquare, Palette, Us
 import { api } from '../../lib/api';
 import { dictateTo } from '../../lib/dictate';
 import { accountLook } from '../../lib/theme';
+import { usPhone } from '../../lib/usFormat';
 import Logo from '../Logo';
 import { keepPlace, myPlace, privacyOf, usePlaces } from '../../lib/place';
 import { PortalHome, Payments, Repairs, Documents, Messages, Account } from './PortalPages';
 import PortalInspection from './PortalInspection';
 import { GetApp } from './GetApp';
+import PhoneSignIn from './PhoneSignIn';
 import ColorPicker from '../ColorPicker';
 import LanguagePicker from '../LanguagePicker';
 import { accountLang } from '../../lib/say';
@@ -15,8 +17,8 @@ import { appOpened, noticesLeave, noticesReturn, useReturn, wearApp } from '../.
 import { BOX, CARD, PRIMARY, ErrorLine } from './ui';
 
 // The tenant portal (/portal): a tenant's own account, apart from the staff app. Signing in is
-// its own (server/portal.js), with a cookie only /api/portal sees. /portal/invite/<key> is where an
-// invited tenant chooses their password. Each section is a path of its own (/portal/payments…),
+// its own (server/portal.js), with a cookie only /api/portal sees: with a phone number and a code, or an
+// email and password. /portal/invite/<key> is where an invited tenant chooses that password. Each section is a path of its own (/portal/payments…),
 // so the phone's back button and a bookmark work as people expect.
 
 const SECTIONS = [
@@ -55,7 +57,7 @@ function Login({ onIn, gone }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [forgot, setForgot] = useState(false);
+  const [withEmail, setWithEmail] = useState(false);
   const { mine, all } = usePlaces();
   const here = mine || (all.length === 1 ? all[0] : null);
   const go = async (e) => {
@@ -67,16 +69,15 @@ function Login({ onIn, gone }) {
   return (
     <Frame place={here}>
       {gone && <p role="status" className={`${CARD} mt-8 text-center text-sm`}>Your account is deleted. If you need one again, ask the leasing office.</p>}
-      <form onSubmit={go} className={`${CARD} mt-8 space-y-4`}>
+      {!withEmail ? <PhoneSignIn onIn={onIn} onEmail={() => setWithEmail(true)} offices={(here ? [here] : all).filter((p) => p.phone)} /> : <form onSubmit={go} className={`${CARD} mt-8 space-y-4`}>
         <label className="block"><span className="mb-1.5 block text-sm">Email</span>
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required className={BOX} /></label>
         <label className="block"><span className="mb-1.5 block text-sm">Password</span>
           <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required className={BOX} /></label>
         <ErrorLine error={error} />
         <button disabled={busy} className={`${PRIMARY} w-full`}>{busy ? <Loader2 size={16} className="animate-spin" /> : 'Sign in'}</button>
-        <button type="button" onClick={() => setForgot(!forgot)} className="w-full text-center text-sm text-p3 hover:underline">Forgot your password, or never set one?</button>
-        {forgot && <p className="rounded-xl border border-stroke p-3 text-sm text-mute">Please call or text the leasing office. They will send you a private link to choose a new password.</p>}
-      </form>
+        <button type="button" onClick={() => setWithEmail(false)} className="w-full text-center text-sm text-p3 hover:underline">No password, or forgot it? Use your phone number</button>
+      </form>}
       <div className="mt-4"><GetApp /></div>
     </Frame>
   );
@@ -181,7 +182,7 @@ function Shell({ me, onOut }) {
       {/* Beside the page on a computer; along the bottom on a phone. */}
       <nav className="hidden w-60 shrink-0 flex-col border-r border-stroke bg-surface p-4 md:flex print:hidden">
         <Brand place={me.place} />
-        <p className="text-lg font-semibold">Tenant portal</p>
+        <p translate="no" className="text-lg font-semibold">Riley</p>
         <div className="mt-6 space-y-1">
           {SECTIONS.map(([k, l, Ico]) => (
             <button key={k} onClick={() => go(k)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${section === k ? 'bg-p1/12 font-medium text-p1' : 'text-txt/80 hover:bg-mute/10'}`}>
@@ -192,7 +193,7 @@ function Shell({ me, onOut }) {
         </div>
         <div className="mt-auto border-t border-stroke pt-3 text-sm">
           <p className="truncate font-medium">{me.name}</p>
-          <p className="truncate text-xs text-mute">{me.email}</p>
+          <p className="truncate text-xs text-mute"><span dir="ltr">{me.email || usPhone(me.phone)}</span></p>
           <button onClick={() => setColors(true)} className="mt-2 flex items-center gap-1.5 text-mute hover:text-txt"><Palette size={15} /> Colors</button>
           <button onClick={out} className="mt-2 flex items-center gap-1.5 text-mute hover:text-txt"><LogOut size={15} /> Sign out</button>
         </div>
@@ -230,7 +231,7 @@ export default function PortalApp() {
   }, []);
   // A tenant's session ending (signed out elsewhere, or access turned off) brings back the sign-in.
   useEffect(() => {
-    const gone = () => setMe(null);
+    const gone = () => api.get('/portal/auth/me').then((r) => { if (!r.account) setMe(null); }).catch(() => {});
     window.addEventListener('jarvis:signedout', gone);
     return () => window.removeEventListener('jarvis:signedout', gone);
   }, []);

@@ -2450,6 +2450,14 @@ await db.exec(`
   ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS app_at BIGINT; -- when they last opened it from their home screen (tenantApp.js)
   CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_email ON portal_accounts(lower(email));
   CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_accounts_invite ON portal_accounts(invite_hash);
+  ALTER TABLE portal_accounts ALTER COLUMN email DROP NOT NULL; -- none for a tenant who signs in with their phone number
+  CREATE TABLE IF NOT EXISTS portal_codes ( -- the six digits texted to a tenant who signs in with their phone number (portalPhone.js)
+    phone TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    sent_at BIGINT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS portal_sessions (
     token_hash TEXT PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES portal_accounts(id) ON DELETE CASCADE,

@@ -321,6 +321,29 @@ export async function queueSms(to, body, { kind = 'manual', event = null, event_
   return getMessage(r.id);
 }
 
+/**
+ * A sign-in code, which whoever holds the phone asked for a moment ago (server/portalPhone.js): at once, at any hour, with no
+ * other yes needed, except after STOP. The last line lets the phone fill the code in by itself. Staff read these texts, so
+ * what is kept here has no code in it. Resolves to whether it went.
+ */
+export async function textCode(to, code, minutes) {
+  const phone = e164(to.phone);
+  if (!phone || await optedOut(phone)) return false;
+  const line = await lineFor(to, await getSmsSettings(), phone);
+  if (line.why) return false;
+  const site = (process.env.APP_URL || 'https://jnrpro.co').replace(/^https?:\/\//, '').replace(/[:/].*$/, '');
+  const from = await companyName(to);
+  const say = (digits) => `${from ? `${from}: ` : ''}${digits} is your code to sign in to the Riley tenant app. It works for ${minutes} minutes. Do not share it.`;
+  let [status, error, id] = ['sent', null, null];
+  if (line.live) {
+    try { id = await sender({ from: line.from, to: phone, body: `${say(code)}\n\n@${site} #${code}` }); } catch (e) { [status, error] = ['failed', String(e.message).slice(0, 500)]; }
+  }
+  await db.prepare(`INSERT INTO sms_messages (direction, phone, body, status, test, kind, event, name, tenant_id, booking_id, place_id, provider_id, error, sent_at)
+    VALUES ('out', ?, ?, ?, ?, 'auto', 'code', ?, ?, ?, ?, ?, ?, ?)`)
+    .run(phone, say('••••••'), status, !line.live, to.name || null, to.tenant_id || null, to.booking_id || null, line.place_id, id || null, error, status === 'sent' ? nowMs() : null);
+  return line.live && status === 'sent';
+}
+
 const SELECT = `SELECT m.*, u.name AS sent_by, pl.name AS place FROM sms_messages m LEFT JOIN users u ON u.id = m.created_by LEFT JOIN prop_places pl ON pl.id = m.place_id`;
 export const getMessage = (id) => db.prepare(`${SELECT} WHERE m.id = ?`).get(id);
 

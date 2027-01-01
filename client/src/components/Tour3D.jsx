@@ -225,6 +225,16 @@ export default function Tour3D({ user, unread = 0, inside = false, ask, onGo, on
   const tip = hover && hover.id !== at && (hover.id === 'riley' ? RILEY : stops.find((s) => s.id === hover.id));
   const toggle = (on) => `${CHIP} flex items-center gap-1.5 ${on ? 'border-p1/60 bg-p1/20 text-p1' : 'border-stroke bg-surface/80 text-mute hover:text-txt'}`;
   const lines = (stop && state[stop.id]?.lines?.filter(Boolean)) || [];
+  // On a phone the stops, or a stop's card, take the whole width at the bottom: how high they stand is kept for the
+  // microphone (VoiceControl), which goes above them.
+  const low = useRef(null);
+  useEffect(() => {
+    const el = low.current; const root = document.documentElement.style;
+    if (!el) return undefined;
+    const o = new ResizeObserver(() => root.setProperty('--tour-low', `${el.offsetHeight}px`));
+    o.observe(el);
+    return () => { o.disconnect(); root.removeProperty('--tour-low'); };
+  }, [stop?.id, leaving]);
 
   return (
     <div className="sky absolute inset-0 z-20 overflow-hidden">
@@ -274,7 +284,7 @@ export default function Tour3D({ user, unread = 0, inside = false, ask, onGo, on
 
       {/* The stop stood before: what it is for, how it stands today, and the ways in. */}
       {stop && !leaving && (
-        <div key={stop.id} className={`${PANEL} absolute inset-x-3 bottom-3 max-h-[58%] animate-[rise_0.35s_ease-out] overflow-y-auto p-4 text-sm md:inset-x-auto md:bottom-auto md:right-6 md:top-24 md:w-80`}>
+        <div key={stop.id} ref={low} className={`${PANEL} absolute inset-x-3 bottom-3 max-h-[58%] animate-[rise_0.35s_ease-out] overflow-y-auto p-4 text-sm md:inset-x-auto md:bottom-auto md:right-6 md:top-24 md:w-80`}>
           {touring && !voice && <div className="absolute inset-x-0 top-0 h-0.5 overflow-hidden rounded-full bg-white/10"><div className="h-full origin-left bg-gradient-to-r from-p1 to-p2" style={{ animation: `tour-fill ${STAY}ms linear both` }} /></div>}
           <div className="flex items-start gap-3">
             <span className={`grid size-11 shrink-0 place-items-center rounded-full bg-gradient-to-br text-white shadow-lg ${stop.tw}`}><stop.Ico size={19} strokeWidth={1.75} /></span>
@@ -304,7 +314,7 @@ export default function Tour3D({ user, unread = 0, inside = false, ask, onGo, on
       )}
 
       {/* Every stop, to go straight to: on a phone it gives way to the card. */}
-      <div className={`absolute inset-x-0 bottom-3 flex flex-col items-center gap-2 px-3 ${stop ? 'max-md:hidden' : ''} ${leaving ? 'hidden' : ''}`}>
+      <div ref={stop && !leaving ? undefined : low} className={`absolute inset-x-0 bottom-3 flex flex-col items-center gap-2 px-3 ${stop ? 'max-md:hidden' : ''} ${leaving ? 'hidden' : ''}`}>
         {!stop && <p className="pointer-events-none text-center text-xs text-mute">Tap a place to fly to it, drag to look around, or take the tour. Riley, in the middle, opens a chat.</p>}
         <nav aria-label="Stops" className={`${PANEL} flex max-w-full overflow-x-auto p-1.5 md:max-w-[calc(100%-11rem)] ${stops.length > 12 ? 'gap-0.5' : 'gap-1'}`}>
           {stops.map((s) => (

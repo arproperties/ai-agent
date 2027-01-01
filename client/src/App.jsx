@@ -95,7 +95,8 @@ export default function App() {
     // Staff start on the chat, the one screen everyone has; the master on the Overview; a notification's screen is
     // kept (the guard below still closes one they do not hold). Set with the person, so nothing is drawn in between.
     whoAmI().then((r) => { if (r.user) { accountLook(r.user.look); wearLang(r.user); keepPlace(r.user.place); } setMe(r.user); if (r.user) signedInBefore.current = true; if (r.user && r.user.role !== 'master') { setPanel((p) => (p === 'leasing' && !notifiedLeasing ? homeOf(r.user) : p)); landOnJobs(r.user); } }).catch(() => setMe(null));
-    const out = () => setMe(null);
+    // One request turned away is not yet somebody signed out: that is asked first.
+    const out = () => api.get('/auth/me').then((r) => { if (!r.user) setMe(null); }).catch(() => {});
     window.addEventListener('jarvis:signedout', out);
     return () => window.removeEventListener('jarvis:signedout', out);
   }, []);
@@ -361,7 +362,7 @@ export default function App() {
       )}
       {/* The app worked by speaking, while the Tour is open: the Tour itself, and every screen opened as a window over it.
           Its own microphone, apart from Riley's. Leaving the Tour switches it off. */}
-      {config.voice && tour && <VoiceControl onOpenRiley={() => { setDrawer(false); setHistory(false); setPanel(tour ? 'chat' : null); }} />}
+      {config.voice && tour && <VoiceControl alone={panel === null} onOpenRiley={() => { setDrawer(false); setHistory(false); setPanel(tour ? 'chat' : null); }} />}
       <NotifyPrompt />
       <LocationGate onLogout={logout} />
       <MessageToast toast={dm.toast} onClose={dm.dismissToast}

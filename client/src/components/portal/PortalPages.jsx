@@ -604,8 +604,8 @@ export function Messages() {
 
 // ---------- account ----------
 
-/** Their account deleted by themselves, with their password (server/portal.js, deleteAccount). The app stores ask for it to be here. */
-function DeleteAccount({ onGone }) {
+/** Their account deleted by themselves, with their password if they have one (server/portal.js, deleteAccount). The app stores ask for it to be here. */
+function DeleteAccount({ onGone, hasPassword }) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -613,7 +613,7 @@ function DeleteAccount({ onGone }) {
   const go = async (e) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { await api.post('/portal/auth/delete', { password }); onGone(); } catch (err) { setError(err.message); setBusy(false); }
+    try { await api.post('/portal/auth/delete', hasPassword ? { password } : { sure: true }); onGone(); } catch (err) { setError(err.message); setBusy(false); }
   };
   return (
     <form onSubmit={go} className={`${CARD} space-y-3`}>
@@ -623,11 +623,11 @@ function DeleteAccount({ onGone }) {
       <p className="text-sm"><a href="/delete-account.html" target="_blank" rel="noreferrer" className="text-p3 underline">What is deleted and what is kept</a></p>
       {!open ? <button type="button" onClick={() => setOpen(true)} className={`${PLAIN} text-bad`}>Delete my account</button> : (
         <>
-          <label className="block max-w-md"><span className="mb-1.5 block text-sm">Type your password to delete it</span>
-            <input type="password" autoComplete="current-password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} className={BOX} /></label>
+          {hasPassword && <label className="block max-w-md"><span className="mb-1.5 block text-sm">Type your password to delete it</span>
+            <input type="password" autoComplete="current-password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} className={BOX} /></label>}
           <ErrorLine error={error} />
           <div className="flex flex-wrap gap-2">
-            <button disabled={busy || !password} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-bad bg-bad px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : 'Yes, delete my account'}</button>
+            <button disabled={busy || (hasPassword && !password)} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-bad bg-bad px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : 'Yes, delete my account'}</button>
             <button type="button" onClick={() => { setOpen(false); setPassword(''); setError(''); }} className={PLAIN}>Keep my account</button>
           </div>
         </>
@@ -662,7 +662,7 @@ export function Account({ onOut, onGone }) {
       <Title>Account</Title>
       <div className={CARD}>
         <p className="text-lg font-medium">{p.name}</p>
-        <p className="text-sm text-mute">You sign in with {p.login}</p>
+        <p className="text-sm text-mute">{p.has_password && p.login ? `You sign in with ${p.login}, or with your phone number and a code` : 'You sign in with your phone number and a code we text you'}</p>
         {lease && (
           <dl className="mt-3 grid gap-y-1.5 text-sm sm:grid-cols-2">
             <dt className="text-mute">Unit</dt><dd>Unit {lease.unit_no}, {lease.building}</dd>
@@ -691,6 +691,7 @@ export function Account({ onOut, onGone }) {
           <label className="block"><span className="mb-1.5 block text-sm">Mobile phone</span><input type="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} maxLength={40} className={BOX} /></label>
           <label className="block"><span className="mb-1.5 block text-sm">Email for the office</span><input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} maxLength={200} className={BOX} /></label>
         </div>
+        <p className="text-sm text-mute">Your sign-in code goes to this phone, so keep the number right.</p>
         <label className="flex cursor-pointer items-start gap-2.5 text-sm">
           <input type="checkbox" checked={v.texts_ok} onChange={(e) => setV({ ...v, texts_ok: e.target.checked })} className="mt-0.5 size-4 accent-p1" />
           <span>Send me text messages: payment reminders, repair updates and notices. Message and data rates may apply. You can also reply STOP to any text.</span>
@@ -727,7 +728,7 @@ export function Account({ onOut, onGone }) {
         <button disabled={busy === 'insurance'} className={PRIMARY}>Save insurance</button>
       </form>
 
-      <form onSubmit={(e) => { e.preventDefault(); run('password', async () => { await api.post('/portal/auth/password', pw); setPw({ current: '', password: '' }); }, 'Password changed.'); }} className={`${CARD} space-y-3`}>
+      {p.has_password && <form onSubmit={(e) => { e.preventDefault(); run('password', async () => { await api.post('/portal/auth/password', pw); setPw({ current: '', password: '' }); }, 'Password changed.'); }} className={`${CARD} space-y-3`}>
         <p className="flex items-center gap-2 font-medium"><KeyRound size={17} className="text-p1" /> Change password</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block"><span className="mb-1.5 block text-sm">Current password</span><input type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} className={BOX} /></label>
@@ -735,11 +736,11 @@ export function Account({ onOut, onGone }) {
         </div>
         <Note k="password" />
         <button disabled={busy === 'password'} className={PLAIN}>Change password</button>
-      </form>
+      </form>}
 
       <button onClick={onOut} className={`${PLAIN} w-full sm:w-auto`}><LogOut size={15} /> Sign out</button>
 
-      <DeleteAccount onGone={onGone} />
+      <DeleteAccount onGone={onGone} hasPassword={p.has_password} />
     </div>
   );
 }

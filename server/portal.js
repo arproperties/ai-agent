@@ -17,6 +17,7 @@ import { cardOfBuilding } from './places.js';
 import { dictationRoute } from './dictation.js';
 import { dropDevice, dropDevices, hasDevice, makePass, manifestFor, passSession, saveDevice, tellTenant, tenantOf, withPhones } from './tenantApp.js';
 import { pushReady } from './push.js';
+import { askCode, enterCode } from './portalPhone.js';
 import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, sendTenantInspection, tenantInspection, tenantPhoto } from './tenantInspection.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
@@ -24,10 +25,11 @@ import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, 
 // the office. It is apart from the staff app in every way: its own accounts (portal_accounts), its
 // own cookie (sent only to /api/portal), and every query is narrowed to the signed-in tenant.
 //
-//   1. Staff invite a tenant (Tenant portal → Accounts). An invite link comes back; staff send it
-//      themselves, by WhatsApp or by text from here. Nothing is emailed (no silent email).
-//   2. The tenant opens /portal/invite/<key>, chooses a password, and is signed in. After that they
-//      sign in at /portal with their email and password. A forgotten password: the office sends a new link.
+//   1. A tenant signs in by themselves, with the phone number on their lease and a code by text (server/portalPhone.js).
+//      Their account is made then; it has no email and no password.
+//   2. Or staff invite them (Tenant portal → Accounts). An invite link comes back; staff send it themselves, by
+//      WhatsApp or by text from here. Nothing is emailed (no silent email). The tenant opens /portal/invite/<key>
+//      and chooses a password, and may sign in with their email and that too. A forgotten one: a new link.
 //   3. Online payment is not part of this yet: it waits for Zego's keys. The portal says how to pay.
 //
 // What a tenant does is written where staff already look: a repair is a work order (from_portal),
@@ -109,7 +111,7 @@ export async function inviteTenant(tenantId, body = {}, by) {
   const had = await db.prepare('SELECT id, email, status FROM portal_accounts WHERE tenant_id = ?').get(t.id);
   if (had?.status === 'disabled') throw bad('Their portal access is turned off. Turn it on first.', 409);
   const email = clean(body.email || had?.email || t.email, 200).toLowerCase();
-  if (!email) throw bad(`Type ${t.full_name}'s email: they sign in with it.`);
+  if (!email) throw bad(`Type ${t.full_name}'s email: with a password, they sign in with it.`);
   if (!emailOk(email)) throw bad('That email is not a full email address.');
   const token = randomBytes(24).toString('base64url');
   const expires = now() + INVITE_DAYS * 86400;
@@ -142,10 +144,10 @@ export async function textInvite(tenantId, body, by, base) {
 
 /** Turn a tenant's access off (they are signed out at once) or back on. */
 export async function setAccess(tenantId, on) {
-  const a = await db.prepare('SELECT id, password_hash FROM portal_accounts WHERE tenant_id = ?').get(Number(tenantId) || 0);
+  const a = await db.prepare('SELECT id, password_hash, last_login_at FROM portal_accounts WHERE tenant_id = ?').get(Number(tenantId) || 0);
   if (!a) throw bad('They have no portal account yet.', 404);
   await tx(async () => {
-    await db.prepare('UPDATE portal_accounts SET status = ? WHERE id = ?').run(on ? (a.password_hash ? 'active' : 'invited') : 'disabled', a.id);
+    await db.prepare('UPDATE portal_accounts SET status = ? WHERE id = ?').run(on ? (a.password_hash || a.last_login_at ? 'active' : 'invited') : 'disabled', a.id);
     if (!on) {
       await db.prepare('DELETE FROM portal_sessions WHERE account_id = ?').run(a.id);
       await dropDevices(a.id);
@@ -260,23 +262,23 @@ export async function acceptInvite(token, password) {
 
 export async function changePassword(account, current, next) {
   const a = await db.prepare('SELECT password_hash FROM portal_accounts WHERE id = ?').get(account.id);
-  if (!(await verifyPassword(String(current ?? ''), a.password_hash))) throw bad('Your current password is not right.');
+  if (!a.password_hash || !(await verifyPassword(String(current ?? ''), a.password_hash))) throw bad('Your current password is not right.');
   if (String(next ?? '').length < 8) throw bad('Choose a new password of at least 8 characters.');
   await db.prepare('UPDATE portal_accounts SET password_hash = ? WHERE id = ?').run(await hashPassword(String(next)), account.id);
   return { ok: true };
 }
 
 /**
- * The tenant deletes their own account, with their password. It is gone at once. The office finds it among the
+ * The tenant deletes their own account, with their password, or by saying they are sure when they have none. It is gone at once. The office finds it among the
  * requests: what else it has of them, and does not have to keep, is its to delete.
  */
-export async function deleteAccount(account, password, today = todayHere()) {
+export async function deleteAccount(account, { password, sure } = {}, today = todayHere()) {
   const key = `delete|${account.id}`;
   if (tooMany(key)) throw bad('Too many tries. Please wait 15 minutes and try again.', 429);
   const a = await db.prepare('SELECT password_hash FROM portal_accounts WHERE id = ?').get(account.id);
-  if (!(await verifyPassword(String(password ?? ''), a.password_hash))) {
+  if (a.password_hash ? !(await verifyPassword(String(password ?? ''), a.password_hash)) : sure !== true) {
     failed(key);
-    throw bad('Your password is not right.');
+    throw bad(a.password_hash ? 'Your password is not right.' : 'Say that you are sure first.');
   }
   attempts.delete(key);
   const [b] = await leasesOf(account.tenant_id, today);
@@ -793,8 +795,9 @@ async function textsFor(phone) {
 
 export async function profile(account, today = todayHere()) {
   const leases = await leasesOf(account.tenant_id, today);
+  const { password_hash: word } = await db.prepare('SELECT password_hash FROM portal_accounts WHERE id = ?').get(account.id);
   return {
-    name: account.full_name, login: account.email, phone: account.phone, email: account.contact_email, ...(await textsFor(account.phone)),
+    name: account.full_name, login: account.email, has_password: !!word, phone: account.phone, email: account.contact_email, ...(await textsFor(account.phone)),
     leases: leases.map(leaseCard), insurance: await insuranceOf(account.tenant_id),
   };
 }
@@ -872,6 +875,14 @@ portalRoutes.post('/auth/login', wrap(async (req, res) => {
   await startSession(req, res, id);
   res.json({ ok: true });
 }));
+// With a phone number: a code by text, and it typed in (server/portalPhone.js).
+portalRoutes.post('/auth/code', wrap(async (req, res) => res.json(askCode(req.body?.phone, req.ip))));
+portalRoutes.post('/auth/code/enter', wrap(async (req, res) => {
+  const r = await enterCode(req.body, req.ip);
+  if (r.choose) return res.json(r);
+  await startSession(req, res, r.id);
+  res.json({ ok: true });
+}));
 portalRoutes.post('/auth/logout', wrap(async (req, res) => {
   const token = readCookie(req);
   if (token) await db.prepare('DELETE FROM portal_sessions WHERE token_hash = ?').run(sha(token));
@@ -897,7 +908,7 @@ portalRoutes.get('/app.webmanifest', wrap(async (req, res) => res.type('applicat
 portalRoutes.get('/auth/me', wrap(async (req, res) => {
   const a = await currentAccount(req);
   if (a) await keepSession(req, res);
-  res.json({ account: a && { name: a.full_name, email: a.email, look: lookOf(a.look), lang: a.lang || null, place: await placeFor(a.tenant_id), voice: !!process.env.OPENAI_API_KEY } });
+  res.json({ account: a && { name: a.full_name, email: a.email, phone: a.phone, look: lookOf(a.look), lang: a.lang || null, place: await placeFor(a.tenant_id), voice: !!process.env.OPENAI_API_KEY } });
 }));
 
 portalRoutes.use(requireTenant); // everything below is the signed-in tenant's own
@@ -914,7 +925,7 @@ portalRoutes.post('/push/off', wrap(async (req, res) => { await dropDevice(req.a
 portalRoutes.post('/push/test', wrap(async (req, res) => res.json({ sent: await tellTenant(req.account.tenant_id, { title: 'Notifications are on', body: 'You will hear here when the office does something for you.', tag: 'test' }) })));
 portalRoutes.post('/auth/password', wrap(async (req, res) => res.json(await changePassword(req.account, req.body?.current, req.body?.password))));
 portalRoutes.post('/auth/delete', wrap(async (req, res) => {
-  const done = await deleteAccount(req.account, req.body?.password);
+  const done = await deleteAccount(req.account, req.body);
   res.clearCookie(COOKIE, { path: '/api/portal' });
   res.json(done);
 }));

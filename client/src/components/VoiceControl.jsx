@@ -16,7 +16,7 @@ import { scan, act, risk, wait } from '../lib/voiceControl';
 const ROUNDS = 4; // screens gone through for one sentence: a menu, a tab, a button, and one to spare
 const HINT = 'Just speak, in any language: "open leasing", "go back", or ask anything, like "who is behind on rent?". Say "stop listening" to end.';
 
-export default function VoiceControl({ onOpenRiley }) {
+export default function VoiceControl({ onOpenRiley, alone }) {
   const [on, setOn] = useState(false);
   const [phase, setPhase] = useState('listening'); // 'listening' | 'working'
   const [level, setLevel] = useState(0);
@@ -111,8 +111,9 @@ export default function VoiceControl({ onOpenRiley }) {
 
   // Beside Riley's orb and made like it, so the two things that can be spoken to are found in one corner:
   // the same round button, this one green with a microphone. What it heard and did is said to its left.
+  // On the Tour itself there is no orb, so it has the corner; on a phone it stands above what the Tour has at the bottom.
   return (
-    <div data-voice-control className="pointer-events-none fixed bottom-5 right-24 z-[60] flex max-w-[calc(100vw-7rem)] flex-row-reverse items-end gap-2">
+    <div data-voice-control className={`pointer-events-none fixed bottom-5 z-[60] flex flex-row-reverse items-end gap-2 ${alone ? 'right-5 max-w-[calc(100vw-2.5rem)] max-md:bottom-[calc(var(--tour-low,0px)_+_22px)]' : 'right-24 max-w-[calc(100vw-7rem)]'}`}>
       <button onClick={toggle} aria-pressed={on} aria-label={on ? 'Turn voice control off' : 'Turn voice control on'} title={on ? 'Voice control is on. Tap to turn it off.' : 'Voice control: work the app by speaking'}
         className={`pointer-events-auto relative grid size-14 shrink-0 place-items-center rounded-full border bg-surface shadow-xl transition hover:scale-105 active:scale-95 ${on ? 'border-emerald-400/70 text-emerald-300' : 'border-stroke text-mute hover:text-txt'}`}>
         {on && <span className="absolute inset-1.5 rounded-full bg-emerald-400/25 transition-transform duration-100" style={{ transform: `scale(${phase === 'listening' ? 0.7 + Math.min(level * 10, 0.5) : 0.7})` }} />}

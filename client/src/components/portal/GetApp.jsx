@@ -102,7 +102,7 @@ function Guide({ how, install, onClose, onDone }) {
         ) : (
           <>
             <ol className="space-y-3 text-sm"><Steps way={way} /></ol>
-            {way.at && <p className="text-xs text-mute">Then open it from your home screen. If it asks, sign in with the same email and password.</p>}
+            {way.at && <p className="text-xs text-mute">Then open it from your home screen. If it asks, sign in again the same way.</p>}
           </>
         )}
         <div className="flex gap-2">

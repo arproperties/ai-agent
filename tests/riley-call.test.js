@@ -129,6 +129,12 @@ test('both talking at once keep their own line', () => {
   assert.deepEqual(lines().map((l) => [l.who, l.text]), [['me', 'I would like to book a tour'], ['riley', 'Sure.']]);
 });
 
+test('a space between two sentences, and none inside a number', () => {
+  const { talk, lines } = talking(async () => ({}));
+  talk.add('riley', 'Let me look.', 0, 100); talk.add('riley', 'It is 2.', 200, 300); talk.add('riley', '5 miles.', 300, 400);
+  assert.equal(lines().at(-1).text, 'Let me look. It is 2.5 miles.');
+});
+
 test('nothing heard, nothing back, a card in the chat, and a slow answer', async () => {
   let give = {};
   const { talk, told } = talking(async () => { if (give.slow) await new Promise((r) => { setTimeout(r, 60); }); if (give.fail) throw new Error(give.fail); return give; }, { latest: 60, slow: 30 });

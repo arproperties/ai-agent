@@ -56,15 +56,15 @@ function Account({ id, onBack }) {
       <div className={CARD}>
         <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 text-lg font-medium">{a.tenant.full_name}</h2><Badge map={ACCESS} k={access} /></div>
         <p className="mt-1 text-sm text-mute">{lease ? `Unit ${lease.unit_no}, ${lease.building} · ${usDate(lease.start_date)} to ${usDate(lease.end_date)}` : 'No lease'}{a.tenant.phone ? ` · ${usPhone(a.tenant.phone)}` : ''}</p>
-        {acc && <p className="mt-1 text-xs text-mute">Signs in with {acc.email}{acc.last_login_at ? ` · last signed in ${when(acc.last_login_at)}` : ' · has not signed in yet'}{acc.app_at ? ` · app opened ${when(acc.app_at)}` : ''}{acc.notices ? ' · notifications on' : ''}{a.tenant.texts_ok ? ' · agreed to texts' : a.tenant.texts_stopped ? ' · stopped texts' : ' · has not agreed to texts'}</p>}
+        {acc && <p className="mt-1 text-xs text-mute">Signs in with {acc.email || 'their phone number'}{acc.last_login_at ? ` · last signed in ${when(acc.last_login_at)}` : ' · has not signed in yet'}{acc.app_at ? ` · app opened ${when(acc.app_at)}` : ''}{acc.notices ? ' · notifications on' : ''}{a.tenant.texts_ok ? ' · agreed to texts' : a.tenant.texts_stopped ? ' · stopped texts' : ' · has not agreed to texts'}</p>}
       </div>
 
       {access !== 'disabled' && canDo('add') && (
         <div className={`${CARD} space-y-3`}>
-          <p className="font-medium">{access === 'active' ? 'New password link' : 'Invite to the portal'}</p>
+          <p className="font-medium">{access === 'active' ? 'Password link' : 'Invite to the portal'}</p>
           <p className="text-sm text-mute">{access === 'active'
-            ? 'If they forgot their password, make a new link: they choose a new password with it. Their old one stops working.'
-            : 'A private link for them to choose a password. It works for 14 days. Nothing is emailed: send it yourself, or text it from here.'}</p>
+            ? 'They can sign in with their phone number and need no password. If they want one, or forgot it, make a link: they choose a new one with it, and the old one stops working.'
+            : 'They can sign up by themselves in the app, with the phone number on their lease. Or send a private link to choose a password: it works for 14 days. Nothing is emailed: send it yourself, or text it from here.'}</p>
           <label className="block"><span className="mb-1 block text-xs text-txt/80">Email they sign in with</span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} className={FIELD} /></label>
           <div className="flex flex-wrap gap-2">
@@ -118,7 +118,7 @@ function Accounts() {
   const count = (k) => (rows || []).filter((r) => r.access === k).length;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-mute">Current tenants, and anyone who already has an account. Open one to invite them or to make a new password link.</p>
+      <p className="text-sm text-mute">Current tenants, and anyone who already has an account. They sign up by themselves in the Riley tenant app, with the phone number on their lease. Open one to send a link instead.</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-[14rem] flex-1">
           <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
@@ -137,7 +137,7 @@ function Accounts() {
             <button key={r.id} onClick={() => setOpen(r.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{r.full_name}</p>
-                <p className="truncate text-xs text-mute">{r.unit_no ? `Unit ${r.unit_no}, ${r.building}` : 'No lease'}{r.login ? ` · ${r.login}` : r.email ? ` · ${r.email}` : ' · no email'}{r.last_login_at ? ` · last in ${usDateOf(Number(r.last_login_at) * 1000)}` : ''}</p>
+                <p className="truncate text-xs text-mute">{r.unit_no ? `Unit ${r.unit_no}, ${r.building}` : 'No lease'}{r.login ? ` · ${r.login}` : r.phone ? ` · ${usPhone(r.phone)}` : ' · no phone number'}{r.last_login_at ? ` · last in ${usDateOf(Number(r.last_login_at) * 1000)}` : ''}</p>
               </div>
               {r.insurance && <ShieldCheck size={15} className="shrink-0 text-ok" aria-label="Has renters insurance" />}
               {r.app_at && <Smartphone size={15} className="shrink-0 text-ok" aria-label="Has the app on their phone" />}

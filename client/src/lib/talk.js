@@ -24,6 +24,9 @@ export function sayable(reply) {
     .replace(/\s+/g, ' ').trim();
 }
 
+/** Two things said after each other come without a space between them: "Let me look." "It is rented." */
+const joined = (a, b) => (/[.?!۔؟]$/.test(a) && /^\p{L}/u.test(b) ? `${a} ${b}` : a + b);
+
 /** Long text in pieces the voice can take, cut where a sentence ends. */
 export function pieces(text, max = PIECE) {
   const out = [];
@@ -57,7 +60,7 @@ export function makeTalk({ ask, tell, onLines = () => {}, onBusy = () => {}, me 
     if (who === 'me') { said += text; lastWord = Date.now(); }
     const last = lines.length - 1;
     const at = lines[last]?.who === who ? last : lines[last - 1]?.who === who && start - lines[last - 1].end < 1200 ? last - 1 : -1;
-    lines = at < 0 ? [...lines, { who, text: text.trimStart(), end }] : lines.map((l, i) => (i === at ? { ...l, text: l.text + text, end } : l));
+    lines = at < 0 ? [...lines, { who, text: text.trimStart(), end }] : lines.map((l, i) => (i === at ? { ...l, text: joined(l.text, text), end } : l));
     onLines(lines);
   };
 
