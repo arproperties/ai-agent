@@ -103,11 +103,12 @@ test('the phone is told the property’s name and the tenants’ own icon, with 
 
 test('Android is told which app is ours: the one in the store, by its name and its keys', () => {
   // A file of the site, and not an answer of the server: nginx hands out files and sends only /api here.
-  // The Play Store signs what it hands out with a key of its own: the console shows it under App signing, and it goes in there too.
+  // The first key is ours. The Play Store signs what it hands out with its own, and it has several: which one a phone
+  // sees depends on how new the phone is. The console's ready-made piece shows one of them only, so they all go in.
   const [link] = JSON.parse(readFileSync(new URL('../client/public/.well-known/assetlinks.json', import.meta.url), 'utf8'));
   assert.deepEqual(link.relation, ['delegate_permission/common.handle_all_urls']);
   assert.equal(link.target.package_name, readFileSync(new URL('../tenant/app/build.gradle', import.meta.url), 'utf8').match(/applicationId '(.+)'/)[1]);
-  assert.ok(link.target.sha256_cert_fingerprints.length);
+  assert.equal(new Set(link.target.sha256_cert_fingerprints).size, 4);
   for (const key of link.target.sha256_cert_fingerprints) assert.match(key, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 });
 

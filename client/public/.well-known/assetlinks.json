@@ -7,7 +7,10 @@
       "namespace": "android_app",
       "package_name": "co.jnrpro.tenant",
       "sha256_cert_fingerprints": [
-        "7A:8C:ED:D2:A3:21:B5:3E:9E:50:71:77:2D:BA:32:C1:B9:3B:7F:CF:77:AA:C0:76:AB:3B:95:E2:84:62:38:BE"
+        "7A:8C:ED:D2:A3:21:B5:3E:9E:50:71:77:2D:BA:32:C1:B9:3B:7F:CF:77:AA:C0:76:AB:3B:95:E2:84:62:38:BE",
+        "B0:6B:9E:B7:E4:77:A8:52:D5:C3:87:05:21:4E:A1:33:61:E0:76:08:43:36:10:90:0D:F9:EE:A6:CC:93:1D:D0",
+        "85:6A:75:01:BD:B0:36:5A:54:B1:D1:A6:CE:33:EF:13:24:91:EA:4E:BE:64:3E:38:8F:4C:E7:B9:48:AB:46:8E",
+        "E8:15:EA:20:2E:4F:16:D9:A1:51:C0:27:5D:6A:5F:98:41:B6:68:0A:4D:6A:4E:16:5D:36:CB:A8:AD:AC:13:A2"
       ]
     }
   }
