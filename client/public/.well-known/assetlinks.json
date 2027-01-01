@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "co.jnrpro.tenant",
+      "sha256_cert_fingerprints": [
+        "7A:8C:ED:D2:A3:21:B5:3E:9E:50:71:77:2D:BA:32:C1:B9:3B:7F:CF:77:AA:C0:76:AB:3B:95:E2:84:62:38:BE"
+      ]
+    }
+  }
+]

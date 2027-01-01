@@ -15,7 +15,6 @@ import { chatAgents, canUseAgent, isMaster } from './access.js';
 import { deleteMessage, chat } from './chat.js';
 import { addMemory } from './knowledge.js';
 import { saveUpload, saveNote, processDocument, deleteDocument, inlineType, docxPreview, setShared, setSharedMany, pickCompany, userCompanies, expiringDocuments } from './files.js';
-import { appLinks } from './appLinks.js';
 import { outlookRoutes, outlookCallback } from './outlook.js';
 import { imapRoutes } from './imap.js';
 import { adminRoutes, accessOfMe } from './admin.js';
@@ -463,8 +462,6 @@ app.use((err, req, res, next) => {
   }
   res.status(err.status || 500).json({ error: err.message });
 });
-
-app.get('/.well-known/assetlinks.json', (req, res) => res.json(appLinks)); // the tenants' app in the Play Store
 
 // ---------- production: serve the built PWA ----------
 const dist = `${ROOT}client/dist`;

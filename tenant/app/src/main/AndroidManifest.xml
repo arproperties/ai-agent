@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The tenants' app: jnrpro.co/portal, shown by the phone's own Chrome without its address bar. There is no code of ours in
      here, and no permission that asks for anything but to show a notice. That it is ours Chrome sees at jnrpro.co/.well-known/assetlinks.json
-     (server/appLinks.js); while it cannot see that, it shows the address on top. -->
+     (client/public/.well-known); while it cannot see that, it shows the address on top. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

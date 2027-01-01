@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The tenants' app on a phone that is not there: installed, opened, looked at, left and opened again. Each step is one line
 # in out/trial.txt. Runs in .github/workflows/tenant.yml, with the emulator up. The key is a thrown-away one, so Chrome
-# shows the address on top here; signed with the office's key it does not (server/appLinks.js).
+# shows the address on top here; signed with the office's key it does not (client/public/.well-known).
 cd "$(dirname "$0")"
 OUT=out; T=$OUT/trial.txt; : > $T; APP=co.jnrpro.tenant; BAD=0
 ok() { echo "PASS  $*" | tee -a $T; }
