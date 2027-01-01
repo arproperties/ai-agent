@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="night">#0B0912</color>
-    <color name="colorPrimary">#7C3AED</color>
-    <color name="colorPrimaryDark">#0B0912</color>
-    <color name="colorAccent">#7C3AED</color>
+    <!-- Behind the page, so above and under it too (PhonePlugin.look changes it with the colours somebody picked), and behind the sign while it starts. -->
+    <color name="ground">#FFFFFF</color>
+    <color name="brand">#1D4ED8</color>
+    <color name="colorPrimary">#1D4ED8</color>
+    <color name="colorPrimaryDark">#1D4ED8</color>
+    <color name="colorAccent">#1D4ED8</color>
 </resources>

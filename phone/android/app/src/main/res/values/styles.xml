@@ -13,14 +13,14 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
-        <!-- The strips above and under the page, which is dark (capacitor.config.json has the white signs on them). -->
-        <item name="android:windowBackground">@color/night</item>
+        <!-- The strips above and under the page, which is light (capacitor.config.json has the dark signs on them). -->
+        <item name="android:windowBackground">@color/ground</item>
     </style>
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
-        <item name="windowSplashScreenBackground">@color/night</item>
+        <item name="windowSplashScreenBackground">@color/brand</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
     </style>
 </resources>

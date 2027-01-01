@@ -1,8 +1,8 @@
 // The colours the app wears: one of its own themes, or colours the person picked (lib/colors.js).
 //
-// The themes themselves are in index.css, one block per theme keyed on <html data-theme>. Aurora is
-// the default and has no block of its own -- it is what the stylesheet says with no attribute at all --
-// so a device that has never chosen gets exactly what it always had. Picked colours are worn as
+// The themes themselves are in index.css, one block per theme keyed on <html data-theme>. Business
+// ("office") is what somebody gets who never chose. Aurora has no block of its own: it is what the
+// stylesheet says with no attribute at all. Picked colours are worn as
 // data-theme="own", with the tokens written on <html> itself.
 //
 // The choice is kept with the account, so it follows the person to their other devices, and on the
@@ -11,16 +11,18 @@
 // (two people may share a browser), and starts in Light.
 import { api } from './api';
 import { isColors, tokensOf } from './colors';
+import { phoneStrips } from './phoneApp';
 
 const portal = /^\/portal(\/|$)/.test(window.location.pathname);
 const open = /^\/(apply|interest|tour|sign)(\/|$)/i.test(window.location.pathname); // pages for people with no account: always Light
 const KEY = portal ? 'portal:theme' : 'jarvis:theme'; // index.html reads the same keys
 const OWN = portal ? 'portal:own' : 'jarvis:own';
-export const DEFAULT_THEME = portal || open ? 'light' : 'aurora';
+export const DEFAULT_THEME = portal || open ? 'light' : 'office';
 
 // ground and accent are the two colours of the swatch in the picker; ground is also what
 // the phone paints its status bar with. `light` themes are drawn in ink on paper.
 export const THEMES = [
+  { id: 'office', name: 'Business', ground: '#ffffff', accent: '#1d4ed8', light: true },
   { id: 'aurora', name: 'Aurora', ground: '#0b0a1a', accent: '#a78bfa' },
   { id: 'light', name: 'Light', ground: '#e9e7f3', accent: '#7c3aed', light: true },
 ];
@@ -47,6 +49,7 @@ function wear(look) {
   if (own) root.dataset.theme = 'own'; else if (theme.id === 'aurora') delete root.dataset.theme; else root.dataset.theme = theme.id;
   if (theme.light) root.dataset.mode = 'light'; else delete root.dataset.mode;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.ground);
+  phoneStrips(theme.ground, !!theme.light);
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', theme.light ? 'light' : 'dark');
   return own ? { look, own } : { look: { theme: theme.id } };
 }

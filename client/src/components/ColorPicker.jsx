@@ -6,7 +6,7 @@ import { THEMES, currentLook, setLook } from '../lib/theme';
 // Everyone's own colours, the office's (from the gear, in the sidebar) and a tenant's (Account, in the
 // portal). It is worn as it is picked, so the app itself is the preview.
 
-const THEME_OF = { aurora: { ground: '#06050f', main: '#a78bfa', second: '#f472b6' }, light: { ground: '#e9e7f3', main: '#7c3aed', second: '#db2777' } };
+const THEME_OF = { office: { ground: '#ffffff', main: '#1d4ed8', second: '#1d4ed8' }, aurora: { ground: '#06050f', main: '#a78bfa', second: '#f472b6' }, light: { ground: '#e9e7f3', main: '#7c3aed', second: '#db2777' } };
 const same = (a, b) => ['ground', 'main', 'second'].every((k) => a?.[k]?.toLowerCase() === b?.[k]?.toLowerCase());
 
 function Dot({ name, c, on, onClick, Ico }) {

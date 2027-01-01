@@ -31,6 +31,8 @@ export async function placeAllowed(press = false) {
     : await ask('BackgroundGeolocation', 'checkPermissions');
   return now.location;
 }
+/** The strips above and under the page, in the page's own colour. An app from before build 11 keeps its dark ones. */
+export const phoneStrips = (ground, light) => { if (appKind() === 'android') ask('Phone', 'look', { ground, light }).catch(() => {}); };
 export const openPhoneSettings = () => ask('BackgroundGeolocation', 'openSettings').catch(() => {});
 
 /**

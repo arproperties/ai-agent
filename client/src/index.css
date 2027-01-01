@@ -64,6 +64,31 @@
   --color-indigo-300: #4338ca; --color-cyan-300: #0e7490; --color-pink-300: #be185d;
   --color-fuchsia-300: #a21caf; --color-lime-300: #4d7c0f; --color-slate-300: #334155;
 }
+/* Business, what everybody gets who never picked a look: white cards on a quiet grey, one blue, no glow and no
+   dots. It is Light underneath (data-mode), so everything said about ink on paper holds here too. */
+[data-theme="office"] {
+  --color-bg: #f3f5f8; --color-txt: #101828; --color-mute: #536179;
+  --color-glass: #fff; --color-stroke: #d8dee8;
+  --color-p1: #1d4ed8; --color-p2: #1d4ed8; --color-p3: #0369a1;
+  --color-ok: #15803d; --color-warn: #b45309; --color-bad: #c81e1e;
+  --color-hi: #020617; --color-white: #101828;
+  --color-rail: #fff; --color-bar: #fff; --color-surface: #fff; --color-surface-2: #fff; --color-bubble: #fff; --color-chart: #2563eb;
+  --color-violet-300: #1d4ed8; --color-fuchsia-300: #1d4ed8; --color-pink-300: #1d4ed8; --color-rose-300: #b91c1c;
+  --glow: 29 78 216; --menu-ground: #fff;
+  --radius-xl: 0.5rem; --radius-2xl: 0.625rem; --radius-3xl: 0.75rem;
+}
+[data-theme="office"] :is(body, .sky)::before, [data-theme="office"] :is(body, .sky)::after { display: none; }
+[data-theme="office"] .font-light { font-weight: 500; }
+[data-theme="office"] :is(h1, h2).font-light { font-weight: 600; }
+/* A button is a button, not a pill; the round ones with only a sign in them stay round. */
+[data-theme="office"] :is(button, a).rounded-full:is(.from-p1, .border, .bg-emerald-500):not([class*="size-"]) { border-radius: 0.5rem; }
+[data-theme="office"] :is(button, a).from-p1 { box-shadow: 0 1px 2px rgb(16 24 40 / 0.12); }
+[data-theme="office"] :is(.rounded-2xl, .rounded-3xl).border { box-shadow: 0 1px 2px rgb(16 24 40 / 0.05); }
+/* The coloured discs beside a name are one quiet blue here: the sign in them says what it is. */
+[data-theme="office"] :is(span, div).bg-gradient-to-br.text-white:not([class*="from-p1"], .on-dark, .on-dark *) {
+  background: color-mix(in srgb, var(--color-p1) 9%, #fff); color: var(--color-p1); box-shadow: none;
+}
+[data-theme="office"] .page-bar { margin-bottom: 1rem; background: #fff; border-bottom: 1px solid var(--color-stroke); }
 /* Solid white text is the exception: it is only ever written on a coloured fill (a
    gradient button, a count, an avatar), where it has to stay white. */
 [data-mode="light"] .text-white { color: #fff; }
@@ -126,6 +151,9 @@ body::after, .sky::after {
 @layer components {
   :is(.rounded-2xl, .rounded-3xl).border:not(.on-dark, .on-dark *) { background-color: var(--color-surface); }
 }
+[data-theme="office"] .rail-wash { background: #fff; }
+[data-theme="office"] .list-wash { background: #fafbfc; }
+@media (width < 48rem) { [data-theme="office"] .max-md\:liquid-glass.rail-wash { background: #fff; backdrop-filter: none; box-shadow: none; } }
 /* The sidebar drawer on a phone: a white pane rather than a tinted one. */
 @media (width < 48rem) {
   [data-mode="light"] .max-md\:liquid-glass {

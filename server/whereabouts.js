@@ -69,7 +69,7 @@ const miles = (m) => Math.round((m / 1609.344) * 10) / 10;
 
 // ---------- the switch, and what a phone says ----------
 
-const USUAL = { on: true, from: 7, to: 19 }; // hours of the day, where the properties are; from = to: all day and night
+const USUAL = { on: true, from: 8, to: 17 }; // hours of the day, where the properties are; from = to: all day and night
 export async function rules() {
   const row = await db.prepare("SELECT value FROM lease_settings WHERE key = 'whereabouts'").get();
   return { ...USUAL, ...(row ? JSON.parse(row.value) : {}) };

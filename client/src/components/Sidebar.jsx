@@ -8,6 +8,7 @@ import { AGENT_COLORS } from './Avatar';
 import { NotifyBell } from './Notifications';
 import SettingsMenu from './SettingsMenu';
 import PlaceSwitch from './PlaceSwitch';
+import Logo from './Logo';
 
 // The sidebar is the app's main nav: the places you can go. The chats themselves - New
 // chat, Team chat and the history - live beside the chat, in ChatHistory.
@@ -161,7 +162,7 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
   return (
     <div className="flex h-full flex-col pt-safe">
       <header className="flex items-center justify-between px-4 pb-2 pt-2 text-xs tracking-[0.14em] text-mute">
-        <span>RILEY</span>
+        <span translate="no" className="flex items-center gap-2 text-sm font-semibold tracking-normal text-txt"><Logo size={22} />JNRPro</span>
         <span className="flex items-center gap-3"><Clock />
           <button onClick={onClose} aria-label="Close menu" className="-mr-2 grid size-8 place-items-center rounded-full hover:bg-white/10 md:hidden"><Icon name="x" size={18} /></button>
         </span>

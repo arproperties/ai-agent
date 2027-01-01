@@ -60,6 +60,7 @@ const notifiedReminders = params.get('reminders') === '1'; // a reminder from so
 if (outlookReturn || notifiedChat || notifiedTodos || notifiedDuties || notifiedLeasing) window.history.replaceState(null, '', '/');
 
 const wearLang = (u) => accountLang(u.lang, (lang) => api.put('/auth/lang', { lang }).catch(() => {}));
+const START = ['crew', 'workorders', 'bookings', 'agenda', 'tenants', 'applications', 'sms', 'portal'];
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
   const [config, setConfig] = useState({ models: [], voices: [], folders: [], voice: false });
@@ -119,7 +120,13 @@ export default function App() {
     setPanel((p) => p || 'leasing');
   }, [me?.id]);
 
-  const loadAgents = useCallback(() => api.get('/agents').then(setAgents), []);
+  // Somebody with no agent has no chat to start on: they start on the first of their own places instead.
+  const loadAgents = useCallback(() => api.get('/agents').then((list) => {
+    setAgents(list);
+    if (list.length || !me || me.role === 'master') return;
+    const first = START.find((tab) => me.modules?.includes(moduleOf('leasing', tab)));
+    if (first) setPanel((p) => { if (p === null) setLeasingTab(first); return p || 'leasing'; });
+  }), [me?.id]);
   const loadConvs = useCallback(() => api.get('/conversations').then((c) => { setConvs(c); setConvsLoaded(true); }), []);
   // A month ahead, not the Shelf's ninety days: this feeds a badge and one line on the
   // first screen, and both are only worth showing for what has to be acted on now.

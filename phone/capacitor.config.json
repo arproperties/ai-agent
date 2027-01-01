@@ -2,7 +2,7 @@
   "appId": "co.jnrpro.staff",
   "appName": "JNRPro Staff",
   "webDir": "www",
-  "backgroundColor": "#0b0912",
+  "backgroundColor": "#ffffff",
   "server": {
     "url": "https://jnrpro.co",
     "errorPath": "index.html"
@@ -13,7 +13,7 @@
   },
   "plugins": {
     "SystemBars": {
-      "style": "DARK"
+      "style": "LIGHT"
     }
   }
 }

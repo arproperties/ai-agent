@@ -1,7 +1,7 @@
 // The colours a person picked for the app (client/src/lib/theme.js), kept with their account, the
 // office's users and the tenants alike: { theme } for one of the app's own, or { ground, main, second }.
 
-const THEMES = ['aurora', 'light'];
+const THEMES = ['office', 'aurora', 'light'];
 const COLOR = /^#[0-9a-f]{6}$/i;
 
 /** What to keep of what was sent, as text for the column; null for none. */

@@ -17,8 +17,8 @@ export default function LocationGate({ onLogout }) {
   if (!['ask', 'asking', 'blocked'].includes(state)) return null;
   const blocked = state === 'blocked';
   return (
-    <div role="dialog" aria-modal="true" aria-label="Location" className="fixed inset-0 z-[80] flex items-end justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-md sm:items-center">
-      <div className="rise w-full max-w-sm rounded-3xl border border-stroke bg-surface p-6 text-center shadow-2xl">
+    <div role="dialog" aria-modal="true" aria-label="Location" className="fixed inset-0 z-[80] flex justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-md">
+      <div className="rise mb-0 mt-auto h-fit w-full max-w-sm sm:my-auto rounded-3xl border border-stroke bg-surface p-6 text-center shadow-2xl">
         <span className={`mx-auto grid size-14 place-items-center rounded-full ${blocked ? 'bg-bad/15 text-bad' : 'bg-p1/15 text-p1'}`}>{blocked ? <MapPinOff size={26} /> : <MapPin size={26} />}</span>
         <p className="mt-4 text-lg font-medium">{blocked ? 'Location is off' : 'Turn on your location'}</p>
         <p className="mt-1.5 text-sm text-mute">{blocked ? 'JNRPro opens for work only with the location on.' : app ? 'JNRPro collects location data to show your manager which property you are at, when you were there for a job and how long you stayed, even when the app is closed or not in use.' : 'JNRPro needs it while you work. Your phone asks you next: press Allow.'}</p>
@@ -35,7 +35,7 @@ export default function LocationGate({ onLogout }) {
             <li>Saved: where you are, where you went, how long you stayed, and whether the phone is moving, for 30 days.</li>
             <li>Who sees it: your manager and the office.</li>
             {!app && <li>Only while JNRPro is open. When you close it, it stops.</li>}
-            {app && <li>Also with JNRPro closed or the phone locked. The top of your phone says so while it is on.</li>}
+            {app && <li>Your phone shows a notice at the top while it is on.</li>}
             {app && hours && (hours[0] === hours[1] ? <li>Day and night, until you sign out.</li> : <li>With JNRPro closed: only from {hour(hours[0])} to {hour(hours[1])}, or while you are on a job. At other times nothing is saved.</li>)}
           </ul>
         )}

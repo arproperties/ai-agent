@@ -220,7 +220,7 @@ test('the Android app is there for anybody, or says it is not', async () => {
   if (r.status === 200) assert.equal(r.headers.get('content-type'), 'application/vnd.android.package-archive');
   const there = r.status === 200;
   const [rosa, mia] = [await signIn('rosa@example.com'), await signIn('mia@example.com')];
-  for (const cookie of [rosa, mia]) assert.partialDeepStrictEqual((await call('GET', '/my-location/phone', { cookie })).body, { must: true, android: there, hours: [7, 19] });
+  for (const cookie of [rosa, mia]) assert.partialDeepStrictEqual((await call('GET', '/my-location/phone', { cookie })).body, { must: true, android: there, hours: [8, 17] });
   await db.prepare("UPDATE users SET role = 'master' WHERE email = 'mia@example.com'").run();
   assert.partialDeepStrictEqual((await call('GET', '/my-location/phone', { cookie: mia })).body, { must: false, android: there }, 'an admin needs no app');
   assert.equal((await call('GET', '/my-location/phone')).status, 401);

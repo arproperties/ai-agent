@@ -1,7 +1,12 @@
 package co.jnrpro.staff;
 
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.util.Log;
+import android.view.Window;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.capgo.capacitor_background_geolocation.BackgroundGeolocationService;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -45,6 +50,27 @@ public class PhonePlugin extends Plugin {
     public void end(PluginCall call) {
         JobBell.end(getContext());
         call.resolve();
+    }
+
+    /** The strips above and under the page take the page's own colour: { ground: "#rrggbb", light }. */
+    @PluginMethod
+    public void look(PluginCall call) {
+        int ground;
+        try {
+            ground = Color.parseColor(call.getString("ground", ""));
+        } catch (RuntimeException e) {
+            call.reject("No such colour");
+            return;
+        }
+        boolean light = Boolean.TRUE.equals(call.getBoolean("light", true));
+        getActivity().runOnUiThread(() -> {
+            Window window = getActivity().getWindow();
+            window.setBackgroundDrawable(new ColorDrawable(ground));
+            WindowInsetsControllerCompat signs = WindowCompat.getInsetsController(window, window.getDecorView());
+            signs.setAppearanceLightStatusBars(light);
+            signs.setAppearanceLightNavigationBars(light);
+            call.resolve();
+        });
     }
 
     @PluginMethod

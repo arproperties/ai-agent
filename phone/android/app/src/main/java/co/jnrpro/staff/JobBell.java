@@ -153,7 +153,7 @@ final class JobBell {
         PendingIntent tap = PendingIntent.getActivity(c, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(c, loud ? JOBS : NOTICES)
             .setSmallIcon(R.drawable.ic_bell)
-            .setColor(0xFF7C3AED)
+            .setColor(0xFF1D4ED8)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new Notification.BigTextStyle().bigText(body))

@@ -880,14 +880,14 @@ export default function WorkOrders({ scope, title: named = 'Work orders', preset
                     <span className={`grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br text-white ${w.cleaning ? 'from-fuchsia-400 to-pink-500' : 'from-sky-400 to-blue-500'}`}>{w.cleaning ? <Sparkles size={16} /> : <Wrench size={16} />}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="text-sm font-medium">{w.ref}{w.category ? ` · ${w.category}` : ''}</span>
+                        <span className="text-sm font-medium">{crew ? [w.category || 'Repair', w.unit_no ? `Unit ${w.unit_no}` : w.area].filter(Boolean).join(' · ') : `${w.ref}${w.category ? ` · ${w.category}` : ''}`}</span>
                         <Pill w={w} />
                         {w.materials_asked > 0 && <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] text-warn">Needs material</span>}
                       </span>
-                      <span className="mt-0.5 block text-xs text-mute">{[w.unit_no ? `Unit ${w.unit_no}` : w.area, w.building, w.tenant || (w.unit_no && !w.cleaning && 'Vacant'), `reported ${fmt(w.reported_on)}`].filter(Boolean).join(' · ')}</span>
+                      <span className="mt-0.5 block text-xs text-mute">{[crew ? w.ref : w.unit_no ? `Unit ${w.unit_no}` : w.area, w.building, w.tenant || (w.unit_no && !w.cleaning && 'Vacant'), `reported ${fmt(w.reported_on)}`].filter(Boolean).join(' · ')}</span>
                       <span className="mt-1.5 block truncate text-sm text-txt/80" translate="no">{written(w.detail)}</span>
                       <Meaning text={w.said?.detail} lang={w.said?.lang} one className="!mt-0.5" />
-                      <span className="mt-1 block text-xs text-mute">{[w.assigned_to ? `Assigned to ${w.assigned_to}` : 'Nobody assigned', w.scheduled_on && `scheduled ${fmt(w.scheduled_on)}`, w.done_on && `done ${fmt(w.done_on)}`].filter(Boolean).join(' · ')}</span>
+                      <span className="mt-1 block text-xs text-mute">{[!crew && (w.assigned_to ? `Assigned to ${w.assigned_to}` : 'Nobody assigned'), w.scheduled_on && `scheduled ${fmt(w.scheduled_on)}`, w.done_on && `done ${fmt(w.done_on)}`].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>
                 </li>

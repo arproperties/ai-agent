@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
-import Orb from './Orb';
+import Logo from './Logo';
 import PasswordField from './PasswordField';
 import LanguagePicker from './LanguagePicker';
+import { inApp } from '../lib/phoneApp';
 import { byCity, privacyOf, telOf, usePlaces } from '../lib/place';
 
 const field = 'glass w-full rounded-2xl px-4 py-3 outline-none placeholder:text-mute/70 focus:border-p1/70';
 
 // There is no sign-up: accounts are created by the master. Sign in, forgot and reset only.
 const COPY = {
-  login: ['Welcome back', 'Sign in to talk to your agents', 'Sign in'],
+  login: ['Sign in to JNRPro', 'For our managers, maintenance and cleaning staff', 'Sign in'],
   forgot: ['Forgot your password?', "Enter your email and we'll send you a reset link", 'Send reset link'],
   reset: ['Set a new password', 'Choose a password with at least 8 characters', 'Save and sign in'],
 };
@@ -92,7 +93,7 @@ export default function Auth({ onAuthed }) {
       {/* my-auto, not justify-center: on a short screen the top must stay within reach */}
       <div className="my-auto flex w-full flex-col items-center py-8">
       <form onSubmit={submit} className="rise flex w-full max-w-sm flex-col items-center gap-6">
-        <Orb className="w-40" state={busy ? 'thinking' : 'idle'} />
+        <Logo />
         <div className="text-center">
           <h1 className="text-[27px] font-light leading-tight">{sent ? 'Check your email' : title}</h1>
           <p className="mt-1 text-sm text-mute">
@@ -129,7 +130,8 @@ export default function Auth({ onAuthed }) {
         )}
       </form>
       <div className="mt-8"><LanguagePicker small /></div>
-      <Business />
+      {/* The installed app is for staff: nobody looks for an apartment in it. */}
+      {inApp() ? <a href="/staff-privacy.html" className="mt-8 text-xs text-mute underline hover:text-txt">Privacy policy</a> : <Business />}
       </div>
     </div>
   );
