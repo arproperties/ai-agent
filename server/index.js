@@ -474,6 +474,7 @@ app.use((err, req, res, next) => {
 const dist = `${ROOT}client/dist`;
 if (existsSync(dist)) {
   app.use(express.static(dist, { index: false, setHeaders: (res, p) => p.endsWith('sw.js') && res.setHeader('Cache-Control', 'no-cache') }));
+  app.use('/assets', (req, res) => res.sendStatus(404)); // a file of the version before: not the app in its place
   app.use((req, res, next) => (req.method === 'GET' ? res.sendFile(`${dist}/index.html`) : next()));
 }
 

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { fetched } from '../lib/update';
 import { BellOff, BellRing, Check, CheckCheck, ClipboardCheck, HardHat, Loader2, MapPin, Navigation, Paperclip, Sparkles, TriangleAlert, Undo2, UserRound, Wrench } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
@@ -15,7 +16,7 @@ import { clock, CrewPick, fileUrl, Moment, Pill, WorkOrderForm, WorkOrderView } 
 // a job is given to somebody else, a phone is rung again, and work that is not right goes back. It reads itself again
 // every half a minute, so it can stay open. Cut to the manager's own property by the server (server/crew.js).
 
-const Where = lazy(() => import('./Where')); // the map comes only when it is opened
+const Where = lazy(() => fetched(() => import('./Where'), '/?leasing=crew')); // the map comes only when it is opened
 
 const CARD = 'rounded-2xl border border-stroke bg-surface p-4';
 const GO = 'flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-br from-p1 to-p2 px-4 py-2 text-sm font-medium text-white disabled:opacity-60';

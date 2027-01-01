@@ -39,8 +39,9 @@ import { setAtPlace } from './lib/at';
 import { OnlyThis } from './components/PlaceSwitch';
 import VoiceControl from './components/VoiceControl';
 import { ChevronLeft } from 'lucide-react';
+import { fetched } from './lib/update';
 
-const Tour3D = lazy(() => import('./components/Tour3D')); // it brings a 3D library with it, fetched only when the Tour is opened
+const Tour3D = lazy(() => fetched(() => import('./components/Tour3D'))); // it brings a 3D library with it, fetched only when the Tour is opened
 // A screen opened while the Tour is: a window over it, the Tour still moving behind.
 const WINDOW = 'tour-window rise absolute inset-2 z-20 isolate flex flex-col overflow-hidden rounded-2xl border border-stroke shadow-2xl shadow-black/40 md:inset-x-8 md:inset-y-6';
 // What the window stands on: the Tour, blurred. A layer of its own, so nothing fixed inside a screen is held to the window.

@@ -1,7 +1,7 @@
 // A page that stays open moves to a new version of the app by itself, but never over somebody's work.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { watchForUpdates } from '../client/src/lib/update.js';
+import { fetched, watchForUpdates } from '../client/src/lib/update.js';
 
 function page({ controller = {} } = {}) {
   const seen = { reloads: 0, asked: 0, looks: 0 };
@@ -53,4 +53,42 @@ test('the first visit is already the newest, and a stopped watch does nothing', 
   const q = page();
   q.stop(); q.newVersion();
   assert.deepEqual([q.seen.reloads, q.seen.asked], [0, 0]);
+});
+
+test('a screen the update took off the server: the page gets the new version, then opens it, and never goes round in circles', async () => {
+  const did = [];
+  const next = Object.assign(new EventTarget(), { state: 'installing' });
+  const kept = new Map();
+  const win = {
+    navigator: { onLine: true, serviceWorker: { getRegistration: async () => ({ update: async () => { did.push('look'); }, installing: next }) } },
+    sessionStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) },
+    location: { reload: () => did.push(`reload ${next.state}`), assign: (to) => did.push(to) }, setTimeout,
+  };
+  const gone = async () => { throw new Error('gone'); };
+  const soon = () => new Promise((ok) => setTimeout(ok, 5));
+  assert.equal(await fetched(async () => 'the map', null, win), 'the map');
+  assert.deepEqual(did, [], 'nothing happens while it is there');
+
+  fetched(gone, null, win, () => 100000);
+  await soon();
+  assert.deepEqual(did, ['look'], 'not before the new version is ready: a reload would bring the old one back');
+  next.state = 'activated'; next.dispatchEvent(new Event('statechange'));
+  await soon();
+  assert.deepEqual(did, ['look', 'reload activated']);
+
+  await assert.rejects(fetched(gone, null, win, () => 130000), /gone/, 'still missing right after: it is said');
+  win.navigator.onLine = false;
+  await assert.rejects(fetched(gone, null, win, () => 900000), /gone/, 'no internet: a reload does not help');
+  assert.equal(did.length, 2);
+
+  // No worker at all, or one that never gets ready: the reload comes all the same.
+  win.navigator = { onLine: true };
+  fetched(gone, null, win, () => 900000);
+  await soon();
+  assert.equal(did.length, 3);
+  next.state = 'installing';
+  win.navigator = { serviceWorker: { getRegistration: async () => ({ update: async () => {}, waiting: next }) } };
+  fetched(gone, '/?leasing=crew', win, () => 1900000, 1);
+  await new Promise((ok) => setTimeout(ok, 30));
+  assert.deepEqual(did.slice(3), ['/?leasing=crew'], 'back to where they were');
 });

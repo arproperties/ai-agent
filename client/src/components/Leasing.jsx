@@ -45,9 +45,10 @@ import OfficeMail from './OfficeMail';
 import TakenMark from './TakenMark';
 import Archive, { ArchiveSheet, archiveLine } from './Archive';
 import { leasePreset } from '../lib/prospects';
+import { fetched } from '../lib/update';
 import { RENT_NAMES, DEPOSIT_NAME, fixedName, lookalike } from '../../../server/chargeNames.js';
 
-const Building3D = lazy(() => import('./Building3D')); // it brings a 3D library with it, fetched only when the 3D View is opened
+const Building3D = lazy(() => fetched(() => import('./Building3D'))); // it brings a 3D library with it, fetched only when the 3D View is opened
 
 // Leasing: bookings of units and the tenants who make them. Anyone signed in can use it.
 // The server is server/leasing.js; the units come from Properties.

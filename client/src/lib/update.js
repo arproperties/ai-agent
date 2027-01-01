@@ -43,3 +43,33 @@ export function watchForUpdates(onReady, win = window, now = Date.now) {
   const timer = win.setInterval(() => { if (!ready && doc.visibilityState === 'visible') look(); }, EVERY);
   return () => { stop.abort(); win.clearInterval(timer); };
 }
+
+/** The newest version of the app, ready to be opened by the next reload: until then a reload would bring this old one back. */
+async function newest(win, wait) {
+  const r = await win.navigator.serviceWorker?.getRegistration();
+  await r?.update();
+  const next = r?.installing || r?.waiting;
+  if (!next || next.state === 'activated') return;
+  await new Promise((done) => {
+    next.addEventListener('statechange', () => next.state === 'activated' && done());
+    win.setTimeout(done, wait);
+  });
+}
+
+const MOVED = 'riley-moved';
+/**
+ * A screen that is fetched only when it is opened (the map, the 3D view). An update takes the old one off the server, and a
+ * page from before it then asks for a file that is gone: it broke the whole app (2027-01-01). Now the page moves to the new
+ * version instead, and opens at `back` where it has an address. Once a minute at most, so that a file that is really missing
+ * is said, not tried for ever.
+ */
+export async function fetched(load, back = null, win = window, now = Date.now, wait = 20000) {
+  try { return await load(); } catch (gone) {
+    const before = Number(win.sessionStorage.getItem(MOVED)) || 0;
+    if (win.navigator.onLine === false || now() - before < 60000) throw gone;
+    await newest(win, wait).catch(() => {});
+    win.sessionStorage.setItem(MOVED, String(now()));
+    if (back) win.location.assign(back); else win.location.reload();
+    return new Promise(() => {}); // the waiting picture stays until the page is gone
+  }
+}
