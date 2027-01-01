@@ -50,7 +50,7 @@ createServer((req, res) => {
     if (url.pathname === '/said') { log('PAGE', body); json({}); return; }
     if (url.pathname === '/note') { notes.push({ id: notes.length + 1, ...JSON.parse(body) }); log('NOTE left'); json({}); return; }
     if (url.pathname === '/end') { gone = true; log('KEY ended'); json({}); return; }
-    if (url.pathname === '/api/phone/where') { log('WHERE', key, body); json({ ok: true }, key === 'trial-key' && !gone ? 200 : 401); return; }
+    if (url.pathname === '/api/phone/where') { log('WHERE', key, body); json({ ok: true, every: 10 }, key === 'trial-key' && !gone ? 200 : 401); return; }
     if (url.pathname === '/api/phone/notes') { log('ASKED', url.search, key); if (gone || key !== 'trial-key') { json({}, 401); return; } json({ notes: notes.filter((n) => n.id > Number(url.searchParams.get('after'))) }); return; }
     res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGE);
   });

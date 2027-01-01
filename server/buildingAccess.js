@@ -282,7 +282,7 @@ const ROUTES = [
   ['GET', '/leasing/alerts(?:/count)?', OPEN],
   ['*', '/leasing/alerts/reminder/:id', 'installment'],
   ['GET', '/leasing/reports/[^/]+', OPEN],
-  ['*', '/leasing/crew(?:/count|/where(?:/\\d+|/spot|/switch)?)?', OPEN], // cut to their own properties inside
+  ['*', '/leasing/crew(?:/count|/where(?:/\\d+|/live|/spot|/switch)?)?', OPEN], // cut to their own properties inside
   ['*', '/leasing/work-orders(?:/units|/areas|/link|/crew)?', OPEN],
   ['*', '/leasing/work-orders/files/:id(?:/file)?', 'workorderfile'],
   ['*', '/leasing/work-orders/materials', OPEN],

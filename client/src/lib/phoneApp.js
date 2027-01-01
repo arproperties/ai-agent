@@ -77,8 +77,10 @@ export async function follow({ giveKey, heard, failed, words }) {
   kept.set(KEY, key);
   const site = window.location.origin;
   if (appKind() === 'android') await ask('Phone', 'begin', { url: `${site}/api/phone/notes`, key, ...words });
+  // Every fifteen seconds: after twenty without a satellite it takes a guess from the cell towers instead, a hundred meters off,
+  // and asked every thirty it always did. From build 16 on the server says how often, with each answer (server/phoneApp.js).
   const options = {
-    url: `${site}/api/phone/where`, headers: { 'X-Phone-Key': key }, minIntervalMs: 30_000, distanceFilter: 0, networkFallback: true,
+    url: `${site}/api/phone/where`, headers: { 'X-Phone-Key': key }, minIntervalMs: 15_000, distanceFilter: 0, networkFallback: true,
     requestPermissions: false, backgroundTitle: 'Riley', backgroundMessage: words.following,
   };
   // It may still be going from before this page was loaded: it is stopped first, so that this page hears it too.

@@ -9,6 +9,10 @@ site is in the app at once; the app is built again only when something in this f
 - **iPhone** (`ios/`): builds, but nobody can install it without Apple's paid membership. Until then an iPhone sends its
   place with the free app Traccar Client (`client/src/components/GetStaffApp.jsx`, `/api/phone/place`).
 
+## How exact the location is
+
+`node precise.mjs`, after `npm ci`, changes the location library: it asks the phone for its own mix of satellites, Wi-Fi and motion, and goes by the `every` in the server's answer. The build runs it. When a new version of the library no longer fits, it stops and says which piece it did not find.
+
 ## A new Android version
 
 1. Push to the branch `staff-app`. GitHub builds the app and tries it on three emulated phones (`.github/workflows/phone.yml`,

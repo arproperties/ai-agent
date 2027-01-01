@@ -20,6 +20,7 @@ export const SKIP_TABLES = new Set([
   'reminders_sent', 'lease_alerts_sent', 'suggestion_scans',
   'stays', // Airbnb's and Vrbo's own bookings, followed every twenty minutes
   'chat_recaps', 'lease_import_reads', 'own_words',
+  'map_blocks', // street addresses and roads, kept for the staff map
   'staff_locations', 'staff_points', // where the staff's phones say they are, every minute
   'staff_phones', 'phone_notes', // the installed app's own traffic
   'sms_messages', 'sms_links', 'sms_talks', // every text is its own record, with who sent it; Telnyx's status changes are not anyone's doing

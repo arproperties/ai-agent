@@ -3,6 +3,7 @@ import { db, tx } from './db.js';
 import { bad, isDate, todayHere } from './leasing.js';
 import { region } from './leasingRegion.js';
 import { CREW_JOBS, myLimit, sees } from './buildingAccess.js';
+import { nameAt, startPlaceNames } from './placeNames.js';
 
 // Where the staff are while they work: live, where they moved, how long they stayed at each place, and whether they were
 // at the property while they did a job there. It is staff only: a tenant is never asked and has nothing here.
@@ -50,6 +51,8 @@ await db.exec(`
   ALTER TABLE staff_points ADD COLUMN IF NOT EXISTS moved INTEGER NOT NULL DEFAULT 0; -- seconds the phone was moving
   ALTER TABLE staff_points ADD COLUMN IF NOT EXISTS felt INTEGER NOT NULL DEFAULT 0; -- seconds its motion was read at all
   ALTER TABLE staff_locations ADD COLUMN IF NOT EXISTS moved_at BIGINT; -- when it last moved; empty: it does not say
+  ALTER TABLE staff_locations ADD COLUMN IF NOT EXISTS speed REAL; -- meters a second, now; only the last one is kept
+  ALTER TABLE staff_locations ADD COLUMN IF NOT EXISTS heading REAL; -- degrees from north
 `);
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -57,7 +60,9 @@ export const KEEP_DAYS = 30;
 export const GAP = 5 * 60; // longer than this without a word: the app was closed
 const NEAR = 80; // meters: still the same place
 const STAY = 3 * 60; // shorter than this somewhere is passing by
-const ROUGH = 500; // meters: too rough to say where somebody was
+const ROUGH = 300; // meters: too rough to say where somebody was
+const FAST = 70; // meters a second: nobody drives faster, so a reading that says so is wrong
+const DRIVES = 4; // meters a second: faster than anybody walks
 
 /** Meters between two places. */
 export function meters(a, b) {
@@ -99,6 +104,23 @@ export async function onDuty(userId, now = nowSec()) {
 /** Whether this person has to share where they are: everybody on the staff but the admins, while it is on. */
 export const mustShare = async (user) => user.role !== 'master' && whereaboutsOn();
 
+/**
+ * What a new place says next to the one before, `gone` seconds earlier. A phone indoors often has no satellites and guesses
+ * from the cell towers, a hundred meters off: that is not somebody moving.
+ * 'same': still there. 'moved': somewhere else. 'rough': too vague to say, the better place before stands. 'wrong': it cannot be.
+ */
+export function reads(last, p, gone) {
+  const d = meters(last, p);
+  const vague = p.accuracy > 40 && p.accuracy > last.accuracy * 2;
+  if (d <= (vague && p.accuracy <= 150 ? p.accuracy + last.accuracy : Math.max(25, Math.min(60, p.accuracy, last.accuracy)))) return 'same';
+  if (vague && p.accuracy > 100 && gone <= 120) return 'rough';
+  return d - p.accuracy - last.accuracy > FAST * Math.max(gone, 5) ? 'wrong' : 'moved';
+}
+
+/** How often the phone is to say where it is, in seconds: it is told with each answer (phone/), and saves its battery when nothing happens. */
+let looked = 0; // when somebody last had the map open
+export const every = (moving) => (Date.now() - looked < 60_000 ? 5 : moving ? 10 : 30);
+
 /** What a phone says: where it is, or that it cannot or may not say. */
 export async function hear(userId, body = {}, now = nowSec()) {
   if (body.state) {
@@ -112,19 +134,30 @@ export async function hear(userId, body = {}, now = nowSec()) {
   const p = { lat, lng, accuracy: Math.min(Math.round(acc), 100000) };
   const felt = Math.max(0, Math.min(180, Math.round(Number(body.felt) || 0)));
   const moved = Math.max(0, Math.min(felt, Math.round(Number(body.moved) || 0)));
+  const num = (v, most) => (typeof v === 'number' && v >= 0 && v <= most ? v : null);
+  let speed = num(body.speed, FAST); const heading = num(body.heading, 360);
+  let moving = false;
   await tx(async () => {
-    await db.prepare(`INSERT INTO staff_locations (user_id, state, lat, lng, accuracy, at, said_at, moved_at) VALUES (?, 'on', ?, ?, ?, ?, ?, ?::bigint)
-      ON CONFLICT (user_id) DO UPDATE SET state = 'on', lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy = EXCLUDED.accuracy, at = EXCLUDED.at, said_at = EXCLUDED.said_at,
-        moved_at = CASE WHEN ?::boolean THEN EXCLUDED.at ELSE coalesce(staff_locations.moved_at, EXCLUDED.moved_at) END`).run(userId, p.lat, p.lng, p.accuracy, now, now, felt ? now : null, moved >= 3);
-    if (p.accuracy > ROUGH) return;
     const last = await db.prepare('SELECT id, lat, lng, accuracy, until::float8 AS until FROM staff_points WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT 1').get(userId);
-    // Still there: the same row goes on, and keeps the better of the two readings.
-    if (last && now - last.until <= GAP && meters(last, p) <= Math.max(25, Math.min(60, p.accuracy, last.accuracy))) {
-      const best = p.accuracy < last.accuracy ? p : last;
-      await db.prepare('UPDATE staff_points SET until = ?, lat = ?, lng = ?, accuracy = ?, moved = moved + ?, felt = felt + ? WHERE id = ?').run(Math.max(now, last.until), best.lat, best.lng, best.accuracy, moved, felt, last.id);
+    const gone = last ? Math.max(0, now - last.until) : Infinity;
+    const says = gone <= GAP ? reads(last, p, gone) : 'moved';
+    moving = says === 'moved' && gone <= GAP;
+    if (speed === null && moving && gone > 0 && gone <= 90) speed = Math.min(FAST, meters(last, p) / gone);
+    if (says !== 'moved') {
+      if (says !== 'same' || !(speed > DRIVES)) speed = 0;
+      if (says !== 'same' || p.accuracy >= last.accuracy) Object.assign(p, { lat: last.lat, lng: last.lng, accuracy: last.accuracy }); // the better of the two
+    }
+    await db.prepare(`INSERT INTO staff_locations (user_id, state, lat, lng, accuracy, at, said_at, moved_at, speed, heading) VALUES (?, 'on', ?, ?, ?, ?, ?, ?::bigint, ?::real, ?::real)
+      ON CONFLICT (user_id) DO UPDATE SET state = 'on', lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy = EXCLUDED.accuracy, at = EXCLUDED.at, said_at = EXCLUDED.said_at, speed = EXCLUDED.speed, heading = EXCLUDED.heading,
+        moved_at = CASE WHEN ?::boolean THEN EXCLUDED.at ELSE coalesce(staff_locations.moved_at, EXCLUDED.moved_at) END`).run(userId, p.lat, p.lng, p.accuracy, now, now, felt ? now : null, speed > 1 ? speed : 0, speed > 1 ? heading : null, moved >= 3);
+    // Too vague, or impossible: it is not written down, so that when it turns out to be so after all the next one is believed.
+    if (p.accuracy > ROUGH || says === 'rough' || says === 'wrong') return;
+    // Still there: the same row goes on.
+    if (says === 'same') {
+      await db.prepare('UPDATE staff_points SET until = ?, lat = ?, lng = ?, accuracy = ?, moved = moved + ?, felt = felt + ? WHERE id = ?').run(Math.max(now, last.until), p.lat, p.lng, p.accuracy, moved, felt, last.id);
     } else await db.prepare('INSERT INTO staff_points (user_id, lat, lng, accuracy, at, until, moved, felt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(userId, p.lat, p.lng, p.accuracy, now, now, moved, felt);
   });
-  return { ok: true };
+  return { ok: true, moving: moving || speed > 1 };
 }
 
 // ---------- what it comes to ----------
@@ -145,9 +178,10 @@ export function story(points, spots = []) {
     const last = stops.at(-1);
     const gap = i ? Math.max(0, p.at - points[i - 1].until) : 0;
     if (last && (last.spot?.id ?? 0) === (spot?.id ?? 0) && (spot || meters(last, p) <= NEAR)) {
+      if (p.accuracy < last.accuracy) Object.assign(last, { lat: p.lat, lng: p.lng, accuracy: p.accuracy }); // the most exact reading is where it was
       last.to = Math.max(last.to, p.until); last.end = i; last.moved += p.moved || 0; last.felt += p.felt || 0;
       if (gap > GAP) last.unseen += gap;
-    } else stops.push({ spot, lat: p.lat, lng: p.lng, from: p.at, to: p.until, unseen: 0, moved: p.moved || 0, felt: p.felt || 0, begin: i, end: i });
+    } else stops.push({ spot, lat: p.lat, lng: p.lng, accuracy: p.accuracy, from: p.at, to: p.until, unseen: 0, moved: p.moved || 0, felt: p.felt || 0, begin: i, end: i });
   });
   const stays = [];
   for (const [i, s] of stops.entries()) {
@@ -201,7 +235,7 @@ export function wasThere(job, points, spots) {
 const office = () => { if (myLimit()?.crew) throw bad('Not allowed', 403); };
 async function watched(viewer) {
   const mine = myLimit();
-  const rows = await db.prepare(`SELECT u.id, u.name, u.role, u.job, l.building_ids, u.last_seen_at::float8 AS seen_at, s.state, s.lat, s.lng, s.accuracy, s.at::float8 AS at, s.said_at::float8 AS said_at, s.moved_at::float8 AS moved_at,
+  const rows = await db.prepare(`SELECT u.id, u.name, u.role, u.job, l.building_ids, u.last_seen_at::float8 AS seen_at, s.state, s.lat, s.lng, s.accuracy, s.at::float8 AS at, s.said_at::float8 AS said_at, s.moved_at::float8 AS moved_at, s.speed, s.heading,
       (SELECT json_build_object('kind', f.kind, 'at', f.last_at) FROM staff_phones f WHERE f.user_id = u.id AND f.last_at > extract(epoch from now()) - 7 * 86400 ORDER BY f.last_at DESC LIMIT 1) AS app,
       (SELECT array_agg(DISTINCT coalesce(pl.name, b.name)) FROM prop_buildings b LEFT JOIN prop_places pl ON pl.id = b.place_id WHERE b.id = ANY(l.building_ids)) AS properties
     FROM users u LEFT JOIN building_limits l ON l.user_id = u.id LEFT JOIN staff_locations s ON s.user_id = u.id
@@ -238,7 +272,21 @@ const jobsOf = (ids, from, to) => db.prepare(`SELECT * FROM (SELECT e.user_id, w
     WHERE e.kind IN ('status', 'reopened') AND e.user_id = ANY(?::int[]) AND e.created_at >= ? AND e.created_at < ? GROUP BY e.user_id, w.id, u.unit_no, u.building_id) j
   WHERE started_at IS NOT NULL OR finished_at IS NOT NULL ORDER BY coalesce(started_at, finished_at)`).all(ids, from, to);
 const nameOf = (x) => (x.spot ? { place: x.spot.name || x.spot.property, property: x.spot.property, at_property: true } : { place: null, at_property: false });
-const tell = (x) => (x.kind === 'move' ? x : { kind: 'stay', lat: x.lat, lng: x.lng, from: x.from, to: x.to, unseen: x.unseen, moved: x.moved, felt: x.felt, ...nameOf(x) });
+const tell = (x) => (x.kind === 'move' ? x : { kind: 'stay', lat: x.lat, lng: x.lng, accuracy: x.accuracy, from: x.from, to: x.to, unseen: x.unseen, moved: x.moved, felt: x.felt, ...nameOf(x) });
+
+const isLive = (p, now) => p.state === 'on' && !!p.at && now - p.at <= GAP;
+/** The address of a place that is not one of ours, or the road somebody is driving on. */
+const called = async (p, patience) => { const { address, city, shop, road } = await nameAt(p, patience); return { address, city, shop, road }; };
+
+/** Only where everybody is at this moment: what an open map asks for every few seconds. */
+export async function whereLive(viewer, now = nowSec()) {
+  office();
+  looked = Date.now();
+  return { now, people: await Promise.all((await watched(viewer)).filter((p) => p.lat !== null).map(async ({ id, state, lat, lng, accuracy, at, speed, heading, moved_at, ...p }) => {
+    const live = isLive({ state, at }, now);
+    return { id, state, lat, lng, accuracy, at, moved_at, live, speed: live ? speed || 0 : 0, heading, road: live && speed > DRIVES ? (await called({ lat, lng }, 800)).road : null };
+  })) };
+}
 
 /** Everybody this person may see: where they are now and since when, and what today came to. */
 export async function whereBoard(viewer, now = nowSec()) {
@@ -250,21 +298,25 @@ export async function whereBoard(viewer, now = nowSec()) {
   if (viewer.role === 'master' || !myLimit()) findSpots().catch((e) => console.error('[whereabouts]', e.message));
   return {
     now, on, hours: [from, to], may_switch: viewer.role === 'master', properties, spots: spots.map(({ building_ids, ...s }) => s),
-    people: who.map(({ building_ids, ...p }) => {
+    people: await Promise.all(who.map(async ({ building_ids, ...p }) => {
       const mine = points.filter((x) => x.user_id === p.id);
       const today = story(mine.filter((x) => x.until >= a), spots);
       const last = story(mine, spots).at(-1);
       const did = jobs.filter((j) => j.user_id === p.id).map((j) => wasThere(j, mine, spots));
-      const live = p.state === 'on' && !!p.at && now - p.at <= GAP;
-      return { ...p, properties: p.properties || [], live,
-        here: last && last.kind === 'stay' ? { ...tell(last), moving: live && last.to - last.from < STAY && today.length > 1 } : null,
+      const live = isLive(p, now);
+      const here = last && last.kind === 'stay' ? { ...tell(last), moving: live && (p.speed > DRIVES || (last.to - last.from < STAY && today.length > 1)) } : null;
+      if (here && !here.at_property) Object.assign(here, await called(here, 1500));
+      return { ...p, properties: p.properties || [], live, speed: live ? p.speed || 0 : 0, here,
         today: { from: a, at_property: atProperty(today), seen: mine.filter((x) => x.until >= a).reduce((t, x) => t + (x.until - Math.max(x.at, a)), 0), places: today.filter((x) => x.kind === 'stay').length,
           moved: mine.filter((x) => x.until >= a).reduce((t, x) => t + x.moved, 0), felt: mine.filter((x) => x.until >= a).reduce((t, x) => t + x.felt, 0),
           strip: today.map((x) => ({ from: x.from, to: x.to, unseen: x.unseen, what: x.kind === 'move' ? 'move' : x.spot ? 'property' : 'else' })),
           jobs: did.length, there: did.filter((d) => d.there === true).length, not_there: did.filter((d) => d.there === false).length } };
-    }),
+    })),
   };
 }
+
+/** The points to draw a line along: a vague one is left out where there is a better one within three minutes of it. */
+const clean = (points) => points.filter((p, i) => p.accuracy <= 60 || ![points[i - 1], points[i + 1]].some((o) => o && o.accuracy <= 60 && Math.min(Math.abs(o.at - p.until), Math.abs(p.at - o.until)) <= 180));
 
 /** One person's day: the line they moved along, each stay and way, and each job with whether they were at the property. */
 export async function whereDay(viewer, id, day = todayHere()) {
@@ -275,7 +327,11 @@ export async function whereDay(viewer, id, day = todayHere()) {
   const [a, b] = await bounds(day);
   const [points, jobs, spots] = [await pointsOf([p.id], a, b), await jobsOf([p.id], a, b), await spotsFor()];
   const parts = story(points, spots);
-  return { id: p.id, name: p.name, day, from: a, to: b, points: points.map(({ user_id, ...x }) => x), parts: parts.map(tell), at_property: atProperty(parts),
+  // Somebody driving right now has not stopped where they are this second.
+  const [end, now] = [parts.at(-1), nowSec()];
+  if (parts.length > 1 && end.kind === 'stay' && end.to - end.from < STAY && isLive(p, now) && p.speed > DRIVES && now - end.to <= GAP) parts.pop();
+  const told = await Promise.all(parts.map(async (x) => { const t = tell(x); return t.kind === 'stay' && !t.at_property ? { ...t, ...(await called(t, 3000)) } : t; }));
+  return { id: p.id, name: p.name, day, from: a, to: b, points: clean(points).map(({ user_id, moved, felt, ...x }) => x), parts: told, at_property: atProperty(parts),
     jobs: jobs.filter((j) => sees(myLimit(), j.building_id)).map(({ user_id, building_id, ...j }) => ({ ...j, ...wasThere({ ...j, building_id }, points, spots) })) };
 }
 
@@ -289,14 +345,15 @@ export async function placed(jobs) {
 }
 
 /** Where a property is, or a place in it, set by hand on the map. */
-export async function setSpot({ building_id, name = '', lat, lng } = {}) {
+export async function setSpot({ building_id, name = '', lat, lng, radius } = {}) {
   office();
   const b = await db.prepare('SELECT id, place_id FROM prop_buildings WHERE id = ?').get(Number(building_id) || 0);
   if (!b || !sees(myLimit(), b.id)) throw bad('Choose the property.');
   if (!(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180) || typeof lat !== 'number' || typeof lng !== 'number') throw bad('That is not a place.');
-  const called = String(name || '').trim().slice(0, 60);
+  const named = String(name || '').trim().slice(0, 60);
+  const size = Number.isInteger(radius) ? Math.max(15, Math.min(1000, radius)) : named ? 30 : 200;
   await db.prepare(`INSERT INTO prop_spots (building_id, name, lat, lng, radius, how, looked_at) VALUES (?, ?, ?, ?, ?, 'map', ?)
-    ON CONFLICT (building_id, lower(name)) DO UPDATE SET lat = EXCLUDED.lat, lng = EXCLUDED.lng, radius = EXCLUDED.radius, how = 'map', looked_at = EXCLUDED.looked_at`).run(b.id, called, lat, lng, called ? 30 : 200, nowSec());
+    ON CONFLICT (building_id, lower(name)) DO UPDATE SET lat = EXCLUDED.lat, lng = EXCLUDED.lng, radius = EXCLUDED.radius, how = 'map', looked_at = EXCLUDED.looked_at`).run(b.id, named, lat, lng, size, nowSec());
   return { ok: true };
 }
 
@@ -339,6 +396,7 @@ export async function forget(now = nowSec()) {
 }
 export function startWhereabouts() {
   lookup = askCensus;
+  startPlaceNames();
   const daily = () => { forget().catch((e) => console.error('[whereabouts]', e.message)); findSpots().catch((e) => console.error('[whereabouts]', e.message)); };
   setTimeout(daily, 30_000).unref();
   setInterval(daily, 24 * 3600_000).unref();
@@ -351,6 +409,7 @@ myLocationRoutes.put('/', wrap(async (req, res) => res.json(await mustShare(req.
 
 export const whereRoutes = Router(); // under /api/leasing
 whereRoutes.get('/crew/where', wrap(async (req, res) => res.json(await whereBoard(req.user))));
+whereRoutes.get('/crew/where/live', wrap(async (req, res) => res.json(await whereLive(req.user))));
 whereRoutes.get('/crew/where/:id', wrap(async (req, res) => res.json(await whereDay(req.user, req.params.id, req.query.day || undefined))));
 whereRoutes.post('/crew/where/spot', wrap(async (req, res) => res.json(await setSpot(req.body))));
 whereRoutes.post('/crew/where/switch', wrap(async (req, res) => { if (req.user.role !== 'master') throw bad('Not allowed', 403); res.json(await setRules(req.body)); }));

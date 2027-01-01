@@ -75,7 +75,7 @@ export default function PhoneSignIn({ onIn, offices, onEmail }) {
   if (step === 'code') {
     return (
       <form onSubmit={(e) => { e.preventDefault(); enter(code); }} className={`${CARD} mt-8 space-y-4`}>
-        <label className="block"><span className="mb-1.5 block text-sm">Type the 6 digits we texted to <b dir="ltr">{usPhone(phone)}</b></span>
+        <label className="block"><span className="mb-1.5 block text-sm">If <b dir="ltr">{usPhone(phone)}</b> is on a lease, a text with 6 digits is on its way. Type them here.</span>
           <input ref={box} inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={code} onChange={(e) => type(e.target.value)} maxLength={6} className={`${BOX} text-center text-2xl font-semibold tracking-[0.4em]`} /></label>
         <ErrorLine error={error} />
         <button disabled={busy || code.length !== 6} className={`${PRIMARY} w-full`}>{busy ? <Loader2 size={16} className="animate-spin" /> : 'Sign in'}</button>
@@ -84,7 +84,7 @@ export default function PhoneSignIn({ onIn, offices, onEmail }) {
           <button type="button" onClick={() => { setStep('phone'); setError(''); }} className="text-p3 hover:underline">Change the number</button>
         </div>
         <div className="rounded-xl border border-stroke p-3 text-sm text-mute">
-          <p>No text after a minute? The office may have another number for you. Call them and they will fix it.</p>
+          <p>No text after a minute? Then the office does not have this number on your lease. Call them and they will add it.</p>
           {offices.map((o) => <a key={o.slug} href={telOf(o.phone)} className="mt-2 flex items-center gap-2 font-medium text-p3"><Phone size={15} className="shrink-0" /><span className="min-w-0 truncate">{offices.length > 1 && `${o.name}, `}<span dir="ltr">{usPhone(o.phone)}</span></span></a>)}
         </div>
       </form>

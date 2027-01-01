@@ -37,7 +37,7 @@ export default defineConfig({
       // now a line in src/sw.js, because a hand-written worker sets up its own routes.)
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['**/node_modules/**/*', '**/pdf.worker.min-*.js'], // over a megabyte, and only for signing a lease
+        globIgnores: ['**/node_modules/**/*', '**/pdf.worker.min-*.js', '**/maplibre-gl*.js', '**/Where-*.js'], // over a megabyte each, and only for signing a lease and for the staff map
       },
       // So notifications can be tried on localhost during development, not only once live.
       devOptions: { enabled: true, type: 'module', suppressWarnings: true },

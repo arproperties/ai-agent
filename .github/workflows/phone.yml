@@ -33,6 +33,7 @@ jobs:
           mkdir -p out keys && chmod +x android/gradlew
           exec > >(tee out/build.txt) 2>&1
           npm ci --no-audit --no-fund || (sleep 15 && npm ci --no-audit --no-fund)
+          node precise.mjs # the most exact place a phone can say, as often as the server asks
           npx cap sync android
           # Where the libraries come from says "too many requests" at times, to all of GitHub: then again, later.
           build() { for w in 40 80 120 0; do (cd android && ./gradlew --no-daemon "$@") && return 0; echo "Again in $w seconds"; sleep $w; done; return 1; }

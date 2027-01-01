@@ -10,7 +10,8 @@ import { createUser } from '../server/admin.js';
 import { create } from '../server/properties.js';
 import { crewRoutes } from '../server/crew.js';
 import { createWorkOrder } from '../server/workOrders.js';
-import { findSpots, forget, GAP, hear, KEEP_DAYS, meters, myLocationRoutes, story, useLookup, wasThere, whereRoutes } from '../server/whereabouts.js';
+import { every, findSpots, forget, GAP, hear, KEEP_DAYS, meters, myLocationRoutes, reads, story, useLookup, wasThere, whereRoutes } from '../server/whereabouts.js';
+import { nameAt, nice, useMaps } from '../server/placeNames.js';
 
 // Where the staff are (server/whereabouts.js): who has to share it, who sees whom, how long at each place, and whether
 // they were at the property for a job. Over HTTP, behind the same gates as index.js.
@@ -116,6 +117,82 @@ test('standing still is one row that goes on; moving, or coming back after a whi
   assert.deepEqual({ ...(await db.prepare('SELECT state, lat, lng, at FROM staff_locations').get()) }, { state: 'off', lat: null, lng: null, at: null });
   await forget(later + KEEP_DAYS * 86400);
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM staff_locations').get()).n, 0, 'nothing is left of somebody not heard since');
+});
+
+test('a guess from the cell towers does not move anybody, and a reading that cannot be is not believed', async () => {
+  const at = (m, accuracy) => ({ ...near(PINE, m), accuracy });
+  assert.equal(reads(at(0, 8), at(90, 100), 30), 'same', 'the better place is inside its circle');
+  assert.equal(reads(at(0, 8), at(90, 10), 30), 'moved');
+  assert.equal(reads(at(0, 8), at(400, 250), 30), 'rough');
+  assert.equal(reads(at(0, 8), at(900, 250), 150), 'moved', 'nothing better for two minutes: then it is what there is');
+  assert.equal(reads(at(0, 8), at(3000, 10), 10), 'wrong');
+  assert.equal(reads(at(0, 8), at(300, 10), 10), 'moved', 'sixty miles an hour');
+  const { rosa } = await place();
+  const t = now() - 600;
+  const is = async () => { const l = await db.prepare('SELECT lat, accuracy, at::float8 AS at, speed FROM staff_locations').get(); return [Math.round(meters({ lat: l.lat, lng: PINE.lng }, PINE)), l.accuracy, l.at - t, Math.round(l.speed)]; };
+  await hear(rosa, at(0, 8), t);
+  await hear(rosa, at(90, 100), t + 30);
+  assert.deepEqual(await is(), [0, 8, 30, 0], 'still where it was known to be, and heard just now');
+  await hear(rosa, at(5000, 10), t + 40);
+  assert.deepEqual(await is(), [0, 8, 40, 0]);
+  await hear(rosa, at(5000, 10), t + 120);
+  assert.deepEqual((await is())[0], 5000, 'it stays there: so it is true after all');
+  assert.equal((await hear(rosa, { ...at(5300, 10), speed: 20, heading: 90 }, t + 135)).moving, true);
+  assert.deepEqual(await is(), [5300, 10, 135, 20]);
+  await hear(rosa, at(5600, 10), t + 150);
+  assert.deepEqual((await is())[3], 20, 'a phone that does not say how fast: from the way and the time');
+  await hear(rosa, at(5605, 10), t + 180);
+  assert.deepEqual((await is())[3], 0);
+});
+
+test('what a place is called: the nearest address, a shop close by, the road; a whole block is asked for, never the place', async () => {
+  assert.deepEqual(['625 NORTH MAIN STREET', '12 FARM TO MARKET ROAD 365', '9 NORTH STREET', '4155 US HIGHWAY 69', '77 OAK LANE', 'North Pearl Street', 'West Lane', '8 MAIN STREET NORTH'].map(nice), ['625 N Main St', '12 FM 365', '9 North St', '4155 US Hwy 69', '77 Oak Ln', 'N Pearl St', 'West Ln', '8 Main Street N']);
+  await db.exec('DELETE FROM map_blocks');
+  const asked = [];
+  const MID = near(PINE, 200); // in the middle of a block
+  useMaps({
+    addresses: async (box) => { asked.push(box); return [[PINE.lng, near(MID, 30).lat, '1 Pine St', 'Beaumont'], [PINE.lng, near(MID, 200).lat, '9 Pine St', 'Beaumont']]; },
+    tile: async () => { throw new Error('away'); },
+  });
+  try {
+    assert.deepEqual(await nameAt(MID), { address: '1 Pine St', city: 'Beaumont', shop: null, road: null });
+    assert.equal((await nameAt(near(MID, 190))).address, '9 Pine St');
+    assert.deepEqual(await nameAt(near(MID, 115)), { address: null, city: 'Beaumont', shop: null, road: null }, 'no house within seventy meters: the town all the same');
+    assert.equal(asked.length, 1, 'kept');
+    assert.ok(asked[0][2] - asked[0][0] > 0.006 && asked[0][3] - asked[0][1] > 0.006, 'a block, not a place');
+    const { boss, rosa } = await place();
+    for (let s = 400; s >= 0; s -= 50) await hear(rosa, { ...MID, accuracy: 10 }, now() - s);
+    await as(boss);
+    const r = (await ok('GET', '/leasing/crew/where')).people.find((p) => p.id === rosa);
+    assert.deepEqual([r.here.at_property, r.here.address, r.here.city, r.speed], [false, '1 Pine St', 'Beaumont', 0]);
+    const day = await ok('GET', `/leasing/crew/where/${rosa}`);
+    assert.deepEqual([day.parts.at(-1).address, Object.keys(day.points[0]).sort().join()], ['1 Pine St', 'accuracy,at,lat,lng,until']);
+  } finally { useMaps(null); await db.exec('DELETE FROM map_blocks'); }
+});
+
+test('somebody driving right now has not stopped where they are this second', async () => {
+  const { boss, rosa } = await place();
+  for (let s = 900; s >= 600; s -= 60) await hear(rosa, { ...PINE, accuracy: 10 }, now() - s);
+  for (let s = 590, m = 200; s >= 0; s -= 10, m += 150) await hear(rosa, { ...near(PINE, m), accuracy: 8, speed: 15, heading: 0 }, now() - s);
+  await as(boss);
+  const kinds = async () => (await ok('GET', `/leasing/crew/where/${rosa}`)).parts.map((p) => p.kind);
+  assert.deepEqual(await kinds(), ['stay', 'move']);
+  await hear(rosa, { ...near(PINE, 9050), accuracy: 8, speed: 0 }, now());
+  assert.deepEqual(await kinds(), ['stay', 'move', 'stay'], 'and now they have');
+});
+
+test('an open map asks only where everybody is now, and the phones then say it more often', async () => {
+  const { pine, boss, rosa, olga, mia } = await place();
+  assert.deepEqual([every(false), every(true)], [30, 10]);
+  await hear(rosa, { ...PINE, accuracy: 10, speed: 0 }); await hear(olga, { ...OAK, accuracy: 10 });
+  await as(mia);
+  const d = await ok('GET', '/leasing/crew/where/live');
+  assert.deepEqual(d.people.map((p) => [p.id, p.live, p.speed, p.lat]), [[rosa, true, 0, PINE.lat]], 'their own people only');
+  assert.deepEqual([every(false), every(true)], [5, 5]);
+  await as(rosa); assert.equal((await call('GET', '/leasing/crew/where/live')).status, 403);
+  await as(boss);
+  await ok('POST', '/leasing/crew/where/spot', { building_id: pine.id, ...PINE, radius: 90 });
+  assert.equal((await ok('GET', '/leasing/crew/where')).spots[0].radius, 90);
 });
 
 test('the policy the app stores read says what is really kept, in both languages', () => {

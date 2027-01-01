@@ -66,7 +66,7 @@ test('a phone gets a key by its sign-in, keeps it, and sends its place with it',
   const key = await keyFor(cookie);
   assert.match(key, /^[\w-]{40,}$/);
   assert.equal(await keyFor(cookie, key), key, 'the same phone keeps its key');
-  assert.deepEqual((await call('POST', '/phone/where', { key, body: PINE })).body, { ok: true, kept: true });
+  assert.deepEqual((await call('POST', '/phone/where', { key, body: PINE })).body, { ok: true, kept: true, every: 30 }, 'and when to say it again');
   assert.equal(await points(rosa), 1);
   assert.equal((await call('POST', '/phone/where', { key, body: { ...PINE, accuracy: null } })).status, 200, 'a phone that does not say how sure it is');
   assert.equal((await call('POST', '/phone/where', { key, body: { latitude: 200, longitude: 1, accuracy: 1 } })).status, 400);
@@ -94,7 +94,7 @@ test('a closed app is followed in working hours only, or on a job they started',
   const key = await keyFor(await signIn('rosa@example.com'));
   const h = hourHere();
   await hours((h + 2) % 24, (h + 4) % 24); // not now
-  assert.deepEqual((await call('POST', '/phone/where', { key, body: PINE })).body, { ok: true, kept: false });
+  assert.deepEqual((await call('POST', '/phone/where', { key, body: PINE })).body, { ok: true, kept: false, every: 300 });
   assert.equal(await points(rosa), 0, 'nothing is written down');
   await hours(h, (h + 1) % 24);
   assert.equal(await onDuty(rosa), true, 'now');

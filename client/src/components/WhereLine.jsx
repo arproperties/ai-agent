@@ -9,6 +9,14 @@ export const long = (sec) => { const m = Math.max(1, Math.round(sec / 60)); cons
 
 /** Whether the phone in their hand or pocket moves: "phone moving", or how long it has been lying still. Empty: it does not say. */
 export const motionWords = (p, now) => (!p?.live || !p.moved_at ? '' : now - p.moved_at < 180 ? 'phone moving' : `phone still for ${long(now - p.moved_at)}`);
+/** An address in a line: "625 N Main St, Beaumont", or the road when there is no house near. */
+export const lineOf = (x) => (x?.address ? [x.address, x.city].filter(Boolean).join(', ') : x?.road ? [x.road, x.city].filter(Boolean).join(', ') : x?.shop || '');
+/** Meters as feet, no more exact than they are. */
+export const feet = (m) => { const f = m * 3.281; return Math.round(f / (f > 200 ? 25 : 5)) * (f > 200 ? 25 : 5); };
+/** How long ago the phone last said where it is. */
+export const ago = (p, now) => { const s = now - p.at; return s < 50 ? 'Now' : s < 86400 ? say.__f('{0} ago', long(s)) : clock(p.at); };
+const DRIVES = 4; // meters a second: faster than anybody walks
+
 /** What to say about where they are: [words, tone]. */
 export function whereWords(p, now) {
   if (!p || !p.state) return ['Has not opened Riley with the location yet', 'none'];
@@ -16,13 +24,16 @@ export function whereWords(p, now) {
   if (p.state === 'none') return ['Their device has no location', 'none'];
   if (!p.at) return ['No signal from their device yet', 'none'];
   const h = p.here;
-  if (!p.live) return [h?.place ? `Last seen ${clock(p.at)} at ${h.place}. Riley is closed` : `Last seen ${clock(p.at)}. Riley is closed`, 'closed'];
-  if (!h || h.moving) return ['On the move', 'else'];
+  if (!p.live) { const at = h?.place || lineOf(h); return [at ? `Last seen ${clock(p.at)} at ${at}. Riley is closed` : `Last seen ${clock(p.at)}. Riley is closed`, 'closed']; }
+  if (p.speed > DRIVES) { const mph = Math.round(p.speed * 2.23694); return [p.road ? `Driving on ${p.road}, ${mph} mph` : `Driving, ${mph} mph`, 'move']; }
+  if (!h || h.moving) return ['On the move', 'move'];
   const time = long(Math.max(h.to, now) - h.from);
-  return h.at_property ? [`At ${h.place} for ${time}`, 'property'] : [`Not at a property, at the same place for ${time}`, 'else'];
+  if (h.at_property) return [`At ${h.place} for ${time}`, 'property'];
+  const line = lineOf(h);
+  return [line ? `At ${line} for ${time}` : `Not at a property, at the same place for ${time}`, 'else'];
 }
-const TONE = { property: 'text-ok', else: 'text-warn', closed: 'text-mute', none: 'text-mute', off: 'text-bad' };
-export const DOT = { property: 'bg-ok', else: 'bg-warn', closed: 'bg-mute/60', none: 'bg-mute/60', off: 'bg-bad' };
+const TONE = { property: 'text-ok', else: 'text-warn', move: 'text-p1', closed: 'text-mute', none: 'text-mute', off: 'text-bad' };
+export const DOT = { property: 'bg-ok', else: 'bg-warn', move: 'bg-p1', closed: 'bg-mute/60', none: 'bg-mute/60', off: 'bg-bad' };
 
 export function WhereLine({ p, now, onClick }) {
   const [words, tone] = whereWords(p, now);

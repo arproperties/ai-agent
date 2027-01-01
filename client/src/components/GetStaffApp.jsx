@@ -14,7 +14,7 @@ const CARD = 'flex w-full items-center gap-3 rounded-2xl border border-p1/40 bg-
 const BUTTON = 'mt-2 flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-medium';
 
 /** Opens Traccar Client and tells it where to send this phone's place, and as whom. It asks before it takes it. */
-const connect = (key) => `org.traccar.client://connect?${new URLSearchParams({ url: `${window.location.origin}/api/phone/place`, id: key, accuracy: 'high', interval: 60, distance: 100, stop_detection: false, buffer: true })}`;
+const connect = (key) => `org.traccar.client://connect?${new URLSearchParams({ url: `${window.location.origin}/api/phone/place`, id: key, accuracy: 'high', interval: 30, distance: 25, stop_detection: false, buffer: true })}`;
 
 /**
  * For somebody on the staff who has JNRPro in a phone's browser, which says nothing once it is closed. On Android: the

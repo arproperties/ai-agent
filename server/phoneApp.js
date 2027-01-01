@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { sessionHash } from './auth.js';
 import { db } from './db.js';
 import { byKey, notesFor, phoneKey } from './phones.js';
-import { hear, mustShare, onDuty, rules } from './whereabouts.js';
+import { every, hear, mustShare, onDuty, rules } from './whereabouts.js';
 
 // What the installed app asks the server for (phone/, client/src/lib/phoneApp.js, and server/phones.js for its key).
 
@@ -20,13 +20,14 @@ const known = wrap(async (req, res, next) => {
   next();
 });
 
-// Where the phone is, as the phone itself says it: { latitude, longitude, accuracy }. Kept only in working hours, or while
-// they are on a job; at any other time the answer is the same, and nothing is written down.
+// Where the phone is, as the phone itself says it: { latitude, longitude, accuracy, speed, bearing }. Kept only in working hours, or
+// while they are on a job; at any other time nothing is written down. `every`: in how many seconds it is to say it again. The app
+// goes by it from build 16 on: often while they drive, seldom while they stay, and hardly ever outside working hours.
 phoneRoutes.post('/where', known, wrap(async (req, res) => {
-  const { latitude, longitude, accuracy } = req.body || {};
-  if (!(await mustShare(req.user)) || !(await onDuty(req.user.id))) { res.json({ ok: true, kept: false }); return; }
-  await hear(req.user.id, { lat: latitude, lng: longitude, accuracy: typeof accuracy === 'number' && accuracy >= 0 ? accuracy : 100 });
-  res.json({ ok: true, kept: true });
+  const { latitude, longitude, accuracy, speed, bearing } = req.body || {};
+  if (!(await mustShare(req.user)) || !(await onDuty(req.user.id))) { res.json({ ok: true, kept: false, every: 300 }); return; }
+  const { moving } = await hear(req.user.id, { lat: latitude, lng: longitude, accuracy: typeof accuracy === 'number' && accuracy >= 0 ? accuracy : 100, speed, heading: bearing });
+  res.json({ ok: true, kept: true, every: every(moving) });
 }));
 
 // The same from an iPhone, where the free app Traccar Client sends it: a form with id (the key), lat, lon, accuracy and
@@ -34,11 +35,11 @@ phoneRoutes.post('/where', known, wrap(async (req, res) => {
 // at its own time. Whatever is not a 2xx it sends again for ever: it always hears yes, also when nothing is kept.
 const OLD = 12 * 3600;
 phoneRoutes.post('/place', express.urlencoded({ extended: false, limit: '4kb' }), wrap(async (req, res) => {
-  const { id, lat, lon, accuracy, timestamp } = req.body || {};
+  const { id, lat, lon, accuracy, timestamp, speed, bearing } = req.body || {};
   const it = await byKey(String(id || ''));
   const now = Math.floor(Date.now() / 1000);
   const at = Math.min(now, Math.floor(Number(timestamp)) || now);
-  const p = { lat: lat ? Number(lat) : NaN, lng: lon ? Number(lon) : NaN, accuracy: Number(accuracy) >= 0 ? Number(accuracy) : 100 };
+  const p = { lat: lat ? Number(lat) : NaN, lng: lon ? Number(lon) : NaN, accuracy: Number(accuracy) >= 0 ? Number(accuracy) : 100, ...(Number(speed) >= 0 && speed ? { speed: Number(speed) * 0.5144, heading: Number(bearing) } : {}) }; // it says knots
   const kept = !!it && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && at > now - OLD && (await mustShare(it.user)) && (await onDuty(it.user.id, at))
     // The open page may have said something newer already: time does not go back.
     && !(await db.prepare('SELECT 1 FROM staff_locations WHERE user_id = ? AND at >= ?').get(it.user.id, at));

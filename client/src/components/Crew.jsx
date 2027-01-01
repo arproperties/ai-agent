@@ -145,7 +145,7 @@ export default function Crew({ onBack }) {
     )}>
       {error && <p className="mb-3 text-sm text-bad">{error}</p>}
       {!d ? !error && <Loader2 size={18} className="mx-auto my-8 animate-spin text-mute" /> : (
-        <div className="max-w-5xl space-y-4">
+        <div className={`space-y-4 ${at === 'where' ? '' : 'max-w-5xl'}`}>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
             {TABS.map(([k, name, Ico]) => <button key={k} onClick={() => { setTab(k); setWho(null); setSaid(''); }} aria-pressed={at === k} className={CHIP(at === k)}><Ico size={15} /> {name}{wait[k] > 0 && <span className="rounded-full bg-bad px-1.5 text-[11px] font-medium text-white">{wait[k]}</span>}</button>)}
           </div>

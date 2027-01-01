@@ -117,6 +117,8 @@ more 'PAGE following' "$n" 40 && ok "opened again, it goes on" || no "opened aga
 curl -s -X POST localhost:8080/end >/dev/null
 noted "Sign in" 45 && ok "the sign-in ended: it says so" || no "the sign-in ended, and it says nothing"
 sleep 3; n=$(count 'ASKED'); sleep 25; [ "$(count 'ASKED')" -eq "$n" ] && ok "and asks no more" || no "it goes on asking"
+# fused: the phone's own mix of satellites, Wi-Fi and motion (Android 12 on); gps: the bare satellites (precise.mjs).
+echo "     who said it: $(grep -oE '"by":"[a-z]+"' $L | sort | uniq -c | tr -s ' \n' ' ')" >> $T
 adb logcat -d > $OUT/logcat.txt; grep -A12 "Process: $APP" $OUT/logcat.txt | head -12 >> $T
 # Only this app counts: the tool that reads the screen for the trial falls over by itself at times.
 grep -q "AndroidRuntime.*Process: $APP" $OUT/logcat.txt && no "it crashed" || ok "it never crashed"
