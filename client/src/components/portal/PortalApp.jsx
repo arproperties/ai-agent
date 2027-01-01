@@ -3,6 +3,7 @@ import { CreditCard, FileText, Home, Loader2, LogOut, MessageSquare, Palette, Us
 import { api } from '../../lib/api';
 import { dictateTo } from '../../lib/dictate';
 import { accountLook } from '../../lib/theme';
+import Logo from '../Logo';
 import { keepPlace, myPlace, privacyOf, usePlaces } from '../../lib/place';
 import { PortalHome, Payments, Repairs, Documents, Messages, Account } from './PortalPages';
 import PortalInspection from './PortalInspection';
@@ -38,8 +39,9 @@ function Frame({ children, place }) {
   return (
     <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-md px-4 pb-16 pt-[calc(env(safe-area-inset-top)+3rem)]">
-        <Brand place={place} className="text-center" />
-        <h1 className="mt-1 text-center text-2xl font-semibold">Tenant portal</h1>
+        <Logo size={56} className="mx-auto" />
+        <h1 className="mt-4 text-center text-2xl font-semibold">Tenant portal</h1>
+        <Brand place={place} className="mt-1 text-center" />
         {children}
         <div className="mt-6"><LanguagePicker small /></div>
         <p className="mt-4 text-center text-xs text-mute"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>

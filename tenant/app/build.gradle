@@ -1,0 +1,21 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = 'co.jnrpro.tenant'
+    compileSdk = 37
+    defaultConfig {
+        applicationId 'co.jnrpro.tenant'
+        minSdkVersion 26
+        targetSdkVersion 37
+        // .github/workflows/tenant.yml gives each build its number: the store takes only a higher one.
+        versionCode((project.findProperty('buildNumber') ?: '1') as Integer)
+        versionName '1.0'
+    }
+    buildTypes {
+        release { minifyEnabled true; shrinkResources false; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') }
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}

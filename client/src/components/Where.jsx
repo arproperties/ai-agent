@@ -39,6 +39,7 @@ function Map({ people, spots, day, picking, onPick, onPerson, now }) {
     m.on('click', (e) => { if (hand.current.picking) hand.current.onPick({ lat: e.latlng.lat, lng: e.latlng.lng }); });
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
+    framed.current = ''; // a new map has not been moved anywhere yet
     const size = new ResizeObserver(() => m.invalidateSize());
     size.observe(box.current);
     return () => { size.disconnect(); m.remove(); };

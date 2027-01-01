@@ -8,16 +8,16 @@
 // The choice is kept with the account, so it follows the person to their other devices, and on the
 // device too: index.html applies that one before the first paint, long before anyone is signed in, so
 // the page never flashes the wrong colours. The tenant portal keeps its own, apart from the office's
-// (two people may share a browser), and starts in Light.
+// (two people may share a browser).
 import { api } from './api';
 import { isColors, tokensOf } from './colors';
 import { phoneStrips } from './phoneApp';
 
 const portal = /^\/portal(\/|$)/.test(window.location.pathname);
-const open = /^\/(apply|interest|tour|sign)(\/|$)/i.test(window.location.pathname); // pages for people with no account: always Light
+const open = /^\/(apply|interest|tour|sign)(\/|$)/i.test(window.location.pathname); // pages for people with no account: always Business
 const KEY = portal ? 'portal:theme' : 'jarvis:theme'; // index.html reads the same keys
 const OWN = portal ? 'portal:own' : 'jarvis:own';
-export const DEFAULT_THEME = portal || open ? 'light' : 'office';
+export const DEFAULT_THEME = 'office';
 
 // ground and accent are the two colours of the swatch in the picker; ground is also what
 // the phone paints its status bar with. `light` themes are drawn in ink on paper.
@@ -66,7 +66,7 @@ function keep(look) {
 // index.html has already set the attributes; this catches up the <meta> tags, and drops a
 // saved name that no longer exists back to the default.
 export function startTheme() {
-  if (open) return wear({ theme: 'light' });
+  if (open) return wear({ theme: 'office' });
   const id = read(KEY);
   return wear(id === 'own' ? readOwn() : { theme: id });
 }

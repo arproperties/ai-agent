@@ -1,6 +1,7 @@
 import './helpers/push-env.js'; // before helpers/db.js: push.js reads the keys as it loads
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import webpush from 'web-push';
 import { reset, closeDb, db, makeUser } from './helpers/db.js';
@@ -10,6 +11,7 @@ import { getWorkOrder, updateWorkOrder } from '../server/workOrders.js';
 import { onPayment, onWorkOrder } from '../server/smsAuto.js';
 import { addAnnouncement, inviteTenant, officeMessage, officeReply, portalRoutes, portalTenant, portalTenants, reportRepair, sendRequest, setAccess, shareDocument } from '../server/portal.js';
 import { makePass, manifestFor, passSession } from '../server/tenantApp.js';
+import { appLinks } from '../server/appLinks.js';
 import { shortName } from '../server/appName.js';
 import { addWay } from '../client/src/lib/addWay.js';
 
@@ -98,6 +100,14 @@ test('the phone is told the property’s name and the tenants’ own icon, with 
     assert.equal((await manifestFor('no-such-place')).name, 'Tenant portal', 'an unknown property has no name made up for it');
     assert.equal((await manifestFor()).short_name, 'My home');
   } finally { await srv.close(); }
+});
+
+test('Android is told which app is ours: the one in the store, by its name and its keys', () => {
+  const [link] = appLinks;
+  assert.deepEqual(link.relation, ['delegate_permission/common.handle_all_urls']);
+  assert.equal(link.target.package_name, readFileSync(new URL('../tenant/app/build.gradle', import.meta.url), 'utf8').match(/applicationId '(.+)'/)[1]);
+  assert.ok(link.target.sha256_cert_fingerprints.length);
+  for (const key of link.target.sha256_cert_fingerprints) assert.match(key, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 });
 
 test('a tenant’s phone hears what the office does for them, and nobody else’s', async () => {

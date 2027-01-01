@@ -7,11 +7,11 @@
     <meta name="description" content="Property management: leases, tenants, repairs and cleaning" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="color-scheme" content="light" />
-    <!-- The chosen colours, before anything paints (see src/lib/theme.js). No choice means Business, or Light for tenants. -->
+    <!-- The chosen colours, before anything paints (see src/lib/theme.js). No choice means Business. -->
     <script>
       try {
         var p = location.pathname, tenant = /^\/portal(\/|$)/.test(p), k = tenant ? 'portal:' : 'jarvis:', d = document.documentElement;
-        var t = /^\/(apply|interest|tour|sign)(\/|$)/i.test(p) ? 'light' : localStorage.getItem(k + 'theme') || (tenant ? 'light' : 'office');
+        var t = /^\/(apply|interest|tour|sign)(\/|$)/i.test(p) ? 'office' : localStorage.getItem(k + 'theme') || 'office';
         var own = t === 'own' && JSON.parse(localStorage.getItem(k + 'own') || 'null');
         if (own && own.vars) { d.dataset.theme = 'own'; if (own.light) d.dataset.mode = 'light'; for (var v in own.vars) d.style.setProperty(v, own.vars[v]); }
         else if (t !== 'aurora') { d.dataset.theme = t === 'light' ? t : 'office'; d.dataset.mode = 'light'; }

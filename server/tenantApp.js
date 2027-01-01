@@ -26,7 +26,7 @@ export async function manifestFor(slug) {
     id: '/portal', start_url: '/portal', scope: '/portal', display: 'standalone', orientation: 'portrait', lang: 'en-US',
     name: p?.name || 'Tenant portal', short_name: p ? shortName(p.name) : 'My home',
     description: 'Your balance, payments, repairs, documents and messages with the office.',
-    theme_color: '#e9e7f3', background_color: '#e9e7f3',
+    theme_color: '#ffffff', background_color: '#ffffff',
     icons: [icon('home-192', 192), icon('home-512', 512), icon('home-maskable-512', 512, 'maskable')],
   };
 }
