@@ -1,0 +1,10 @@
+Agree and turn on location at 540 2053
+While using the app at 540 1471
+Allow all the time at 338 1244
+map is up
+part-1.mp4 6.500000 s
+part-2.mp4 3.333333 s
+part-3.mp4 4.000000 s
+part-4.mp4 7.466667 s
+part-5.mp4 8.000000 s
+location.mp4 29.300000 s
