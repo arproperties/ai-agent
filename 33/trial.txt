@@ -1,0 +1,48 @@
+      WebView 109
+PASS  it installs, signed by sign.mjs
+PASS  opened without a signal: it says so
+PASS  the signal is back: it opens by itself
+PASS  the page finds the app around it, and starts the location
+PASS  the phone itself says where it is, with its key
+PASS  and the open page hears it too
+PASS  the phone shows that its location is on
+PASS  locked, screen off: it goes on (2 places)
+Now forced in to light idle mode
+PASS  the phone saves power: it goes on (2 places)
+PASS  swiped away: its window is gone
+PASS  closed: it goes on (2 places)
+PASS  closed: a new job shows and rings
+
+PASS  ended by Android, not allowed all the time: it asks to be opened
+PASS  opened, it goes on
+PASS  and no longer says that it is off
+PASS  it looks after itself every quarter of an hour
+PASS  Google's part of the phone ended: the app is back by itself, the location goes on
+PASS  ended by Android, allowed all the time: it comes back by itself (2 places)
+PASS  the phone was off and on: it starts by itself
+PASS  a tapped notice opens its page
+PASS  opened again, it goes on
+PASS  the sign-in ended: it says so
+PASS  and asks no more
+     who said it:  23 "by":"fused" 
+PASS  it never crashed
+PASS  signed in: it asks for the location
+PASS  ended right after the sign-in: still signed in
+PASS  after the yes the phone opens its page by itself
+PASS  allowed all the time: back in the app, it is open
+PASS  the phone has it down as all the time
+PASS  and the location goes
+PASS  only while using: it says what is missing
+PASS  ended there: still signed in
+PASS  the second yes later: it is open
+PASS  no: it says that the location is off
+PASS  no twice: the button opens the settings
+PASS  allowed in the settings: back in the app, it is open
+PASS  and nobody was signed out
+PASS  the phone's location is switched off: it says so
+PASS  its button opens that page
+PASS  switched on: it is open
+PASS  and it never crashed
+PASS  the real app opens jnrpro.co at the sign-in
+ versionCode=18 minSdk=26 targetSdk=37
+ versionName=1.0

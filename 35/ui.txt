@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?
+<hierarchy rotation="0"
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][320,640]"
+<node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="" resource-id="co.jnrpro.staff:id/action_bar_root" class="android.widget.LinearLayout" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="" resource-id="" class="android.view.ViewGroup" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="" resource-id="" class="android.webkit.WebView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="Trial" resource-id="" class="android.webkit.WebView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="true" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="" resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="The work is here" resource-id="" class="android.widget.TextView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,180]" /
+<node index="1" text="Location" resource-id="" class="android.app.Dialog" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,24][320,616]"
+<node index="0" text="" resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[16,110][304,600]"
+<node index="0" text="Your phone’s location is switched off" resource-id="" class="android.widget.TextView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[41,207][279,263]" /
+<node index="1" text="Riley may use it, but it is off for the whole phone." resource-id="" class="android.widget.TextView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[41,269][279,309]" /
+<node index="2" text="" resource-id="" class="android.widget.ListView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[41,325][279,463]"
+<node index="0" text="" resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[74,338][262,378]"
+<node index="0" text="1. " resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[58,338][74,358]" /
+<node index="1" text="Swipe down from the top of the screen." resource-id="" class="android.widget.TextView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[74,340][246,376]" /
+</node
+<node index="1" text="" resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[74,384][262,424]"
+<node index="0" text="2. " resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[58,384][74,404]" /
+<node index="1" text="Press Location, so that it lights up." resource-id="" class="android.widget.TextView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[74,386][228,422]" /
+</node
+<node index="2" text="" resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[74,430][262,450]"
+<node index="0" text="3. " resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[58,430][74,450]" /
+<node index="1" text="Riley then opens by itself." resource-id="" class="android.widget.TextView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[74,432][232,448]" /
+</node
+</node
+<node index="3" text="Turn on location" resource-id="" class="android.widget.Button" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[41,483][279,531]" /
+<node index="4" text="Sign out" resource-id="" class="android.widget.Button" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[69,539][173,575]" /
+<node index="5" text="" resource-id="" class="android.view.View" package="co.jnrpro.staff" content-desc="Privacy" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[172,539][251,575]"
+<node index="0" text="Privacy" resource-id="" class="android.widget.TextView" package="co.jnrpro.staff" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[188,549][235,565]" /
+</node
+</node
+</node
+</node
+</node
+</node
+</node
+</node
+</node
+</node
+</node
+</node
+</hierarchy

@@ -1,0 +1,88 @@
+15:49:40 ready
+15:50:06 PAGE path / inApp true android may granted
+15:50:06 ASKED ?after=0 trial-key
+15:50:09 PAGE following
+15:50:10 WHERE trial-key {"latitude":30.0801,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818610432,"source":"native","by":"fused"}
+15:50:10 PAGE heard {"lat":30.0801,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:50:14 PAGE heard {"lat":30.0801,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:50:24 WHERE trial-key {"latitude":30.0801,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818624516,"source":"native","by":"fused"}
+15:50:24 PAGE heard {"lat":30.0801,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:50:26 ASKED ?after=0 trial-key
+15:50:34 WHERE trial-key {"latitude":30.0904983,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818634520,"source":"native","by":"fused"}
+15:50:34 PAGE heard {"lat":30.0904983,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:50:44 WHERE trial-key {"latitude":30.0909982,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":4.605766,"bearing":0,"time":1798818644521,"source":"native","by":"fused"}
+15:50:44 PAGE heard {"lat":30.0909982,"lng":-94.0999983,"accuracy":5,"speed":4.605766,"heading":0}
+15:50:46 ASKED ?after=0 trial-key
+15:50:54 WHERE trial-key {"latitude":30.1305,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818654523,"source":"native","by":"fused"}
+15:50:54 PAGE heard {"lat":30.1305,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:51:04 WHERE trial-key {"latitude":30.1309982,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":4.590262,"bearing":0,"time":1798818664523,"source":"native","by":"fused"}
+15:51:04 PAGE heard {"lat":30.1309982,"lng":-94.0999983,"accuracy":5,"speed":4.590262,"heading":0}
+15:51:06 ASKED ?after=0 trial-key
+15:51:14 WHERE trial-key {"latitude":30.1002,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818674525,"source":"native","by":"fused"}
+15:51:24 WHERE trial-key {"latitude":30.1006965,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":4.5744643,"bearing":0,"time":1798818684525,"source":"native","by":"fused"}
+15:51:24 NOTE left
+15:51:26 ASKED ?after=0 trial-key
+15:51:34 ASKED ?after=1 trial-key
+15:51:38 WHERE trial-key {"latitude":30.1008983,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":5.118801E-4,"bearing":null,"time":1798818698529,"source":"native","by":"fused"}
+15:51:48 WHERE trial-key {"latitude":30.1008983,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":4.7646588E-4,"bearing":null,"time":1798818708531,"source":"native","by":"fused"}
+15:51:54 ASKED ?after=1 trial-key
+15:51:56 PAGE path / inApp true android may granted
+15:51:59 PAGE following
+15:52:00 WHERE trial-key {"latitude":30.1008983,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":9.288206E-6,"bearing":null,"time":1798818720537,"source":"native","by":"fused"}
+15:52:00 PAGE heard {"lat":30.1008983,"lng":-94.0999983,"accuracy":5,"speed":0.000009288206,"heading":null}
+15:52:14 ASKED ?after=1 trial-key
+15:52:21 WHERE trial-key {"latitude":30.1007778,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0.46068084,"bearing":0,"time":1798818740988,"source":"native","by":"fused"}
+15:52:31 WHERE trial-key {"latitude":30.1012938,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0.0015251036,"bearing":null,"time":1798818751015,"source":"native","by":"fused"}
+15:52:32 ASKED ?after=1 trial-key
+15:52:36 WHERE trial-key {"latitude":30.1102983,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818756099,"source":"native","by":"fused"}
+15:52:46 WHERE trial-key {"latitude":30.1107982,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":4.5967274,"bearing":0,"time":1798818766124,"source":"native","by":"fused"}
+15:52:50 ASKED ?after=1 trial-key
+15:52:54 WHERE trial-key {"latitude":30.1203,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818774318,"source":"native","by":"fused"}
+15:52:56 PAGE path /work inApp true android may granted
+15:52:59 PAGE following
+15:53:00 KEY ended
+15:53:00 PAGE heard {"lat":30.1203,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:53:00 WHERE trial-key {"latitude":30.1203,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818780544,"source":"native","by":"fused"}
+15:53:10 ASKED ?after=1 trial-key
+15:53:15 WHERE trial-key {"latitude":30.1203,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818795555,"source":"native","by":"fused"}
+15:53:15 PAGE heard {"lat":30.1203,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:53:31 WHERE trial-key {"latitude":30.1203,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818811551,"source":"native","by":"fused"}
+15:53:31 PAGE heard {"lat":30.1203,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:53:40 MODE /gate-on
+15:53:44 PAGE gate signed out
+15:53:51 PAGE gate signed in now
+15:53:52 PAGE gate Turn on your location
+15:53:59 PAGE gate signed in
+15:53:59 PAGE gate Turn on your location
+15:54:21 PAGE gate open
+15:54:21 ASKED ?after=0 trial-key
+15:54:25 WHERE trial-key {"latitude":30.1504,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818864879,"source":"native","by":"fused"}
+15:54:25 PLACE {"lat":30.1504,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:54:37 PAGE gate signed out
+15:54:44 PAGE gate signed in now
+15:54:46 PAGE gate Turn on your location
+15:54:59 PAGE gate One more: Allow all the time
+15:54:59 ASKED ?after=0 trial-key
+15:55:01 ASKED ?after=0 trial-key
+15:55:02 PAGE gate signed in
+15:55:02 PAGE gate One more: Allow all the time
+15:55:08 PLACE {"lat":30.1511983,"lng":-94.0999983,"accuracy":5,"speed":0,"heading":null}
+15:55:08 WHERE trial-key {"latitude":30.1511983,"longitude":-94.0999983,"accuracy":5,"altitude":0,"altitudeAccuracy":0.5,"simulated":false,"speed":0,"bearing":null,"time":1798818908572,"source":"native","by":"fused"}
+15:55:18 PAGE gate open
+15:55:21 PAGE gate signed out
+15:55:29 PAGE gate signed in now
+15:55:30 PAGE gate Turn on your location
+15:55:43 PLACE {"state":"off"}
+15:55:43 PAGE gate Location is off
+15:55:46 PAGE gate Turn on your location
+15:55:53 PAGE gate Location is off
+15:55:56 PAGE gate Turn on your location
+15:55:57 PAGE gate Location is off
+15:56:10 ASKED ?after=0 trial-key
+15:56:11 PAGE gate open
+15:56:14 ASKED ?after=1 trial-key
+15:56:15 PAGE gate signed in
+15:56:15 PLACE {"state":"off"}
+15:56:16 PAGE gate Your phone’s location is switched off
+15:56:33 PAGE gate open
+15:56:33 MODE /gate-off
