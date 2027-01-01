@@ -25,8 +25,8 @@ const PortalApp = lazy(() => import('./components/portal/PortalApp'));
 const portal = /^\/portal(\/|$)/.test(window.location.pathname);
 
 // The privacy policy and the text message terms are plain pages of their own (public/privacy.html,
-// public/terms.html): /privacy and /terms go to them.
-const reading = /^\/(privacy|terms)\/?$/i.exec(window.location.pathname);
+// public/terms.html), and so is how to delete an account: /privacy, /terms and /delete-account go to them.
+const reading = /^\/(privacy|terms|delete-account)\/?$/i.exec(window.location.pathname);
 // The tenants' app has a short address to put on a letter or a sign: jnrpro.co/app.
 if (/^\/app\/?$/i.test(window.location.pathname)) window.location.replace('/portal');
 else if (reading) window.location.replace(`/${reading[1].toLowerCase()}.html${window.location.hash}`);

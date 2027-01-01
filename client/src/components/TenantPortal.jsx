@@ -93,9 +93,10 @@ function Account({ id, onBack }) {
         )}
       </div>
 
-      {acc && canDo('edit') && (
-        <div className="flex justify-end">
-          {access === 'disabled'
+      {acc && (canDo('edit') || canDo('delete')) && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {canDo('delete') && <button disabled={busy} onClick={() => confirm(`Delete ${a.tenant.full_name}'s portal account? They are signed out at once and it cannot be undone. Their lease, payments and repairs stay. You can invite them again.`) && act(async () => { await api.del(`/leasing/portal/accounts/${id}`); setLink(null); setNote('The account is deleted.'); })} className={`${PLAIN} hover:text-bad`}><Trash2 size={15} /> Delete account</button>}
+          {!canDo('edit') ? null : access === 'disabled'
             ? <button disabled={busy} onClick={() => act(() => api.post(`/leasing/portal/accounts/${id}/access`, { on: true }))} className={PLAIN}><RotateCcw size={15} /> Turn access back on</button>
             : <button disabled={busy} onClick={() => confirm(`Turn off ${a.tenant.full_name}'s portal access? They are signed out at once.`) && act(() => api.post(`/leasing/portal/accounts/${id}/access`, { on: false }))} className={`${PLAIN} hover:text-bad`}><Ban size={15} /> Turn access off</button>}
         </div>
@@ -182,7 +183,13 @@ function Request({ id, onBack }) {
         ))}
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}
-      {canDo('add') && (
+      {!r.reads && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="flex-1 text-sm text-mute">They have no portal account any more, so they cannot read an answer here. Call or text them.</p>
+          {canDo('edit') && <button type="button" disabled={busy} onClick={() => act(() => api.post(`/leasing/portal/requests/${id}/status`, { status: r.status === 'closed' ? 'open' : 'closed' }))} className={PLAIN}>{r.status === 'closed' ? 'Reopen' : 'Close'}</button>}
+        </div>
+      )}
+      {r.reads && canDo('add') && (
         <form onSubmit={(e) => { e.preventDefault(); act(async () => { const x = await api.post(`/leasing/portal/requests/${id}/reply`, { message: reply }); setReply(''); return x; }); }} className="space-y-2">
           <TalkBox value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={4000} placeholder={`Reply to ${r.tenant}. They read it in their portal.`} className={`${FIELD} resize-none`} />
           <div className="flex flex-wrap justify-end gap-2">

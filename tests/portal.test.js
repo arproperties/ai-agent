@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import { reset, closeDb, db, makeUser } from './helpers/db.js';
 import { create } from '../server/properties.js';
@@ -8,7 +9,7 @@ import { getWorkOrder, listWorkOrders, updateWorkOrder } from '../server/workOrd
 import {
   portalRoutes, inviteTenant, setAccess, portalTenants, portalTenant, home, payments, listRepairs, reportRepair, repair, repairMessage, reopenRepair, officeMessage,
   documents, shareDocument, documentFile, sendRequest, myRequest, officeReply, recordNotice, listRequests, waiting, addAnnouncement, tenantReceipt,
-  saveProfile, profile, saveInsurance, leasesOf,
+  saveProfile, profile, saveInsurance, leasesOf, removeAccount, setRequestStatus,
 } from '../server/portal.js';
 import { needed } from '../server/modules.js';
 import { actionFor } from '../server/actions.js';
@@ -298,6 +299,81 @@ test('their details: phone and email, texts on or off, and renters insurance', a
     { buffer: Buffer.from('%PDF'), originalname: 'policy.pdf', mimetype: 'application/pdf' });
   assert.deepEqual([i.provider, i.liability, i.expires_on, i.has_file], ['Lemonade', 100000, '2027-12-31', true]);
   assert.equal((await profile(a, TODAY)).insurance.provider, 'Lemonade');
+});
+
+test('a tenant deletes their own account: it is gone at once, the lease and its money stay, and the office is told', async () => {
+  const { ann, bob, staff } = await place();
+  const { browser, close } = await server();
+  try {
+    const [here, there, other] = [browser(), browser(), browser()];
+    for (const [b, t] of [[here, ann], [other, bob]]) await b.post(`/auth/invite/${(await inviteTenant(t.tenant_id, {}, staff)).link.split('/').pop()}`, { password: 'garden-gate-7' });
+    await there.post('/auth/login', { email: 'ann@example.com', password: 'garden-gate-7' });
+    await here.post('/requests', { kind: 'question', subject: 'Parking', message: 'Is there a second spot?' });
+    const a = await accountOf(ann.tenant_id);
+    await db.prepare("INSERT INTO portal_devices (account_id, endpoint, p256dh, auth) VALUES (?, 'https://push.example.com/1', 'k', 'a')").run(a.id);
+
+    assert.equal((await browser().post('/auth/delete', { password: 'garden-gate-7' })).status, 401, 'only somebody signed in');
+    for (const password of ['wrong-one-1', '', undefined]) assert.equal((await here.post('/auth/delete', { password })).status, 400, 'their password is asked for');
+    assert.ok(await accountOf(ann.tenant_id), 'nothing is deleted by a wrong password');
+
+    const money1 = await payments(a, TODAY);
+    assert.equal((await here.post('/auth/delete', { password: 'garden-gate-7' })).status, 200);
+    assert.equal(await accountOf(ann.tenant_id), undefined);
+    for (const t of ['portal_sessions', 'portal_devices']) assert.equal((await db.prepare(`SELECT count(*)::int AS n FROM ${t} WHERE account_id = ?`).get(a.id)).n, 0, t);
+    for (const b of [here, there]) assert.equal((await b.get('/home')).status, 401, 'signed out on every phone');
+    assert.equal((await here.post('/auth/login', { email: 'ann@example.com', password: 'garden-gate-7' })).status, 401);
+    assert.equal((await other.get('/home')).status, 200, 'nobody else is touched');
+
+    assert.equal((await leasesOf(ann.tenant_id, TODAY))[0].id, ann.id, 'the lease goes on');
+    assert.deepEqual(await payments(a, TODAY), money1, 'and what was charged and paid');
+    const told = (await listRequests({ status: 'active' })).find((r) => r.kind === 'deleted');
+    assert.deepEqual([told.kind_name, told.subject, told.staff_unread, told.booking_id], ['Account deleted', 'Account deleted · Unit 101', true, ann.id]);
+    await assert.rejects(() => officeReply(told.id, 'Thank you', staff), /no portal account any more/, 'nobody would read it');
+    assert.equal((await setRequestStatus(told.id, 'closed')).status, 'closed');
+    assert.ok(await db.prepare("SELECT 1 FROM lease_events WHERE booking_id = ? AND kind = 'portal_deleted'").get(ann.id), 'written on the lease');
+    assert.equal((await portalTenants({}, TODAY)).find((t) => t.id === ann.tenant_id).access, 'none');
+
+    // They can be invited again, with the same email, and find what the office kept.
+    await here.post(`/auth/invite/${(await inviteTenant(ann.tenant_id, {}, staff)).link.split('/').pop()}`, { password: 'garden-gate-8' });
+    assert.equal((await here.get('/home')).status, 200);
+    assert.equal((await officeReply(told.id, 'Welcome back', staff)).messages.length, 2);
+  } finally { await close(); }
+});
+
+test('guessing the password of an account somebody left open is stopped', async () => {
+  const { ann, staff } = await place();
+  const { browser, close } = await server();
+  try {
+    const b = browser();
+    await b.post(`/auth/invite/${(await inviteTenant(ann.tenant_id, {}, staff)).link.split('/').pop()}`, { password: 'garden-gate-7' });
+    for (let i = 0; i < 10; i++) assert.equal((await b.post('/auth/delete', { password: `guess-${i}-xx` })).status, 400);
+    assert.equal((await b.post('/auth/delete', { password: 'garden-gate-7' })).status, 429);
+  } finally { await close(); }
+});
+
+test('the office deletes an account for a tenant who asks, also one that is turned off', async () => {
+  const { ann, bob, staff } = await place();
+  await inviteTenant(ann.tenant_id, {}, staff);
+  await setAccess(ann.tenant_id, false);
+  const left = await removeAccount(ann.tenant_id, staff, TODAY);
+  assert.equal(left.account, undefined);
+  assert.equal(left.leases[0].id, ann.id);
+  await assert.rejects(() => removeAccount(bob.tenant_id, staff, TODAY), /no portal account/);
+  await assert.rejects(() => sendRequest({ tenant_id: ann.tenant_id }, { kind: 'deleted', message: 'x' }, TODAY), /Choose what it is about/, 'a tenant cannot send that one');
+  assert.equal(actionFor('DELETE', '/leasing/portal/accounts/3'), 'delete');
+  assert.deepEqual(needed('DELETE', '/leasing/portal/accounts/3'), ['portal']);
+});
+
+test('the page the app stores ask for names both apps and the same buttons as the app, in both languages', () => {
+  const read = (f) => readFileSync(new URL(`../client/${f}`, import.meta.url), 'utf8');
+  const page = read('public/delete-account.html');
+  const es = JSON.parse(read('src/lang/es.json'));
+  for (const said of ['JNRPro Tenant', 'JNRPro Staff', 'Houston Commercial Investments']) assert.ok(page.split(said).length > 2, said);
+  for (const button of ['Delete my account', 'Yes, delete my account']) {
+    assert.ok(read('src/components/portal/PortalPages.jsx').includes(button), button);
+    for (const said of [button, es[button]]) assert.ok(page.includes(`<b>${said}</b>`), said);
+  }
+  for (const f of ['public/privacy.html', 'public/staff-privacy.html', 'src/components/portal/PortalPages.jsx']) assert.match(read(f), /href="\/delete-account\.html/, f);
 });
 
 test('a lease that is only a draft, or cancelled, is not shown', async () => {

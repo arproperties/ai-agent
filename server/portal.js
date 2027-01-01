@@ -34,6 +34,10 @@ import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, 
 // a message on a repair is a line of its history, and a question, a renewal request or a notice to
 // vacate is a request on the staff's Tenant portal page.
 //
+// A tenant may delete their account themselves (Account → Delete my account), and staff may for them: the app
+// stores ask for both, and for a page that says how (client/public/delete-account.html). The account goes, with
+// its sign-ins and phones; the lease, its money and its repairs are the office's records and stay.
+//
 // Staff limited to some properties have that page for the tenants of those alone: its lists are cut
 // down here, and one account, request or notice is checked by the gate (server/buildingAccess.js).
 
@@ -53,6 +57,8 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864000
 const methodName = (k) => METHODS.find(([m]) => m === k)?.[1] || k;
 
 export const REQUEST_KINDS = { question: 'Question', renewal: 'Lease renewal', move_out: 'Notice to vacate' };
+const DELETED = 'deleted'; // written by deleteAccount below, never sent by a tenant
+const kindName = (k) => REQUEST_KINDS[k] || (k === DELETED ? 'Account deleted' : undefined);
 export const REQUEST_STATUS = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
 // ---------- accounts (staff) ----------
@@ -90,7 +96,7 @@ export async function portalTenant(tenantId, today = todayHere()) {
   const insurance = await insuranceOf(t.id);
   const mine = theirRequests();
   const requests = await db.prepare(`SELECT r.id, r.kind, r.subject, r.status, r.staff_unread, r.created_at, r.updated_at ${REQUEST_FROM} WHERE r.tenant_id = ?${mine ? ` AND ${mine.sql}` : ''} ORDER BY r.updated_at DESC`).all(t.id, ...(mine?.args || []));
-  return { tenant: { ...t, ...(await textsFor(t.phone)) }, account, insurance, requests: requests.map((r) => ({ ...r, kind_name: REQUEST_KINDS[r.kind] })), leases: (await leasesOf(t.id, today)).map(leaseCard) };
+  return { tenant: { ...t, ...(await textsFor(t.phone)) }, account, insurance, requests: requests.map((r) => ({ ...r, kind_name: kindName(r.kind) })), leases: (await leasesOf(t.id, today)).map(leaseCard) };
 }
 
 /**
@@ -146,6 +152,21 @@ export async function setAccess(tenantId, on) {
     }
   });
   return portalTenant(tenantId);
+}
+
+/** An account gone for good: its email and password, colors, language, sign-ins and phones. What the office keeps of the tenant is not in it. */
+async function dropAccount(tenantId, said, by = null, booking = null) {
+  const r = await db.prepare('DELETE FROM portal_accounts WHERE tenant_id = ?').run(tenantId);
+  if (!r.changes) throw bad('They have no portal account.', 404);
+  if (booking) await logEvent(booking.id, 'portal_deleted', said, by);
+}
+
+/** Staff delete a tenant's account, when the tenant asks them to. They can be invited again. */
+export async function removeAccount(tenantId, by, today = todayHere()) {
+  const id = Number(tenantId) || 0;
+  const [b] = await leasesOf(id, today);
+  await tx(() => dropAccount(id, 'Tenant portal account deleted by the office', by, b));
+  return portalTenant(id, today);
 }
 
 // ---------- signing in (tenant) ----------
@@ -242,6 +263,31 @@ export async function changePassword(account, current, next) {
   if (!(await verifyPassword(String(current ?? ''), a.password_hash))) throw bad('Your current password is not right.');
   if (String(next ?? '').length < 8) throw bad('Choose a new password of at least 8 characters.');
   await db.prepare('UPDATE portal_accounts SET password_hash = ? WHERE id = ?').run(await hashPassword(String(next)), account.id);
+  return { ok: true };
+}
+
+/**
+ * The tenant deletes their own account, with their password. It is gone at once. The office finds it among the
+ * requests: what else it has of them, and does not have to keep, is its to delete.
+ */
+export async function deleteAccount(account, password, today = todayHere()) {
+  const key = `delete|${account.id}`;
+  if (tooMany(key)) throw bad('Too many tries. Please wait 15 minutes and try again.', 429);
+  const a = await db.prepare('SELECT password_hash FROM portal_accounts WHERE id = ?').get(account.id);
+  if (!(await verifyPassword(String(password ?? ''), a.password_hash))) {
+    failed(key);
+    throw bad('Your password is not right.');
+  }
+  attempts.delete(key);
+  const [b] = await leasesOf(account.tenant_id, today);
+  await tx(async () => {
+    await dropAccount(account.tenant_id, 'Tenant portal account deleted by the tenant', null, b);
+    const r = await db.prepare('INSERT INTO portal_requests (tenant_id, booking_id, kind, subject, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id')
+      .run(account.tenant_id, b?.id ?? null, DELETED, `Account deleted${b ? ` · Unit ${b.unit_no}` : ''}`, now());
+    await db.prepare('INSERT INTO portal_request_messages (request_id, from_tenant, body) VALUES (?, true, ?)')
+      .run(r.id, 'They deleted their account in the tenant app. Please delete anything else about them that we do not have to keep, then close this.');
+  });
+  await tellOffice(b?.building_id, `Account deleted · ${account.full_name}`, 'They deleted their account in the tenant app.', '/?leasing=portal', 'portal');
   return { ok: true };
 }
 
@@ -607,7 +653,7 @@ function theirRequests() {
   const [here, tenant] = [onlyMine('u.building_id'), myTenants('t')];
   return here && { sql: `(${here.sql} OR (r.booking_id IS NULL AND ${tenant.sql}))`, args: [...here.args, ...tenant.args] };
 }
-const requestView = ({ lease_start, ...r }) => ({ ...r, kind_name: REQUEST_KINDS[r.kind], status_name: REQUEST_STATUS[r.status],
+const requestView = ({ lease_start, ...r }) => ({ ...r, kind_name: kindName(r.kind), status_name: REQUEST_STATUS[r.status],
   lease_ref: r.booking_id && lease_start ? bookingRef({ id: r.booking_id, start_date: lease_start }) : null });
 
 async function getRequest(id) {
@@ -615,7 +661,8 @@ async function getRequest(id) {
   if (!r) throw bad('Not found', 404);
   const messages = await db.prepare(`SELECT m.id, m.from_tenant, m.body, m.created_at, u.name AS by FROM portal_request_messages m LEFT JOIN users u ON u.id = m.user_id
     WHERE m.request_id = ? ORDER BY m.id`).all(r.id);
-  return { ...requestView(r), messages };
+  const reads = !!(await db.prepare('SELECT 1 FROM portal_accounts WHERE tenant_id = ?').get(r.tenant_id)); // nobody reads an answer with the account gone
+  return { ...requestView(r), reads, messages };
 }
 
 export async function myRequests(account) {
@@ -627,7 +674,7 @@ export async function myRequest(account, id) {
   const r = await getRequest(id);
   if (r.tenant_id !== account.tenant_id) throw bad('Not found', 404);
   if (r.tenant_unread) await db.prepare('UPDATE portal_requests SET tenant_unread = false WHERE id = ?').run(r.id);
-  const { staff_unread, tenant_phone, ...out } = r;
+  const { staff_unread, tenant_phone, reads, ...out } = r;
   return { ...out, tenant_unread: false, messages: r.messages.map(({ by, ...m }) => ({ ...m, by: m.from_tenant ? null : 'Leasing office' })) };
 }
 
@@ -691,6 +738,7 @@ export async function officeReply(id, text, by) {
   const r = await getRequest(id);
   const msg = words(text, 4000);
   if (!msg) throw bad('Write the reply.');
+  if (!r.reads) throw bad('They have no portal account any more, so they would not see it. Call or text them.', 409);
   await db.prepare('INSERT INTO portal_request_messages (request_id, from_tenant, body, user_id) VALUES (?, false, ?, ?)').run(r.id, msg, by ?? null);
   await db.prepare("UPDATE portal_requests SET status = CASE WHEN status = 'closed' THEN 'closed' ELSE 'answered' END, tenant_unread = true, updated_at = ? WHERE id = ?").run(now(), r.id);
   tellTenant(r.tenant_id, { title: 'The office answered you', body: msg, url: '/portal/messages', tag: `request-${r.id}` });
@@ -865,6 +913,11 @@ portalRoutes.post('/push/on', wrap(async (req, res) => { await saveDevice(req.ac
 portalRoutes.post('/push/off', wrap(async (req, res) => { await dropDevice(req.account.id, req.body?.endpoint); res.json({ on: false }); }));
 portalRoutes.post('/push/test', wrap(async (req, res) => res.json({ sent: await tellTenant(req.account.tenant_id, { title: 'Notifications are on', body: 'You will hear here when the office does something for you.', tag: 'test' }) })));
 portalRoutes.post('/auth/password', wrap(async (req, res) => res.json(await changePassword(req.account, req.body?.current, req.body?.password))));
+portalRoutes.post('/auth/delete', wrap(async (req, res) => {
+  const done = await deleteAccount(req.account, req.body?.password);
+  res.clearCookie(COOKIE, { path: '/api/portal' });
+  res.json(done);
+}));
 portalRoutes.post('/dictate', ...dictationRoute({ who: (req) => `tenant:${req.account.id}`, most: 80 })); // the microphone on a box
 portalRoutes.put('/look', wrap(async (req, res) => {
   const look = lookFor(req.body?.look);
@@ -920,6 +973,7 @@ portalStaffRoutes.get('/portal/accounts/:id', wrap(async (req, res) => res.json(
 portalStaffRoutes.post('/portal/accounts/:id/invite', wrap(async (req, res) => res.json(await inviteTenant(req.params.id, req.body, req.user.id))));
 portalStaffRoutes.post('/portal/accounts/:id/invite/text', wrap(async (req, res) => res.json(await textInvite(req.params.id, req.body, req.user.id, base(req)))));
 portalStaffRoutes.post('/portal/accounts/:id/access', wrap(async (req, res) => res.json(await setAccess(req.params.id, req.body?.on === true))));
+portalStaffRoutes.delete('/portal/accounts/:id', wrap(async (req, res) => res.json(await removeAccount(req.params.id, req.user.id))));
 portalStaffRoutes.get('/portal/accounts/:id/insurance', wrap(async (req, res) => sendDoc(req, res, await insuranceFile(req.params.id))));
 portalStaffRoutes.get('/portal/requests', wrap(async (req, res) => res.json(await listRequests(req.query))));
 portalStaffRoutes.get('/portal/requests/:id', wrap(async (req, res) => res.json(await staffRequest(req.params.id))));

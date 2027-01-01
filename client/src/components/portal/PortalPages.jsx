@@ -2,7 +2,7 @@ import TalkBox from '../TalkBox';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle, ArrowLeft, Bell, CalendarClock, CheckCircle2, ChevronRight, CreditCard, Download, FileSignature, FileText, Home, KeyRound, Loader2, LogOut,
-  ClipboardList, Megaphone, MessageSquare, Palette, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Wrench, Languages,
+  ClipboardList, Megaphone, MessageSquare, Palette, Paperclip, Phone, Plus, Printer, Receipt, RotateCcw, Send, ShieldCheck, Smartphone, Trash2, Wrench, Languages,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { myPlace, privacyOf } from '../../lib/place';
@@ -604,7 +604,39 @@ export function Messages() {
 
 // ---------- account ----------
 
-export function Account({ onOut }) {
+/** Their account deleted by themselves, with their password (server/portal.js, deleteAccount). The app stores ask for it to be here. */
+function DeleteAccount({ onGone }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try { await api.post('/portal/auth/delete', { password }); onGone(); } catch (err) { setError(err.message); setBusy(false); }
+  };
+  return (
+    <form onSubmit={go} className={`${CARD} space-y-3`}>
+      <p className="flex items-center gap-2 font-medium"><Trash2 size={17} className="text-bad" /> Delete my account</p>
+      <p className="text-sm">This deletes your sign-in, your settings and the notifications on your phone, at once and for good. It does not end your lease, and rent is still due.</p>
+      <p className="text-sm text-mute">The office keeps your lease, payments and repairs as its records, for as long as it needs them or the law says so. It is told to delete the rest.</p>
+      <p className="text-sm"><a href="/delete-account.html" target="_blank" rel="noreferrer" className="text-p3 underline">What is deleted and what is kept</a></p>
+      {!open ? <button type="button" onClick={() => setOpen(true)} className={`${PLAIN} text-bad`}>Delete my account</button> : (
+        <>
+          <label className="block max-w-md"><span className="mb-1.5 block text-sm">Type your password to delete it</span>
+            <input type="password" autoComplete="current-password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} className={BOX} /></label>
+          <ErrorLine error={error} />
+          <div className="flex flex-wrap gap-2">
+            <button disabled={busy || !password} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-bad bg-bad px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : 'Yes, delete my account'}</button>
+            <button type="button" onClick={() => { setOpen(false); setPassword(''); setError(''); }} className={PLAIN}>Keep my account</button>
+          </div>
+        </>
+      )}
+    </form>
+  );
+}
+
+export function Account({ onOut, onGone }) {
   const [p, error, , setP] = useLoad('/portal/profile');
   const [v, setV] = useState(null);
   const [ins, setIns] = useState(null);
@@ -706,6 +738,8 @@ export function Account({ onOut }) {
       </form>
 
       <button onClick={onOut} className={`${PLAIN} w-full sm:w-auto`}><LogOut size={15} /> Sign out</button>
+
+      <DeleteAccount onGone={onGone} />
     </div>
   );
 }

@@ -50,7 +50,7 @@ function Frame({ children, place }) {
   );
 }
 
-function Login({ onIn }) {
+function Login({ onIn, gone }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -66,6 +66,7 @@ function Login({ onIn }) {
   };
   return (
     <Frame place={here}>
+      {gone && <p role="status" className={`${CARD} mt-8 text-center text-sm`}>Your account is deleted. If you need one again, ask the leasing office.</p>}
       <form onSubmit={go} className={`${CARD} mt-8 space-y-4`}>
         <label className="block"><span className="mb-1.5 block text-sm">Email</span>
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required className={BOX} /></label>
@@ -173,7 +174,7 @@ function Shell({ me, onOut }) {
     return () => sw?.removeEventListener('message', tapped);
   }, []);
   const out = async () => { await noticesLeave(); await api.post('/portal/auth/logout').catch(() => {}); onOut(); };
-  const page = { home: <PortalHome go={go} onUnread={setUnread} />, payments: <Payments go={go} />, repairs: <Repairs />, documents: <Documents />, messages: <Messages />, inspection: <PortalInspection go={go} />, account: <Account onOut={out} /> }[section];
+  const page = { home: <PortalHome go={go} onUnread={setUnread} />, payments: <Payments go={go} />, repairs: <Repairs />, documents: <Documents />, messages: <Messages />, inspection: <PortalInspection go={go} />, account: <Account onOut={out} onGone={() => onOut(true)} /> }[section];
 
   return (
     <div className="relative z-[60] flex h-full flex-col bg-bg text-txt md:flex-row">
@@ -221,6 +222,7 @@ function Shell({ me, onOut }) {
 export default function PortalApp() {
   const invite = /^\/portal\/invite\/([\w-]+)\/?$/.exec(window.location.pathname)?.[1];
   const [me, setMe] = useState(undefined);
+  const [gone, setGone] = useState(false); // they have just deleted their account
   const check = () => api.get('/portal/auth/me').then((r) => { if (r.account) { accountLook(r.account.look); accountLang(r.account.lang, (lang) => api.put('/portal/lang', { lang }).catch(() => {})); keepPlace(r.account.place); wearApp(r.account.place); } dictateTo(r.account?.voice ? '/portal/dictate' : null); setMe(r.account); }).catch(() => setMe(null));
   useEffect(() => {
     wearApp(myPlace());
@@ -235,6 +237,6 @@ export default function PortalApp() {
 
   if (invite && me === undefined) return <Invite token={invite} onIn={check} />;
   if (me === undefined) return <div className="grid h-full place-items-center bg-bg"><Loader2 className="animate-spin text-mute" /></div>;
-  if (!me) return <Login onIn={check} />;
-  return <Shell me={me} onOut={() => { window.history.replaceState(null, '', '/portal'); setMe(null); }} />;
+  if (!me) return <Login onIn={check} gone={gone} />;
+  return <Shell me={me} onOut={(deleted) => { window.history.replaceState(null, '', '/portal'); setGone(deleted === true); setMe(null); }} />;
 }
