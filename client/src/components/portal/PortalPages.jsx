@@ -31,13 +31,14 @@ const MAX_MB = 25;
 
 // ---------- paying ----------
 
-/** Online payment waits for Zego; until then the tenant is told how to pay and who to call. */
+/** Online payment waits for Zego; until then the tenant is told how to pay and who to call. Nothing here says "coming soon":
+ *  a store takes no app with a button that does nothing yet. */
 function PayInfo({ office, onClose }) {
   return (
     <div className="fixed inset-0 z-[70] grid place-items-end bg-black/40 sm:place-items-center" onClick={onClose}>
       <div className={`${CARD} w-full max-w-md rounded-b-none sm:rounded-2xl`} onClick={(e) => e.stopPropagation()}>
-        <p className="flex items-center gap-2 text-lg font-medium"><CreditCard size={20} className="text-p1" /> Make a payment</p>
-        <p className="mt-2 text-sm">Paying by card or bank account here is coming soon. Until then, please pay the way you do now, and the payment will show here once the office records it.</p>
+        <p className="flex items-center gap-2 text-lg font-medium"><CreditCard size={20} className="text-p1" /> How to pay</p>
+        <p className="mt-2 text-sm">Please pay the way you do now. The payment shows here as soon as the office records it.</p>
         {office?.phone && (
           <div className="mt-4 flex flex-wrap gap-2">
             <a href={`tel:${office.phone}`} className={PLAIN}><Phone size={15} /> Call the office</a>
@@ -91,7 +92,7 @@ export function PortalHome({ go, onUnread }) {
           {h.agency_due > 0 && <p className="mt-1 text-xs text-mute">Includes {money(h.agency_due)} the housing authority pays.</p>}
           {h.next && <p className="mt-2 text-sm">Next: <b>{money(h.next.left)}</b> {h.next.name.toLowerCase()} due {date(h.next.due_date)}</p>}
           <div className="mt-auto flex flex-wrap gap-2 pt-4">
-            <button onClick={() => setPaying(true)} className={PRIMARY}><CreditCard size={16} /> Make a payment</button>
+            <button onClick={() => setPaying(true)} className={PRIMARY}><CreditCard size={16} /> How to pay</button>
             <button onClick={() => go('payments')} className={PLAIN}>See charges</button>
           </div>
         </div>
@@ -150,11 +151,6 @@ export function PortalHome({ go, onUnread }) {
         )}
       </div>
 
-      <div className={`${CARD} flex flex-wrap items-center gap-3`}>
-        <div className="min-w-0 flex-1"><p className="font-medium">Automatic payments</p><p className="text-sm text-mute">Saved cards, bank accounts and automatic monthly payments are coming with online payments.</p></div>
-        <span className="rounded-full bg-mute/10 px-3 py-1 text-xs text-mute">Coming soon</span>
-      </div>
-
       {h.office?.phone && (
         <div className={`${CARD} flex flex-wrap items-center gap-3`}>
           <div className="min-w-0 flex-1"><p className="font-medium">{h.office.company || 'Leasing office'}</p><p className="text-sm text-mute">{usPhone(h.office.phone)}{h.office.email ? ` · ${h.office.email}` : ''}</p></div>
@@ -183,7 +179,7 @@ export function Payments() {
   const unpaid = l.charges.filter((r) => r.left > 0);
   return (
     <div className="space-y-4">
-      <Title action={<button onClick={() => setPaying(true)} className={`${PRIMARY} print:hidden`}><CreditCard size={16} /> Make a payment</button>}>Payments</Title>
+      <Title action={<button onClick={() => setPaying(true)} className={`${PRIMARY} print:hidden`}><CreditCard size={16} /> How to pay</button>}>Payments</Title>
       {p.leases.length > 1 && (
         <div className="flex flex-wrap gap-1.5 print:hidden">
           {p.leases.map((x, n) => (
