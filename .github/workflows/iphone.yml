@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   iphone:
-    runs-on: xcode-27
+    runs-on: macos-26 # Xcode 26; `xcode-27` has the newer one, but had no Mac free all morning of 2027-01-01
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
