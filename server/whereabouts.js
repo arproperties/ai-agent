@@ -63,6 +63,7 @@ const STAY = 3 * 60; // shorter than this somewhere is passing by
 const ROUGH = 300; // meters: too rough to say where somebody was
 const FAST = 70; // meters a second: nobody drives faster, so a reading that says so is wrong
 const DRIVES = 4; // meters a second: faster than anybody walks
+const WALKS = 0.7; // and slower than this nobody walks
 
 /** Meters between two places. */
 export function meters(a, b) {
@@ -104,22 +105,40 @@ export async function onDuty(userId, now = nowSec()) {
 /** Whether this person has to share where they are: everybody on the staff but the admins, while it is on. */
 export const mustShare = async (user) => user.role !== 'master' && whereaboutsOn();
 
+// A guess next to a place that is known well.
+const isVague = (last, p) => p.accuracy > 40 && p.accuracy > last.accuracy * 2;
+
 /**
  * What a new place says next to the one before, `gone` seconds earlier. A phone indoors often has no satellites and guesses
  * from the cell towers, a hundred meters off: that is not somebody moving.
  * 'same': still there. 'moved': somewhere else. 'rough': too vague to say, the better place before stands. 'wrong': it cannot be.
+ * With a good signal twelve meters are a move, the next building; and less when the phone itself says that it is walking.
  */
 export function reads(last, p, gone) {
   const d = meters(last, p);
-  const vague = p.accuracy > 40 && p.accuracy > last.accuracy * 2;
-  if (d <= (vague && p.accuracy <= 150 ? p.accuracy + last.accuracy : Math.max(25, Math.min(60, p.accuracy, last.accuracy)))) return 'same';
+  const vague = isVague(last, p);
+  const walks = p.speed > WALKS && p.accuracy <= 15 && d > 6;
+  const still = Math.max(Math.min(25, Math.max(12, 1.6 * Math.hypot(p.accuracy, last.accuracy))), Math.min(60, p.accuracy, last.accuracy));
+  if (!walks && d <= (vague && p.accuracy <= 150 ? p.accuracy + last.accuracy : still)) return 'same';
   if (vague && p.accuracy > 100 && gone <= 120) return 'rough';
   return d - p.accuracy - last.accuracy > FAST * Math.max(gone, 5) ? 'wrong' : 'moved';
 }
 
+/**
+ * Another reading from the same place: the two together say it better than either, each counting for as much as it is exact.
+ * The place before counts for a little less with every second, so a slow step aside is followed too. It never claims to be
+ * much more exact than the phone's own best word.
+ */
+export function together(last, p, gone) {
+  if (isVague(last, p)) return { lat: last.lat, lng: last.lng, accuracy: last.accuracy };
+  const [a, b] = [last.accuracy ** 2 + 0.05 * Math.min(gone, 3600) + 1, p.accuracy ** 2 + 1];
+  const k = a / (a + b);
+  return { lat: last.lat + k * (p.lat - last.lat), lng: last.lng + k * (p.lng - last.lng), accuracy: Math.round(Math.min(last.accuracy, Math.max(3, Math.sqrt((a * b) / (a + b)), 0.6 * p.accuracy))) };
+}
+
 /** How often the phone is to say where it is, in seconds: it is told with each answer (phone/), and saves its battery when nothing happens. */
 let looked = 0; // when somebody last had the map open
-export const every = (moving) => (Date.now() - looked < 60_000 ? 5 : moving ? 10 : 30);
+export const every = (moving) => (Date.now() - looked < 60_000 ? (moving ? 3 : 5) : moving ? 5 : 30);
 
 /** What a phone says: where it is, or that it cannot or may not say. */
 export async function hear(userId, body = {}, now = nowSec()) {
@@ -140,12 +159,12 @@ export async function hear(userId, body = {}, now = nowSec()) {
   await tx(async () => {
     const last = await db.prepare('SELECT id, lat, lng, accuracy, until::float8 AS until FROM staff_points WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT 1').get(userId);
     const gone = last ? Math.max(0, now - last.until) : Infinity;
-    const says = gone <= GAP ? reads(last, p, gone) : 'moved';
+    const says = gone <= GAP ? reads(last, { ...p, speed }, gone) : 'moved';
     moving = says === 'moved' && gone <= GAP;
     if (speed === null && moving && gone > 0 && gone <= 90) speed = Math.min(FAST, meters(last, p) / gone);
     if (says !== 'moved') {
       if (says !== 'same' || !(speed > DRIVES)) speed = 0;
-      if (says !== 'same' || p.accuracy >= last.accuracy) Object.assign(p, { lat: last.lat, lng: last.lng, accuracy: last.accuracy }); // the better of the two
+      Object.assign(p, says === 'same' ? together(last, p, gone) : { lat: last.lat, lng: last.lng, accuracy: last.accuracy });
     }
     await db.prepare(`INSERT INTO staff_locations (user_id, state, lat, lng, accuracy, at, said_at, moved_at, speed, heading) VALUES (?, 'on', ?, ?, ?, ?, ?, ?::bigint, ?::real, ?::real)
       ON CONFLICT (user_id) DO UPDATE SET state = 'on', lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy = EXCLUDED.accuracy, at = EXCLUDED.at, said_at = EXCLUDED.said_at, speed = EXCLUDED.speed, heading = EXCLUDED.heading,
@@ -403,9 +422,10 @@ export function startWhereabouts() {
 }
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const heard = async (req) => { const r = await hear(req.user.id, req.body); return { ...r, every: every(r.moving) }; };
 export const myLocationRoutes = Router(); // under /api/my-location: a person's own phone, whatever modules they have
 myLocationRoutes.get('/', wrap(async (req, res) => { const { from, to } = await rules(); res.json({ must: await mustShare(req.user), hours: [from, to] }); }));
-myLocationRoutes.put('/', wrap(async (req, res) => res.json(await mustShare(req.user) ? await hear(req.user.id, req.body) : { ok: true, off: true }))); // switched off: nothing is kept
+myLocationRoutes.put('/', wrap(async (req, res) => res.json(await mustShare(req.user) ? await heard(req) : { ok: true, off: true }))); // switched off: nothing is kept
 
 export const whereRoutes = Router(); // under /api/leasing
 whereRoutes.get('/crew/where', wrap(async (req, res) => res.json(await whereBoard(req.user))));

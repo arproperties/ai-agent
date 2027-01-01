@@ -15,8 +15,9 @@ import { askNotices, askPlace, follow, inApp, openPhoneSettings, openPlaceSwitch
 
 const SAID_YES = 'jnrpro:location'; // this device was allowed before: go straight to the phone's own question
 const EVERY = 60_000;
-const MOVED = 15; // meters
+const MOVED = 5; // meters
 const SETTLE = 15_000; // the first readings are rough: give it this long to find itself
+let pace = 8; // seconds from one place to the next while it moves; the server says it with each answer, less while somebody has the map open
 const far = (a, b) => Math.hypot((a.lat - b.lat) * 111_320, (a.lng - b.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180));
 const kept = { get: () => { try { return localStorage.getItem(SAID_YES) === '1'; } catch { return false; } }, set: (on) => { try { if (on) localStorage.setItem(SAID_YES, '1'); else localStorage.removeItem(SAID_YES); } catch { /* asked again next time */ } } };
 
@@ -63,18 +64,18 @@ export function useWhereabouts() {
     let gone = false; let watch = null; let last = null; let best = null; let since = 0; let beat = null; let must = false; let allowed = false; let perm = null; let asked = false; let going = false;
     // The installed app: what is missing, since when the phone's own question is up, the looking again, whether they said no, and when the phone was last seen switched off.
     let waits = ''; let asking = 0; let round = null; let refused = false; let dark = 0;
-    const tell = (body) => api.put('/my-location', body).catch(() => {}); // no signal: the next one says it
-    const send = (p) => { last = { ...p, t: Date.now() }; const { moved, felt } = motion; motion.moved = 0; motion.felt = 0; return tell({ lat: p.lat, lng: p.lng, accuracy: p.accuracy, ...(felt ? { moved, felt } : {}) }); };
+    const tell = (body) => api.put('/my-location', body).then((r) => { if (r?.every) pace = Math.max(3, Math.min(8, r.every)); }).catch(() => {}); // no signal: the next one says it
+    const send = (p) => { last = { ...p, t: Date.now() }; const { moved, felt } = motion; motion.moved = 0; motion.felt = 0; return tell({ lat: p.lat, lng: p.lng, accuracy: p.accuracy, speed: p.speed, heading: p.heading, ...(felt ? { moved, felt } : {}) }); };
     const stop = () => { if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null; clearInterval(beat); beat = null; share(false); deaf(); window.removeEventListener('click', tapped); };
     const heard = ({ coords }) => {
       if (gone) return;
-      const p = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
+      const p = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, speed: coords.speed ?? null, heading: Number.isFinite(coords.heading) ? coords.heading : null };
       if (!allowed) { allowed = true; kept.set(true); }
       if (!waits) setState('on');
       share(true);
       best = p;
-      if (p.accuracy > 150 && Date.now() - since < SETTLE) return;
-      if (!last || Date.now() - last.t >= EVERY || (far(p, last) >= Math.max(MOVED, Math.min(p.accuracy, 40)) && Date.now() - last.t >= 8000)) send(p);
+      if (p.accuracy > 50 && Date.now() - since < SETTLE) return;
+      if (!last || Date.now() - last.t >= (pace <= 5 ? 10_000 : EVERY) || (far(p, last) >= Math.max(MOVED, Math.min(p.accuracy, 25)) && Date.now() - last.t >= pace * 1000 - 400)) send(p);
     };
     const failed = (e) => {
       if (gone) return;
@@ -87,7 +88,7 @@ export function useWhereabouts() {
       if (watch !== null || gone) return;
       since = Date.now();
       if (needsTap() && !asked) window.addEventListener('click', tapped); else listen();
-      watch = navigator.geolocation.watchPosition(heard, failed, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30_000 });
+      watch = navigator.geolocation.watchPosition(heard, failed, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30_000 });
       // Standing still, some phones say nothing more: once a minute it is asked again.
       beat = setInterval(() => {
         if (!last && best) { send(best); return; }
@@ -131,7 +132,7 @@ export function useWhereabouts() {
       going = true;
       await follow({
         giveKey: (body) => api.post('/my-location/phone', body).then((r) => r.key),
-        heard: (p) => { if (document.visibilityState === 'visible') heard({ coords: { latitude: p.lat, longitude: p.lng, accuracy: p.accuracy } }); },
+        heard: (p) => { if (document.visibilityState === 'visible') heard({ coords: { latitude: p.lat, longitude: p.lng, accuracy: p.accuracy, speed: p.speed, heading: p.heading } }); },
         failed: (code) => {
           if (gone) return;
           if (code === 'SWITCHED_OFF') { going = false; dark = Date.now(); miss('switch'); return; }

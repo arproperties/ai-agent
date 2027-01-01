@@ -94,7 +94,7 @@ export async function follow({ giveKey, heard, failed, words }) {
           return;
         }
         ok('');
-        if (p) heard({ lat: p.latitude, lng: p.longitude, accuracy: p.accuracy ?? 100 });
+        if (p) heard({ lat: p.latitude, lng: p.longitude, accuracy: p.accuracy ?? 100, speed: p.speed ?? null, heading: p.bearing ?? null });
       });
       setTimeout(ok, 3000, ''); // no place yet, and no refusal: it is looking
     });

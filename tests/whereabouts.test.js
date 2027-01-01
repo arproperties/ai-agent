@@ -86,7 +86,7 @@ test('everybody but the admins has to share; switched off, nothing is kept', asy
   await as(rosa); assert.equal((await ok('GET', '/my-location')).must, true);
   assert.equal((await call('PUT', '/my-location', { lat: 200, lng: 0, accuracy: 1 })).status, 400);
   assert.equal((await call('PUT', '/my-location', { lat: '30', lng: 0, accuracy: 1 })).status, 400);
-  await ok('PUT', '/my-location', { ...PINE, accuracy: 12 });
+  assert.ok([3, 5, 30].includes((await ok('PUT', '/my-location', { ...PINE, accuracy: 12, speed: null, heading: null })).every), 'and when to say it again');
   await as(boss); await ok('POST', '/leasing/crew/where/switch', { on: false });
   await as(rosa); assert.equal((await ok('GET', '/my-location')).must, false);
   await ok('PUT', '/my-location', { ...OAK, accuracy: 12 });
@@ -103,7 +103,7 @@ test('standing still is one row that goes on; moving, or coming back after a whi
   await hear(rosa, { ...near(PINE, 400), accuracy: 8 }, t + 180 + GAP + 60);
   await hear(rosa, { ...PINE, accuracy: 3000 }, t + 1000); // too rough to say where
   const rows = await db.prepare('SELECT until - at AS s, accuracy, moved, felt FROM staff_points ORDER BY id').all();
-  assert.deepEqual(rows.map((r) => [Number(r.s), r.accuracy, r.moved, r.felt]), [[120, 8, 100, 180], [0, 8, 0, 0], [0, 8, 0, 0]]);
+  assert.deepEqual(rows.map((r) => [Number(r.s), r.accuracy, r.moved, r.felt]), [[120, 7, 100, 180], [0, 8, 0, 0], [0, 8, 0, 0]]);
   assert.ok(meters(PINE, OAK) > 15000);
   await hear(rosa, { state: 'off' });
   const l = await db.prepare('SELECT state, lat FROM staff_locations').get();
@@ -117,6 +117,23 @@ test('standing still is one row that goes on; moving, or coming back after a whi
   assert.deepEqual({ ...(await db.prepare('SELECT state, lat, lng, at FROM staff_locations').get()) }, { state: 'off', lat: null, lng: null, at: null });
   await forget(later + KEEP_DAYS * 86400);
   assert.equal((await db.prepare('SELECT count(*)::int AS n FROM staff_locations').get()).n, 0, 'nothing is left of somebody not heard since');
+});
+
+test('to the meter: the next building is a move, a few steps too while the phone says it walks, and standing still gets more exact', async () => {
+  const at = (m, accuracy, speed) => ({ ...near(PINE, m), accuracy, speed });
+  assert.deepEqual([reads(at(0, 5), at(10, 5), 10), reads(at(0, 5), at(14, 5), 10), reads(at(0, 5), at(8, 5, 1.2), 10), reads(at(0, 20), at(20, 20), 10)], ['same', 'moved', 'moved', 'same']);
+  const { rosa } = await place();
+  const t = now() - 600; const off = [6, -7, 5, -4, 7, -6, 4, -5, 6, -6, 5, -5];
+  for (const [i, m] of off.entries()) await hear(rosa, at(m, 8, 0), t + i * 5);
+  const l = await db.prepare('SELECT lat, lng, accuracy, speed FROM staff_locations').get();
+  assert.ok(meters(l, PINE) < 2.5, `two dozen feet of wobble come down to ${meters(l, PINE)} m`);
+  assert.deepEqual([l.accuracy >= 3 && l.accuracy <= 6, l.speed, (await db.prepare('SELECT count(*)::int AS n FROM staff_points').get()).n], [true, 0, 1]);
+  // A slow step aside is followed, and a guess from the cell towers does not pull them away.
+  for (let i = 0; i < 20; i++) await hear(rosa, at(9, 8, 0), t + 60 + i * 30);
+  const there = async () => meters(await db.prepare('SELECT lat, lng FROM staff_locations').get(), near(PINE, 9));
+  assert.ok(await there() < 2);
+  await hear(rosa, at(80, 90), t + 690);
+  assert.ok(await there() < 3);
 });
 
 test('a guess from the cell towers does not move anybody, and a reading that cannot be is not believed', async () => {
@@ -183,12 +200,12 @@ test('somebody driving right now has not stopped where they are this second', as
 
 test('an open map asks only where everybody is now, and the phones then say it more often', async () => {
   const { pine, boss, rosa, olga, mia } = await place();
-  assert.deepEqual([every(false), every(true)], [30, 10]);
+  assert.deepEqual([every(false), every(true)], [30, 5]);
   await hear(rosa, { ...PINE, accuracy: 10, speed: 0 }); await hear(olga, { ...OAK, accuracy: 10 });
   await as(mia);
   const d = await ok('GET', '/leasing/crew/where/live');
   assert.deepEqual(d.people.map((p) => [p.id, p.live, p.speed, p.lat]), [[rosa, true, 0, PINE.lat]], 'their own people only');
-  assert.deepEqual([every(false), every(true)], [5, 5]);
+  assert.deepEqual([every(false), every(true)], [5, 3]);
   await as(rosa); assert.equal((await call('GET', '/leasing/crew/where/live')).status, 403);
   await as(boss);
   await ok('POST', '/leasing/crew/where/spot', { building_id: pine.id, ...PINE, radius: 90 });

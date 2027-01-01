@@ -84,7 +84,7 @@ function Day({ p, d, day, today, onDay, onClose, now, part, onPart, at, onAt }) 
   );
 }
 
-const LIVE = 4000;
+const LIVE = 3000;
 export default function Where({ start = null }) {
   const [d, setD] = useState(null);
   const [live, setLive] = useState(null); // where each is at this moment, newer than d

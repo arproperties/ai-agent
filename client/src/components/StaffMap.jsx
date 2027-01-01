@@ -22,7 +22,7 @@ const ABOVE = {
     tiles: ['https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP22_NCCIR_60cm/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpg&f=image&bandIds=0,1,2'] },
 };
 const COLOR = { property: '#059669', else: '#d97706', move: '#1d4ed8', closed: '#64748b', none: '#64748b', off: '#dc2626' };
-const GLIDE = 4000; // as long as it takes until the next place comes
+const GLIDE = 3000; // as long as it takes until the next place comes
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const mph = (mps) => Math.round(mps * 2.23694);
 const none = { type: 'FeatureCollection', features: [] };
