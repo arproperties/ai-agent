@@ -25,26 +25,35 @@ adb install -r "$1" && place 30.0770 -94.1290
 enter; A=$XY; shot 1-ask; adb shell input tap $A
 find_it "While using the app" Button; B=$XY; shot 2-question; adb shell input tap $B
 find_it "Allow all the time" RadioButton; C=$XY; shot 3-page; adb shell input tap $C; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 6; shot 4-open
-# And once for the film. Notices are allowed beforehand, so that its question does not stand over the others.
+# And once for the film, in pieces: each starts when the phone shows what it is about, so its waiting is not in the film.
+# Notices are allowed beforehand, so that its question does not stand over the others.
+front() { for _ in $(seq 60); do adb shell dumpsys window | grep mCurrentFocus | grep -q "$1" && { sleep 1.5; return 0; }; sleep 0.5; done; echo "NEVER IN FRONT $1" | tee -a $OUT/film.txt; shot missing; exit 1; }
+rec() { adb shell rm -f /sdcard/film.mp4; adb shell screenrecord --size 720x1600 --bit-rate 6000000 /sdcard/film.mp4 & REC=$!; sleep 1.5; }
+cut() { adb shell pkill -INT screenrecord; wait $REC; sleep 1; adb pull /sdcard/film.mp4 $OUT/phone-$1.mp4 >/dev/null; }
+adb shell settings put global hide_error_dialogs 1
 adb shell pm clear $APP >/dev/null; adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
-enter; adb shell settings put system show_touches 1
-adb shell screenrecord --size 720x1600 --bit-rate 8000000 /sdcard/film.mp4 & REC=$!
-sleep 6; adb shell input tap $A; sleep 3; adb shell input tap $B; sleep 3; adb shell input tap $C; sleep 2
-adb shell input keyevent KEYCODE_BACK; sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 2
-adb shell cmd statusbar expand-notifications; sleep 4; adb shell cmd statusbar collapse; sleep 1
-adb shell pkill -INT screenrecord; wait $REC; sleep 2; adb pull /sdcard/film.mp4 $OUT/phone.mp4 >/dev/null
-# Closed for good: its window is swiped away. The places go on.
+enter; adb shell settings put system show_touches 1; sleep 3
+rec; sleep 4; adb shell input tap $A; sleep 0.7; cut 1
+find_it "While using the app" Button; B=$XY; rec; sleep 1.5; adb shell input tap $B; sleep 0.7; cut 2
+find_it "Allow all the time" RadioButton; C=$XY; rec; sleep 1.5; adb shell input tap $C; sleep 1.5; cut 3; shot page-done
+adb shell input keyevent KEYCODE_BACK; front $APP; sleep 5; shot film-open
+# Closed for good: its window is gone from the phone's list. The notice stays, and the places go on.
+rec; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1
 TASK=$(adb shell dumpsys activity recents | grep -oE "Task\{[^}]*$APP[^}]*" | grep -oE '#[0-9]+' | head -1 | tr -d '#'); adb shell am stack remove "$TASK"
-( for i in $(seq 0 110); do place "$(awk -v i="$i" 'BEGIN{printf "%.5f", 30.0770+0.0032*i/110}')" "$(awk -v i="$i" 'BEGIN{printf "%.5f", -94.1290+0.0024*i/110}')"; sleep 1.5; done ) & MOVES=$!
-node film/map.mjs $OUT/map 150 | tee -a $OUT/film.txt
+adb shell cmd statusbar expand-notifications; sleep 4; cut 4; shot film-notice; adb shell cmd statusbar collapse
+( for i in $(seq 0 75); do place "$(awk -v i="$i" 'BEGIN{printf "%.5f", 30.0770+0.0032*i/75}')" "$(awk -v i="$i" 'BEGIN{printf "%.5f", -94.1290+0.0024*i/75}')"; sleep 1.2; done ) & MOVES=$!
+node film/map.mjs $OUT/map 105 2>&1 | tee -a $OUT/film.txt
 kill $MOVES 2>/dev/null
-FONT=$(fc-match -f '%{file}' 'DejaVu Sans:bold')
-LEN=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $OUT/phone.mp4); echo "phone part $LEN s" >> $OUT/film.txt
-say() { echo "drawtext=fontfile=$FONT:text='$1':fontsize=27:fontcolor=white:x=(w-text_w)/2:y=34:enable='between(t,$2,$3)'"; }
-FRAME="scale=720:1600:force_original_aspect_ratio=decrease,pad=720:1700:(ow-iw)/2:100:color=0x1d4ed8,fps=30,format=yuv420p"
-ffmpeg -v error -y -i $OUT/phone.mp4 -vf "$FRAME,$(say 'Riley Staff says what it collects, and why' 0 7),$(say 'Then the phone asks' 7 15.5),$(say 'The app is closed, the notice stays' 15.5 60)" -an $OUT/a.mp4
-ffmpeg -v error -y -framerate 17 -i $OUT/map/%04d.png -vf "$FRAME,$(say 'App closed, the manager sees who is there' 0 60)" -an $OUT/b.mp4
-printf "file a.mp4\nfile b.mp4\n" > $OUT/list.txt && ffmpeg -v error -y -f concat -i $OUT/list.txt -c copy -movflags +faststart $OUT/location.mp4
-ffprobe -v error -show_entries format=duration,size -of default=nw=1 $OUT/location.mp4 | tee -a $OUT/film.txt
-ffmpeg -v error -y -i $OUT/location.mp4 -vf "fps=1,scale=180:-1,tile=8x5" -frames:v 1 $OUT/sheet.png
-rm -rf $OUT/map $OUT/a.mp4 $OUT/b.mp4 $OUT/list.txt
+FONT=$(fc-match -f '%{file}' 'DejaVu Sans:bold'); : > $OUT/list.txt
+# One piece: $1 its number, $2 how long at most, $3 what stands over it, the rest: where it comes from
+piece() { local n=$1 s=$2 say=$3; shift 3
+  ffmpeg -v error -y "$@" -vf "fps=30,tpad=stop_mode=clone:stop_duration=2,scale=720:1600:force_original_aspect_ratio=decrease,pad=720:1700:(ow-iw)/2:100:color=0x1d4ed8,drawtext=fontfile=$FONT:text='$say':fontsize=27:fontcolor=white:x=(w-text_w)/2:y=34,format=yuv420p" -t "$s" -an $OUT/part-$n.mp4 && echo "file part-$n.mp4" >> $OUT/list.txt; }
+piece 1 6.5 'Riley Staff says what it collects, and why' -i $OUT/phone-1.mp4
+piece 2 3.5 'Then the phone asks' -i $OUT/phone-2.mp4
+piece 3 4 'The worker allows it all the time' -i $OUT/phone-3.mp4
+piece 4 7.5 'The app is closed, its notice stays' -i $OUT/phone-4.mp4
+piece 5 8 'App closed\: the office sees where they work' -framerate 15 -i $OUT/map/%04d.png
+ffmpeg -v error -y -f concat -i $OUT/list.txt -c copy -movflags +faststart $OUT/location.mp4
+for f in $OUT/part-*.mp4 $OUT/location.mp4; do echo "$(basename $f) $(ffprobe -v error -show_entries format=duration -of csv=p=0 $f) s" | tee -a $OUT/film.txt; done
+ffmpeg -v error -y -i $OUT/location.mp4 -vf "fps=1,scale=180:-1,tile=8x4" -frames:v 1 $OUT/sheet.png
+rm -rf $OUT/map $OUT/part-*.mp4 $OUT/phone-*.mp4 $OUT/list.txt

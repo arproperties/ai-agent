@@ -8,7 +8,7 @@ name: Phone app
 on:
   push:
     branches: [staff-app]
-    paths: ['phone/**', '!phone/ios/**', 'client/trial/**', 'client/src/lib/phoneApp.js', 'client/src/lib/whereabouts.js', 'client/src/components/LocationGate.jsx', '.github/workflows/phone.yml']
+    paths: ['phone/**', '!phone/ios/**', '!phone/film/**', 'client/trial/**', 'client/src/lib/phoneApp.js', 'client/src/lib/whereabouts.js', 'client/src/components/LocationGate.jsx', '.github/workflows/phone.yml']
 permissions:
   contents: read
 concurrency:

@@ -1,7 +1,7 @@
 # The two iPhone apps, the staff's (phone/) and the tenants' (tenant-iphone/), built on a Mac: for the simulator, where each is
 # opened once and a picture taken, and for a real iPhone, without a signature. What it said and the pictures wait on the
 # branch phone-build-iphone. To put one on a phone it must be signed with the company's membership at Apple; no key of any
-# kind is in here.
+# kind is in here. When GitHub has no such Mac free within a quarter of an hour it gives up by itself: push again.
 name: iPhone apps
 on:
   push:
