@@ -318,7 +318,7 @@ test('list_routines says what is due, what is done and what is next', async () =
   assert.match((await call(kit, 'list_routines', {})).content, /no routines set up/);
 
   await createRoutine(user, { text: 'Take the tablets', unit: 'day', starts_at: at('2026-09-01T09:00:00') });
-  await createRoutine(user, { text: 'Pay the rent', unit: 'month', starts_at: at('2027-01-01T09:00:00') });
+  await createRoutine(user, { text: 'Pay the rent', unit: 'month', starts_at: at('2099-01-01T09:00:00') });
 
   const all = (await call(kit, 'list_routines', {})).content;
   assert.match(all, /Take the tablets — Daily, DUE NOW/);
