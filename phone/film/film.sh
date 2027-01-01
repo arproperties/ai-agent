@@ -12,26 +12,25 @@ middle() { grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ' | awk 'NF
 find_it() { for _ in $(seq 10); do screen; XY=$(grep -iE "(text|content-desc)=\"($1)\"" $OUT/ui.txt | grep -E "class=\"[^\"]*${2:-}\"" | head -1 | middle); [ -n "$XY" ] && { echo "$1 at $XY" >> $OUT/film.txt; return 0; }; sleep 2; done; echo "MISSING $1" | tee -a $OUT/film.txt; shot missing; cp $OUT/ui.txt $OUT/missing.txt; exit 1; }
 place() { adb emu geo fix "$2" "$1" >/dev/null; } # lat lng
 box() { screen; grep 'class="android.widget.EditText"' $OUT/ui.txt | sed -n "$1p" | middle; }
-enter() { # as just installed, and signed in, up to the location screen
-  adb shell pm clear $APP >/dev/null; adb shell am start -W -n $APP/.MainActivity >/dev/null
-  for _ in $(seq 20); do [ -n "$(box 2)" ] && break; sleep 2; done
+enter() { # signed in, up to the location screen
+  for _ in 1 2 3 4; do
+    adb shell am start -W -n $APP/.MainActivity >/dev/null
+    for _ in $(seq 10); do TWO=$(box 2); [ -n "$TWO" ] && break 2; sleep 2; done; adb shell am force-stop $APP
+  done
+  [ -n "$TWO" ] || { echo "NO SIGN-IN PAGE" | tee -a $OUT/film.txt; shot missing; cp $OUT/ui.txt $OUT/missing.txt; exit 1; }
   adb shell input tap $(box 1); sleep 1; adb shell input text 'sam@example.com'; sleep 1
   adb shell input keyevent KEYCODE_TAB; sleep 1; adb shell input text 'made-up-for-the-film-1'; sleep 1; shot sign-in; adb shell input keyevent KEYCODE_ENTER
-  find_it "Agree and turn on location" Button
+  find_it "Agree and turn on location" Button; A=$XY; shot 1-ask
 }
 : > $OUT/film.txt
+adb shell settings put global hide_error_dialogs 1
 adb install -r "$1" && place 30.0770 -94.1290
-# Once to learn where the buttons are: looking for them takes seconds, which would be dead time in the film.
-enter; A=$XY; shot 1-ask; adb shell input tap $A
-find_it "While using the app" Button; B=$XY; shot 2-question; adb shell input tap $B
-find_it "Allow all the time" RadioButton; C=$XY; shot 3-page; adb shell input tap $C; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 6; shot 4-open
-# And once for the film, in pieces: each starts when the phone shows what it is about, so its waiting is not in the film.
-# Notices are allowed beforehand, so that its question does not stand over the others.
+# In pieces: each starts when the phone shows what it is about, so the phone's waiting is not in the film. Notices are
+# allowed beforehand, so that their question does not stand over the others.
 front() { for _ in $(seq 60); do adb shell dumpsys window | grep mCurrentFocus | grep -q "$1" && { sleep 1.5; return 0; }; sleep 0.5; done; echo "NEVER IN FRONT $1" | tee -a $OUT/film.txt; shot missing; exit 1; }
 rec() { adb shell rm -f /sdcard/film.mp4; adb shell screenrecord --size 720x1600 --bit-rate 6000000 /sdcard/film.mp4 & REC=$!; sleep 1.5; }
 cut() { adb shell pkill -INT screenrecord; wait $REC; sleep 1; adb pull /sdcard/film.mp4 $OUT/phone-$1.mp4 >/dev/null; }
-adb shell settings put global hide_error_dialogs 1
-adb shell pm clear $APP >/dev/null; adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
+adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 enter; adb shell settings put system show_touches 1; sleep 3
 rec; sleep 4; adb shell input tap $A; sleep 0.7; cut 1
 find_it "While using the app" Button; B=$XY; rec; sleep 1.5; adb shell input tap $B; sleep 0.7; cut 2
