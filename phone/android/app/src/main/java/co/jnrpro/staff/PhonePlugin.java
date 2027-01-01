@@ -1,10 +1,6 @@
 package co.jnrpro.staff;
 
-import android.annotation.SuppressLint;
 import android.content.Intent;
-import android.net.Uri;
-import android.os.PowerManager;
-import android.provider.Settings;
 import android.util.Log;
 import com.capgo.capacitor_background_geolocation.BackgroundGeolocationService;
 import com.getcapacitor.JSObject;
@@ -56,21 +52,6 @@ public class PhonePlugin extends Plugin {
         JSObject out = new JSObject();
         out.put("build", BuildConfig.VERSION_CODE);
         out.put("version", BuildConfig.VERSION_NAME);
-        out.put("unlimited", unlimited());
         call.resolve(out);
-    }
-
-    /** Some phones put an app they have not seen for a while to sleep, location and all. This asks them not to, once. */
-    @SuppressLint("BatteryLife")
-    @PluginMethod
-    public void stayAwake(PluginCall call) {
-        if (!unlimited()) {
-            getContext().startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        }
-        call.resolve();
-    }
-
-    private boolean unlimited() {
-        return getContext().getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getContext().getPackageName());
     }
 }

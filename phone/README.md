@@ -18,5 +18,13 @@ site is in the app at once; the app is built again only when something in this f
    `node phone/sign.mjs jnrpro-unsigned.apk server/app/jnrpro.apk "<that folder>"`
 3. Commit `server/app/jnrpro.apk` and deploy.
 
+For the Play Store take `jnrpro-unsigned.aab` from the same branch instead, sign it the same way
+(`node phone/sign.mjs jnrpro-unsigned.aab jnrpro.aab "<that folder>"`) and upload it in the Play Console. Google signs what it
+gives to the phones with a key of its own, so somebody who has the app from jnrpro.co removes that one first.
+
+What the Play Store wants of this app, and where it is: it says that an employer sees where its staff are (`isMonitoringTool`
+in the manifest), it does not ask the phone to be left awake, and `client/src/components/LocationGate.jsx` says "location" and
+"when the app is closed" before the phone asks its own question. The policy is at jnrpro.co/staff-privacy.html.
+
 The key is not in this repository and must never be. A phone takes an update only when it is signed with the same key.
 Phones do not update by themselves: staff open jnrpro.co/phone.html and install it again, over the one they have.

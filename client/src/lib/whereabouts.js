@@ -103,7 +103,7 @@ export function useWhereabouts() {
         words: {
           // Said by the phone itself, in the language of the app (client/i18n/records.js has them for the translators).
           following: words.__t('Your location is on while you work.'), stopped: words.__t('Your work location is off. Tap here to turn it on again.'),
-          always: words.__t('When your phone restarts, JNRPro can turn your work location on again by itself. On the next page, pick the first choice: “Allow all the time”.'),
+          always: words.__t('JNRPro collects your location even when the app is closed or not in use, so your manager can see which property you are at while you work. On the next page, pick the first choice: “Allow all the time”. After a restart of the phone it then also comes back by itself.'),
           signIn: words.__t('Open JNRPro and sign in again.'), jobs: words.__t('New jobs'), notices: words.__t('Messages and reminders'),
         },
       }).catch(() => { going = false; if (!gone) { setState('on'); tell({ state: 'lost' }); } });

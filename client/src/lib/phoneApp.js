@@ -13,7 +13,7 @@ const ask = (plugin, method, options = {}) => bridge().nativePromise(plugin, met
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 const KEY = 'jnrpro:phone-key'; // this phone's own key (server/phones.js); it opens nothing but its place and its notices
-const AWAKE = 'jnrpro:stay-awake'; // the phone was asked once not to put the app to sleep
+const AWAKE = 'jnrpro:stay-awake'; // the phone was asked once not to put the app to sleep (up to build 10: the Play Store does not allow it)
 const ALWAYS = 'jnrpro:all-the-time'; // and once to allow the location "all the time", so that it comes back by itself
 const kept = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* asked again next time */ } } };
 
@@ -72,8 +72,8 @@ export async function follow({ giveKey, heard, failed, words }) {
   }
   if (!kept.get(AWAKE)) {
     kept.set(AWAKE, '1');
-    const { unlimited } = await ask('Phone', 'info').catch(() => ({ unlimited: true }));
-    if (!unlimited) await ask('Phone', 'stayAwake').catch(() => {});
+    const { unlimited } = await ask('Phone', 'info').catch(() => ({}));
+    if (unlimited === false) await ask('Phone', 'stayAwake').catch(() => {});
   }
 }
 

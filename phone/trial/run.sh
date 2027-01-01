@@ -35,7 +35,6 @@ sleep 2
 adb logcat -c
 adb install -r "$1" > $OUT/install.txt 2>&1 && ok "it installs, signed by sign.mjs" || no "it does not install: $(tail -1 $OUT/install.txt)"
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $APP android.permission.$p; done
-adb shell cmd deviceidle whitelist +$APP >/dev/null
 place 30.0800 -94.1000
 # Opened with no signal: it says so, and comes by itself when there is one.
 adb shell cmd connectivity airplane-mode enable; sleep 4
@@ -57,6 +56,13 @@ n=$(count 'WHERE trial-key')
 ( for i in $(seq 1 75); do place "30.09$(printf %02d $i)" -94.1000; sleep 2; done ) & MOVES=$!
 more 'WHERE trial-key' $((n + 1)) 150 && ok "locked, screen off: it goes on ($(( $(count 'WHERE trial-key') - n )) places)" || no "locked: it stopped"
 kill $MOVES 2>/dev/null; wait $MOVES 2>/dev/null
+# In a pocket for a while Android saves power, and cuts off every app that nobody let stay awake. This one shows that it is on.
+adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle light | head -1 >> $T; adb shell dumpsys deviceidle whitelist | grep -q "user.*$APP" && no "the phone was told to leave it awake" || true
+n=$(count 'WHERE trial-key')
+( for i in $(seq 1 75); do place "30.13$(printf %02d $i)" -94.1000; sleep 2; done ) & MOVES=$!
+more 'WHERE trial-key' $((n + 1)) 150 && ok "the phone saves power: it goes on ($(( $(count 'WHERE trial-key') - n )) places)" || no "the phone saves power: it stopped"
+kill $MOVES 2>/dev/null; wait $MOVES 2>/dev/null
+adb shell dumpsys deviceidle unforce >/dev/null; adb shell dumpsys battery reset
 
 away() { # its window, swiped away
   TASK=$(adb shell dumpsys activity recents | grep -oE "Task\{[^}]*$APP[^}]*" | grep -oE '#[0-9]+' | head -1 | tr -d '#')

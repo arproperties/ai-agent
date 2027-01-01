@@ -8,6 +8,8 @@ const PHONE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(naviga
 /**
  * Work in JNRPro is done with the location on (server/whereabouts.js): until it is, this stands in front of the app.
  * It says what is kept and who sees it, before the phone asks its own question. Not for the admins, and not for tenants.
+ * In the installed app the first lines and the button are as the Play Store wants them ("location", "when the app is
+ * closed", what for, and a clear yes); the way to say no is to sign out.
  */
 export default function LocationGate({ onLogout }) {
   const { state, hours, turnOn, openSettings } = useWhereabouts();
@@ -19,7 +21,7 @@ export default function LocationGate({ onLogout }) {
       <div className="rise w-full max-w-sm rounded-3xl border border-stroke bg-surface p-6 text-center shadow-2xl">
         <span className={`mx-auto grid size-14 place-items-center rounded-full ${blocked ? 'bg-bad/15 text-bad' : 'bg-p1/15 text-p1'}`}>{blocked ? <MapPinOff size={26} /> : <MapPin size={26} />}</span>
         <p className="mt-4 text-lg font-medium">{blocked ? 'Location is off' : 'Turn on your location'}</p>
-        <p className="mt-1.5 text-sm text-mute">{blocked ? 'JNRPro opens for work only with the location on.' : 'JNRPro needs it while you work. Your phone asks you next: press Allow.'}</p>
+        <p className="mt-1.5 text-sm text-mute">{blocked ? 'JNRPro opens for work only with the location on.' : app ? 'JNRPro collects location data to show your manager which property you are at, when you were there for a job and how long you stayed, even when the app is closed or not in use.' : 'JNRPro needs it while you work. Your phone asks you next: press Allow.'}</p>
         {blocked ? (
           <ol className="mt-4 list-decimal space-y-1.5 rounded-2xl border border-stroke py-3 pl-8 pr-4 text-left text-sm">
             {app && PHONE === 'apple' && <><li>Press Open settings, then Location.</li><li>Pick Always, and turn on Precise Location.</li><li>Come back here.</li></>}
@@ -38,7 +40,7 @@ export default function LocationGate({ onLogout }) {
           </ul>
         )}
         <button onClick={blocked && app ? openSettings : turnOn} disabled={state === 'asking'} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-p1 to-p2 px-4 py-3 text-base font-medium text-white active:scale-[0.98] disabled:opacity-60">
-          {state === 'asking' ? <><Loader2 size={18} className="animate-spin" /> Press Allow on your phone</> : blocked ? (app ? 'Open settings' : 'Try again') : <><MapPin size={18} /> Turn on location</>}
+          {state === 'asking' ? <><Loader2 size={18} className="animate-spin" /> Press Allow on your phone</> : blocked ? (app ? 'Open settings' : 'Try again') : <><MapPin size={18} /> {app ? 'Agree and turn on location' : 'Turn on location'}</>}
         </button>
         <button onClick={onLogout} className="mt-2 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm text-mute hover:text-txt"><LogOut size={14} /> Sign out</button>
       </div>
