@@ -1,10 +1,16 @@
 package co.jnrpro.staff;
 
+import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.location.LocationManager;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Window;
+import androidx.core.location.LocationManagerCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.capgo.capacitor_background_geolocation.BackgroundGeolocationService;
@@ -71,6 +77,30 @@ public class PhonePlugin extends Plugin {
             signs.setAppearanceLightNavigationBars(light);
             call.resolve();
         });
+    }
+
+    /** Whether the location of the whole phone is switched on, and whether this app may have only a rough place. */
+    @PluginMethod
+    public void place(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("on", LocationManagerCompat.isLocationEnabled(getContext().getSystemService(LocationManager.class)));
+        out.put("rough", may(Manifest.permission.ACCESS_COARSE_LOCATION) && !may(Manifest.permission.ACCESS_FINE_LOCATION));
+        call.resolve(out);
+    }
+
+    private boolean may(String permission) {
+        return getContext().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** The phone's own page with that switch. */
+    @PluginMethod
+    public void openPlaceSwitch(PluginCall call) {
+        try {
+            getActivity().startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("This phone has no such page");
+        }
     }
 
     @PluginMethod

@@ -2,6 +2,7 @@ package co.jnrpro.staff;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 
@@ -21,6 +22,13 @@ public class MainActivity extends BridgeActivity {
     public void onStart() {
         super.onStart();
         Watch.visible = true;
+    }
+
+    /** Android may end the app while somebody is in its settings: the sign-in is then on the phone already, not half a minute later. */
+    @Override
+    public void onPause() {
+        CookieManager.getInstance().flush();
+        super.onPause();
     }
 
     @Override
