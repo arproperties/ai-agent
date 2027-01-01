@@ -87,7 +87,7 @@ const WAITING = {
   airbnb: ['airbnb', '/leasing/airbnb/count', 'dirty', 'To clean'],
   crew: ['workorders', '/leasing/crew/count', 'waiting', 'Waiting for you'],
   sms: ['sms', '/leasing/sms/unread', 'unread', 'Unread replies'],
-  portal: ['portal', '/leasing/portal/summary', 'waiting', 'New from tenants'],
+  portal: ['portal', '/leasing/portal/summary', 'all', 'New from tenants'],
   bonuses: ['bonuses', '/leasing/bonuses/count', 'waiting', 'To approve'],
 };
 

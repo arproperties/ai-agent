@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CreditCard, FileText, Home, Loader2, LogOut, MessageSquare, Palette, UserRound, Wrench, X } from 'lucide-react';
+import { CreditCard, FileText, Home, Loader2, LogOut, Mail, MessageSquare, Palette, Smartphone, UserRound, Wrench, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { dictateTo } from '../../lib/dictate';
 import { accountLook } from '../../lib/theme';
@@ -10,6 +10,7 @@ import { PortalHome, Payments, Repairs, Documents, Messages, Account } from './P
 import PortalInspection from './PortalInspection';
 import { GetApp } from './GetApp';
 import PhoneSignIn from './PhoneSignIn';
+import EmailSignIn, { waitsForOffice } from './EmailSignIn';
 import ColorPicker from '../ColorPicker';
 import LanguagePicker from '../LanguagePicker';
 import { accountLang } from '../../lib/say';
@@ -18,7 +19,7 @@ import { BOX, CARD, PRIMARY, ErrorLine } from './ui';
 
 // The tenant portal (/portal): a tenant's own account, apart from the staff app. Signing in is
 // its own (server/portal.js), with a cookie only /api/portal sees: with a phone number and a code, or an
-// email and password. /portal/invite/<key> is where an invited tenant chooses that password. Each section is a path of its own (/portal/payments…),
+// email and a password, which a tenant may choose by themselves. /portal/invite/<key> is where an invited tenant chooses that password. Each section is a path of its own (/portal/payments…),
 // so the phone's back button and a bookmark work as people expect.
 
 const SECTIONS = [
@@ -53,31 +54,19 @@ function Frame({ children, place }) {
 }
 
 function Login({ onIn, gone }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [withEmail, setWithEmail] = useState(false);
+  const [way, setWay] = useState(() => (waitsForOffice() ? 'email' : 'phone'));
   const { mine, all } = usePlaces();
   const here = mine || (all.length === 1 ? all[0] : null);
-  const go = async (e) => {
-    e.preventDefault();
-    setBusy(true); setError('');
-    try { await api.post('/portal/auth/login', { email, password }); onIn(); } catch (err) { setError(err.message); }
-    setBusy(false);
-  };
+  const offices = (here ? [here] : all).filter((p) => p.phone);
   return (
     <Frame place={here}>
-      {gone && <p role="status" className={`${CARD} mt-8 text-center text-sm`}>Your account is deleted. If you need one again, ask the leasing office.</p>}
-      {!withEmail ? <PhoneSignIn onIn={onIn} onEmail={() => setWithEmail(true)} offices={(here ? [here] : all).filter((p) => p.phone)} /> : <form onSubmit={go} className={`${CARD} mt-8 space-y-4`}>
-        <label className="block"><span className="mb-1.5 block text-sm">Email</span>
-          <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required className={BOX} /></label>
-        <label className="block"><span className="mb-1.5 block text-sm">Password</span>
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required className={BOX} /></label>
-        <ErrorLine error={error} />
-        <button disabled={busy} className={`${PRIMARY} w-full`}>{busy ? <Loader2 size={16} className="animate-spin" /> : 'Sign in'}</button>
-        <button type="button" onClick={() => setWithEmail(false)} className="w-full text-center text-sm text-p3 hover:underline">No password, or forgot it? Use your phone number</button>
-      </form>}
+      {gone && <p role="status" className={`${CARD} mt-8 text-center text-sm`}>Your account is deleted. If you need one again, make a new one here.</p>}
+      <div role="tablist" className="mb-3 mt-8 grid grid-cols-2 gap-1 rounded-full border border-stroke bg-surface p-1">
+        {[['phone', 'Phone number', Smartphone], ['email', 'Email', Mail]].map(([k, l, Ico]) => (
+          <button key={k} type="button" role="tab" aria-selected={way === k} onClick={() => setWay(k)} className={`flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-sm ${way === k ? 'bg-p1 font-medium text-white' : 'text-mute hover:text-txt'}`}><Ico size={15} className="shrink-0" /> {l}</button>
+        ))}
+      </div>
+      {way === 'phone' ? <PhoneSignIn onIn={onIn} onEmail={() => setWay('email')} offices={offices} /> : <EmailSignIn onIn={onIn} offices={offices} places={all} here={here} />}
       <div className="mt-4"><GetApp /></div>
     </Frame>
   );

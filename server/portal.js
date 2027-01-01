@@ -18,6 +18,7 @@ import { dictationRoute } from './dictation.js';
 import { dropDevice, dropDevices, hasDevice, makePass, manifestFor, passSession, saveDevice, tellTenant, tenantOf, withPhones } from './tenantApp.js';
 import { pushReady } from './push.js';
 import { askCode, enterCode } from './portalPhone.js';
+import { addPassword, codeAgain, enterSignup, forgot, listSignups, notYet, sayNo, sayYes, setForgotten, signUp, signupState } from './portalSignup.js';
 import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, sendTenantInspection, tenantInspection, tenantPhoto } from './tenantInspection.js';
 
 // The tenant portal: each tenant signs in to an account of their own and sees their lease, what
@@ -27,6 +28,7 @@ import { addTenantPhotos, dropTenantPhoto, inspectionDue, saveTenantInspection, 
 //
 //   1. A tenant signs in by themselves, with the phone number on their lease and a code by text (server/portalPhone.js).
 //      Their account is made then; it has no email and no password.
+//      Or they make an account with an email and a password, and prove who they are or wait for the office's yes (server/portalSignup.js).
 //   2. Or staff invite them (Tenant portal → Accounts). An invite link comes back; staff send it themselves, by
 //      WhatsApp or by text from here. Nothing is emailed (no silent email). The tenant opens /portal/invite/<key>
 //      and chooses a password, and may sign in with their email and that too. A forgotten one: a new link.
@@ -226,6 +228,9 @@ export async function login(email, password, key) {
   const a = await db.prepare('SELECT id, password_hash, status FROM portal_accounts WHERE lower(email) = ?').get(clean(email, 200).toLowerCase());
   if (!a?.password_hash || !(await verifyPassword(String(password ?? ''), a.password_hash))) {
     failed(key);
+    const why = await notYet(clean(email, 200).toLowerCase(), String(password ?? ''));
+    if (why === 'waiting') throw bad('The office has not said yes to your account yet. Please try again later, or call them.', 403);
+    if (why === 'no') throw bad('The office could not find you on a lease. Please call them.', 403);
     throw bad('Wrong email or password.', 401);
   }
   if (a.status === 'disabled') throw bad('Your portal access is turned off. Please contact the office.', 403);
@@ -769,7 +774,8 @@ export async function recordNotice(id, by) {
 export async function waiting() {
   const mine = theirRequests();
   const r = await db.prepare(`SELECT count(*)::int AS n ${REQUEST_FROM} WHERE r.staff_unread AND r.status <> 'closed'${mine ? ` AND ${mine.sql}` : ''}`).get(...(mine?.args || []));
-  return { waiting: r.n };
+  const signups = (await listSignups()).length;
+  return { waiting: r.n, signups, all: r.n + signups };
 }
 
 async function unreadOf(account) {
@@ -883,6 +889,24 @@ portalRoutes.post('/auth/code/enter', wrap(async (req, res) => {
   await startSession(req, res, r.id);
   res.json({ ok: true });
 }));
+// With an email and a password they choose now (server/portalSignup.js).
+portalRoutes.post('/auth/signup', wrap(async (req, res) => res.json((await signUp(req.body, req.ip)).answer)));
+portalRoutes.post('/auth/signup/again', wrap(async (req, res) => res.json((await codeAgain(req.body, req.ip)).answer)));
+portalRoutes.post('/auth/signup/enter', wrap(async (req, res) => {
+  await startSession(req, res, await enterSignup(req.body, req.ip));
+  res.json({ ok: true });
+}));
+portalRoutes.post('/auth/forgot', wrap(async (req, res) => res.json(forgot(req.body, req.ip).answer)));
+portalRoutes.post('/auth/forgot/enter', wrap(async (req, res) => {
+  await startSession(req, res, await setForgotten(req.body, req.ip));
+  res.json({ ok: true });
+}));
+portalRoutes.post('/auth/signup/state', wrap(async (req, res) => {
+  const r = await signupState(req.body, req.ip);
+  if (!r.id) return res.json(r);
+  await startSession(req, res, r.id);
+  res.json({ state: 'in' });
+}));
 portalRoutes.post('/auth/logout', wrap(async (req, res) => {
   const token = readCookie(req);
   if (token) await db.prepare('DELETE FROM portal_sessions WHERE token_hash = ?').run(sha(token));
@@ -924,6 +948,7 @@ portalRoutes.post('/push/on', wrap(async (req, res) => { await saveDevice(req.ac
 portalRoutes.post('/push/off', wrap(async (req, res) => { await dropDevice(req.account.id, req.body?.endpoint); res.json({ on: false }); }));
 portalRoutes.post('/push/test', wrap(async (req, res) => res.json({ sent: await tellTenant(req.account.tenant_id, { title: 'Notifications are on', body: 'You will hear here when the office does something for you.', tag: 'test' }) })));
 portalRoutes.post('/auth/password', wrap(async (req, res) => res.json(await changePassword(req.account, req.body?.current, req.body?.password))));
+portalRoutes.post('/auth/email', wrap(async (req, res) => res.json(await addPassword(req.account, req.body))));
 portalRoutes.post('/auth/delete', wrap(async (req, res) => {
   const done = await deleteAccount(req.account, req.body);
   res.clearCookie(COOKIE, { path: '/api/portal' });
@@ -980,6 +1005,9 @@ portalRoutes.use((req, res) => res.status(404).json({ error: 'Not found' }));
 export const portalStaffRoutes = Router();
 portalStaffRoutes.get('/portal/summary', wrap(async (req, res) => res.json(await waiting())));
 portalStaffRoutes.get('/portal/accounts', wrap(async (req, res) => res.json(await portalTenants(req.query))));
+portalStaffRoutes.get('/portal/signups', wrap(async (req, res) => res.json(await listSignups())));
+portalStaffRoutes.post('/portal/signups/:id/yes', wrap(async (req, res) => res.json(await sayYes(req.params.id, req.body?.tenant_id, req.user.id))));
+portalStaffRoutes.post('/portal/signups/:id/no', wrap(async (req, res) => res.json(await sayNo(req.params.id, req.user.id))));
 portalStaffRoutes.get('/portal/accounts/:id', wrap(async (req, res) => res.json(await portalTenant(req.params.id))));
 portalStaffRoutes.post('/portal/accounts/:id/invite', wrap(async (req, res) => res.json(await inviteTenant(req.params.id, req.body, req.user.id))));
 portalStaffRoutes.post('/portal/accounts/:id/invite/text', wrap(async (req, res) => res.json(await textInvite(req.params.id, req.body, req.user.id, base(req)))));

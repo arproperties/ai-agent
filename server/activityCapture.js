@@ -24,7 +24,7 @@ export const SKIP_TABLES = new Set([
   'staff_locations', 'staff_points', // where the staff's phones say they are, every minute
   'staff_phones', 'phone_notes', // the installed app's own traffic
   'sms_messages', 'sms_links', 'sms_talks', // every text is its own record, with who sent it; Telnyx's status changes are not anyone's doing
-  'portal_sessions', 'portal_codes', 'portal_devices', // a tenant's browser signed in, the code texted to sign in, and their phones
+  'portal_sessions', 'portal_codes', 'portal_signups', 'portal_devices', // a tenant's browser signed in, the code texted to sign in, those waiting for an account (the yes is written on the lease), and their phones
   'qb_sessions', 'qb_queue', 'qb_lists', 'qb_log', 'qb_looks', 'qb_sync', // QuickBooks' own traffic; what a person changed is logged where they changed it
 ]);
 // Columns whose change alone is not something a person did.

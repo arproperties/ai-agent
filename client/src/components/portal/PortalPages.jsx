@@ -738,6 +738,16 @@ export function Account({ onOut, onGone }) {
         <button disabled={busy === 'password'} className={PLAIN}>Change password</button>
       </form>}
 
+      {!p.has_password && <form onSubmit={(e) => { e.preventDefault(); run('password', async () => { await api.post('/portal/auth/email', { email: pw.email ?? p.email, password: pw.password }); setP({ ...p, has_password: true, login: pw.email ?? p.email }); setPw({ current: '', password: '' }); }, 'Saved. You can sign in with them now.'); }} className={`${CARD} space-y-3`}>
+        <p className="flex items-center gap-2 font-medium"><KeyRound size={17} className="text-p1" /> Sign in with an email and a password too</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block"><span className="mb-1.5 block text-sm">Email</span><input type="email" autoComplete="username" value={pw.email ?? p.email ?? ''} onChange={(e) => setPw({ ...pw, email: e.target.value })} required maxLength={200} className={BOX} /></label>
+          <label className="block"><span className="mb-1.5 block text-sm">New password (8 or more characters)</span><input type="password" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} required className={BOX} /></label>
+        </div>
+        <Note k="password" />
+        <button disabled={busy === 'password'} className={PLAIN}>Save</button>
+      </form>}
+
       <button onClick={onOut} className={`${PLAIN} w-full sm:w-auto`}><LogOut size={15} /> Sign out</button>
 
       <DeleteAccount onGone={onGone} hasPassword={p.has_password} />

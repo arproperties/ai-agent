@@ -62,7 +62,7 @@ export default function Sidebar({ onPlace, user, agents, filesOpen, expiring = 0
   const [portal, setPortal] = useState(0);
   useEffect(() => {
     if (!can('portal')) return undefined;
-    const look = () => api.get('/leasing/portal/summary').then((r) => setPortal(r.waiting)).catch(() => {});
+    const look = () => api.get('/leasing/portal/summary').then((r) => setPortal(r.all)).catch(() => {});
     look();
     const t = setInterval(look, 60000);
     return () => clearInterval(t);

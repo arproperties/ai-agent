@@ -18,10 +18,10 @@ const TRIES = 5;
 const AGAIN = 30; // seconds before the same phone gets another
 const now = () => Math.floor(Date.now() / 1000);
 const sha = (s) => createHash('sha256').update(s).digest('hex');
-const wrong = () => bad('That code is not right, or it ran out. Look at the newest text, or ask for a new code.');
+export const wrongCode = () => bad('That code is not right, or it ran out. Look at the newest text, or ask for a new code.');
 
 /** The ten digits of a US number, however it was typed. */
-function digitsOf(phone) {
+export function digitsOf(phone) {
   const d = String(phone ?? '').replace(/\D/g, '').slice(0, 20);
   const ten = d.length === 11 && d.startsWith('1') ? d.slice(1) : d;
   if (ten.length !== 10) throw bad('Type your whole phone number, with the area code.');
@@ -29,7 +29,7 @@ function digitsOf(phone) {
 }
 
 /** How often something may be tried: { key: times }, forgotten after a while. */
-function limiter(max, minutes) {
+export function limiter(max, minutes) {
   const seen = new Map();
   return (key) => {
     const t = Date.now();
@@ -44,7 +44,7 @@ function limiter(max, minutes) {
 const asksFromHere = limiter(40, 60);
 const asksForPhone = limiter(5, 60);
 const triesFromHere = limiter(60, 15);
-const slow = () => bad('Too many tries. Please wait a while and try again, or call the office.', 429);
+export const slow = () => bad('Too many tries. Please wait a while and try again, or call the office.', 429);
 
 /** The tenants a number lets in: [{ id, name, unit, building, booking_id }]. */
 async function tenantsWith(digits, today = todayHere()) {
@@ -90,16 +90,16 @@ export async function enterCode({ phone, code, tenant_id: picked } = {}, ip = ''
   // Every look at a code counts, so nobody can go through them all.
   const kept = await db.prepare('UPDATE portal_codes SET tries = tries + 1 WHERE phone = ? AND expires_at > ? AND tries < ? RETURNING code_hash').get(digits, now(), TRIES);
   const right = kept && typed.length === 6 && timingSafeEqual(Buffer.from(kept.code_hash), Buffer.from(sha(`${digits}:${typed}`)));
-  if (!right) throw wrong();
+  if (!right) throw wrongCode();
   const people = await tenantsWith(digits, today);
   const who = people.length === 1 ? people[0] : people.find((p) => p.id === Number(picked));
   if (!who && people.length) return { choose: people.map(({ id, name, unit, building }) => ({ id, name, unit, building })) };
-  if (!who) throw wrong();
+  if (!who) throw wrongCode();
   return tx(async () => {
     const had = await db.prepare('SELECT status FROM portal_accounts WHERE tenant_id = ?').get(who.id);
     const a = await db.prepare(`INSERT INTO portal_accounts (tenant_id, status) VALUES (?, 'active')
       ON CONFLICT (tenant_id) DO UPDATE SET status = 'active' WHERE portal_accounts.status <> 'disabled' RETURNING id`).get(who.id);
-    if (!a) throw wrong();
+    if (!a) throw wrongCode();
     await db.prepare('DELETE FROM portal_codes WHERE phone = ? OR expires_at < ?').run(digits, now());
     if (had?.status !== 'active' && who.booking_id) await logEvent(who.booking_id, 'portal_joined', 'Signed in to the tenant app with their phone number', null);
     return { id: a.id };

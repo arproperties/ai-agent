@@ -1,6 +1,6 @@
 import TalkBox from './TalkBox';
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Ban, CheckCircle2, Copy, FileText, Inbox, KeyRound, Loader2, Megaphone, MessageSquareText, Plus, RotateCcw, Search, Send, ShieldCheck, Smartphone, Trash2, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Ban, CheckCircle2, CircleAlert, Copy, FileText, Inbox, KeyRound, Loader2, Megaphone, MessageSquareText, Plus, RotateCcw, Search, Send, ShieldCheck, Smartphone, Trash2, Users } from 'lucide-react';
 import { canDo } from '../lib/actions';
 import { api } from '../lib/api';
 import { useSpots } from '../lib/at';
@@ -63,8 +63,8 @@ function Account({ id, onBack }) {
         <div className={`${CARD} space-y-3`}>
           <p className="font-medium">{access === 'active' ? 'Password link' : 'Invite to the portal'}</p>
           <p className="text-sm text-mute">{access === 'active'
-            ? 'They can sign in with their phone number and need no password. If they want one, or forgot it, make a link: they choose a new one with it, and the old one stops working.'
-            : 'They can sign up by themselves in the app, with the phone number on their lease. Or send a private link to choose a password: it works for 14 days. Nothing is emailed: send it yourself, or text it from here.'}</p>
+            ? 'They can sign in with their phone number, and choose a new password by themselves in the app. Or make a link: they choose a new one with it, and the old one stops working.'
+            : 'They can sign up by themselves in the app, with their phone number or with an email and a password. Or send a private link to choose a password: it works for 14 days. Nothing is emailed: send it yourself, or text it from here.'}</p>
           <label className="block"><span className="mb-1 block text-xs text-txt/80">Email they sign in with</span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} className={FIELD} /></label>
           <div className="flex flex-wrap gap-2">
@@ -105,20 +105,72 @@ function Account({ id, onBack }) {
   );
 }
 
-function Accounts() {
+// ---------- accounts tenants made, waiting for a yes ----------
+
+const Same = ({ ok, children }) => <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ${ok ? 'bg-ok/15 text-ok' : 'bg-warn/15 text-warn'}`}>{ok ? <CheckCircle2 size={11} /> : <CircleAlert size={11} />} {children}</span>;
+
+function Signup({ s, everybody, onDone }) {
+  const [who, setWho] = useState(s.people[0]?.id || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const p = s.people.find((x) => x.id === Number(who)) || everybody.find((x) => x.id === Number(who));
+  const same = s.people.find((x) => x.id === Number(who))?.same;
+  const say = async (word, body) => { setBusy(true); setError(''); try { onDone(await api.post(`/leasing/portal/signups/${s.id}/${word}`, body)); } catch (e) { setError(e.message); setBusy(false); } };
+  const name = (x) => x.name || x.full_name;
+  const list = [...s.people.map((x) => [x.id, `${x.name}, unit ${x.unit}`]), ...everybody.filter((x) => x.unit_no && !s.people.some((y) => y.id === x.id)).map((x) => [x.id, `${x.full_name}, unit ${x.unit_no}`])];
+  return (
+    <div className={`${CARD} space-y-3`}>
+      <div>
+        <p className="font-medium">{s.name}</p>
+        <p className="text-sm text-mute">Unit {s.unit_no}{s.place ? `, ${s.place}` : ''} · {usPhone(s.phone)} · {s.email} · {when(s.created_at)}</p>
+      </div>
+      <label className="block max-w-md"><span className="mb-1 block text-xs text-txt/80">Who is it?</span>
+        <Select value={who} onChange={(e) => setWho(e.target.value)} placeholder="Nobody fits. Pick the tenant" options={list} className={FIELD} /></label>
+      {p && same && <p className="flex flex-wrap gap-1.5">
+        <Same ok={same.name}>{same.name ? 'Same name' : 'Another name'}</Same><Same ok={same.unit}>{same.unit ? 'Same unit' : 'Another unit'}</Same>
+        <Same ok={same.phone}>{same.phone ? 'Same phone' : p.phone ? 'Another phone' : 'No phone on the lease'}</Same><Same ok={same.email}>{same.email ? 'Same email' : p.email ? 'Another email' : 'No email on the lease'}</Same>
+      </p>}
+      {s.sent && <p className="text-sm text-warn">A code went to the phone or email on their lease, and nobody has typed it in yet.</p>}
+      {p && <p className="text-sm text-mute">{p.phone ? 'Anybody can type a name and a number. Call the number on their lease first:' : 'There is no number on their lease. Ask to see their ID first.'}{p.phone && <> <a href={`tel:+1${String(p.phone).replace(/\D/g, '').slice(-10)}`} className="text-p3 hover:underline">{name(p)}, {usPhone(p.phone)}</a></>}</p>}
+      {p?.access === 'active' && <p className="text-sm text-warn">They already have an account. Yes gives it this email and password.</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        {canDo('add') && <button disabled={busy || !who} onClick={() => say('yes', { tenant_id: Number(who) })} className={PRIMARY}><CheckCircle2 size={15} /> Yes, let them in</button>}
+        {canDo('edit') && <button disabled={busy} onClick={() => confirm(`Say no to ${s.name}? They cannot sign in, and are asked to call the office.`) && say('no')} className={PLAIN}><Ban size={15} /> No</button>}
+      </div>
+    </div>
+  );
+}
+
+function Signups({ everybody, onSeen }) {
+  const [rows, setRows] = useState([]);
+  useEffect(() => { api.get('/leasing/portal/signups').then(setRows).catch(() => {}); }, []);
+  if (!rows.length) return null;
+  return (
+    <div className="max-w-3xl space-y-3">
+      <p className="font-medium">Waiting for your yes</p>
+      <p className="text-sm text-mute">They made an account in the tenant app. Once you say yes they see their lease, their balance and their documents, so be sure it is them.</p>
+      {rows.map((s) => <Signup key={s.id} s={s} everybody={everybody} onDone={(r) => { setRows(r); onSeen(); }} />)}
+    </div>
+  );
+}
+
+function Accounts({ onSeen }) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
   const [only, setOnly] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => { if (!open) api.get('/leasing/portal/accounts').then(setRows).catch((e) => setError(e.message)); }, [open]);
+  const [round, setRound] = useState(0);
+  useEffect(() => { if (!open) api.get('/leasing/portal/accounts').then(setRows).catch((e) => setError(e.message)); }, [open, round]);
   if (open) return <Account id={open} onBack={() => setOpen(null)} />;
   const term = q.trim().toLowerCase();
   const shown = (rows || []).filter((r) => (!only || r.access === only) && (!term || [r.full_name, r.email, r.phone, r.unit_no, r.building].join(' ').toLowerCase().includes(term)));
   const count = (k) => (rows || []).filter((r) => r.access === k).length;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-mute">Current tenants, and anyone who already has an account. They sign up by themselves in the Riley tenant app, with the phone number on their lease. Open one to send a link instead.</p>
+      <Signups everybody={rows || []} onSeen={() => { setRound(round + 1); onSeen(); }} />
+      <p className="text-sm text-mute">Current tenants, and anyone who already has an account. They sign up by themselves in the Riley tenant app, with their phone number or with an email and a password. Open one to send a link instead.</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-[14rem] flex-1">
           <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />
@@ -299,7 +351,13 @@ function Notices() {
 export default function TenantPortal() {
   const [tab, setTab] = useState('requests');
   const [waiting, setWaiting] = useState(0);
-  const look = () => api.get('/leasing/portal/summary').then((r) => setWaiting(r.waiting)).catch(() => {});
+  const [signups, setSignups] = useState(0);
+  const first = useRef(true);
+  const look = () => api.get('/leasing/portal/summary').then((r) => {
+    setWaiting(r.waiting); setSignups(r.signups);
+    if (first.current && !r.waiting && r.signups) setTab('accounts'); // what they came for
+    first.current = false;
+  }).catch(() => {});
   useEffect(() => { look(); }, [tab]);
   const tabs = [['requests', 'Requests', Inbox], ['accounts', 'Accounts', Users], ['notices', 'Notices', Megaphone]];
   return (
@@ -308,13 +366,13 @@ export default function TenantPortal() {
         <div className="flex gap-4 border-b border-stroke text-sm">
           {tabs.map(([k, l, Ico]) => (
             <button key={k} onClick={() => setTab(k)} className={`-mb-px flex items-center gap-1.5 border-b-2 pb-2 pt-1 ${tab === k ? 'border-p1 text-txt' : 'border-transparent text-mute hover:text-txt'}`}>
-              <Ico size={15} /> {l}{k === 'requests' && waiting > 0 && <span className="rounded-full bg-p1 px-1.5 text-[10px] text-white">{waiting}</span>}
+              <Ico size={15} /> {l}{(k === 'requests' ? waiting : k === 'accounts' ? signups : 0) > 0 && <span className="rounded-full bg-p1 px-1.5 text-[10px] text-white">{k === 'requests' ? waiting : signups}</span>}
             </button>
           ))}
         </div>
         <a href="/portal" target="_blank" rel="noreferrer" className="ml-auto text-xs text-p3 hover:underline">Tenants sign in at {window.location.host}/portal</a>
       </div>
-      {tab === 'requests' ? <Requests onSeen={look} /> : tab === 'accounts' ? <Accounts /> : <Notices />}
+      {tab === 'requests' ? <Requests onSeen={look} /> : tab === 'accounts' ? <Accounts onSeen={look} /> : <Notices />}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { BOX, CARD, PRIMARY, ErrorLine } from './ui';
 // (server/portalPhone.js). The page never says whether a number is a tenant's, so it says what to do when no text comes.
 
 /** An Android phone hands the code over by itself, after one tap; an iPhone offers it over its keyboard. */
-function useTextedCode(waiting, onCode) {
+export function useTextedCode(waiting, onCode) {
   useEffect(() => {
     if (!waiting || !('OTPCredential' in window)) return;
     const stop = new AbortController();
@@ -59,7 +59,7 @@ export default function PhoneSignIn({ onIn, offices, onEmail }) {
 
   if (step === 'who') {
     return (
-      <div className={`${CARD} mt-8 space-y-3`}>
+      <div className={`${CARD} space-y-3`}>
         <p className="font-medium">Which one are you?</p>
         {people.map((p) => (
           <button key={p.id} type="button" disabled={busy} onClick={() => enter(code, p.id)} className="flex w-full items-center gap-3 rounded-xl border border-stroke bg-surface-2 px-4 py-3 text-left hover:border-p1">
@@ -74,7 +74,7 @@ export default function PhoneSignIn({ onIn, offices, onEmail }) {
 
   if (step === 'code') {
     return (
-      <form onSubmit={(e) => { e.preventDefault(); enter(code); }} className={`${CARD} mt-8 space-y-4`}>
+      <form onSubmit={(e) => { e.preventDefault(); enter(code); }} className={`${CARD} space-y-4`}>
         <label className="block"><span className="mb-1.5 block text-sm">If <b dir="ltr">{usPhone(phone)}</b> is on a lease, a text with 6 digits is on its way. Type them here.</span>
           <input ref={box} inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={code} onChange={(e) => type(e.target.value)} maxLength={6} className={`${BOX} text-center text-2xl font-semibold tracking-[0.4em]`} /></label>
         <ErrorLine error={error} />
@@ -84,7 +84,8 @@ export default function PhoneSignIn({ onIn, offices, onEmail }) {
           <button type="button" onClick={() => { setStep('phone'); setError(''); }} className="text-p3 hover:underline">Change the number</button>
         </div>
         <div className="rounded-xl border border-stroke p-3 text-sm text-mute">
-          <p>No text after a minute? Then the office does not have this number on your lease. Call them and they will add it.</p>
+          <p>No text after a minute? Then the office does not have this number on your lease. Call them and they will add it, or make an account with your email.</p>
+          <button type="button" onClick={onEmail} className="mt-2 font-medium text-p3 hover:underline">Use my email</button>
           {offices.map((o) => <a key={o.slug} href={telOf(o.phone)} className="mt-2 flex items-center gap-2 font-medium text-p3"><Phone size={15} className="shrink-0" /><span className="min-w-0 truncate">{offices.length > 1 && `${o.name}, `}<span dir="ltr">{usPhone(o.phone)}</span></span></a>)}
         </div>
       </form>
@@ -92,14 +93,13 @@ export default function PhoneSignIn({ onIn, offices, onEmail }) {
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); ask(); }} className={`${CARD} mt-8 space-y-4`}>
+    <form onSubmit={(e) => { e.preventDefault(); ask(); }} className={`${CARD} space-y-4`}>
       <label className="block"><span className="mb-1.5 block text-sm">Your phone number</span>
         <input type="tel" autoComplete="tel-national" dir="ltr" value={phone} onChange={(e) => setPhone(typePhone(e.target.value))} placeholder="409-555-0100" maxLength={20} required className={`${BOX} text-lg`} /></label>
       <p className="text-sm text-mute">Use the number on your lease. The first time, this makes your account.</p>
       <ErrorLine error={error} />
       <button disabled={busy || phone.replace(/\D/g, '').length < 10} className={`${PRIMARY} w-full`}>{busy ? <Loader2 size={16} className="animate-spin" /> : 'Text me a code'}</button>
       <p className="text-xs text-mute">We send one text with a code. Message and data rates may apply.</p>
-      <button type="button" onClick={onEmail} className="w-full text-center text-sm text-p3 hover:underline">Sign in with email and password</button>
     </form>
   );
 }

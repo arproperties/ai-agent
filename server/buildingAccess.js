@@ -322,7 +322,8 @@ const ROUTES = [
   ['*', '/leasing/bonuses/rates', null], // every property's amounts
   ['*', '/leasing/bonuses/:id/[^/]+(?:/[^/]+)?', 'site'],
   // The tenant portal's office side (server/portal.js).
-  ['GET', '/leasing/portal/(?:summary|accounts|requests|places|announcements)', OPEN],
+  ['GET', '/leasing/portal/(?:summary|accounts|signups|requests|places|announcements)', OPEN],
+  ['POST', '/leasing/portal/signups/:id/(?:yes|no)', OPEN], // those of their own properties, checked in server/portalSignup.js
   ['POST', '/leasing/portal/announcements', OPEN], // to everyone: to everyone of theirs
   ['DELETE', '/leasing/portal/announcements/:id', OPEN], // checked there: one to every tenant of every property is not theirs to take down
   ['*', '/leasing/portal/accounts/:id(?:/.+)?', 'portaltenant'],

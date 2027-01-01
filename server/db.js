@@ -2458,6 +2458,18 @@ await db.exec(`
     tries INTEGER NOT NULL DEFAULT 0,
     sent_at BIGINT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS portal_signups ( -- somebody who made an account with an email and a password, until it is known to be them (portalSignup.js)
+    id SERIAL PRIMARY KEY,
+    key_hash TEXT NOT NULL UNIQUE, -- the browser it was made on
+    name TEXT NOT NULL, unit_no TEXT NOT NULL, place TEXT, building_ids INTEGER[], phone TEXT NOT NULL, email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting', -- waiting | yes | no
+    tenant_id INTEGER REFERENCES lease_tenants(id) ON DELETE CASCADE, -- whose phone or email the code went to; then who the office said they are
+    code_hash TEXT, code_expires BIGINT, code_sent BIGINT, tries INTEGER NOT NULL DEFAULT 0,
+    decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL, decided_at BIGINT,
+    created_at BIGINT DEFAULT ${NOW}
+  );
+  CREATE INDEX IF NOT EXISTS portal_signups_email ON portal_signups (email);
   CREATE TABLE IF NOT EXISTS portal_sessions (
     token_hash TEXT PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES portal_accounts(id) ON DELETE CASCADE,

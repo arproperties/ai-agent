@@ -87,6 +87,7 @@ const OVERRIDES = [
   [/^\/leasing\/calendar\/tours\/[^/]+\/confirm$/, 'add'], // a tour somebody asked for, booked
   [/^\/leasing\/(calendar\/sync|office-mail\/read)$/, null], // looking again at Airbnb and Vrbo
   [/^\/leasing\/portal\/accounts\/[^/]+\/access$/, 'edit'], // a tenant's portal access turned off or on
+  [/^\/leasing\/portal\/signups\/[^/]+\/no$/, 'edit'], // somebody who asked for an account and does not live here
   [/^\/leasing\/portal\/requests\/[^/]+\/(status|notice)$/, 'edit'], // a tenant's request closed or opened, or their notice written on the lease
   [/^\/leasing\/docs\/[^/]+\/share$/, 'edit'], // a lease document shown in the tenant portal, or not
   [/^\/leasing\/payments\/[^/]+\/file$/, 'edit'], // the slip of a payment already recorded
