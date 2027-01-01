@@ -144,7 +144,7 @@ export function useMessenger(me) {
 
   // "(2) Riley" in the browser tab, like WhatsApp Web
   useEffect(() => {
-    document.title = unread ? `(${unread}) JNRPro` : 'JNRPro';
+    document.title = unread ? `(${unread}) Riley` : 'Riley';
   }, [unread]);
 
   /** The screen has shown everything up to `id`: clear the badge and send the blue ticks. */

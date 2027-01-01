@@ -60,14 +60,14 @@ public class Watch extends JobService {
         if (always(c) && begun(c)) {
             try {
                 // The words are for a location that has not begun after all: Android wants a line on the screen either way.
-                c.startForegroundService(new Intent(c, BackgroundGeolocationService.class).putExtra("notificationTitle", "JNRPro"));
+                c.startForegroundService(new Intent(c, BackgroundGeolocationService.class).putExtra("notificationTitle", "Riley"));
                 return;
             } catch (RuntimeException e) {
                 Log.w(TAG, "The phone does not let it start by itself: " + e.getMessage());
             }
         }
         for (StatusBarNotification n : c.getSystemService(NotificationManager.class).getActiveNotifications()) if (OFF.equals(n.getTag())) return;
-        JobBell.show(c, "JNRPro", JobBell.stopped(c), "/", OFF, false);
+        JobBell.show(c, "Riley", JobBell.stopped(c), "/", OFF, false);
     }
 
     @SuppressWarnings("deprecation") // for an app's own services it still answers

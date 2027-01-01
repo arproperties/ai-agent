@@ -53,7 +53,7 @@ phoneRoutes.get('/notes', known, wrap(async (req, res) => res.json({ notes: awai
 export const getAppRoutes = Router();
 getAppRoutes.get('/jnrpro.apk', (req, res) => {
   if (!existsSync(APK)) { res.status(404).json({ error: 'The app is not here yet.' }); return; }
-  res.set({ 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="JNRPro.apk"', 'Cache-Control': 'no-cache' });
+  res.set({ 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="Riley.apk"', 'Cache-Control': 'no-cache' });
   res.sendFile(APK);
 });
 

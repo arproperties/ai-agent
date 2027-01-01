@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>JNRPro Staff</string>
+        <string>Riley</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,9 +21,9 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>JNRPro shows your manager and the office where you are while you work. With the app closed, that is only in working hours or while you are on a job. It is kept for 30 days.</string>
+	<string>Riley shows your manager and the office where you are while you work. With the app closed, that is only in working hours or while you are on a job. It is kept for 30 days.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>JNRPro shows your manager and the office where you are while you work.</string>
+	<string>Riley shows your manager and the office where you are while you work.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To add photos of a job.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

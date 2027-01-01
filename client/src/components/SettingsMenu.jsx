@@ -142,7 +142,7 @@ export default function SettingsMenu({ user, agents = [], onEditAgent, expiring 
             <span className="ml-auto text-[11px] text-mute" translate="no">{LANGS.find(([id]) => id === language())[1]}</span>
           </button>
           {/* So nobody forgets that it is on. */}
-          {sharing && <p className="flex w-full items-center gap-2.5 px-2.5 py-2 text-sm"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-ok/20 text-ok"><MapPin size={14} /></span> My location <span className="ml-auto text-[11px] text-mute">Shared while JNRPro is open</span></p>}
+          {sharing && <p className="flex w-full items-center gap-2.5 px-2.5 py-2 text-sm"><span className="grid size-7 shrink-0 place-items-center rounded-full bg-ok/20 text-ok"><MapPin size={14} /></span> My location <span className="ml-auto text-[11px] text-mute">Shared while Riley is open</span></p>}
         </div>
       )}
       {/* On the page itself, not in the sidebar, which on a phone slides away. */}

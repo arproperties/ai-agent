@@ -73,7 +73,7 @@ export async function noteFor(userIds, { title, body, url = '/', tag = null, lou
     // The same thing said again takes the place of the one still waiting, as it does on the phone's screen.
     if (tag) await db.prepare('DELETE FROM phone_notes WHERE phone = ? AND tag = ?').run(phone, tag);
     await db.prepare('INSERT INTO phone_notes (phone, title, body, url, tag, loud, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(phone, String(title || 'JNRPro').slice(0, 120), String(body || '').slice(0, 200), String(url).startsWith('/') ? String(url).slice(0, 300) : '/', tag, !!loud, now);
+      .run(phone, String(title || 'Riley').slice(0, 120), String(body || '').slice(0, 200), String(url).startsWith('/') ? String(url).slice(0, 300) : '/', tag, !!loud, now);
   }
   return phones.length;
 }

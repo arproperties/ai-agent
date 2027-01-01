@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { canPush, keyBytes, permission } from './push';
-import { shortName } from '../../../server/appName.js';
 import { addWay } from './addWay';
 
 // The tenants' app on a phone: the portal, put on the home screen from the page itself (server/tenantApp.js).
@@ -19,12 +18,12 @@ export const inApp = () => navigator.standalone === true || window.matchMedia('(
 const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const keep = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { /* a private window */ } };
 
-/** The name and picture the phone gives it: the property's, as soon as it is known. index.html starts it. */
+/** The name and picture the phone gives it, and the property's name on the tab, as soon as it is known. index.html starts it. */
 export function wearApp(place) {
   const set = (find, attr, value) => { const el = document.querySelector(find); if (el && el.getAttribute(attr) !== value) el.setAttribute(attr, value); };
   set('link[rel="manifest"]', 'href', `/api/portal/app.webmanifest${place?.slug ? `?place=${encodeURIComponent(place.slug)}` : ''}`);
-  set('meta[name="apple-mobile-web-app-title"]', 'content', place ? shortName(place.name) : 'My home');
-  document.title = place?.name || 'Tenant portal';
+  set('meta[name="apple-mobile-web-app-title"]', 'content', 'Riley');
+  document.title = place ? `Riley, ${place.name}` : 'Riley';
 }
 
 /** { how, install }: 'in' (it is the app), 'done' (just put there), 'button' (one press), 'iphone' or 'android' (they do it from a menu), or null on a computer. */

@@ -118,10 +118,10 @@ final class JobBell {
     private static void signedOut(Context c, String key) {
         SharedPreferences p = kept(c);
         if (!key.equals(p.getString("key", null))) return; // it has a new key already
-        String words = p.getString("signin", "Open JNRPro and sign in again.");
+        String words = p.getString("signin", "Open Riley and sign in again.");
         end(c);
         c.stopService(new Intent(c, BackgroundGeolocationService.class));
-        show(c, "JNRPro", words, "/", "signin", false);
+        show(c, "Riley", words, "/", "signin", false);
     }
 
     private static String read(InputStream in) throws Exception {

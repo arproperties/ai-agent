@@ -47,7 +47,7 @@ function Job({ w, onOpen, act, place }) {
         </form>
       ) : (
         <div className="mt-2 flex flex-wrap gap-2">
-          {w.assigned_user_id && w.stage !== 'in_progress' && <button onClick={() => act(() => api.post(`/leasing/work-orders/${w.id}/remind`), (r) => (r.rang ? `${w.assigned_to}’s phone is ringing.` : { bad: `${w.assigned_to} has notifications off, so nothing rang. Call them, and ask them to turn notifications on in JNRPro.` }))} className={SMALL}><BellRing size={13} /> Ring again</button>}
+          {w.assigned_user_id && w.stage !== 'in_progress' && <button onClick={() => act(() => api.post(`/leasing/work-orders/${w.id}/remind`), (r) => (r.rang ? `${w.assigned_to}’s phone is ringing.` : { bad: `${w.assigned_to} has notifications off, so nothing rang. Call them, and ask them to turn notifications on in Riley.` }))} className={SMALL}><BellRing size={13} /> Ring again</button>}
           <button onClick={() => setGiving({})} className={SMALL}><UserRound size={13} /> {w.assigned_to ? 'Give to somebody else' : 'Give it to somebody'}</button>
         </div>
       ))}
@@ -71,7 +71,7 @@ function Person({ p, place, onOpen, act, now: clockNow, onWhere }) {
         <p className="shrink-0 text-right text-xs text-mute"><span className="block text-txt">{p.done_today} done today</span>{p.done_week} in 7 days</p>
       </div>
       {p.where && <div className="mt-3 space-y-2"><WhereLine p={p.where} now={clockNow} onClick={onWhere} /><DayBar parts={p.where.today.strip} from={p.where.today.from} now={clockNow} /></div>}
-      {!p.rings && <p className="mt-3 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-xs"><BellOff size={14} className="mt-0.5 shrink-0 text-warn" /> Their phone does not ring yet. Ask them to open JNRPro on their phone and turn on notifications.</p>}
+      {!p.rings && <p className="mt-3 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-xs"><BellOff size={14} className="mt-0.5 shrink-0 text-warn" /> Their phone does not ring yet. Ask them to open Riley on their phone and turn on notifications.</p>}
       {p.jobs.length > 0 ? <ul className="mt-4 divide-y divide-stroke/60 border-t border-stroke/60 pt-3">{(all ? p.jobs : p.jobs.slice(0, 4)).map((w) => <Job key={w.id} w={w} onOpen={onOpen} act={act} place={place} />)}</ul>
         : <p className="mt-3 text-sm text-mute">Nothing to do right now.</p>}
       {p.jobs.length > 4 && !all && <button onClick={() => setAll(true)} className={`${SMALL} mt-3`}>Show all {p.jobs.length}</button>}

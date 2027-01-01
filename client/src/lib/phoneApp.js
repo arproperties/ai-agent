@@ -79,7 +79,7 @@ export async function follow({ giveKey, heard, failed, words }) {
   if (appKind() === 'android') await ask('Phone', 'begin', { url: `${site}/api/phone/notes`, key, ...words });
   const options = {
     url: `${site}/api/phone/where`, headers: { 'X-Phone-Key': key }, minIntervalMs: 30_000, distanceFilter: 0, networkFallback: true,
-    requestPermissions: false, backgroundTitle: 'JNRPro', backgroundMessage: words.following,
+    requestPermissions: false, backgroundTitle: 'Riley', backgroundMessage: words.following,
   };
   // It may still be going from before this page was loaded: it is stopped first, so that this page hears it too.
   for (let i = 0; ; i++) {

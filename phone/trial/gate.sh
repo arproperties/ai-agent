@@ -52,11 +52,11 @@ fresh; n=$(count 'PAGE gate Location is off'); tap "Agree and turn on location" 
 more 'PAGE gate Location is off' "$n" 15 && ok "no: it says that the location is off" || no "no: it says nothing"
 tap "Turn on location" Button; tap "Don.{1,3}t allow" Button; sleep 2
 tap "Turn on location" Button; front settings && ok "no twice: the button opens the settings" || no "no twice: the button does nothing"
-shot 10-settings; n=$(count 'PAGE gate open')
+shot 10-settings; n=$(count 'PAGE gate open'); out=$(count 'PAGE gate signed out')
 tap "Permissions"; tap "Location"; tap "Allow all the time" RadioButton; sleep 1; shot 11-in-settings; BACK; sleep 1; BACK; sleep 1; BACK; sleep 1
 adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$APP" || opens
 more 'PAGE gate open' "$n" 20 && ok "allowed in the settings: back in the app, it is open" || no "allowed in the settings, and the app stays shut"
-n=$(count 'PAGE gate signed out'); sleep 2; [ "$(tail -40 $L | grep -c 'PAGE gate signed out')" -eq 0 ] && ok "and nobody was signed out" || no "and they were signed out"
+sleep 2; [ "$(count 'PAGE gate signed out')" -eq "$out" ] && ok "and nobody was signed out" || no "and they were signed out"
 
 # The location of the whole phone is off: that is not a matter of permission, and it says so.
 adb shell cmd location set-location-enabled false; adb shell am force-stop $APP; sleep 1; n=$(count 'PAGE gate Your phone'); opens

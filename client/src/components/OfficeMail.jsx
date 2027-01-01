@@ -14,7 +14,7 @@ const ago = (ms) => { const n = Math.round((Date.now() - Number(ms)) / 60000); r
 
 const STEPS = [
   ['Go to', 'myaccount.google.com/security', 'signed in with the business Gmail, and turn on 2-Step Verification.'],
-  ['Then open', 'myaccount.google.com/apppasswords', 'type a name like JNRPro and press Create.'],
+  ['Then open', 'myaccount.google.com/apppasswords', 'type a name like Riley and press Create.'],
   ['Google shows 16 letters. Copy them into the box here and press Connect.'],
 ];
 

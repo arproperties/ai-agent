@@ -10,7 +10,7 @@ const field = 'glass w-full rounded-2xl px-4 py-3 outline-none placeholder:text-
 
 // There is no sign-up: accounts are created by the master. Sign in, forgot and reset only.
 const COPY = {
-  login: ['Sign in to JNRPro', 'For our managers, maintenance and cleaning staff', 'Sign in'],
+  login: ['Sign in to Riley', 'For our managers, maintenance and cleaning staff', 'Sign in'],
   forgot: ['Forgot your password?', "Enter your email and we'll send you a reset link", 'Send reset link'],
   reset: ['Set a new password', 'Choose a password with at least 8 characters', 'Save and sign in'],
 };

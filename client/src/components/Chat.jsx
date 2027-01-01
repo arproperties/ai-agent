@@ -12,7 +12,7 @@ import ResponsibilityCard from './ResponsibilityCard';
 import { usePush } from './Notifications';
 import { permission } from '../lib/push';
 import Composer from './Composer';
-import LiveVoice from './LiveVoice';
+import RileyCall from './RileyCall';
 import Sheet from './Sheet';
 import ShareSheet from './ShareSheet';
 import CarrySheet from './CarrySheet';
@@ -42,7 +42,7 @@ const IconBtn = ({ icon, label, onClick, className = '' }) => (
   </button>
 );
 
-export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [], fromOthers: [] }, onDueChanged, onConversation, onMenu, onHistory, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, onClose, onChanged }) {
+export default function Chat({ user, agents, folders, dm, conversationId, voiceEnabled, canCall = voiceEnabled, firstRun = false, expiring = [], due = { todos: [], routines: [], fromOthers: [] }, onDueChanged, onConversation, onMenu, onHistory, onNewChat, onOpenFiles, onOpenLists, menuBadge = 0, onClose, onChanged }) {
   const [convId, setConvId] = useState(conversationId);
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -50,7 +50,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
   const [status, setStatus] = useState('');
   const [toast, setToast] = useState('');
   const [voice, setVoice] = useState({ id: null, state: 'idle' }); // reply being read aloud
-  const [live, setLive] = useState(false); // hands-free voice mode is open
+  const [calling, setCalling] = useState(false); // on a voice call with Riley
   const [viewer, setViewer] = useState(null); // file open in the full-screen viewer
   const [details, setDetails] = useState(null); // file open in the details sheet
   const [chatFiles, setChatFiles] = useState(null); // list of this chat's attachments
@@ -117,12 +117,14 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
     }).catch((e) => flash(e.message));
   };
 
-  // onDelta: live voice mode starts reading the reply out while it is still arriving
-  const send = async (text, files, { voice, onDelta } = {}) => {
+  // heard: asked on a call (RileyCall), with what was said on it so far. The answer is given back for the voice to say.
+  const send = async (text, files, { voice, heard } = {}) => {
+    const spoken = heard !== undefined;
     stopSpeaking();
     const form = new FormData();
     if (convId) form.append('conversationId', convId);
     form.append('text', text);
+    if (spoken) { form.append('spoken', '1'); form.append('heard', heard); }
     files.forEach((f) => form.append('files', f));
     // The chats picked for this message. They are cleared as it goes: once sent they are the
     // conversation's, not the composer's, and the strip above the composer says so.
@@ -144,7 +146,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
     let reply = '';
     let agentId = null;
     let savedId = null; // the row id the server gave the reply, sent when sharing it
-    let failed = false; // an error is already on the bubble
+    let failed = ''; // an error is already on the bubble
     let acted = false; // a card was put in the chat, which is an answer in itself
     try {
       await streamChat(form, {
@@ -165,7 +167,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
           else if (event === 'carried') setCarrying(d.map((c) => c.title));
           else if (event === 'status') setStatus(d.label);
           else if (event === 'notice') flash(d.message);
-          else if (event === 'error') { failed = true; update({ error: d.message }); }
+          else if (event === 'error') { failed = d.message; update({ error: d.message }); }
           else if (event === 'sources') update({ sources: d });
           else if (event === 'done') {
             savedId = d.messageId;
@@ -180,12 +182,11 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             setStatus('');
             reply += d.text;
             update({ content: reply });
-            onDelta?.(reply, agentId);
           }
         },
       });
     } catch (e) {
-      if (e.name !== 'AbortError') { failed = true; update({ error: e.message }); }
+      if (e.name !== 'AbortError') { failed = e.message; update({ error: e.message }); }
     }
     // A turn that ends with no words used to leave the three dots bouncing for good, which
     // reads as "still coming" and gets the question asked again. Say what happened instead.
@@ -193,11 +194,11 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
     else if (!reply && !failed) update({ error: ctrl.signal.aborted ? 'Stopped before a reply came.' : 'No reply came through. Please ask again.' });
     update({ streaming: false, saved: savedId });
     // "…convert into pdf": the reply is the PDF's content, so open it straight away.
-    if (!voice && savedId && /\bpdf\b/i.test(text) && /<!--\s*doc\s*-->/i.test(reply)) setPdfOf({ id: savedId, content: reply });
+    if (!voice && !spoken && savedId && /\bpdf\b/i.test(text) && /<!--\s*doc\s*-->/i.test(reply)) setPdfOf({ id: savedId, content: reply });
     setBusy(false); setOrb('idle'); setStatus('');
     onConversation(null);
     if (voice && reply) say(reply, aid, agentId);
-    return { reply, agentId }; // live voice mode reads the reply out itself
+    return { reply, acted, error: failed };
   };
 
   // Delete, as in WhatsApp: the one message goes, here and on the server, and the agent
@@ -253,8 +254,8 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
             </span>
           </span>
         </div>
-        {voiceEnabled && (
-          <IconBtn icon="live" label="Live voice — hands free" onClick={() => { stopSpeaking(); setLive(true); }} />
+        {canCall && (
+          <IconBtn icon="phone" label="Call Riley" onClick={() => setCalling(true)} className="!text-p1" />
         )}
         {docIds.length > 0 && (
           <button onClick={showChatFiles} aria-label="Files in this chat" title="Files in this chat"
@@ -284,6 +285,11 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
                 {firstRun ? 'Start with one of these. The right agent answers.' : 'Ask anything. The right agent will answer.'}
               </span>
             </div>
+            {canCall && (
+              <button onClick={() => setCalling(true)} className="flex h-12 items-center gap-2.5 rounded-full bg-p1 px-7 font-medium text-white shadow-lg transition hover:brightness-110 active:scale-95">
+                <Icon name="phone" size={19} /> Call Riley
+              </button>
+            )}
             <div className="flex -space-x-2">
               {agents.slice(0, 7).map((a) => <Avatar key={a.id} icon={a.icon} color={a.color} size={30} className="ring-2 ring-bg" />)}
             </div>
@@ -431,8 +437,8 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
           onVoiceState={(s) => { stopSpeaking(); setOrb(s); }} onError={flash} />
       </div>
 
-      {live && (
-        <LiveVoice onAsk={(text, onDelta) => send(text, [], { onDelta })} onClose={() => setLive(false)} onError={flash} />
+      {calling && (
+        <RileyCall user={user} conversationId={convId} onAsk={(text, heard) => send(text, [], { heard })} onClose={() => setCalling(false)} />
       )}
 
       {chatFiles && (

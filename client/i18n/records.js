@@ -14,5 +14,5 @@ export const RECORDS = [
   'Move-out', 'none',
   'House rules', 'Signed lease', 'Deposit given back',
   // Said by the phone itself, in the installed app (client/src/lib/whereabouts.js).
-  'Your location is on while you work.', 'Your work location is off. Tap here to turn it on again.', 'Open JNRPro and sign in again.', 'New jobs', 'Messages and reminders', 'Lease', 'Receipt', 'Inspection',
+  'Your location is on while you work.', 'Your work location is off. Tap here to turn it on again.', 'Open Riley and sign in again.', 'New jobs', 'Messages and reminders', 'Lease', 'Receipt', 'Inspection',
 ];

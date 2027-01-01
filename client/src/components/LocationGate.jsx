@@ -12,14 +12,14 @@ function StillMissing({ state }) {
   if (state === 'switch') {
     return (
       <ol className="mt-4 list-decimal space-y-1.5 rounded-2xl border border-stroke py-3 pl-8 pr-4 text-left text-sm">
-        <li>Swipe down from the top of the screen.</li><li>Press Location, so that it lights up.</li><li>JNRPro then opens by itself.</li>
+        <li>Swipe down from the top of the screen.</li><li>Press Location, so that it lights up.</li><li>Riley then opens by itself.</li>
       </ol>
     );
   }
   if (state === 'blocked') {
     return (
       <ol className="mt-4 list-decimal space-y-1.5 rounded-2xl border border-stroke py-3 pl-8 pr-4 text-left text-sm">
-        <li>Press the button. If your phone asks, press While using the app.</li><li>If it opens the settings, press Permissions, then Location.</li><li>Pick Allow all the time, and turn on Use precise location.</li><li>Go back. JNRPro then opens by itself.</li>
+        <li>Press the button. If your phone asks, press While using the app.</li><li>If it opens the settings, press Permissions, then Location.</li><li>Pick Allow all the time, and turn on Use precise location.</li><li>Go back. Riley then opens by itself.</li>
       </ol>
     );
   }
@@ -32,7 +32,7 @@ function StillMissing({ state }) {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-sm">Pick the first one on the next page and go back. JNRPro then opens by itself.</p>
+      <p className="mt-3 text-sm">Pick the first one on the next page and go back. Riley then opens by itself.</p>
     </>
   );
 }
@@ -52,10 +52,10 @@ export default function LocationGate({ onLogout }) {
   const second = state === 'always' || state === 'asking-always';
   const blocked = state === 'blocked' || state === 'switch';
   const title = state === 'switch' ? 'Your phone’s location is switched off' : blocked ? 'Location is off' : second ? 'One more: Allow all the time' : 'Turn on your location';
-  const about = state === 'switch' ? 'JNRPro may use it, but it is off for the whole phone.'
-    : blocked ? 'JNRPro opens for work only with the location on.'
-      : app ? 'JNRPro collects location data to show your manager which property you are at, even when the app is closed or not in use.'
-        : 'JNRPro shows your manager which property you are at while it is open. Your phone asks you next: press Allow.';
+  const about = state === 'switch' ? 'Riley may use it, but it is off for the whole phone.'
+    : blocked ? 'Riley opens for work only with the location on.'
+      : app ? 'Riley collects location data to show your manager which property you are at, even when the app is closed or not in use.'
+        : 'Riley shows your manager which property you are at while it is open. Your phone asks you next: press Allow.';
   return (
     <div role="dialog" aria-modal="true" aria-label="Location" className="fixed inset-0 z-[80] flex justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-md">
       <div className="rise mb-0 mt-auto h-fit w-full max-w-sm sm:my-auto rounded-3xl border border-stroke bg-surface p-6 text-center shadow-2xl">
@@ -70,7 +70,7 @@ export default function LocationGate({ onLogout }) {
         {android && (blocked || second) ? <StillMissing state={state} /> : blocked ? (
           <ol className="mt-4 list-decimal space-y-1.5 rounded-2xl border border-stroke py-3 pl-8 pr-4 text-left text-sm">
             {app && PHONE === 'apple' && <><li>Press Open settings, then Location.</li><li>Pick Always, and turn on Precise Location.</li><li>Come back here.</li></>}
-            {!app && PHONE === 'apple' && <><li>Open Settings, then Privacy & Security, then Location Services, and turn it on.</li><li>In that list open Safari Websites (or JNRPro). Pick While Using the App, and turn on Precise Location.</li><li>Come back here and press Try again.</li></>}
+            {!app && PHONE === 'apple' && <><li>Open Settings, then Privacy & Security, then Location Services, and turn it on.</li><li>In that list open Safari Websites (or Riley). Pick While Using the App, and turn on Precise Location.</li><li>Come back here and press Try again.</li></>}
             {!app && PHONE === 'android' && <><li>Swipe down from the top and turn on Location.</li><li>In Chrome press the icon left of the address, then Permissions, then Location, and Allow.</li><li>Come back here and press Try again.</li></>}
             {PHONE === 'computer' && <><li>Press the icon left of the address at the top.</li><li>Set Location to Allow.</li><li>Come back here and press Try again.</li></>}
           </ol>

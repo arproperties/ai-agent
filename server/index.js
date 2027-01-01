@@ -7,6 +7,7 @@ import { transcribe, ask } from './ai.js';
 import { dictationRoute } from './dictation.js';
 import { spoken, prepare, cachedPath, claim, streamTo } from './tts.js';
 import { command } from './voiceCommand.js';
+import { startCall } from './call.js';
 import { authRoutes, requireUser, requireMaster } from './auth.js';
 import { getAppRoutes, myPhoneRoutes, phoneRoutes } from './phoneApp.js';
 import { myLocationRoutes, startWhereabouts, whereRoutes } from './whereabouts.js';
@@ -422,6 +423,10 @@ app.post('/api/voice/dictate', ...dictationRoute({ who: (req) => `staff:${req.us
 // Voice control: what was said, and what is on the speaker's screen, into presses on it. Not Riley: see voiceCommand.js.
 app.post('/api/voice/command', wrap(async (req, res) => {
   res.json(await command(req.body));
+}));
+// Calling Riley: opens the live voice line. What is asked on it goes through /api/chat.
+app.post('/api/voice/call', wrap(async (req, res) => {
+  res.json(await startCall(req.user, req.body));
 }));
 // Reading a reply aloud is two calls: register the text, then stream the audio.
 app.post('/api/voice/speak', wrap(async (req, res) => {

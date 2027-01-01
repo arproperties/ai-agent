@@ -44,7 +44,7 @@ function CheckrKey({ v, onSaved }) {
     if (live && !confirm('Turn on real background checks?\n\nFrom now on, Send background check contacts the real person. They pay Checkr, and a real report comes back.')) return;
     run(() => api.put('/leasing/applications/settings/checkr', { key }));
   };
-  const remove = () => confirm('Remove the key from JNRPro?\n\nNew background checks go back to how the server is set up. The key keeps working at Checkr until you turn it off there.')
+  const remove = () => confirm('Remove the key from Riley?\n\nNew background checks go back to how the server is set up. The key keeps working at Checkr until you turn it off there.')
     && run(() => api.del('/leasing/applications/settings/checkr'));
   return (
     <form onSubmit={save} className={`${CARD} space-y-3`}>

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">JNRPro Staff</string>
-    <string name="title_activity_main">JNRPro Staff</string>
+    <string name="app_name">Riley</string>
+    <string name="title_activity_main">Riley</string>
     <string name="package_name">co.jnrpro.staff</string>
     <string name="custom_url_scheme">co.jnrpro.staff</string>
     <!-- The line at the top of the phone while its location is on. -->

@@ -11,7 +11,6 @@ import { getWorkOrder, updateWorkOrder } from '../server/workOrders.js';
 import { onPayment, onWorkOrder } from '../server/smsAuto.js';
 import { addAnnouncement, inviteTenant, officeMessage, officeReply, portalRoutes, portalTenant, portalTenants, reportRepair, sendRequest, setAccess, shareDocument } from '../server/portal.js';
 import { makePass, manifestFor, passSession } from '../server/tenantApp.js';
-import { shortName } from '../server/appName.js';
 import { addWay } from '../client/src/lib/addWay.js';
 
 test.after(() => closeDb());
@@ -67,11 +66,6 @@ async function signedIn(srv, tenantId, staff, name) {
   return me;
 }
 
-test('the name under the icon is short, whatever the property is called', () => {
-  const names = { 'The Gates at Pine Hill': 'Pine Hill', 'The Palms of Irving': 'Irving', 'Amber Creek Apartments': 'Amber Creek', 'Port Arthur Town Homes': 'Port Arthur', 'Amberlyn Homes': 'Amberlyn', Riverside: 'Riverside', 'The Lofts': 'Lofts', '': '' };
-  for (const [name, short] of Object.entries(names)) assert.equal(shortName(name), short);
-});
-
 test('the arrow points at the right button on each phone', () => {
   const iphone = (rest) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`;
   const android = (rest, more = '') => `Mozilla/5.0 (Linux; Android 10; K${more}) AppleWebKit/537.36 (KHTML, like Gecko) ${rest}`;
@@ -94,10 +88,10 @@ test('the phone is told the property’s name and the tenants’ own icon, with 
     const r = await srv.browser().get('/app.webmanifest?place=the-gates-at-pine-hill');
     assert.equal(r.status, 200);
     assert.match(r.headers.get('content-type'), /manifest\+json/);
-    assert.deepEqual([r.body.name, r.body.short_name, r.body.start_url, r.body.scope, r.body.display], ['The Gates at Pine Hill', 'Pine Hill', '/portal', '/portal', 'standalone']);
+    assert.deepEqual([r.body.name, r.body.short_name, r.body.start_url, r.body.scope, r.body.display], ['Riley, The Gates at Pine Hill', 'Riley', '/portal', '/portal', 'standalone']);
     assert.ok(r.body.icons.every((i) => i.src.startsWith('/icons/home-')));
-    assert.equal((await manifestFor('no-such-place')).name, 'Tenant portal', 'an unknown property has no name made up for it');
-    assert.equal((await manifestFor()).short_name, 'My home');
+    assert.equal((await manifestFor('no-such-place')).name, 'Riley', 'an unknown property has no name made up for it');
+    assert.equal((await manifestFor()).short_name, 'Riley');
   } finally { await srv.close(); }
 });
 

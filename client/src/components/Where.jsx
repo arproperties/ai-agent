@@ -104,13 +104,13 @@ function Day({ p, d, day, today, onDay, onClose, now }) {
               <span className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white ${x.at_property ? 'bg-ok' : 'bg-warn'}`}>{n}</span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap justify-between gap-x-3"><span className="font-medium">{x.place || 'Another place'}</span><span className="font-medium">{long(x.to - x.from)}</span></span>
-                <span className="block text-xs text-mute">{clock(x.from)} to {clock(x.to)}{x.unseen > 0 && ` · JNRPro was closed for ${long(x.unseen)} of it`}</span>
+                <span className="block text-xs text-mute">{clock(x.from)} to {clock(x.to)}{x.unseen > 0 && ` · Riley was closed for ${long(x.unseen)} of it`}</span>
                 {x.felt > 300 && <span className="block text-xs text-mute">Phone moving {long(x.moved)}, still {long(Math.max(60, x.felt - x.moved))}</span>}
                 {!x.at_property && <a href={`https://www.google.com/maps?q=${x.lat.toFixed(6)},${x.lng.toFixed(6)}`} target="_blank" rel="noreferrer" className="text-xs text-p3 hover:underline">See what is there</a>}
               </span>
             </li>)) : (
             <li key={i} className="flex gap-3 text-xs text-mute"><span className="grid w-6 shrink-0 place-items-center"><span className="h-full min-h-4 border-l-2 border-dotted border-p2" /></span>
-              <span>{x.miles > 0 ? `On the way, ${long(x.to - x.from)}, ${x.miles} miles` : `On the way, ${long(x.to - x.from)}`}{x.unseen > 0 && ', JNRPro was closed'}</span></li>)))}</ol>
+              <span>{x.miles > 0 ? `On the way, ${long(x.to - x.from)}, ${x.miles} miles` : `On the way, ${long(x.to - x.from)}`}{x.unseen > 0 && ', Riley was closed'}</span></li>)))}</ol>
         </div>}
       </>}
     </section>
@@ -165,7 +165,7 @@ export default function Where({ start = null }) {
           ) : canDo('add') && d.properties.length > 0 && (
             <button onClick={() => setSpot({ building_id: (left[0] || d.properties[0]).building_id, name: '' })} className="flex items-center gap-1.5 rounded-full border border-stroke px-3.5 py-2 text-xs hover:bg-white/5"><MapPinPlus size={14} /> {left.length ? `Put ${left[0].name} on the map` : 'Move a property or add its office'}</button>
           )}
-          <p className="text-xs text-mute">A phone knows where it is to about 30 to 60 feet: enough for the property, not for which unit. In a browser a phone says nothing while JNRPro is closed or the screen is locked. With the app installed it goes on. A phone left on a table counts as still, even while they work.</p>
+          <p className="text-xs text-mute">A phone knows where it is to about 30 to 60 feet: enough for the property, not for which unit. In a browser a phone says nothing while Riley is closed or the screen is locked. With the app installed it goes on. A phone left on a table counts as still, even while they work.</p>
         </div>
         <div className="space-y-3">
           {p ? <Day p={p} d={one} day={on} today={today} onDay={setDay} onClose={() => { setWho(null); setDay(null); }} now={d.now} /> : d.people.length ? d.people.map((x) => {
@@ -178,7 +178,7 @@ export default function Where({ start = null }) {
                   <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium" translate="no">{x.name}</span><span className="block truncate text-xs text-mute">{[role, x.properties.join(', ')].filter(Boolean).join(' · ')}</span></span>
                 </span>
                 <WhereLine p={x} now={d.now} />
-                <span className="flex items-center gap-1.5 text-xs text-mute"><Smartphone size={12} className={x.app ? 'text-ok' : ''} /> {x.app ? 'Has the app: seen also when it is closed' : 'No app yet: seen only while JNRPro is open'}</span>
+                <span className="flex items-center gap-1.5 text-xs text-mute"><Smartphone size={12} className={x.app ? 'text-ok' : ''} /> {x.app ? 'Has the app: seen also when it is closed' : 'No app yet: seen only while Riley is open'}</span>
                 <DayBar parts={x.today.strip} from={x.today.from} now={d.now} />
                 {(x.today.at_property > 0 || x.today.jobs > 0) && <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-mute">
                   {x.today.at_property > 0 && <span>{long(x.today.at_property)} at a property today</span>}
@@ -194,7 +194,7 @@ export default function Where({ start = null }) {
       {d.may_switch && (
         <button onClick={flip} role="switch" aria-checked={d.on} className={`${CARD} flex w-full items-center gap-3 text-left`}>
           <MapPin size={18} className={d.on ? 'text-ok' : 'text-mute'} />
-          <span className="min-w-0 flex-1 text-sm"><span className="block font-medium">Location required for all staff</span><span className="block text-xs text-mute">They cannot use JNRPro until it is on. Admins and tenants are never asked.</span></span>
+          <span className="min-w-0 flex-1 text-sm"><span className="block font-medium">Location required for all staff</span><span className="block text-xs text-mute">They cannot use Riley until it is on. Admins and tenants are never asked.</span></span>
           <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${d.on ? 'bg-ok' : 'bg-white/20'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white transition-all ${d.on ? 'left-[22px]' : 'left-0.5'}`} /></span>
         </button>
       )}

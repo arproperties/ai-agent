@@ -33,15 +33,15 @@ const sectionOf = () => {
 };
 
 // The property's own name over the portal; the app's when nobody knows yet which it is.
-const Brand = ({ place, className = '' }) => <p className={`truncate text-p1 ${place ? 'text-sm font-semibold' : 'text-xs font-semibold tracking-[0.2em]'} ${className}`}>{place?.name || 'JNRPRO'}</p>;
+const Brand = ({ place, className = '' }) => <p className={`truncate text-p1 ${place ? 'text-sm font-semibold' : 'text-xs font-semibold tracking-[0.2em]'} ${className}`}>{place?.name || 'RILEY'}</p>;
 
 function Frame({ children, place }) {
   return (
     <div className="relative z-[60] h-full overflow-y-auto bg-bg text-txt">
       <div className="mx-auto max-w-md px-4 pb-16 pt-[calc(env(safe-area-inset-top)+3rem)]">
         <Logo size={56} className="mx-auto" />
-        <h1 className="mt-4 text-center text-2xl font-semibold">Tenant portal</h1>
-        <Brand place={place} className="mt-1 text-center" />
+        <h1 translate="no" className="mt-4 text-center text-2xl font-semibold">Riley</h1>
+        <p className="mt-1 truncate text-center text-sm font-semibold text-p1">{place?.name || 'Tenant portal'}</p>
         {children}
         <div className="mt-6"><LanguagePicker small /></div>
         <p className="mt-4 text-center text-xs text-mute"><a href={privacyOf(place)} target="_blank" rel="noreferrer" className="underline">Privacy policy</a></p>

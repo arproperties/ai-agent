@@ -346,7 +346,7 @@ export default function App() {
         <>
           {helper.open && (
             <div className="sky fixed inset-0 z-50 flex flex-col overflow-hidden md:inset-auto md:bottom-24 md:right-5 md:h-[min(680px,calc(100dvh-7.5rem))] md:w-[420px] md:rounded-3xl md:border md:border-stroke md:shadow-2xl">
-              <Chat key={helper.key} user={me} agents={agents} folders={config.folders} dm={dm} conversationId={helper.id} voiceEnabled={false}
+              <Chat key={helper.key} user={me} agents={agents} folders={config.folders} dm={dm} conversationId={helper.id} voiceEnabled={false} canCall={config.voice}
                 expiring={[]} onOpenFiles={() => { setHelper((h) => ({ ...h, open: false })); setPanel('files'); }} onOpenLists={() => { setHelper((h) => ({ ...h, open: false })); setPanel('todos'); }}
                 onDueChanged={loadDue} onConversation={(id) => { if (id) setHelper((h) => ({ ...h, id })); loadConvs(); }}
                 onNewChat={() => setHelper({ open: true, key: Date.now(), id: null })} onClose={() => setHelper((h) => ({ ...h, open: false }))}

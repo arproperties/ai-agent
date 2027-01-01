@@ -64,7 +64,7 @@ self.addEventListener('push', (event) => {
   if (data.url?.startsWith('/portal')) self.navigator.setAppBadge?.().catch(() => {}); // a dot on the tenants' app, gone when they open it
   event.waitUntil(self.registration.getNotifications({ tag })
     .then((open) => open.forEach((n) => n.close()), () => {})
-    .then(() => self.registration.showNotification(data.title || 'JNRPro', {
+    .then(() => self.registration.showNotification(data.title || 'Riley', {
     body: data.body || 'You have a new message',
     // The tag is the chat. A second message from the same chat replaces the first rather
     // than stacking up ten notices while someone is typing a paragraph one line at a time.

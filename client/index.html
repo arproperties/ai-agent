@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <title>JNRPro</title>
+    <title>Riley</title>
     <meta name="description" content="Property management: leases, tenants, repairs and cleaning" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="color-scheme" content="light" />
@@ -21,7 +21,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="JNRPro" />
+    <meta name="apple-mobile-web-app-title" content="Riley" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
   </head>
@@ -36,9 +36,9 @@
           put('link[rel="apple-touch-icon"]', 'href', '/icons/home-apple-180.png');
           put('link[rel="icon"]', 'href', '/icons/home-192.png');
           put('link[rel="icon"]', 'type', 'image/png');
-          put('meta[name="apple-mobile-web-app-title"]', 'content', 'My home');
+          put('meta[name="apple-mobile-web-app-title"]', 'content', 'Riley');
           put('meta[name="apple-mobile-web-app-status-bar-style"]', 'content', 'default');
-          document.title = (own && own.name) || 'Tenant portal';
+          document.title = own && own.name ? 'Riley, ' + own.name : 'Riley';
           addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.tenantInstall = e; dispatchEvent(new Event('tenant-install')); });
         }
       } catch (e) {}

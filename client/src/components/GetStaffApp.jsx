@@ -29,7 +29,7 @@ export default function GetStaffApp() {
   if (KIND === 'android') return d.android ? (
     <a href="/phone.html" className={CARD}>
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-p1/20 text-p1"><Smartphone size={18} /></span>
-      <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Install the JNRPro app</span><span className="block text-xs text-mute">It rings for new jobs, and works with the phone locked.</span></span>
+      <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Install the Riley app</span><span className="block text-xs text-mute">It rings for new jobs, and works with the phone locked.</span></span>
     </a>
   ) : null;
   const on = !!d.heard && d.now - d.heard < HEARD;
@@ -40,7 +40,7 @@ export default function GetStaffApp() {
           <span className="grid size-10 shrink-0 place-items-center rounded-full bg-p1/20 text-p1"><MapPin size={18} /></span>
           {d.heard
             ? <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Your location app has stopped</span><span className="block text-xs text-mute">Open Traccar Client once, and it goes on.</span></span>
-            : <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Keep my location on</span><span className="block text-xs text-mute">Also with JNRPro closed or the phone locked. Three steps, once.</span></span>}
+            : <span className="min-w-0 flex-1"><span className="block text-sm font-medium">Keep my location on</span><span className="block text-xs text-mute">Also with Riley closed or the phone locked. Three steps, once.</span></span>}
         </button>
       )}
       {open && createPortal(<Steps d={d} on={on} look={look} onClose={() => setOpen(false)} />, document.body)}
@@ -63,18 +63,18 @@ function Steps({ d, on, look, onClose }) {
           <p className="min-w-0 flex-1 text-lg font-medium">Keep my location on</p>
           <button onClick={onClose} aria-label="Close" className="-mr-2 -mt-1 grid size-10 place-items-center rounded-full hover:bg-white/10"><X size={18} /></button>
         </div>
-        <p className="mt-1 text-sm text-mute">An iPhone needs one more free app for this: Traccar Client, made by another company. It sends your location to JNRPro.</p>
+        <p className="mt-1 text-sm text-mute">An iPhone needs one more free app for this: Traccar Client, made by another company. It sends your location to Riley.</p>
         <ol className="mt-4 list-decimal space-y-4 pl-5 text-sm">
           <li>Get Traccar Client in the App Store.<a href={STORE} target="_blank" rel="noreferrer" className={`${BUTTON} border border-stroke`}>Open the App Store</a></li>
           <li>Come back here and press Connect. In Traccar Client press OK.<a href={key ? connect(key) : undefined} aria-disabled={!key} className={`${BUTTON} bg-gradient-to-br from-p1 to-p2 text-white ${key ? '' : 'opacity-50'}`}>Connect</a></li>
           <li>There, turn on Continuous tracking. Pick Allow While Using App. When it asks again later, pick Change to Always Allow.</li>
         </ol>
         {err && <p className="mt-3 text-sm text-bad">{err}</p>}
-        <p className={`mt-4 flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm ${on ? 'border-ok/40 bg-ok/10' : 'border-stroke text-mute'}`}>{on ? <><Check size={16} className="shrink-0 text-ok" /> It works. JNRPro hears this phone.</> : 'Nothing heard from this phone yet.'}</p>
+        <p className={`mt-4 flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm ${on ? 'border-ok/40 bg-ok/10' : 'border-stroke text-mute'}`}>{on ? <><Check size={16} className="shrink-0 text-ok" /> It works. Riley hears this phone.</> : 'Nothing heard from this phone yet.'}</p>
         <ul className="mt-4 space-y-1.5 text-xs text-mute">
           <li>Do not swipe Traccar Client away. After the phone was off, open it once.</li>
           <li>Who sees it: your manager and the office.</li>
-          {d.hours[0] === d.hours[1] ? <li>Day and night, until you sign out.</li> : <li>With JNRPro closed: only from {hour(d.hours[0])} to {hour(d.hours[1])}, or while you are on a job. At other times nothing is saved.</li>}
+          {d.hours[0] === d.hours[1] ? <li>Day and night, until you sign out.</li> : <li>With Riley closed: only from {hour(d.hours[0])} to {hour(d.hours[1])}, or while you are on a job. At other times nothing is saved.</li>}
           <li>After you sign out nothing is saved. To stop the app itself, turn Continuous tracking off.</li>
         </ul>
       </div>

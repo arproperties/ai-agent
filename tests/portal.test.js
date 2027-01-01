@@ -368,7 +368,7 @@ test('the page the app stores ask for names both apps and the same buttons as th
   const read = (f) => readFileSync(new URL(`../client/${f}`, import.meta.url), 'utf8');
   const page = read('public/delete-account.html');
   const es = JSON.parse(read('src/lang/es.json'));
-  for (const said of ['JNRPro Tenant', 'JNRPro Staff', 'Houston Commercial Investments']) assert.ok(page.split(said).length > 2, said);
+  for (const said of ['Riley Tenant', 'Riley Staff', 'Houston Commercial Investments']) assert.ok(page.split(said).length > 2, said);
   for (const button of ['Delete my account', 'Yes, delete my account']) {
     assert.ok(read('src/components/portal/PortalPages.jsx').includes(button), button);
     for (const said of [button, es[button]]) assert.ok(page.includes(`<b>${said}</b>`), said);

@@ -34,7 +34,6 @@ export function stopSpeaking() {
   audio.removeAttribute('src');
   audio.load();            // drops whatever is still downloading
   job.onState('idle');
-  job.onDone?.();          // lets anything awaiting this reply carry on
 }
 
 // Tap while it is playing: pause. Tap again: carry on where it left off.
@@ -90,7 +89,6 @@ function warmNext(job, i) {
 async function playFrom(job) {
   const key = await keyFor(job, job.at);
   if (current !== job || !key) return;
-  job.playing = true;
   audio.src = `/api/voice/speak/${key}`;
   await audio.play();
   warmNext(job, job.at + 1);
@@ -103,17 +101,14 @@ function advance(job) {
     playFrom(job).catch(() => { tell(job, 'error'); if (current === job) current = null; });
     return;
   }
-  job.playing = false;
-  if (job.streaming) return tell(job, 'loading'); // the reply is still being written
   tell(job, 'idle');
   current = null;
-  job.onDone?.();
 }
 
 function attach(job) {
   audio.onplaying = () => tell(job, 'speaking');
   audio.onwaiting = () => tell(job, 'loading');
-  audio.onerror = () => { tell(job, 'error'); if (current === job) { current = null; job.onDone?.(); } };
+  audio.onerror = () => { tell(job, 'error'); if (current === job) current = null; };
   audio.onended = () => advance(job);
 }
 
@@ -122,7 +117,7 @@ export async function speakText(text, agentId, onState) {
   stopSpeaking();
   const chunks = splitForSpeech(String(text || '')).map((t) => ({ text: t }));
   if (!chunks.length) return;
-  const job = { onState, agentId, chunks, at: 0, streaming: false };
+  const job = { onState, agentId, chunks, at: 0 };
   current = job;
   onState('loading');
   try {
@@ -136,79 +131,7 @@ export async function speakText(text, agentId, onState) {
   }
 }
 
-// Enough text to be worth a request of its own. Each piece costs about a second
-// of start-up, so very short fragments would stutter more than they save.
-const MIN_SPEAK = 90;
-
-// The longest run of finished sentences in `text`, or null if there isn't
-// enough yet. Markdown lists rarely end in a full stop, so line breaks count too.
-function completeSentences(text) {
-  const limit = Math.min(text.length, CHUNK);
-  let end = -1;
-  for (let i = 0; i < limit; i++) {
-    const c = text[i];
-    if (c === '\n' || ((c === '.' || c === '!' || c === '?') && /\s/.test(text[i + 1] || ' '))) end = i + 1;
-  }
-  return end >= MIN_SPEAK ? text.slice(0, end) : null;
-}
-
-/**
- * Speaks a reply while it is still being written. Feed it the text so far as it
- * streams: the opening sentences are read as soon as they exist instead of
- * waiting for the last word, which is most of the wait in a spoken reply.
- */
-export function speakAsItArrives(agentId, onState) {
-  stopSpeaking();
-  const job = { onState, agentId, chunks: [], at: 0, streaming: true, playing: false };
-  current = job;
-  onState('loading');
-  attach(job);
-
-  let taken = 0; // how much of the reply has been handed over to be spoken
-  const queue = (text) => {
-    job.chunks.push({ text: text.trim() });
-    // nothing is playing: either this is the first piece, or we ran out of text
-    if (!job.playing && current === job) {
-      job.at = job.chunks.length - 1;
-      playFrom(job).catch(() => { tell(job, 'error'); if (current === job) current = null; });
-    } else {
-      warmNext(job, job.at + 1);
-    }
-  };
-
-  return {
-    done: new Promise((resolve) => { job.onDone = resolve; }),
-    /** Call with the whole reply so far, each time it grows. */
-    feed(replySoFar) {
-      if (current !== job) return;
-      const ready = completeSentences(replySoFar.slice(taken));
-      if (!ready) return;
-      taken += ready.length;
-      queue(ready);
-    },
-    /** No more text is coming: speak whatever is left, then finish. */
-    end(replySoFar) {
-      if (current !== job) return;
-      const rest = replySoFar.slice(taken).trim();
-      taken = replySoFar.length;
-      job.streaming = false;
-      if (rest) splitForSpeech(rest).forEach(queue);
-      else if (!job.playing) advance(job); // nothing left to say
-    },
-  };
-}
-
-/** speakText, but resolves only once the whole reply has finished playing. */
-export function speakAndWait(text, agentId, onState = () => {}) {
-  return new Promise((resolve, reject) => {
-    speakText(text, agentId, (state) => {
-      onState(state);
-      if (state === 'idle' || state === 'error') resolve(state);
-    }).catch(reject);
-  });
-}
-
-// ---------- hands-free listening (live voice mode) ----------
+// ---------- listening until they stop talking ----------
 // Ends the turn on its own, so nobody has to touch the phone: once speech has
 // been heard, a short stretch of quiet means they have finished talking.
 const SILENCE_MS = 1500;   // quiet after speech that ends the turn. Every extra

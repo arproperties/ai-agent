@@ -142,7 +142,7 @@ export function useWhereabouts() {
         words: {
           // Said by the phone itself, in the language of the app (client/i18n/records.js has them for the translators).
           following: words.__t('Your location is on while you work.'), stopped: words.__t('Your work location is off. Tap here to turn it on again.'),
-          signIn: words.__t('Open JNRPro and sign in again.'), jobs: words.__t('New jobs'), notices: words.__t('Messages and reminders'),
+          signIn: words.__t('Open Riley and sign in again.'), jobs: words.__t('New jobs'), notices: words.__t('Messages and reminders'),
         },
       }).catch(() => { going = false; if (!gone && !waits) { setState('on'); tell({ state: 'lost' }); } });
       share(going);

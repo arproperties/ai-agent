@@ -19,8 +19,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon.svg'],
       manifest: {
-        name: 'JNRPro',
-        short_name: 'JNRPro',
+        name: 'Riley',
+        short_name: 'Riley',
         description: 'Property management: leases, tenants, repairs and cleaning',
         theme_color: '#ffffff',
         background_color: '#ffffff',

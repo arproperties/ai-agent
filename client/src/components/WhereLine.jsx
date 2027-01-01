@@ -11,12 +11,12 @@ export const long = (sec) => { const m = Math.max(1, Math.round(sec / 60)); cons
 export const motionWords = (p, now) => (!p?.live || !p.moved_at ? '' : now - p.moved_at < 180 ? 'phone moving' : `phone still for ${long(now - p.moved_at)}`);
 /** What to say about where they are: [words, tone]. */
 export function whereWords(p, now) {
-  if (!p || !p.state) return ['Has not opened JNRPro with the location yet', 'none'];
-  if (p.state === 'off') return ['Location is off. They cannot use JNRPro until it is on', 'off'];
+  if (!p || !p.state) return ['Has not opened Riley with the location yet', 'none'];
+  if (p.state === 'off') return ['Location is off. They cannot use Riley until it is on', 'off'];
   if (p.state === 'none') return ['Their device has no location', 'none'];
   if (!p.at) return ['No signal from their device yet', 'none'];
   const h = p.here;
-  if (!p.live) return [h?.place ? `Last seen ${clock(p.at)} at ${h.place}. JNRPro is closed` : `Last seen ${clock(p.at)}. JNRPro is closed`, 'closed'];
+  if (!p.live) return [h?.place ? `Last seen ${clock(p.at)} at ${h.place}. Riley is closed` : `Last seen ${clock(p.at)}. Riley is closed`, 'closed'];
   if (!h || h.moving) return ['On the move', 'else'];
   const time = long(Math.max(h.to, now) - h.from);
   return h.at_property ? [`At ${h.place} for ${time}`, 'property'] : [`Not at a property, at the same place for ${time}`, 'else'];
@@ -54,7 +54,7 @@ export function DayKey() {
       <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-ok" /> At a property</span>
       <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-warn" /> Somewhere else</span>
       <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-p2" /> On the way</span>
-      <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-ok opacity-40" /> Faint: JNRPro was closed</span>
+      <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-ok opacity-40" /> Faint: Riley was closed</span>
     </p>
   );
 }

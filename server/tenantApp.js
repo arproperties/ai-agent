@@ -2,12 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
 import { deliver, partsOf, pushReady } from './push.js';
 import { places } from './places.js';
-import { shortName } from './appName.js';
 import { usDate } from './usFormat.js';
 import { region } from './leasingRegion.js';
 
 // The tenants' app: their portal (/portal), put on the home screen of an iPhone or an Android phone from the
-// page itself, with no store. It goes there under its property's name and with its own icon, opens full
+// page itself, with no store. It goes there as Riley, with its own icon, opens full
 // screen, and buzzes when the office does something for them.
 //
 //   portal_devices: a phone or computer where a tenant turned notifications on (like push_subscriptions for staff).
@@ -24,7 +23,7 @@ export async function manifestFor(slug) {
   const p = slug ? (await places()).find((x) => x.slug === slug) : null;
   return {
     id: '/portal', start_url: '/portal', scope: '/portal', display: 'standalone', orientation: 'portrait', lang: 'en-US',
-    name: p?.name || 'Tenant portal', short_name: p ? shortName(p.name) : 'My home',
+    name: p ? `Riley, ${p.name}` : 'Riley', short_name: 'Riley',
     description: 'Your balance, payments, repairs, documents and messages with the office.',
     theme_color: '#ffffff', background_color: '#ffffff',
     icons: [icon('home-192', 192), icon('home-512', 512), icon('home-maskable-512', 512, 'maskable')],

@@ -16,6 +16,7 @@ import { isAudio, readAudio } from './transcripts.js';
 import { chatAgents } from './access.js';
 import { carry, noteCarried, pickedIds } from './chatRecap.js';
 import { activityKit } from './activityKit.js';
+import { spokenRules } from './call.js';
 
 // Chars of attached documents sent to the agent on the turn they arrive, shared between the
 // files. The agent's model costs several times the filing model, and the whole turn is re-sent
@@ -32,7 +33,7 @@ const webSearch = (model) => ({
   max_uses: 5, // location hint isn't used: the API doesn't accept country AE; the system prompt keeps searches UAE-focused
 });
 
-function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried = []) {
+function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried = [], call = '') {
   const others = team.filter((a) => a.id !== agent.id).map((a) => a.name);
   const parts = [
     agent.persona || `You are ${agent.name}, a helpful assistant.`,
@@ -135,6 +136,7 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
       'Never add a decision, name, number or date that is not in them, and say so plainly if something they are asking for is not there.\n\n' +
       `${carried.map((c) => `<chat title="${c.title.replace(/"/g, "'")}">\n${c.body}\n</chat>`).join('\n\n')}\n</earlier_chats>`);
   }
+  if (call) context.push(call);
   return [
     { type: 'text', text: parts.join('\n\n'), cache_control: { type: 'ephemeral' } },
     { type: 'text', text: context.join('\n\n') },
@@ -296,7 +298,10 @@ export async function chat(req, res) {
   const savedFiles = meta.map(({ snippet, ...m }) => m);
   if (savedFiles.length) send('files', savedFiles); // lets the app link the just-sent attachments
   send('status', { label: 'Choosing the best agent…' });
-  const { agent, why } = await pickAgent({ agents: team, userId: user.id, text, attachments: meta, recent: prior, currentAgentId });
+  // On a call somebody waits on the line: whoever answered first stays on it, and nothing is thought over at length.
+  const spoken = req.body.spoken === '1';
+  const onLine = spoken && team.find((a) => a.id === currentAgentId);
+  const { agent, why } = onLine ? { agent: onLine, why: null } : await pickAgent({ agents: team, userId: user.id, text, attachments: meta, recent: prior, currentAgentId });
   send('agent', { id: agent.id, why });
 
   // 2. Context: recalled memories + relevant file excerpts
@@ -352,7 +357,8 @@ export async function chat(req, res) {
       stream = claude.messages.stream({
         model: agent.model,
         max_tokens: 16000,
-        system: systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried),
+        system: systemPrompt(user, agent, team, memories, knowledge, library, mailbox, carried, spoken ? spokenRules(user, req.body.heard) : ''),
+        ...(spoken && !agent.model.startsWith('claude-haiku') ? { output_config: { effort: 'low' } } : {}),
         tools: [webSearch(agent.model), ...kits.flatMap((k) => k.definitions)],
         messages: turn ? withCacheMark(convo) : convo,
       });
