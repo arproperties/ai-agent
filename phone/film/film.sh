@@ -35,13 +35,16 @@ enter; adb shell settings put system show_touches 1; sleep 3
 rec; sleep 4; adb shell input tap $A; sleep 0.7; cut 1
 find_it "While using the app" Button; B=$XY; rec; sleep 1.5; adb shell input tap $B; sleep 0.7; cut 2
 find_it "Allow all the time" RadioButton; C=$XY; rec; sleep 1.5; adb shell input tap $C; sleep 1.5; cut 3; shot page-done
-adb shell input keyevent KEYCODE_BACK; front $APP; sleep 5; shot film-open
+adb shell input keyevent KEYCODE_BACK; front $APP
+# Android holds an app's own line back for its first ten seconds.
+noted() { for _ in $(seq 60); do adb shell dumpsys notification --noredact | grep -q "$1" && return 0; sleep 1; done; echo "NO NOTICE $1" | tee -a $OUT/film.txt; shot missing; exit 1; }
+noted 'Your location is on while you work'; sleep 12; shot film-open
 # Closed for good: its window is gone from the phone's list. The notice stays, and the places go on.
 rec; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1
 TASK=$(adb shell dumpsys activity recents | grep -oE "Task\{[^}]*$APP[^}]*" | grep -oE '#[0-9]+' | head -1 | tr -d '#'); adb shell am stack remove "$TASK"
 adb shell cmd statusbar expand-notifications; sleep 4; cut 4; shot film-notice; adb shell cmd statusbar collapse
-( for i in $(seq 0 75); do place "$(awk -v i="$i" 'BEGIN{printf "%.5f", 30.0770+0.0032*i/75}')" "$(awk -v i="$i" 'BEGIN{printf "%.5f", -94.1290+0.0024*i/75}')"; sleep 1.2; done ) & MOVES=$!
-node film/map.mjs $OUT/map 105 2>&1 | tee -a $OUT/film.txt
+( for i in $(seq 0 110); do place "$(awk -v i="$i" 'BEGIN{printf "%.5f", 30.0770+0.0032*i/110}')" "$(awk -v i="$i" 'BEGIN{printf "%.5f", -94.1290+0.0024*i/110}')"; sleep 1.3; done ) & MOVES=$!
+node film/map.mjs $OUT/map 176 2>&1 | tee -a $OUT/film.txt
 kill $MOVES 2>/dev/null
 FONT=$(fc-match -f '%{file}' 'DejaVu Sans:bold'); : > $OUT/list.txt
 # One piece: $1 its number, $2 how long at most, $3 what stands over it, the rest: where it comes from
@@ -51,7 +54,7 @@ piece 1 6.5 'Riley Staff says what it collects, and why' -i $OUT/phone-1.mp4
 piece 2 3.5 'Then the phone asks' -i $OUT/phone-2.mp4
 piece 3 4 'The worker allows it all the time' -i $OUT/phone-3.mp4
 piece 4 7.5 'The app is closed, its notice stays' -i $OUT/phone-4.mp4
-piece 5 8 'App closed\: the office sees where they work' -framerate 15 -i $OUT/map/%04d.png
+piece 5 8 'App closed\: the office sees where they work' -framerate 22 -i $OUT/map/%04d.png
 ffmpeg -v error -y -f concat -i $OUT/list.txt -c copy -movflags +faststart $OUT/location.mp4
 for f in $OUT/part-*.mp4 $OUT/location.mp4; do echo "$(basename $f) $(ffprobe -v error -show_entries format=duration -of csv=p=0 $f) s" | tee -a $OUT/film.txt; done
 ffmpeg -v error -y -i $OUT/location.mp4 -vf "fps=1,scale=180:-1,tile=8x4" -frames:v 1 $OUT/sheet.png

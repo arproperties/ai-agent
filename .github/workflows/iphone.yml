@@ -46,11 +46,12 @@ jobs:
           look() { xcrun simctl launch "$id" "$1" && sleep "$3" && xcrun simctl io "$id" screenshot "out/$2.png" && xcrun simctl terminate "$id" "$1"; }
           P=build/Build/Products/Release-iphonesimulator/App.app
           xcrun simctl install "$id" phone/$P && xcrun simctl install "$id" tenant-iphone/$P
+          sleep 15 # until both icons are there, not their progress
           xcrun simctl io "$id" screenshot out/home.png
           look co.jnrpro.staff staff 40
           look co.jnrpro.tenant tenant 30
           # The same app with an address nobody answers at: what a tenant sees without internet.
-          cp -R tenant-iphone/$P off.app && sed -i '' 's#https://jnrpro.co/portal#https://nobody.invalid/portal#' off.app/capacitor.config.json
+          cp -R tenant-iphone/$P off.app && sed -i '' 's#https://jnrpro.co/portal#https://nobody.invalid/portal#' off.app/capacitor.config.json off.app/public/index.html
           xcrun simctl uninstall "$id" co.jnrpro.tenant && xcrun simctl install "$id" off.app
           look co.jnrpro.tenant no-internet 15
           sips -Z 1200 out/*.png > /dev/null
