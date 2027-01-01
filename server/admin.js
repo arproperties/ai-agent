@@ -20,7 +20,8 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
  * `works`: 'manager' (a property manager: the buildings in `building_ids`, and nothing of any other),
  * 'higher' (every property, now and later), 'maintenance' or 'cleaner' (fixes or cleans at the buildings in `building_ids`:
  * sees only Work orders, and of them only the ones given to them). Each starts with their screens, and can add but not edit or
- * delete. Without it they see no property and no screen until somebody gives them one.
+ * delete. 'tester' is somebody at an app store who tries the staff app: as maintenance, at no property, so nothing of anybody is
+ * in it. Without it they see no property and no screen until somebody gives them one.
  */
 export async function createUser(master, { name, email, password, works, building_ids }) {
   const clean = {
@@ -34,9 +35,9 @@ export async function createUser(master, { name, email, password, works, buildin
     throw fail(409, 'An account with this email already exists');
   }
 
-  if (works != null && !['manager', 'higher', ...CREW_JOBS].includes(works)) throw fail(400, 'Choose what they are');
-  const job = CREW_JOBS.includes(works) ? works : null;
-  const one = works === 'manager' || !!job; // they work at the properties picked
+  if (works != null && !['manager', 'higher', 'tester', ...CREW_JOBS].includes(works)) throw fail(400, 'Choose what they are');
+  const job = CREW_JOBS.includes(works) ? works : works === 'tester' ? 'maintenance' : null; // a tester has the maintenance app, at no property
+  const one = works === 'manager' || CREW_JOBS.includes(works); // they work at the properties picked
   const ids = one ? [...new Set((Array.isArray(building_ids) ? building_ids : []).map(Number).filter(Number.isInteger))].sort((a, b) => a - b) : [];
   if (one && !ids.length) throw fail(400, 'Choose the property they work at');
   if ((await db.prepare('SELECT count(*)::int AS n FROM prop_buildings WHERE id = ANY(?::int[])').get(ids)).n !== ids.length) throw fail(400, 'One of those properties is no longer there. Open this again.');

@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, reset, makeUser, makeGroup, closeDb } from './helpers/db.js';
 import { messengerHandlers as h } from '../server/messenger.js';
+import { createUser } from '../server/admin.js';
+import { limitOf, withLimit } from '../server/buildingAccess.js';
+import { listWorkOrders } from '../server/workOrders.js';
 
 test.after(() => closeDb());
 
@@ -66,6 +69,23 @@ test('an empty chat only appears for whoever opened it, until a message is sent'
   assert.equal(list.length, 1);
   assert.equal(list[0].unread, 1);
   assert.equal(list[0].last.body, 'hi');
+});
+
+test('somebody from an app store finds only the admin in the team chat, and no email', async () => {
+  await reset();
+  const [sara] = await people('Sara');
+  const boss = { id: await makeUser('Boss'), name: 'Boss', role: 'master' };
+  await db.prepare("UPDATE users SET role = 'master' WHERE id = ?").run(boss.id);
+  const made = await createUser(boss, { name: 'Store Tester', email: 'tester@example.com', password: 'made-up-words-1', works: 'tester' });
+  const tester = { id: made.id, name: made.name, role: 'user' };
+  assert.equal(made.job, 'maintenance');
+  const limit = await limitOf(tester);
+  assert.deepEqual([limit.crew, limit.ids], [true, []]);
+  assert.deepEqual((await call(h.people, { user: tester })).body.map((p) => [p.name, p.email]), [['Boss', '']]);
+  assert.equal((await call(h.create, { user: tester, body: { userId: sara.id } })).status, 404);
+  assert.equal((await call(h.create, { user: tester, body: { userId: boss.id } })).status, 200);
+  assert.deepEqual((await call(h.people, { user: sara })).body.map((p) => p.name), ['Boss', 'Store Tester']);
+  assert.deepEqual(await withLimit(limit, () => listWorkOrders({})).then((r) => (r.rows || r.items || r).length), 0);
 });
 
 test('you cannot message yourself', async () => {

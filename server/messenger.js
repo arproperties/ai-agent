@@ -22,6 +22,7 @@ import { shareReply } from './shareReply.js';
 import { polish } from './dmPolish.js';
 import { pickTopic } from './dmRoute.js';
 import { isMaster } from './access.js';
+import { limitOf } from './buildingAccess.js';
 import { sendPush } from './push.js';
 import { DATA_DIR } from './config.js';
 
@@ -140,6 +141,9 @@ const membership = (chatId, userId) => db.prepare(`SELECT mb.*, c.kind, c.name, 
   FROM dm_members mb JOIN dm_chats c ON c.id = mb.chat_id LEFT JOIN dm_groups g ON g.id = c.group_id
   WHERE mb.chat_id = ? AND mb.user_id = ?`).get(Number(chatId), userId);
 
+/** Somebody trying the app for an app store: the maintenance app at no property (createUser, works: 'tester'). */
+const isTester = async (user) => { const l = await limitOf(user); return !!l?.crew && !l.ids.length; };
+
 /** The master is in every topic, so they can see all of them; these are who that is. */
 const masterIds = async () =>
   (await db.prepare(`SELECT id FROM users WHERE role = 'master' AND NOT disabled`).all()).map((r) => r.id);
@@ -248,10 +252,11 @@ export const messengerHandlers = {
     res.json({ ok: true });
   },
 
-  /** Everyone who can be messaged. It is a team app: every active account. */
+  /** Everyone who can be messaged. It is a team app: every active account. A tester finds only the admins, and no email. */
   async people(req, res) {
-    const rows = await db.prepare('SELECT id, name, email, last_seen_at FROM users WHERE id <> ? AND NOT disabled ORDER BY lower(name)').all(req.user.id);
-    res.json(rows.map((u) => ({ id: u.id, name: u.name, email: u.email, online: isOnline(u.id), lastSeen: u.last_seen_at })));
+    const only = await isTester(req.user);
+    const rows = await db.prepare(`SELECT id, name, email, last_seen_at FROM users WHERE id <> ? AND NOT disabled ${only ? "AND role = 'master'" : ''} ORDER BY lower(name)`).all(req.user.id);
+    res.json(rows.map((u) => ({ id: u.id, name: u.name, email: only ? '' : u.email, online: isOnline(u.id), lastSeen: u.last_seen_at })));
   },
 
   async list(req, res) {
@@ -274,7 +279,8 @@ export const messengerHandlers = {
     if (req.body.userId) {
       const other = Number(req.body.userId);
       if (other === me) throw bad('You cannot message yourself');
-      if (!await db.prepare('SELECT 1 FROM users WHERE id = ? AND NOT disabled').get(other)) throw bad('That person was not found', 404);
+      const them = await db.prepare('SELECT role FROM users WHERE id = ? AND NOT disabled').get(other);
+      if (!them || (!isMaster(them) && await isTester(req.user))) throw bad('That person was not found', 404);
       const key = `${Math.min(me, other)}:${Math.max(me, other)}`;
       const id = await tx(async () => {
         const made = await db.prepare(`INSERT INTO dm_chats (kind, direct_key, created_by) VALUES ('direct', ?, ?)

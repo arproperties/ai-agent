@@ -69,7 +69,7 @@ function AddPerson({ onAdded, onCancel }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (works !== 'higher' && !at.length) return setError('Choose the property they work at.');
+    if (!['higher', 'tester'].includes(works) && !at.length) return setError('Choose the property they work at.');
     setBusy(true);
     try {
       const building_ids = (places || []).filter((p) => at.includes(p.slug)).flatMap((p) => p.buildings.map((b) => b.id));
@@ -99,8 +99,11 @@ function AddPerson({ onAdded, onCancel }) {
       {works === 'maintenance' && pickPlaces}
       <TickCard on={works === 'cleaner'} title="Cleaner" note="Gets the cleanings of the property you pick, on their phone" onClick={() => { setWorks('cleaner'); setError(''); }} />
       {works === 'cleaner' && pickPlaces}
+      <TickCard on={works === 'tester'} title="App store tester" note="Opens the staff app, and sees no property and no tenant" onClick={() => { setWorks('tester'); setError(''); }} />
       <p className="text-xs text-mute">{works === 'cleaner'
         ? 'They see only the cleanings given to them: Airbnb units when a guest checks out, units after a move-out, the office, the laundry room. They take photos before and after, and cannot finish without them.'
+        : works === 'tester'
+        ? 'For the people at Google and Apple who try the app before it goes in the store. They find nobody in the team chat but the admin.'
         : works === 'maintenance'
         ? 'They see only the work orders given to them. A new one at their property goes to them by itself: they accept it, say when they are on the way, add photos and notes, and mark it done. The tenant and the manager are told at each step.'
         : `They start with ${works === 'manager' ? 'leasing, tenants, the calendar and the rest a manager needs' : 'every module except Bulk texts'}. They can add, but not edit or delete. You can change all of it on their profile.`}</p>
