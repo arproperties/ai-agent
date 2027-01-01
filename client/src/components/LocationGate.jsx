@@ -2,24 +2,10 @@ import { Loader2, LogOut, MapPin, MapPinOff } from 'lucide-react';
 import { useWhereabouts } from '../lib/whereabouts';
 import { appKind, canOpenSwitch, inApp } from '../lib/phoneApp';
 
-const hour = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 const PHONE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1) ? 'apple' : /Android/.test(navigator.userAgent) ? 'android' : 'computer';
 
 // What stands on the page Android opens for the second yes, so that it is known before it comes.
 const CHOICES = ['Allow all the time', 'Allow only while using the app', 'Ask every time', 'Don’t allow'];
-
-/** What is kept, for how long and who sees it. */
-function Kept({ app, hours, small }) {
-  return (
-    <ul className={`mt-4 space-y-1.5 text-left ${small ? 'px-1 text-xs text-mute' : 'rounded-2xl border border-stroke px-4 py-3 text-sm text-txt/85'}`}>
-      <li>Saved: where you are, where you went, how long you stayed, and whether the phone is moving, for 30 days.</li>
-      <li>Who sees it: your manager and the office.</li>
-      {!app && <li>Only while JNRPro is open. When you close it, it stops.</li>}
-      {app && <li>Your phone shows a notice at the top while it is on.</li>}
-      {app && hours && (hours[0] === hours[1] ? <li>Day and night, until you sign out.</li> : <li>With JNRPro closed: only from {hour(hours[0])} to {hour(hours[1])}, or while you are on a job. At other times nothing is saved.</li>)}
-    </ul>
-  );
-}
 
 /** The installed app on Android, when one press was not enough: what is missing, and how to do it. It goes on by itself. */
 function StillMissing({ state }) {
@@ -53,12 +39,13 @@ function StillMissing({ state }) {
 
 /**
  * Work in JNRPro is done with the location on (server/whereabouts.js): until it is, this stands in front of the app.
- * It says what is kept and who sees it, before the phone asks its own question. Not for the admins, and not for tenants.
+ * It says in one line what for and who sees it, before the phone asks its own question; the rest is on the privacy page. Not
+ * for the admins, and not for tenants.
  * In the installed app the first lines and the button are as the Play Store wants them ("location", "when the app is
  * closed", what for, and a clear yes); the way to say no is to sign out.
  */
 export default function LocationGate({ onLogout }) {
-  const { state, hours, turnOn, openSettings } = useWhereabouts();
+  const { state, turnOn, openSettings } = useWhereabouts();
   const app = inApp();
   if (!['ask', 'asking', 'blocked', 'always', 'asking-always', 'switch'].includes(state)) return null;
   const android = appKind() === 'android';
@@ -67,9 +54,8 @@ export default function LocationGate({ onLogout }) {
   const title = state === 'switch' ? 'Your phone’s location is switched off' : blocked ? 'Location is off' : second ? 'One more: Allow all the time' : 'Turn on your location';
   const about = state === 'switch' ? 'JNRPro may use it, but it is off for the whole phone.'
     : blocked ? 'JNRPro opens for work only with the location on.'
-      : second ? 'JNRPro collects location data to show your manager which property you are at while you work, even when the app is closed or not in use. Your phone asks for that by itself.'
-        : app ? 'JNRPro collects location data to show your manager which property you are at, when you were there for a job and how long you stayed, even when the app is closed or not in use.'
-          : 'JNRPro needs it while you work. Your phone asks you next: press Allow.';
+      : app ? 'JNRPro collects location data to show your manager which property you are at, even when the app is closed or not in use.'
+        : 'JNRPro shows your manager which property you are at while it is open. Your phone asks you next: press Allow.';
   return (
     <div role="dialog" aria-modal="true" aria-label="Location" className="fixed inset-0 z-[80] flex justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-md">
       <div className="rise mb-0 mt-auto h-fit w-full max-w-sm sm:my-auto rounded-3xl border border-stroke bg-surface p-6 text-center shadow-2xl">
@@ -88,9 +74,7 @@ export default function LocationGate({ onLogout }) {
             {!app && PHONE === 'android' && <><li>Swipe down from the top and turn on Location.</li><li>In Chrome press the icon left of the address, then Permissions, then Location, and Allow.</li><li>Come back here and press Try again.</li></>}
             {PHONE === 'computer' && <><li>Press the icon left of the address at the top.</li><li>Set Location to Allow.</li><li>Come back here and press Try again.</li></>}
           </ol>
-        ) : (
-          !android && <Kept app={app} hours={hours} />
-        )}
+        ) : null}
         <button onClick={(app && blocked && !android) || (state === 'switch' && canOpenSwitch()) ? openSettings : turnOn} disabled={state === 'asking' && !app} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-p1 to-p2 px-4 py-3 text-base font-medium text-white active:scale-[0.98] disabled:opacity-60">
           {state.startsWith('asking') ? <><Loader2 size={18} className="animate-spin" /> Press Allow on your phone</>
             : state === 'switch' ? (canOpenSwitch() ? 'Turn on location' : 'Try again')
@@ -98,8 +82,10 @@ export default function LocationGate({ onLogout }) {
                 : <><MapPin size={18} /> {second ? 'Allow all the time' : app && !blocked ? 'Agree and turn on location' : 'Turn on location'}</>}
         </button>
         {android && (state === 'blocked' || second) && <button onClick={openSettings} className="mt-2 w-full px-4 py-2 text-sm font-medium text-p1">The page does not open? Open settings</button>}
-        {android && ['ask', 'asking'].includes(state) && <Kept app={app} hours={hours} small />}
-        <button onClick={onLogout} className="mt-2 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm text-mute hover:text-txt"><LogOut size={14} /> Sign out</button>
+        <div className="mt-2 flex items-center justify-center text-sm text-mute">
+          <button onClick={onLogout} className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 hover:text-txt"><LogOut size={14} /> Sign out</button>
+          <a href="/staff-privacy.html" className="rounded-full px-4 py-2 hover:text-txt">Privacy</a>
+        </div>
       </div>
     </div>
   );
