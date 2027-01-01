@@ -1,0 +1,31 @@
+Xcode 26.6
+Build version 17F113
+== phone for iphonesimulator
+** BUILD SUCCEEDED **
+CFBundleDisplayName Riley
+CFBundleIdentifier co.jnrpro.staff
+CFBundleShortVersionString 1.0
+CFBundleVersion 4
+MinimumOSVersion 16.0
+== phone for iphoneos
+** BUILD SUCCEEDED **
+CFBundleDisplayName Riley
+CFBundleIdentifier co.jnrpro.staff
+CFBundleShortVersionString 1.0
+CFBundleVersion 4
+MinimumOSVersion 16.0
+== tenant-iphone for iphonesimulator
+** BUILD SUCCEEDED **
+CFBundleDisplayName Riley
+CFBundleIdentifier co.jnrpro.tenant
+CFBundleShortVersionString 1.0
+CFBundleVersion 4
+MinimumOSVersion 16.0
+== tenant-iphone for iphoneos
+** BUILD SUCCEEDED **
+CFBundleDisplayName Riley
+CFBundleIdentifier co.jnrpro.tenant
+CFBundleShortVersionString 1.0
+CFBundleVersion 4
+MinimumOSVersion 16.0
+    iPhone 17 (2842ADE0-EA39-4B18-B79F-3874B9EB5ECE) (Shutdown) 
