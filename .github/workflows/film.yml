@@ -32,8 +32,11 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - name: The app and its people
+        shell: bash
         run: |
-          mkdir -p phone/out "$DATA_DIR" && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
+          mkdir -p phone/out "$DATA_DIR"
+          exec > >(tee phone/out/setup.txt) 2>&1
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
           npm ci --no-audit --no-fund && npm --prefix client ci --no-audit --no-fund && npm run build
           export EMAIL_KEY=$(openssl rand -base64 32); echo "EMAIL_KEY=$EMAIL_KEY" >> $GITHUB_ENV
           node phone/film/seed.mjs 2>&1 | tail -20
