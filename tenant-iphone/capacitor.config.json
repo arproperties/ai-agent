@@ -1,0 +1,18 @@
+{
+  "appId": "co.jnrpro.tenant",
+  "appName": "Riley",
+  "webDir": "www",
+  "backgroundColor": "#ffffff",
+  "server": {
+    "url": "https://jnrpro.co/portal",
+    "errorPath": "index.html"
+  },
+  "ios": {
+    "allowsLinkPreview": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "LIGHT"
+    }
+  }
+}

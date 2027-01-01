@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Bell, BellRing, Check, CheckCircle2, Copy, Ellipsis, Loader2, Menu, Share, Smartphone, SquarePlus, X } from 'lucide-react';
 import { permission } from '../../lib/push';
-import { canNotify, firstTime, inApp, later, noticesOn, noticesStart, noticesStop, onIphone, putOff, useInstall, wayHere } from '../../lib/tenantApp';
+import { canNotify, firstTime, fromStore, inApp, later, noticesOn, noticesStart, noticesStop, onIphone, putOff, useInstall, wayHere } from '../../lib/tenantApp';
 import { CARD, PLAIN, PRIMARY, ErrorLine } from './ui';
 
 // Putting the portal on the tenant's phone as an app, and its notifications (lib/tenantApp.js).
@@ -171,6 +171,7 @@ export function Notices({ always = false }) {
       </div>
     );
   }
+  if (fromStore() && !can) return null; // a page inside such an app gets none
   return (
     <div className={`${CARD} space-y-3`}>
       <div className="flex items-center gap-3">

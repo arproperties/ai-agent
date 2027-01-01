@@ -1,0 +1,14 @@
+{
+  "name": "riley-tenant-iphone",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The tenants' app on an iPhone: the portal of jnrpro.co in a window of its own. The Android one is in tenant/.",
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@capacitor/core": "9.2.0",
+    "@capacitor/ios": "9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  }
+}

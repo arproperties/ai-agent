@@ -12,8 +12,10 @@ import { addWay } from './addWay';
 const ua = navigator.userAgent;
 export const onIphone = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 export const onAndroid = /Android/i.test(ua);
+/** In the app from a store (tenant-iphone/): the portal in a window of its own, without a browser around it. */
+export const fromStore = () => !!window.Capacitor?.isNativePlatform?.();
 /** Opened from the home screen, and not in a browser. */
-export const inApp = () => navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+export const inApp = () => fromStore() || navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
 
 const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const keep = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { /* a private window */ } };

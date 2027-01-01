@@ -1,16 +1,14 @@
-# The staff's phone app (phone/), built where there is a phone's tools: Android on Linux, iPhone on a Mac.
+# The staff's phone app (phone/) for Android, built where there are a phone's tools. The iPhone apps are in iphone.yml.
 #
 # The Android app comes out without a signature, and is tried on three emulated phones (phone/trial/run.sh). It is left on the
 # branch phone-build, with the trials' lines and pictures; it is signed on the office's computer (phone/sign.mjs) and put in
 # server/app/jnrpro.apk, which is what staff install. The same app also comes out as the bundle the Play Store takes
-# (jnrpro-unsigned.aab), signed and uploaded from the office's computer too. The iPhone app is only checked to build: installing one takes Apple's
-# paid membership, so an iPhone sends its place with another app (client/src/components/GetStaffApp.jsx). No key of any kind
-# is in here.
+# (jnrpro-unsigned.aab), signed and uploaded from the office's computer too. No key of any kind is in here.
 name: Phone app
 on:
   push:
     branches: [staff-app]
-    paths: ['phone/**', 'client/trial/**', 'client/src/lib/phoneApp.js', 'client/src/lib/whereabouts.js', 'client/src/components/LocationGate.jsx', '.github/workflows/phone.yml']
+    paths: ['phone/**', '!phone/ios/**', 'client/trial/**', 'client/src/lib/phoneApp.js', 'client/src/lib/whereabouts.js', 'client/src/components/LocationGate.jsx', '.github/workflows/phone.yml']
 permissions:
   contents: read
 concurrency:
@@ -120,32 +118,3 @@ jobs:
           git init -q -b phone-build && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
           git add -A && git commit -q -m "Build ${{ github.run_number }}"
           git push -q --force "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" phone-build
-  iphone:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - name: Build for the simulator
-        working-directory: phone
-        shell: bash
-        run: |
-          mkdir -p out && npm ci --no-audit --no-fund && npx cap sync ios
-          xcodebuild -version | tee out/build.txt
-          set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee full.txt | grep -E "error:|warning: .*(deprecat|plist)|BUILD " | tee -a out/build.txt
-      - name: Leave what it said on its branch
-        if: always()
-        env:
-          TOKEN: ${{ github.token }}
-        working-directory: phone
-        run: |
-          tail -60 full.txt > out/last-lines.txt || true
-          cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} ${{ job.status }}" > result.txt
-          git init -q -b phone-build-iphone && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
-          git add -A && git commit -q -m "Build ${{ github.run_number }}"
-          git push -q --force "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" phone-build-iphone

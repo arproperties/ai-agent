@@ -1,0 +1,66 @@
+# The two iPhone apps, the staff's (phone/) and the tenants' (tenant-iphone/), built on a Mac: for the simulator, where each is
+# opened once and a picture taken, and for a real iPhone, without a signature. What it said and the pictures wait on the
+# branch phone-build-iphone. To put one on a phone it must be signed with the company's membership at Apple; no key of any
+# kind is in here.
+name: iPhone apps
+on:
+  push:
+    branches: [staff-app]
+    paths: ['phone/ios/**', 'phone/package-lock.json', 'phone/capacitor.config.json', 'phone/www/**', 'tenant-iphone/**', '.github/workflows/iphone.yml']
+permissions:
+  contents: write
+concurrency:
+  group: iphone-apps-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Build both
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p out && xcodebuild -version | tee out/build.txt
+          for app in phone tenant-iphone; do
+            (cd $app && npm ci --no-audit --no-fund && npx cap sync ios)
+            for kind in "iphonesimulator|generic/platform=iOS Simulator" "iphoneos|generic/platform=iOS"; do
+              sdk=${kind%%|*}
+              echo "== $app for $sdk" | tee -a out/build.txt
+              xcodebuild -project $app/ios/App/App.xcodeproj -scheme App -configuration Release -sdk $sdk -destination "${kind##*|}" -derivedDataPath $app/build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO build 2>&1 | tee full.txt | grep -E "error:|warning: .*(deprecat|plist|icon)|BUILD " | tee -a out/build.txt
+              plist=$app/build/Build/Products/Release-$sdk/App.app/Info.plist
+              for k in CFBundleDisplayName CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do echo "$k $(/usr/libexec/PlistBuddy -c "Print $k" $plist)"; done | tee -a out/build.txt
+            done
+          done
+      - name: Open each on a simulated iPhone
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl list devices | grep "$id" | tee -a out/build.txt
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
+          look() { xcrun simctl launch "$id" "$1" && sleep "$3" && xcrun simctl io "$id" screenshot "out/$2.png" && xcrun simctl terminate "$id" "$1"; }
+          P=build/Build/Products/Release-iphonesimulator/App.app
+          xcrun simctl install "$id" phone/$P && xcrun simctl install "$id" tenant-iphone/$P
+          xcrun simctl io "$id" screenshot out/home.png
+          look co.jnrpro.staff staff 40
+          look co.jnrpro.tenant tenant 30
+          # The same app with an address nobody answers at: what a tenant sees without internet.
+          cp -R tenant-iphone/$P off.app && sed -i '' 's#https://jnrpro.co/portal#https://nobody.invalid/portal#' off.app/capacitor.config.json
+          xcrun simctl uninstall "$id" co.jnrpro.tenant && xcrun simctl install "$id" off.app
+          look co.jnrpro.tenant no-internet 15
+          sips -Z 1200 out/*.png > /dev/null
+      - name: Leave it on its branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          tail -60 full.txt > out/last-lines.txt || true
+          cd out && echo "commit ${{ github.sha }} build ${{ github.run_number }} ${{ job.status }}" > result.txt
+          git init -q -b phone-build-iphone && git config user.name "Phone app build" && git config user.email "build@jnrpro.invalid"
+          git add -A && git commit -q -m "Build ${{ github.run_number }}"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" phone-build-iphone

@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- Shown in place of the portal while jnrpro.co cannot be reached. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Riley</title>
+<style>html,body{height:100%}body{margin:0;background:#fff;color:#101828;font:17px/1.5 system-ui,sans-serif;text-align:center}main{padding:22vh 24px 24px;max-width:320px;margin:0 auto}h1{font-size:24px}a{display:block;margin-top:20px;padding:14px;border-radius:8px;background:#1d4ed8;color:#fff;text-decoration:none}</style></head>
+<body>
+<main><h1>No internet</h1><p>Riley opens by itself when your signal is back.</p><p lang="es">Sin internet. Riley se abre solo cuando vuelva la señal.</p><a id="site" href="https://jnrpro.co/portal">Try again · Reintentar</a></main>
+<script>
+// Nobody has to tap: a try that fails brings this page back, and that one tries again.
+var go = function () { location.replace(document.getElementById('site').href); };
+window.addEventListener('online', function () { setTimeout(go, 1000); });
+setInterval(function () { if (navigator.onLine !== false) go(); }, 8000);
+</script>
+</body></html>
