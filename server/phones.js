@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { PRACTICE } from './config.js';
 import { db } from './db.js';
 
 // The staff's phones that say where they are by themselves, with JNRPro closed or the screen locked.
@@ -39,13 +40,19 @@ const sha = (s) => createHash('sha256').update(String(s)).digest('hex');
 const KEEP = 3600; // a notice older than this is no news any more
 export const HEARD = 10 * 60; // asked within this: the app is alive on that phone, and it can ring
 
+// A key made in the practice copy (server/practice.js) begins like this, so the live server knows it without looking for it, and passes
+// the phone on. Neither takes a key of the other: a phone that changes from one to the other gets a new one.
+const MADE_UP = 'practice';
+export const isPracticeKey = (key) => String(key || '').startsWith(MADE_UP);
+const fresh = () => (PRACTICE ? MADE_UP : '') + randomBytes(32).toString('base64url');
+
 /**
  * This phone's key. `had`: the one it says it has. It keeps that, also over a new sign-in: an iPhone's other app was given it
  * by hand, and would have to be connected again each time. It then belongs to whoever is signed in on that phone now.
  */
 export async function phoneKey(session, userId, kind, had = null) {
   if (!session) throw Object.assign(new Error('Sign in again.'), { status: 401 });
-  const key = /^[\w-]{43}$/.test(String(had || '')) ? String(had) : randomBytes(32).toString('base64url');
+  const key = /^[\w-]{43}$/.test(String(had || '')) && isPracticeKey(had) === PRACTICE ? String(had) : fresh().slice(0, 43);
   const row = await db.prepare('SELECT key_hash, user_id FROM staff_phones WHERE session_hash = ?').get(session);
   if (row && row.key_hash === sha(key) && row.user_id === userId) return key;
   await db.prepare('DELETE FROM staff_phones WHERE key_hash = ? AND session_hash <> ?').run(sha(key), session);

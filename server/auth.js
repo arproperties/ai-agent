@@ -8,6 +8,7 @@ import { userActions } from './actions.js';
 import { limitOf } from './buildingAccess.js';
 import { cardOfLimit } from './places.js';
 import { calendarLookFor, langFor, lookFor, lookOf } from './look.js';
+import { letIn, letOut, practises } from './practice.js';
 
 const scryptAsync = promisify(scrypt);
 const SESSION_DAYS = 60;
@@ -32,11 +33,13 @@ function readCookie(req, name) {
 
 async function startSession(req, res, userId) {
   const token = randomBytes(32).toString('base64url');
+  const hash = sha(token);
   const expires = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
-  await db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(sha(token), userId, expires);
+  await db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(hash, userId, expires);
   res.cookie(COOKIE, token, {
     httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/', maxAge: SESSION_DAYS * 86400 * 1000,
   });
+  return hash;
 }
 
 // Simple in-memory brute-force guard: 10 failed attempts per IP+email per 15 minutes
@@ -74,7 +77,7 @@ export async function currentUser(req) {
  */
 const SEEN_EVERY = 5 * 60_000;
 const lastWrote = new Map(); // user id -> when this process last recorded them
-function recordSeen(userId) {
+export function recordSeen(userId) {
   const now = Date.now();
   if (now - (lastWrote.get(userId) || 0) < SEEN_EVERY) return;
   lastWrote.set(userId, now);
@@ -163,9 +166,16 @@ authRoutes.post('/login', async (req, res) => {
   }
   if (user.disabled) return res.status(403).json({ error: 'This account has been disabled' });
   attempts.delete(key);
+  await signIn(req, res, user);
+});
+
+/** The last step of signing in, and of a new password. Somebody from an app store goes to the practice copy (server/practice.js). */
+async function signIn(req, res, user) {
+  if (practises(user)) return letIn(req, res, () => startSession(req, res, user.id));
+  letOut(req, res);
   await startSession(req, res, user.id);
   res.json({ user: await publicUser(user) });
-});
+}
 
 // ---------- forgot / reset password ----------
 authRoutes.post('/forgot', async (req, res) => {
@@ -199,12 +209,12 @@ authRoutes.post('/reset', async (req, res) => {
     await db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(row.user_id);
     await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id); // sign out everywhere else
   });
-  await startSession(req, res, row.user_id);
-  res.json({ user: await publicUser(await db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id)) });
+  await signIn(req, res, await db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id));
 });
 
 authRoutes.post('/logout', async (req, res) => {
   const token = readCookie(req, COOKIE);
+  letOut(req, res);
   if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
   res.clearCookie(COOKIE, { path: '/' });
   res.json({ ok: true });

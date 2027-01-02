@@ -4,6 +4,7 @@ import { bad, isDate, todayHere } from './leasing.js';
 import { region } from './leasingRegion.js';
 import { CREW_JOBS, myLimit, sees } from './buildingAccess.js';
 import { nameAt, startPlaceNames } from './placeNames.js';
+import { PRACTICE } from './config.js';
 
 // Where the staff are while they work: live, where they moved, how long they stayed at each place, and whether they were
 // at the property while they did a job there. It is staff only: a tenant is never asked and has nothing here.
@@ -104,8 +105,11 @@ export async function onDuty(userId, now = nowSec()) {
   return !!(await db.prepare(`SELECT 1 FROM lease_work_orders w JOIN lease_work_order_events e ON e.work_order_id = w.id
     WHERE w.assigned_user_id = ? AND w.status = 'in_progress' AND e.detail LIKE '%→ In progress%' AND e.created_at > ? LIMIT 1`).get(userId, now - ON_A_JOB));
 }
-/** Whether this person has to share where they are: everybody on the staff but the admins, while it is on. */
-export const mustShare = async (user) => user.role !== 'master' && whereaboutsOn();
+/**
+ * Whether this person has to share where they are: everybody on the staff but the admins, while it is on. In the practice copy
+ * (server/practice.js) the admin too: an app store looks at how the app asks for it, and finds itself on the map.
+ */
+export const mustShare = async (user) => (PRACTICE || user.role !== 'master') && whereaboutsOn();
 
 // A guess next to a place that is known well.
 const isVague = (last, p) => p.accuracy > 40 && p.accuracy > last.accuracy * 2;
@@ -260,7 +264,7 @@ async function watched(viewer) {
       (SELECT json_build_object('kind', f.kind, 'at', f.last_at) FROM staff_phones f WHERE f.user_id = u.id AND f.last_at > extract(epoch from now()) - 7 * 86400 ORDER BY f.last_at DESC LIMIT 1) AS app,
       (SELECT array_agg(DISTINCT coalesce(pl.name, b.name)) FROM prop_buildings b LEFT JOIN prop_places pl ON pl.id = b.place_id WHERE b.id = ANY(l.building_ids)) AS properties
     FROM users u LEFT JOIN building_limits l ON l.user_id = u.id LEFT JOIN staff_locations s ON s.user_id = u.id
-    WHERE NOT u.disabled AND u.role <> 'master' ORDER BY u.job NULLS LAST, lower(u.name), u.id`).all();
+    WHERE NOT u.disabled AND (u.role <> 'master' OR ?) ORDER BY u.job NULLS LAST, lower(u.name), u.id`).all(PRACTICE);
   return rows.filter((p) => (viewer.role === 'master' ? true
     : mine ? CREW_JOBS.includes(p.job) && (!p.building_ids || p.building_ids.some((b) => mine.ids.includes(b)))
       : (!!p.building_ids || CREW_JOBS.includes(p.job)) && p.id !== viewer.id));

@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import { existsSync } from 'node:fs';
-import { ROOT, PORT, MODELS, VOICES, COLORS, AGENT_ICONS, FOLDERS } from './config.js';
+import { ROOT, PORT, PRACTICE, MODELS, VOICES, COLORS, AGENT_ICONS, FOLDERS } from './config.js';
 import { db } from './db.js';
 import { transcribe, ask } from './ai.js';
 import { dictationRoute } from './dictation.js';
@@ -82,6 +82,7 @@ import { expenseRoutes, startRepeats } from './expenses.js';
 import { moneyInRoutes } from './moneyIn.js';
 import { zegoRoutes } from './zego.js';
 import { zegoMailRoutes, startZegoMail } from './zegoMail.js';
+import { practiceGate } from './practice.js';
 
 const app = express();
 app.set('trust proxy', 1); // correct req.ip / req.secure behind a hosting proxy
@@ -89,6 +90,7 @@ export const MAX_UPLOAD_MB = 25;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 10 } });
 // Telnyx's events about texts (delivered, failed, a reply): the body exactly as sent, to check its signature (server/sms.js).
 app.post('/api/sms/webhook', express.raw({ type: '*/*', limit: '1mb' }), webhookRoute);
+if (!PRACTICE) app.use('/api', practiceGate); // somebody from an app store: the whole app, with made-up people in it (server/practice.js)
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/auth', authRoutes);
@@ -458,7 +460,7 @@ app.use((err, req, res, next) => {
   // is how a fault that hits one person every day stays invisible for weeks. Only faults,
   // though — a 4xx is the app telling someone "no" on purpose, and logging those as crashes
   // buries the real ones under typed-in dates and empty forms.
-  if (!err.status || err.status >= 500) recordError({ userId: req.user?.id ?? null, source: 'server', message: err.message, stack: err.stack, url: req.originalUrl });
+  if ((!err.status || err.status >= 500) && !res.get('Retry-After')) recordError({ userId: req.user?.id ?? null, source: 'server', message: err.message, stack: err.stack, url: req.originalUrl });
   if (res.headersSent) {
     // A chat stream is already open: say what went wrong rather than just
     // cutting the connection, which leaves the app waiting on a dead reply.
@@ -482,7 +484,10 @@ if (existsSync(dist)) {
 const logged = await attachActivityTriggers();
 if (logged.length) console.log(`[activity] now logging ${logged.length} table(s): ${logged.join(', ')}`);
 
-app.listen(PORT, '0.0.0.0', () => {
+// The practice copy: its made-up people first, and only the live server on this machine talks to it, which is told where it listens.
+const missing = PRACTICE ? await (await import('./practiceSeed.js')).seed() : [];
+const server = app.listen(PRACTICE ? 0 : PORT, PRACTICE ? '127.0.0.1' : '0.0.0.0', () => {
+  if (PRACTICE) process.send({ port: server.address().port, missing });
   // drafts approved while the rate limit was full go out when it clears
   startOutbox().catch((e) => console.error('[outbox]', e.message));
   // files from a folder or ZIP import that were still waiting when the server stopped

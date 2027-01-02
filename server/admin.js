@@ -20,8 +20,9 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
  * `works`: 'manager' (a property manager: the buildings in `building_ids`, and nothing of any other),
  * 'higher' (every property, now and later), 'maintenance' or 'cleaner' (fixes or cleans at the buildings in `building_ids`:
  * sees only Work orders, and of them only the ones given to them). Each starts with their screens, and can add but not edit or
- * delete. 'tester' is somebody at an app store who tries the staff app: as maintenance, at no property, so nothing of anybody is
- * in it. Without it they see no property and no screen until somebody gives them one.
+ * delete. 'tester' is somebody at an app store who tries the staff app: signing in opens the practice copy for them, the whole app
+ * with made-up people in it (server/practice.js). Here they are maintenance at no property, so nothing of anybody is theirs.
+ * Without `works` they see no property and no screen until somebody gives them one.
  */
 export async function createUser(master, { name, email, password, works, building_ids }) {
   const clean = {
@@ -45,8 +46,8 @@ export async function createUser(master, { name, email, password, works, buildin
   const hash = await hashPassword(password);
   const id = await tx(async () => {
     const made = await db.prepare(
-      'INSERT INTO users (email, name, password_hash, role, created_by, job) VALUES (?, ?, ?, ?, ?, ?) RETURNING id'
-    ).run(clean.email, clean.name, hash, 'user', master.id, job);
+      'INSERT INTO users (email, name, password_hash, role, created_by, job, tester) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id'
+    ).run(clean.email, clean.name, hash, 'user', master.id, job, works === 'tester');
     if (works !== 'higher') await db.prepare('INSERT INTO building_limits (user_id, building_ids, whole) VALUES (?, ?, ?)').run(made.id, ids, works === 'manager');
     const modules = works === 'higher' ? MODULES.map((m) => m.key).filter((k) => !['chats', 'smsbulk'].includes(k)) : job ? ['workorders'] : works ? MANAGER_MODULES : []; // Chats everyone has; texting many at once is ticked by hand
     for (const m of modules) await db.prepare('INSERT INTO module_access (user_id, module) VALUES (?, ?)').run(made.id, m);

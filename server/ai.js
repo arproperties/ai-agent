@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI, { toFile } from 'openai';
-import { DATA_DIR, FAST_MODEL } from './config.js';
+import { DATA_DIR, FAST_MODEL, PRACTICE } from './config.js';
 
 // Claude: chat, reading attachments, learning memories
 export const claude = new Anthropic({ apiKey: process.env.CLAUDE_API_KEY || process.env.ANTHROPIC_API_KEY });
@@ -63,6 +63,7 @@ export async function ask(prompt, { system, content, maxTokens = 1024 } = {}) {
 // Local embeddings: runs on this machine, free, no API key. Falls back to keyword-only search if it fails.
 let embedderPromise;
 function embedder() {
+  if (PRACTICE) return Promise.resolve(null); // the practice copy searches by words: the model would double its memory
   embedderPromise ??= (async () => {
     const { pipeline, env } = await import('@huggingface/transformers');
     env.cacheDir = `${DATA_DIR}/models`;

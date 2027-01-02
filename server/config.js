@@ -2,12 +2,17 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
-if (existsSync(`${ROOT}.env`)) process.loadEnvFile(`${ROOT}.env`);
+// The practice copy for the app stores (server/practice.js) is a process of its own with made-up people in it. It never reads
+// .env, keeps its files in a folder of its own, and takes no database but the one in its own memory.
+export const PRACTICE = process.env.PRACTICE_COPY === '1';
+if (!PRACTICE && existsSync(`${ROOT}.env`)) process.loadEnvFile(`${ROOT}.env`);
 
-export const DATA_DIR = `${ROOT}data`;
+export const DATA_DIR = PRACTICE ? process.env.DATA_DIR || '' : `${ROOT}data`;
 export const PORT = Number(process.env.PORT) || 3001;
 // Postgres. Uploads and the embedding model still live on disk in DATA_DIR.
 export const DATABASE_URL = process.env.DATABASE_URL || '';
+if (PRACTICE && !/^postgres:\/\/practice@127\.0\.0\.1:\d+\/practice$/.test(DATABASE_URL)) throw new Error('The practice copy takes no database but its own.');
+if (PRACTICE && !/[\\/]riley-practice-\w+$/.test(DATA_DIR)) throw new Error('The practice copy keeps its files in a folder of its own.');
 
 // Web push. Generated once by `node scripts/vapid-keys.js` and pasted into .env — they
 // are this server's identity to Apple's and Google's push services, not an account with

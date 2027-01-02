@@ -1,11 +1,17 @@
 import { __e } from './say';
 
+const ASKS = 15; // how often a server that is still starting is asked again: it says itself when
 async function request(path, { json, ...opts } = {}) {
-  const res = await fetch(`/api${path}`, {
+  const ask = () => fetch(`/api${path}`, {
     ...opts,
     headers: { ...(json ? { 'Content-Type': 'application/json' } : {}), ...opts.headers },
     body: json ? JSON.stringify(json) : opts.body,
   });
+  let res = await ask();
+  for (let n = 0; n < ASKS && res.status === 503 && res.headers.get('retry-after'); n++) { // the practice copy on its way up (server/practice.js)
+    await new Promise((r) => { setTimeout(r, Number(res.headers.get('retry-after')) * 1000 || 1000); });
+    res = await ask();
+  }
   if (res.status === 401 && !path.startsWith('/auth')) window.dispatchEvent(new Event('jarvis:signedout'));
   if (!res.ok) throw new Error(__e((await res.json().catch(() => ({}))).error) || `Request failed (${res.status})`);
   return res;

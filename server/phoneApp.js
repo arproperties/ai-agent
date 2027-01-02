@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { sessionHash } from './auth.js';
 import { db } from './db.js';
-import { byKey, notesFor, phoneKey } from './phones.js';
+import { PRACTICE } from './config.js';
+import { byKey, isPracticeKey, notesFor, phoneKey } from './phones.js';
+import { phoneToPractice } from './practice.js';
 import { every, hear, mustShare, onDuty, rules } from './whereabouts.js';
 
 // What the installed app asks the server for (phone/, client/src/lib/phoneApp.js, and server/phones.js for its key).
@@ -14,7 +16,9 @@ const APK = fileURLToPath(new URL('./app/jnrpro.apk', import.meta.url));
 /** Under /api/phone, before the sign-in check: the phone says who it is by its key. */
 export const phoneRoutes = Router();
 const known = wrap(async (req, res, next) => {
-  const it = await byKey(String(req.get('x-phone-key') || ''));
+  const key = String(req.get('x-phone-key') || '');
+  if (!PRACTICE && isPracticeKey(key)) { await phoneToPractice(req, res, key, { ok: true, kept: false, every: 300, notes: [] }); return; }
+  const it = await byKey(key);
   if (!it) { res.status(401).json({ error: 'Please sign in' }); return; }
   Object.assign(req, it);
   next();
@@ -36,6 +40,7 @@ phoneRoutes.post('/where', known, wrap(async (req, res) => {
 const OLD = 12 * 3600;
 phoneRoutes.post('/place', express.urlencoded({ extended: false, limit: '4kb' }), wrap(async (req, res) => {
   const { id, lat, lon, accuracy, timestamp, speed, bearing } = req.body || {};
+  if (!PRACTICE && isPracticeKey(id)) { await phoneToPractice(req, res, String(id), { ok: true, kept: false }); return; }
   const it = await byKey(String(id || ''));
   const now = Math.floor(Date.now() / 1000);
   const at = Math.min(now, Math.floor(Number(timestamp)) || now);

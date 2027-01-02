@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
-import { DATA_DIR, DATABASE_URL } from './config.js';
+import { DATA_DIR, DATABASE_URL, PRACTICE } from './config.js';
 
 mkdirSync(DATA_DIR, { recursive: true }); // uploads and the embedding model still live on disk
 
@@ -12,8 +12,11 @@ if (!DATABASE_URL) throw new Error('DATABASE_URL is not set (postgres://user:pas
 pg.types.setTypeParser(20, (v) => parseInt(v, 10)); // int8
 pg.types.setTypeParser(1700, (v) => parseFloat(v)); // numeric
 
-const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 10, idle_in_transaction_session_timeout: 10000 });
+// The practice copy's database is one session however many connect to it, and two at once would get each other's answers: there, one at a time, and none waits for ever.
+const pool = new pg.Pool({ connectionString: DATABASE_URL, max: PRACTICE ? 1 : 10, connectionTimeoutMillis: PRACTICE ? 30_000 : 0, idle_in_transaction_session_timeout: 10000 });
 pool.on('error', (e) => console.error('[db] idle client error:', e.message));
+// An address on this machine could still be the real one: the practice copy asks the database itself what it is, before anything is written.
+if (PRACTICE && !/emscripten|emcc|wasm/i.test((await pool.query('SELECT version() AS v')).rows[0].v)) throw new Error('The practice copy takes no database but its own.');
 
 // Inside tx() every query must run on that transaction's own connection, not a
 // fresh one from the pool, or it would not be part of the transaction at all.
@@ -765,6 +768,17 @@ await db.exec(`
     building_ids INTEGER[] NOT NULL,
     whole BOOLEAN NOT NULL DEFAULT true
   );
+
+  -- Somebody from an app store: signing in opens the practice copy for them (server/practice.js). The account made for that on
+  -- 2027-01-01, the day before there was one, is maintenance at no property; nobody else was made like that, and it gets the mark once.
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'tester') THEN
+      ALTER TABLE users ADD COLUMN tester BOOLEAN NOT NULL DEFAULT false;
+      UPDATE users u SET tester = true FROM building_limits l
+        WHERE l.user_id = u.id AND u.job = 'maintenance' AND l.building_ids = '{}' AND u.created_at > 1798675200; -- 2026-12-31
+    END IF;
+  END $$;
 `);
 
 // What each person may change in the modules they hold: 'add', 'edit', 'delete', one row
