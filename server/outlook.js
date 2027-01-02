@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { randomBytes, createHash } from 'node:crypto';
 import { db } from './db.js';
 import { MAX_BYTES, pickAttachment, attachmentText } from './emailAttachments.js';
+import { sentStamp, sentDayNote } from './mailText.js';
 
 // Outlook via Microsoft Graph. Read-only: agents can search and read mail, never send, move or delete.
 const { MS_CLIENT_ID, MS_CLIENT_SECRET } = process.env;
@@ -117,7 +118,7 @@ outlookCallback.get('/callback', async (req, res) => {
 const person = (r) => (r?.emailAddress ? `${r.emailAddress.name || ''} <${r.emailAddress.address || ''}>`.trim() : 'unknown');
 // Reem reads these times out to people in Dubai, so they are written in Dubai time (UTC+4,
 // no daylight saving). In UTC she quoted 10:11 for an email sent at 2:11 PM and confused people.
-const stamp = (iso) => new Date(new Date(iso).getTime() + 4 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' Dubai time';
+const stamp = sentStamp;
 const SUMMARY = 'id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments';
 
 async function searchEmail(userId, { query = '', folder, unread_only, since, limit = 10 }) {
@@ -159,6 +160,7 @@ async function readEmail(userId, { id }) {
     `To: ${(m.toRecipients || []).map(person).join(', ')}`,
     ...(m.ccRecipients?.length ? [`Cc: ${m.ccRecipients.map(person).join(', ')}`] : []),
     `Date: ${stamp(m.receivedDateTime)}`,
+    ...(m.receivedDateTime ? [sentDayNote(m.receivedDateTime)] : []),
     ...(files.length ? [`Attachments: ${files.join(', ')}`] : []),
     `Open in Outlook: ${m.webLink}`,
     '',

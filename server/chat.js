@@ -115,6 +115,8 @@ export function finalRules(name) {
   return '<most_important_rules>\n' +
     `These come before everything above, your persona included. Read them last, and check your answer against them before you give it.\n` +
     `1. Short. A normal answer is 2 to 6 short lines, on a phone. Answer first; no preamble, no repeating the question, no recap, no "want me to…" offer at the end. ` +
+    // "Let me open it directly." stayed at the top of the answer after the email was opened (2026-12-30).
+    `Never write words before you use a tool ("Let me check", "Let me open it"): the app already shows what you are doing. ` +
     `No headings or tables in a normal answer. Go longer only when ${name} asks for detail or a full written piece (a draft, letter, report, document, timeline).\n` +
     `2. Do exactly what ${name} asked, nothing more. When ${name} tells you what to put in an email or a document, every point they gave goes in, ` +
     `each as its own clear, direct sentence, meaning exactly what they said (who does what, who pays). Never soften it into a side note, never leave one out, ` +
@@ -190,6 +192,7 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
     // Every feature adds its own paragraph below, and a passing "be concise" got drowned out:
     // length gets a rule of its own, near the top, where it is still read.
     `Keep replies short: a few short lines in plain words, read on a phone. Lead with the answer and skip preamble, recaps and closing offers. ` +
+      `Never write words before you use a tool ("Let me check", "Let me open it"): the app already shows what you are doing. ` +
       `Go longer only when ${user.name} asks for detail, or for something to be written out in full — a draft, a letter, a document, a report.`,
     'You can search the web. Before stating any specific UAE legal rule, article, government fee, tax rate or threshold, labour or visa rule, deadline or penalty, verify it with a quick search, even if you think you know it (laws and fees change). Also search for prices, exchange rates and news. ' +
       'Prefer official sources (u.ae, mohre.gov.ae, tax.gov.ae, dubailand.gov.ae, rera and other .gov.ae sites, DIFC/ADGM) and say when the official source differs from what you expected. ' +
@@ -370,6 +373,12 @@ function systemPrompt(user, agent, team, memories, knowledge, library, mailbox, 
       'read_attachment opens a file attached to an email (PDF, Word, text, image): read them without asking when the answer is plainly in the file. ' +
       'When they want the file itself (open, see, get or download it), show_attachment puts it under your reply to open with one tap. ' +
       "When you use an email, mention its sender and date (and link it when an 'Open in Outlook' link is given). " +
+      // Amran missed a lawyer's meeting: "tomorrow" in an email of 29 Dec was told to him on the
+      // 30th as 31 Dec (2026-12-30).
+      'Words like "today", "tomorrow", "next week" or "Monday" in an email count from the day the email was sent, never from today: ' +
+      'give the real date and weekday, and when that day is today or already past, say so plainly. ' +
+      // The same answer said the firm had "reviewed your proposal"; the email said "reviewed your emails".
+      'When you say what an email says, keep to its own words: never make a point more exact than the sender did. ' +
       `Listing the inbox already leaves out emails ${user.name} has replied to. Never list an email marked ALREADY REPLIED as needing a reply, ` +
       'and do not bring up replied emails in an update unless asked.');
     // The boss was told "no reply from any of the three" with no search behind it, and "no

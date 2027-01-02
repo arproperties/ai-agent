@@ -27,3 +27,25 @@ export function htmlToText(html) {
 
 /** Plain text if the mail has it, otherwise its HTML as text. */
 export const mailText = (p) => String(p?.text || '').trim() ? String(p.text) : htmlToText(p?.html);
+
+// When an email was sent, in Dubai time, with the weekday, and what "today" and "tomorrow"
+// meant to its sender. Amran's lawyer wrote on 29 Dec "a meeting tomorrow at 4 pm"; Reem read
+// it on the 30th, counted "tomorrow" from her own day and told him 31 Dec, and the meeting
+// was missed (2026-12-30). The dates are worked out here so the model never has to.
+const DAY = 86400e3;
+const dubaiDay = (ms) => new Date(ms + 4 * 3600e3);
+const dayName = (d) => d.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+
+export const sentStamp = (when) => {
+  if (!when) return 'unknown date';
+  const d = dubaiDay(new Date(when).getTime());
+  return `${d.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toISOString().slice(11, 16)} Dubai time`;
+};
+
+export const sentDayNote = (when) => {
+  if (!when) return '';
+  const ms = new Date(when).getTime();
+  if (!Number.isFinite(ms)) return '';
+  return `Written on ${dayName(dubaiDay(ms))}: in this email "today" means ${dayName(dubaiDay(ms))}, ` +
+    `"tomorrow" means ${dayName(dubaiDay(ms + DAY))}, "yesterday" means ${dayName(dubaiDay(ms - DAY))}.`;
+};
