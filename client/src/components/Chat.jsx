@@ -420,7 +420,7 @@ export default function Chat({ user, agents, folders, dm, conversationId, voiceE
           <span className="min-w-0">
             <span className="block truncate font-medium leading-tight">{embedded && title ? title : lastAgent ? lastAgent.name : 'New chat'}</span>
             <span className="block truncate text-xs text-mute">
-              {status || (orb === 'listening' ? 'Listening…' : orb === 'speaking' && !busy ? 'Speaking…' : (embedded && subtitle ? subtitle : `Auto-picks from your ${agents.length} agents`))}
+              {status || (orb === 'listening' ? 'Listening…' : orb === 'speaking' && !busy ? 'Speaking…' : (embedded && subtitle ? subtitle : `Auto-picks from your ${agents.length} agent${agents.length === 1 ? '' : 's'}`))}
             </span>
           </span>
           {/* The case this chat is about. Shown, never changed: another case is a new chat. */}
